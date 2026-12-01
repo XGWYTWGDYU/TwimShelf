@@ -61,11 +61,11 @@ final class ShareViewController: NSViewController {
     private func requestSize() {
         let size = NSSize(width: Self.width, height: contentHeight)
         view.setFrameSize(size)
-        // set it anew even when equal, so the window takes it once it shows
-        preferredContentSize = .zero
-        preferredContentSize = size
-        let fits = view.window.map { abs(($0.contentView?.bounds.height ?? 0) - size.height) < 1 } ?? false
-        guard !fits, sizeTries < 20 else { return }
+        // A request equal to the last one is not sent again, so a repeat alternates by half a point
+        // (never through zero: each request is animated, and collapsing it made the window jump).
+        preferredContentSize = abs(preferredContentSize.height - size.height) < 0.25 ? NSSize(width: size.width, height: size.height + 0.5) : size
+        let fits = view.window.map { w in [w.contentView?.bounds.height ?? 0, w.frame.height].contains { abs($0 - size.height) < 1 } } ?? false
+        guard !fits, sizeTries < 8 else { return }
         sizeTries += 1
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             guard let self, abs(self.contentHeight - size.height) < 0.5 else { return }
