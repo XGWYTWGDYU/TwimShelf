@@ -7,8 +7,9 @@ final class ShareViewController: NSViewController {
     private static let width: CGFloat = 420
     private let model = ShareSheetModel()
     private var started = false
-    /// The page's height as SwiftUI last measured it.
-    private var contentHeight: CGFloat = 320
+    /// The page's height as SwiftUI last measured it. It starts at the height of the page for one
+    /// photo or video (the usual share), so that page opens at its size and is not resized.
+    private var contentHeight: CGFloat = 269
     /// The Share menu only takes size requests once its window shows (before that it logs
     /// "Status not Editing: ignore preferred content size request"), so a size asked for in
     /// `loadView` or while the page first lays out is dropped and the window stays 0 high: the
@@ -34,11 +35,22 @@ final class ShareViewController: NSViewController {
         }
     }
 
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        // collect while the Share menu brings the window up, so the page is usually ready (and
+        // sized) by the time it shows
+        startCollecting()
+    }
+
     override func viewDidAppear() {
         super.viewDidAppear()
         showing = true
         applySize()
-        guard !started else { return }
+        startCollecting()
+    }
+
+    private func startCollecting() {
+        guard !started, extensionContext != nil else { return }
         started = true
         model.start(ShareCollector.providers(extensionContext))
     }
@@ -49,9 +61,10 @@ final class ShareViewController: NSViewController {
         if showing { applySize() }
     }
 
-    /// `viewDidAppear` still comes before the Share menu counts its window as showing, so the
-    /// size is asked for again on the next turns until the window has taken it (AppKit keeps a
-    /// smaller view at the bottom of a taller window: an empty band would stay above the page).
+    /// `viewDidAppear` still comes before the Share menu counts its window as showing (until then
+    /// it drops size requests), and nothing tells the page when that happens: the extension's own
+    /// window is the whole screen. So the size is asked for again for a second and a half, which
+    /// covers when the window shows (about 0.4 s in).
     private var sizeTries = 0
     private func applySize() {
         sizeTries = 0
@@ -64,8 +77,7 @@ final class ShareViewController: NSViewController {
         // A request equal to the last one is not sent again, so a repeat alternates by half a point
         // (never through zero: each request is animated, and collapsing it made the window jump).
         preferredContentSize = abs(preferredContentSize.height - size.height) < 0.25 ? NSSize(width: size.width, height: size.height + 0.5) : size
-        let fits = view.window.map { w in [w.contentView?.bounds.height ?? 0, w.frame.height].contains { abs($0 - size.height) < 1 } } ?? false
-        guard !fits, sizeTries < 40 else { return }   // the window may show only after a few tries
+        guard sizeTries < 30 else { return }
         sizeTries += 1
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             guard let self, abs(self.contentHeight - size.height) < 0.5 else { return }

@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 /// then: closing the page deletes what was brought here.
 @MainActor
 final class ShareSheetModel: ObservableObject {
-    enum Stage {
+    enum Stage: Equatable {
         case working
         case ready
         case failed(String)
@@ -156,6 +156,11 @@ struct ShareSheetView: View {
 
     private func report(_ height: CGFloat) {
         guard !model.large else { return }
+        #if os(macOS)
+        // The Share menu animates every size change, so the short "working" page is never sized
+        // for: the window keeps the size it opened with until the media is ready.
+        if case .working = model.stage { return }
+        #endif
         onHeight?(model.post ? max(height, Self.postHeight) : height)
     }
 
@@ -202,6 +207,7 @@ struct ShareSheetView: View {
                 .onAppear { report(g.size.height) }
                 .onChange(of: g.size.height) { _, h in report(h) }
                 .onChange(of: model.post) { report(g.size.height) }
+                .onChange(of: model.stage) { report(g.size.height) }
         })
         .frame(maxHeight: .infinity, alignment: .top)
         .background(pageColor.ignoresSafeArea())
