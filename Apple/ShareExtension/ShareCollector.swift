@@ -1,4 +1,5 @@
 import Foundation
+import os
 import UniformTypeIdentifiers
 
 /// Brings what was shared into a share folder in the app group, for the share page to show and the
@@ -235,16 +236,132 @@ final class ShareCollector: @unchecked Sendable {
             guard let t, t.conforms(to: .image) || t.conforms(to: .movie) || t.conforms(to: .folder) else { return nil }
             return try place(url, name: url.lastPathComponent, into: dir)
         }
-        return try await withCheckedThrowingContinuation { c in
+        // Photos on the Mac cannot hand over some JPEGs as a file (FB13531865: "Cannot load
+        // representation of type public.jpeg"; see `loadURLObject`), so each type offered is tried
+        // every way the provider can give it before giving up; every failure is logged.
+        var candidates = [(id, type)]
+        for t in mediaTypes(provider) where !candidates.contains(where: { $0.0 == t.0 }) { candidates.append(t) }
+        var firstError: Error?
+        func note(_ how: String, _ cid: String, _ error: Error) {
+            if firstError == nil { firstError = error }
+            Self.log.error("\(how, privacy: .public) \(cid, privacy: .public) failed: \(Self.chain(error), privacy: .public)")
+        }
+        for (cid, ctype) in candidates {
+            do { return try await loadFile(provider, cid, ctype, into: dir) } catch { note("file", cid, error) }
+            do { return try await loadURLObject(provider, ctype, into: dir) } catch { note("url", cid, error) }
+            do { return try await loadInPlace(provider, cid, ctype, into: dir) } catch { note("in-place", cid, error) }
+            do { if let c = try await loadItem(provider, cid, ctype, into: dir) { return c } } catch { note("item", cid, error) }
+            do { return try await loadData(provider, cid, ctype, into: dir) } catch { note("data", cid, error) }
+        }
+        Self.log.error("nothing loaded; offered \(provider.registeredTypeIdentifiers.joined(separator: ", "), privacy: .public)")
+        throw firstError ?? CocoaError(.fileReadUnknown)
+    }
+
+    /// Every still or movie type the provider offers, best first (as `pick` orders them).
+    private func mediaTypes(_ p: NSItemProvider) -> [(String, UTType)] {
+        let types = p.registeredTypeIdentifiers.compactMap { id in UTType(id).map { (id, $0) } }.filter { !$0.0.contains("live-photo") }
+        return types.filter { $0.1.conforms(to: .movie) } + types.filter { $0.1.conforms(to: .image) }
+    }
+
+    /// The name the copy gets: the provider's, with the extension of the type that was loaded.
+    private func fileName(_ provider: NSItemProvider, _ url: URL?, _ type: UTType) -> String {
+        var name = provider.suggestedName ?? url?.deletingPathExtension().lastPathComponent ?? L("share.untitled")
+        let ext = (url?.pathExtension).flatMap { $0.isEmpty ? nil : $0 } ?? type.preferredFilenameExtension ?? ""
+        if !ext.isEmpty, (name as NSString).pathExtension.lowercased() != ext.lowercased() { name += "." + ext }
+        return name
+    }
+
+    private func loadFile(_ provider: NSItemProvider, _ id: String, _ type: UTType, into dir: URL) async throws -> Copied {
+        try await withCheckedThrowingContinuation { c in
             _ = provider.loadFileRepresentation(forTypeIdentifier: id) { url, error in
                 // the file exists only until this returns: copy it now
                 guard let url else { c.resume(throwing: error ?? CocoaError(.fileReadUnknown)); return }
-                var name = provider.suggestedName ?? url.deletingPathExtension().lastPathComponent
-                let ext = url.pathExtension.isEmpty ? (type.preferredFilenameExtension ?? "") : url.pathExtension
-                if !ext.isEmpty, (name as NSString).pathExtension.lowercased() != ext.lowercased() { name += "." + ext }
-                do { c.resume(returning: try self.place(url, name: name, into: dir)) } catch { c.resume(throwing: error) }
+                do { c.resume(returning: try self.place(url, name: self.fileName(provider, url, type), into: dir)) } catch { c.resume(throwing: error) }
             }
         }
+    }
+
+    private static let log = Logger(subsystem: "TwimShelfShare", category: "collect")
+
+    /// An error and the errors under it, for the log.
+    private static func chain(_ error: Error) -> String {
+        var parts: [String] = []
+        var e: NSError? = error as NSError
+        while let n = e, parts.count < 6 {
+            parts.append("\(n.domain) \(n.code) \(n.localizedDescription)")
+            e = n.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return parts.joined(separator: " <- ")
+    }
+
+    /// The file as a URL object. Photos on the Mac names a JPEG's file ".jpg" while the system's
+    /// copy for `loadFileRepresentation` expects ".jpeg", so that copy fails ("Cannot copy file …
+    /// Cannot create a temporary file"); asking for the URL gives the file as Photos exported it.
+    private func loadURLObject(_ provider: NSItemProvider, _ type: UTType, into dir: URL) async throws -> Copied {
+        guard provider.canLoadObject(ofClass: URL.self) else { throw CocoaError(.fileReadUnknown) }
+        return try await withCheckedThrowingContinuation { c in
+            _ = provider.loadObject(ofClass: URL.self) { url, error in
+                guard let url, url.isFileURL else { c.resume(throwing: error ?? CocoaError(.fileReadUnknown)); return }
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                do { c.resume(returning: try self.place(url, name: self.fileName(provider, url, type), into: dir)) } catch { c.resume(throwing: error) }
+            }
+        }
+    }
+
+    /// The file where it is (the provider may hand over the original in place instead of a copy).
+    private func loadInPlace(_ provider: NSItemProvider, _ id: String, _ type: UTType, into dir: URL) async throws -> Copied {
+        try await withCheckedThrowingContinuation { c in
+            _ = provider.loadInPlaceFileRepresentation(forTypeIdentifier: id) { url, _, error in
+                guard let url else { c.resume(throwing: error ?? CocoaError(.fileReadUnknown)); return }
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                do { c.resume(returning: try self.place(url, name: self.fileName(provider, url, type), into: dir)) } catch { c.resume(throwing: error) }
+            }
+        }
+    }
+
+    /// The item itself: a file URL (copied as it is) or the file's bytes (written as they are).
+    /// Anything else (a decoded image object) is not taken: it would not be the original file.
+    private func loadItem(_ provider: NSItemProvider, _ id: String, _ type: UTType, into dir: URL) async throws -> Copied? {
+        try await withCheckedThrowingContinuation { c in
+            _ = provider.loadItem(forTypeIdentifier: id, options: nil) { item, error in
+                do {
+                    if let u = item as? URL, u.isFileURL {
+                        let access = u.startAccessingSecurityScopedResource()
+                        defer { if access { u.stopAccessingSecurityScopedResource() } }
+                        c.resume(returning: try self.place(u, name: self.fileName(provider, u, type), into: dir))
+                    } else if let d = item as? Data, !d.isEmpty {
+                        c.resume(returning: try self.write(d, name: self.fileName(provider, nil, type), into: dir))
+                    } else if let error {
+                        c.resume(throwing: error)
+                    } else {
+                        Self.log.error("item \(id, privacy: .public) is \(item.map { String(describing: Swift.type(of: $0)) } ?? "nil", privacy: .public)")
+                        c.resume(returning: nil)
+                    }
+                } catch { c.resume(throwing: error) }
+            }
+        }
+    }
+
+    private func loadData(_ provider: NSItemProvider, _ id: String, _ type: UTType, into dir: URL) async throws -> Copied {
+        try await withCheckedThrowingContinuation { c in
+            _ = provider.loadDataRepresentation(forTypeIdentifier: id) { data, error in
+                guard let data, !data.isEmpty else { c.resume(throwing: error ?? CocoaError(.fileReadUnknown)); return }
+                do { c.resume(returning: try self.write(data, name: self.fileName(provider, nil, type), into: dir)) } catch { c.resume(throwing: error) }
+            }
+        }
+    }
+
+    /// Writes bytes the provider handed over as a file under a free name.
+    private func write(_ data: Data, name: String, into dir: URL) throws -> Copied {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let clean = name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
+        let f = tmp.appendingPathComponent(clean.isEmpty ? L("share.untitled") : clean)
+        try data.write(to: f)
+        return try place(f, name: f.lastPathComponent, into: dir)
     }
 
     /// Copies a file or folder under a free name (clone on APFS; never read into memory).
