@@ -58,6 +58,7 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
         ])
         grid.initialLevel = UserDefaults.standard.object(forKey: "mac.grid.level") as? Int ?? 1
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .libraryChanged, object: nil)
+        if !bin { NotificationCenter.default.addObserver(self, selector: #selector(reload), name: LibraryPrefs.gridSortChanged, object: nil) }
         reload()
         // media past the retention period leave the bin (as the bin's own page used to do on opening)
         if bin {
@@ -84,7 +85,7 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
         needsReload = false
         generation += 1
         let gen = generation
-        let req = FeedRequest(filter: filter)
+        let req = FeedRequest(sort: LibraryPrefs.gridSort, filter: filter)
         let bin = self.bin
         reloadWork.submit { [weak self] isCurrent in
             guard let self, isCurrent() else { return }
@@ -447,6 +448,8 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
     func moreMenu() -> NSMenu {
         if bin { return binMenu() }
         let m = NSMenu()
+        m.addItem(Self.sortMenuItem())
+        m.addItem(.separator())
         m.addItem(ClosureMenuItem(L("grid.revealMedia")) { [weak self] in
             guard let self else { return }
             self.onShowInBrowse?(self.filter, self.title)
@@ -458,6 +461,32 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
             m.addItem(ClosureMenuItem(L("folder.deleteEllipsis")) { [weak self] in MacFolderActions.delete(folder, in: self?.window) })
         }
         return m
+    }
+
+    /// 排序方式 ▸ 默认 / 添加时间 / 发布时间, then 最新的在前 / 最早的在前 (greyed for 默认), as
+    /// Photos' View ▸ Sort By. Every grid follows the choice (`LibraryPrefs.gridSort`).
+    static func sortMenuItem() -> NSMenuItem {
+        let sub = NSMenu()
+        sub.autoenablesItems = false
+        let key = LibraryPrefs.gridSortKey
+        for k in LibraryPrefs.GridSortKey.allCases {
+            let it = ClosureMenuItem(LibraryPrefs.gridSortTitle(k)) { LibraryPrefs.gridSortKey = k }
+            it.state = k == key ? .on : .off
+            it.setAccessibilityIdentifier("gridSort.\(k.rawValue)")
+            sub.addItem(it)
+        }
+        sub.addItem(.separator())
+        for newest in [true, false] {
+            let it = ClosureMenuItem(L(newest ? "grid.sort.newest" : "grid.sort.oldest")) { LibraryPrefs.gridSortNewest = newest }
+            it.state = key != .none && LibraryPrefs.gridSortNewest == newest ? .on : .off
+            it.isEnabled = key != .none
+            it.setAccessibilityIdentifier(newest ? "gridSort.newest" : "gridSort.oldest")
+            sub.addItem(it)
+        }
+        let item = NSMenuItem(title: L("grid.sort"), action: nil, keyEquivalent: "")
+        item.submenu = sub
+        item.setAccessibilityIdentifier("gridSort")
+        return item
     }
 
     private func exportZip(_ name: String) {

@@ -7,6 +7,8 @@ export type MediaKind = 'photo' | 'video';
 
 export type ReviewFilter = 'any' | 'unreviewed' | 'reviewed';
 
+export type FeedSort = 'none' | 'added_newest' | 'added_oldest' | 'posted_newest' | 'posted_oldest';
+
 export type DownloadRoute = 'auto' | 'fx' | 'cookie';
 
 export type ActionKind = 'trash' | 'restore' | 'purge' | 'folder_add' | 'folder_remove' | 'tag' | 'favorite' | 'unfavorite';
@@ -87,6 +89,8 @@ export interface FeedRequest {
   scope: SearchScope;
   seed?: number | null;
   newest_first: boolean;
+  /** The photo grids' order (instead of `seed` and `newest_first`). */
+  sort: FeedSort;
   fuzzy: boolean;
   term_vectors?: (number[] | null)[];
   embed_model?: string | null;

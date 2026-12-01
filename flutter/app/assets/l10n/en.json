@@ -449,6 +449,12 @@
     "one": "%lld Item Selected",
     "other": "%lld Items Selected"
   },
+  "grid.sort": "Sort By",
+  "grid.sort.added": "Date Added",
+  "grid.sort.default": "Default",
+  "grid.sort.newest": "Newest First",
+  "grid.sort.oldest": "Oldest First",
+  "grid.sort.posted": "Date Posted",
   "grid.tile.postCount": {
     "one": ", %lld item in the post",
     "other": ", %lld items in the post"

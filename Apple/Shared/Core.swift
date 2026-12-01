@@ -159,12 +159,20 @@ struct FeedFilter: Codable, Equatable {
     var isEmpty: Bool { self == FeedFilter() }
 }
 
+/// The photo grids' order (`FeedRequest.sort`): the library's own, or posts by when they were
+/// added or published, newest or oldest first (core: `rules::FeedSort`).
+enum FeedSort: String, Encodable {
+    case none, addedNewest = "added_newest", addedOldest = "added_oldest", postedNewest = "posted_newest", postedOldest = "posted_oldest"
+}
+
 struct FeedRequest: Encodable {
     var terms: [String] = []
     var scope: SearchScope = .both
     /// nil: the core keeps a stable order and the app shuffles with the system RNG.
     var seed: UInt64? = nil
     var newestFirst = false
+    /// The photo grids' order (instead of `seed` and `newestFirst`).
+    var sort: FeedSort = .none
     var fuzzy = true
     var termVectors: [[Float]?] = []
     var embedModel: String? = nil

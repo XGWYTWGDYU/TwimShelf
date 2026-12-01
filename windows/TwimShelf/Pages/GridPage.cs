@@ -36,6 +36,7 @@ public sealed partial class GridPage : UserControl, IShellPage
     int _revision = -1, _generation;
     bool _active = true;
     string _counts = "";
+    FeedSort? _loadedSort;
     bool Bin => _place == Place.Trash;
     bool Grouped => Prefs.Instance.FeedGrouped;
 
@@ -83,7 +84,8 @@ public sealed partial class GridPage : UserControl, IShellPage
         Content = new Microsoft.UI.Xaml.Controls.Grid { Children = { _grid, _empty, _bar } };
         BuildCommands();
         _library.Changed += OnLibraryChanged;
-        Unloaded += (_, _) => _library.Changed -= OnLibraryChanged;
+        Prefs.Instance.Changed += OnPrefs;
+        Unloaded += (_, _) => { _library.Changed -= OnLibraryChanged; Prefs.Instance.Changed -= OnPrefs; };
         _ = Reload();
         // media past the retention period leave the bin
         if (Bin) _ = Task.Run(() => { try { if (TlCore.ExpireTrash() > 0) DispatcherQueue.TryEnqueue(() => _ = _library.Refresh()); } catch { } });
@@ -94,6 +96,14 @@ public sealed partial class GridPage : UserControl, IShellPage
         var k = new KeyboardAccelerator { Key = key, Modifiers = Windows.System.VirtualKeyModifiers.Control };
         k.Invoked += (_, e) => { e.Handled = true; a(); };
         return k;
+    }
+
+    /// The order changed (here or on another grid page): load again in it (once shown).
+    void OnPrefs()
+    {
+        if (Bin || Prefs.Instance.GridSort == _loadedSort) return;
+        BuildCommands();
+        if (_active) _ = Reload();
     }
 
     void OnLibraryChanged()
@@ -115,7 +125,11 @@ public sealed partial class GridPage : UserControl, IShellPage
                 foreach (var i in t) dates[i.MediaId] = i.TrashedAtMs;
                 items = [.. t.Select(x => new FeedItem { MediaId = x.MediaId, PostId = x.PostId, Ordinal = x.Ordinal, Kind = x.Kind, Path = x.Path, Text = x.Text, AuthorName = x.AuthorName, ScreenName = x.ScreenName, Url = x.Url, Tags = x.Tags })];
             }
-            else items = await _library.Feed(new FeedRequest { Filter = _place.Filter! });
+            else
+            {
+                _loadedSort = Prefs.Instance.GridSort;
+                items = await _library.Feed(new FeedRequest { Sort = _loadedSort.Value, Filter = _place.Filter! });
+            }
         }
         catch (Exception e) { Diagnostics.Log("grid: " + e); items = []; }
         if (gen != _generation) return;
@@ -306,8 +320,6 @@ public sealed partial class GridPage : UserControl, IShellPage
             bar.PrimaryCommands.Add(B("\uE762", L("common.select"), () => SetSelecting(true), _entries.Count > 0));
             if (!Bin && _place.Filter != null)
                 bar.PrimaryCommands.Add(B("\uE8A1", L("grid.revealMedia"), () => _library.ShowInBrowse(_place.Filter!)));
-            // the menu only has a folder's or the bin's own actions
-            if (!Bin && _place.Folder == null) { _bar.Child = bar; return; }
             var more = new AppBarButton { Icon = new FontIcon { Glyph = "\uE712" }, Label = L("grid.more"), LabelPosition = CommandBarLabelPosition.Collapsed, Flyout = MoreMenu() };
             ToolTipService.SetToolTip(more, L("grid.more"));
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more, L("grid.more"));
@@ -342,14 +354,44 @@ public sealed partial class GridPage : UserControl, IShellPage
             m.Items.Add(I(L("trash.emptyEllipsis"), "\uE74D", () => _ = MediaActions.Purge(null)));
             return m;
         }
+        m.Items.Add(SortMenu());
         if (_place.Folder is { } folder)
         {
+            m.Items.Add(new MenuFlyoutSeparator());
             m.Items.Add(I(L("folder.exportZip"), "\uEDE1", () => _ = ExportZip(folder)));
             m.Items.Add(I(L("folder.renameEllipsis"), "\uE8AC", async () => { if (await FolderActions.Rename(MainWindow.Current!, folder) is { } n) MainWindow.Current!.Go(Place.OfFolder(n)); }));
             m.Items.Add(I(L("folder.deleteEllipsis"), "\uE74D", () => _ = FolderActions.Delete(MainWindow.Current!, folder)));
         }
         return m;
     }
+
+    /// 排序方式 ▸ 默认 / 添加时间 / 发布时间, then 最新的在前 / 最早的在前 (off for 默认), as the
+    /// native More menu. Every grid follows the choice (Prefs.GridSort).
+    static MenuFlyoutSubItem SortMenu()
+    {
+        var p = Prefs.Instance;
+        var key = p.GridSortKey;
+        var sub = new MenuFlyoutSubItem { Text = L("grid.sort"), Icon = new FontIcon { Glyph = "\uE8CB" } };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(sub, "gridSort");
+        foreach (var k in Prefs.GridSortKeys)
+        {
+            var it = new RadioMenuFlyoutItem { Text = SortTitle(k), GroupName = "gridSortKey", IsChecked = k == key };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(it, "gridSort." + k);
+            it.Click += (_, _) => p.GridSortKey = k;
+            sub.Items.Add(it);
+        }
+        sub.Items.Add(new MenuFlyoutSeparator());
+        foreach (var newest in new[] { true, false })
+        {
+            var it = new RadioMenuFlyoutItem { Text = L(newest ? "grid.sort.newest" : "grid.sort.oldest"), GroupName = "gridSortDir", IsEnabled = key != "none", IsChecked = key != "none" && p.GridSortNewest == newest };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(it, newest ? "gridSort.newest" : "gridSort.oldest");
+            it.Click += (_, _) => p.GridSortNewest = newest;
+            sub.Items.Add(it);
+        }
+        return sub;
+    }
+
+    static string SortTitle(string key) => key switch { "added" => L("grid.sort.added"), "posted" => L("grid.sort.posted"), _ => L("grid.sort.default") };
 
     static string KeepTitle(long days) => days switch { 0 => L("trash.neverShort"), 7 or 30 or 90 or 365 => L("trash.keep." + days), _ => L("trash.keep.days", days) };
 
@@ -372,7 +414,7 @@ public sealed partial class GridPage : UserControl, IShellPage
     {
         _active = true;
         _grid.SetActive(true);
-        if (_library.Revision != _revision) _ = Reload();
+        if (_library.Revision != _revision || (!Bin && Prefs.Instance.GridSort != _loadedSort)) _ = Reload();
         ChromeChanged?.Invoke();
     }
 
@@ -387,6 +429,7 @@ public sealed partial class GridPage : UserControl, IShellPage
     {
         _active = false;
         _library.Changed -= OnLibraryChanged;
+        Prefs.Instance.Changed -= OnPrefs;
         _grid.Dispose();
     }
 }

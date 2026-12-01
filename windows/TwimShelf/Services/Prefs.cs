@@ -86,6 +86,17 @@ public sealed class Prefs
     public int TagSort { get => (int)Math.Clamp(Long("tags.sort") ?? 0, 0, 3); set => Set("tags.sort", value); }
     /// 浏览 by when things were added, newest first, instead of at random.
     public bool FeedByAdded { get => Bool("feed.sortByAdded", false); set => Set("feed.sortByAdded", value); }
+    /// 排序方式 of the photo grids (图片, 视频, folders…; the bin keeps its own order): "none"
+    /// (默认, the library's order), "added" (添加时间) or "posted" (发布时间), newest or oldest first.
+    public static readonly string[] GridSortKeys = ["none", "added", "posted"];
+    public string GridSortKey { get => String("grid.sort") is { } k && GridSortKeys.Contains(k) ? k : "none"; set => Set("grid.sort", value); }
+    public bool GridSortNewest { get => Bool("grid.sortNewest", true); set => Set("grid.sortNewest", value); }
+    public TwimShelf.Core.FeedSort GridSort => GridSortKey switch
+    {
+        "added" => GridSortNewest ? TwimShelf.Core.FeedSort.AddedNewest : TwimShelf.Core.FeedSort.AddedOldest,
+        "posted" => GridSortNewest ? TwimShelf.Core.FeedSort.PostedNewest : TwimShelf.Core.FeedSort.PostedOldest,
+        _ => TwimShelf.Core.FeedSort.None,
+    };
     /// 应用锁: every opening asks first (Windows Hello).
     public bool AppLock { get => Bool("appLock.enabled", false); set => Set("appLock.enabled", value); }
     /// 使用 Claude Code 吉祥物.

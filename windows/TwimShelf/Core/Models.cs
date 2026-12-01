@@ -17,6 +17,11 @@ public enum MediaKind { Photo, Video }
 [JsonConverter(typeof(SnakeEnum<ReviewFilter>))]
 public enum ReviewFilter { Any, Unreviewed, Reviewed }
 
+/// The photo grids' order: the library's own (None), or posts by when they were added or
+/// published, newest or oldest first (core: rules::FeedSort).
+[JsonConverter(typeof(SnakeEnum<FeedSort>))]
+public enum FeedSort { None, AddedNewest, AddedOldest, PostedNewest, PostedOldest }
+
 [JsonConverter(typeof(SnakeEnum<DownloadRoute>))]
 public enum DownloadRoute { Auto, Fx, Cookie }
 
@@ -120,6 +125,8 @@ public sealed class FeedRequest
     public SearchScope Scope { get; set; } = SearchScope.Both;
     public long? Seed { get; set; }
     public bool NewestFirst { get; set; }
+    /// The photo grids' order (instead of Seed and NewestFirst).
+    public FeedSort Sort { get; set; } = FeedSort.None;
     public bool Fuzzy { get; set; } = true;
     public List<List<double>?> TermVectors { get; set; } = [];
     public string? EmbedModel { get; set; }

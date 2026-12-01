@@ -76,6 +76,30 @@ enum LibraryPrefs {
         set { UserDefaults.standard.set(newValue, forKey: "feed.sortByAdded") }
     }
 
+    /// 排序方式 of the photo grids (图片, 视频, folders, …; the recycle bin keeps its own order):
+    /// 默认 (the library's order), 添加时间 or 发布时间, each newest or oldest first. One choice
+    /// for every grid, kept on this device; the same keys as the other versions.
+    enum GridSortKey: String, CaseIterable { case none, added, posted }
+    static let gridSortChanged = Notification.Name("GridSortChanged")
+    static var gridSortKey: GridSortKey {
+        get { UserDefaults.standard.string(forKey: "grid.sort").flatMap(GridSortKey.init(rawValue:)) ?? .none }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "grid.sort"); NotificationCenter.default.post(name: gridSortChanged, object: nil) }
+    }
+    static var gridSortNewest: Bool {
+        get { UserDefaults.standard.object(forKey: "grid.sortNewest") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "grid.sortNewest"); NotificationCenter.default.post(name: gridSortChanged, object: nil) }
+    }
+    static var gridSort: FeedSort {
+        switch gridSortKey {
+        case .none: .none
+        case .added: gridSortNewest ? .addedNewest : .addedOldest
+        case .posted: gridSortNewest ? .postedNewest : .postedOldest
+        }
+    }
+    static func gridSortTitle(_ k: GridSortKey) -> String {
+        switch k { case .none: L("grid.sort.default"); case .added: L("grid.sort.added"); case .posted: L("grid.sort.posted") }
+    }
+
     /// Group media by post in 浏览 and media grids (Settings → 浏览与播放).
     static var feedGrouped: Bool {
         get { UserDefaults.standard.object(forKey: "grouped") as? Bool ?? true }

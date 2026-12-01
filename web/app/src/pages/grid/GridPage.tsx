@@ -3,7 +3,7 @@
 // selection's actions live in the toolbar (AppDelegate's grid / folderGrid / selecting modes).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ellipsis, FolderMinus, FolderPlus, Minus, Plus, StarOff, Trash2, Undo2 } from 'lucide-react';
-import { KEYWORDS, keywordWord, L, quoteSearchWord, type ExportReport, type FeedItem, type TrashItem } from '@twimshelf/core';
+import { KEYWORDS, keywordWord, L, quoteSearchWord, store, type ExportReport, type FeedItem, type FeedSort, type TrashItem } from '@twimshelf/core';
 import { Toolbar, ToolButton, ToolGroup, ToolSegment } from '../../components/Toolbar';
 import { openMenu, openMenuBelow, type MenuEntry } from '../../components/Menu';
 import { alertMessage, choose, openTagPicker, prompt } from '../../components/pickers';
@@ -26,6 +26,24 @@ import './grid.css';
 function readPref(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } }
 function writePref(k: string, v: string): void { try { localStorage.setItem(k, v); } catch { /* private window */ } }
 export const grouped = () => readPref('grouped') !== '0';
+
+/** 排序方式 of the grids (not the bin): 默认 (the library's order), 添加时间 or 发布时间, newest or
+ *  oldest first; one choice for every grid, under the native apps' keys. */
+type SortKey = 'none' | 'added' | 'posted';
+const SORT_KEYS: SortKey[] = ['none', 'added', 'posted'];
+const gridSort = store<{ key: SortKey; newest: boolean }>({
+  key: SORT_KEYS.find((k) => k === readPref('grid.sort')) ?? 'none',
+  newest: readPref('grid.sortNewest') !== '0',
+});
+function setGridSort(o: { key?: SortKey; newest?: boolean }): void {
+  const next = { ...gridSort.get(), ...o };
+  writePref('grid.sort', next.key);
+  writePref('grid.sortNewest', next.newest ? '1' : '0');
+  gridSort.set(next);
+}
+const feedSort = (s: { key: SortKey; newest: boolean }): FeedSort =>
+  s.key === 'none' ? 'none' : `${s.key}_${s.newest ? 'newest' : 'oldest'}` as FeedSort;
+const sortTitle = (k: SortKey) => L(k === 'none' ? 'grid.sort.default' : `grid.sort.${k}`);
 
 const kw = (id: string) => keywordWord(KEYWORDS.find((k) => k.id === id)!);
 
@@ -68,6 +86,8 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
   const [level, setLevel] = useState(() => Math.min(2, Math.max(0, Number(readPref('grid.level') ?? 1))));
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const sortChoice = useStore(gridSort);
+  const sort = bin ? 'none' : feedSort(sortChoice);
   const data = useAsync(async () => {
     if (bin) {
       const [list, keep] = await Promise.all([core.read<TrashItem[]>(core.b.tl_trash_list()), core.read<number>(core.b.tl_trash_keep_days())]);
@@ -79,8 +99,8 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
       loose_only: place === 'loose', album_only: place === 'album', favorite_only: place === 'favorites', bad_only: place === 'bad',
       review: place === 'unreviewed' ? 'unreviewed' as const : place === 'reviewed' ? 'reviewed' as const : 'any' as const,
     };
-    return { items: await core.feed({ filter }), trashedAt: new Map<string, number>(), keep: 0 };
-  }, [place, folder, loadedVersion]);
+    return { items: await core.feed({ filter, sort }), trashedAt: new Map<string, number>(), keep: 0 };
+  }, [place, folder, loadedVersion, sort]);
 
   // media past the retention period leave the bin when it is opened
   useEffect(() => {
@@ -272,7 +292,18 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
         { label: L('trash.emptyEllipsis'), run: () => void purge(null) },
       ];
     }
-    const m: MenuEntry[] = [{ label: L('grid.revealMedia'), run: () => go({ page: 'browse', q: browseQuery(place, folder) }) }];
+    // 排序方式, as the native More menu: the time, then the direction (off for 默认)
+    const timed = sortChoice.key !== 'none';
+    const m: MenuEntry[] = [
+      { label: L('grid.sort'), children: [
+        ...SORT_KEYS.map((k) => ({ label: sortTitle(k), checked: sortChoice.key === k, run: () => setGridSort({ key: k }) })),
+        'separator' as const,
+        { label: L('grid.sort.newest'), checked: timed && sortChoice.newest, disabled: !timed, run: () => setGridSort({ newest: true }) },
+        { label: L('grid.sort.oldest'), checked: timed && !sortChoice.newest, disabled: !timed, run: () => setGridSort({ newest: false }) },
+      ] },
+      'separator',
+      { label: L('grid.revealMedia'), run: () => go({ page: 'browse', q: browseQuery(place, folder) }) },
+    ];
     if (folder) m.push('separator',
       { label: L('folder.exportZip'), run: () => void exportFolderZip() },
       'separator',

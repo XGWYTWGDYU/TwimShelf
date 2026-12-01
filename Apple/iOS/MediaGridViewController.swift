@@ -70,6 +70,7 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
         observers = [
             NotificationCenter.default.addObserver(forName: .libraryChanged, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.reload() } },
             NotificationCenter.default.addObserver(forName: LibraryPrefs.changed, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.rebuild() } },
+            NotificationCenter.default.addObserver(forName: LibraryPrefs.gridSortChanged, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if self?.bin == false { self?.reload() } } },
         ]
         updateBarItems()
         reload()
@@ -98,7 +99,7 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
     private func reload() {
         generation += 1
         let gen = generation
-        let req = FeedRequest(filter: filter)
+        let req = FeedRequest(sort: LibraryPrefs.gridSort, filter: filter)
         let bin = self.bin
         reloadWork.submit { [weak self] isCurrent in
             guard let self, isCurrent() else { return }
@@ -563,8 +564,27 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
 
     // MARK: Menu
 
+    /// 排序方式 ▸ 默认 / 添加时间 / 发布时间, then 最新的在前 / 最早的在前 (greyed for 默认), as the
+    /// Mac's More menu. Every grid follows the choice (`LibraryPrefs.gridSort`).
+    static func sortMenu() -> UIMenu {
+        let key = LibraryPrefs.gridSortKey
+        let keys = LibraryPrefs.GridSortKey.allCases.map { k in
+            UIAction(title: LibraryPrefs.gridSortTitle(k), state: k == key ? .on : .off) { _ in LibraryPrefs.gridSortKey = k }
+        }
+        let dirs = [true, false].map { newest in
+            UIAction(title: L(newest ? "grid.sort.newest" : "grid.sort.oldest"), attributes: key == .none ? .disabled : [],
+                     state: key != .none && LibraryPrefs.gridSortNewest == newest ? .on : .off) { _ in LibraryPrefs.gridSortNewest = newest }
+        }
+        let m = UIMenu(title: L("grid.sort"), image: UIImage(systemName: "arrow.up.arrow.down"), children: [
+            UIMenu(options: .displayInline, children: keys), UIMenu(options: .displayInline, children: dirs),
+        ])
+        m.subtitle = LibraryPrefs.gridSortTitle(key)
+        return m
+    }
+
     private func menuItems() -> [UIMenuElement] {
         var acts: [UIMenuElement] = bin ? binMenuItems() : [
+            Self.sortMenu(),
             UIAction(title: L("grid.revealMedia"), image: UIImage(systemName: "rectangle.stack")) { [weak self] _ in
                 guard let self else { return }
                 self.onShowInBrowse?(self.filter)

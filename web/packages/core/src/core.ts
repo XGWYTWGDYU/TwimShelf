@@ -49,7 +49,7 @@ export type FeedQuery = Partial<Omit<FeedRequest, 'fields' | 'filter'>> & {
 
 export function feedRequest(q: FeedQuery): FeedRequest {
   return {
-    terms: [], scope: 'both', seed: null, newest_first: false, fuzzy: true, term_vectors: [],
+    terms: [], scope: 'both', seed: null, newest_first: false, sort: 'none', fuzzy: true, term_vectors: [],
     embed_model: null, threshold: 0.55, whole_posts: false, ...q,
     fields: { tags: true, text: false, author: false, ...q.fields },
     filter: {

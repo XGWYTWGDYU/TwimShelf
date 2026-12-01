@@ -31,6 +31,19 @@ enum ReviewFilter {
   final String wireValue;
 }
 
+/// The photo grids' order: the library's own (`none`), or posts by when they were added or
+/// published, newest or oldest first.
+enum FeedSort {
+  none('none'),
+  added_newest('added_newest'),
+  added_oldest('added_oldest'),
+  posted_newest('posted_newest'),
+  posted_oldest('posted_oldest');
+
+  const FeedSort(this.wireValue);
+  final String wireValue;
+}
+
 enum DownloadRoute {
   auto('auto'),
   fx('fx'),
@@ -379,6 +392,7 @@ class FeedRequest implements JsonModel {
       this.scope = SearchScope.both,
       this.seed,
       this.newest_first = false,
+      this.sort = FeedSort.none,
       this.fuzzy = true,
       List<List<double>?> term_vectors = const [],
       this.embed_model,
@@ -395,6 +409,8 @@ class FeedRequest implements JsonModel {
   final SearchScope scope;
   final int? seed;
   final bool newest_first;
+  /// The photo grids' order (instead of `seed` and `newest_first`).
+  final FeedSort sort;
   final bool fuzzy;
   final List<List<double>?> term_vectors;
   final String? embed_model;
@@ -413,6 +429,9 @@ class FeedRequest implements JsonModel {
                 .firstWhere((v) => v.wireValue == json['scope']),
         seed: json['seed'] == null ? null : (json['seed'] as num).toInt(),
         newest_first: json['newest_first'] == null ? false : json['newest_first'] as bool,
+        sort: json['sort'] == null
+            ? FeedSort.none
+            : FeedSort.values.firstWhere((v) => v.wireValue == json['sort']),
         fuzzy: json['fuzzy'] == null ? true : json['fuzzy'] as bool,
         term_vectors: json['term_vectors'] == null
             ? const []
@@ -440,6 +459,7 @@ class FeedRequest implements JsonModel {
         'scope': scope.wireValue,
         'seed': seed == null ? null : seed!,
         'newest_first': newest_first,
+        'sort': sort.wireValue,
         'fuzzy': fuzzy,
         'term_vectors': term_vectors
             .map((v) => v == null ? null : v.map((v) => v).toList())

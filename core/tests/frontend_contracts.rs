@@ -178,7 +178,7 @@ fn wait(mut done: impl FnMut() -> bool) { let until = Instant::now() + Duration:
     assert_eq!(f.lib.undo_action(&r).unwrap(), 0);
 
     // Filter favorite_only / exclude_favorite and PackedFeed roundtrip
-    let req = |filter: FeedFilter| FeedRequest { terms: vec![], scope: SearchScope::Both, seed: None, newest_first: false, fuzzy: false, term_vectors: vec![], embed_model: None, threshold: 0.55, fields: Default::default(), filter, whole_posts: false };
+    let req = |filter: FeedFilter| FeedRequest { terms: vec![], scope: SearchScope::Both, seed: None, newest_first: false, sort: Default::default(), fuzzy: false, term_vectors: vec![], embed_model: None, threshold: 0.55, fields: Default::default(), filter, whole_posts: false };
     let favs = f.lib.feed(&req(FeedFilter { favorite_only: true, ..Default::default() })).unwrap();
     assert_eq!(favs.len(), 1);
     assert_eq!(favs[0].media_id, id(1));

@@ -280,6 +280,111 @@ pub fn added_or_tweet_time(added: Option<u64>, post_id: &str) -> u64 {
     }
 }
 
+/// The time in an X post id (ms since 1970), None for anything that is not one.
+pub fn tweet_time(post_id: &str) -> Option<u64> {
+    match post_id.parse::<u64>() {
+        Ok(n) if n >> 22 > 0 => Some((n >> 22).saturating_add(TWEPOCH_MS)),
+        _ => None,
+    }
+}
+
+/// Order of the photo grids (`FeedRequest::sort`). `None` keeps the library's own order; the
+/// others order posts by a time, a post's media staying together in their order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FeedSort { #[default] None, AddedNewest, AddedOldest, PostedNewest, PostedOldest }
+
+impl FeedSort {
+    pub fn newest_first(self) -> bool { matches!(self, FeedSort::AddedNewest | FeedSort::PostedNewest) }
+    pub fn by_posted(self) -> bool { matches!(self, FeedSort::PostedNewest | FeedSort::PostedOldest) }
+}
+
+/// When a post was published (ms since 1970): the time in its X id, else its date as the source
+/// wrote it (`parse_post_date`). None for a post without either (loose media).
+pub fn posted_time(post_id: &str, created_at: Option<&str>) -> Option<u64> {
+    tweet_time(post_id).or_else(|| created_at.and_then(parse_post_date))
+}
+
+/// The sort time of a post for `FeedSort`: published (`posted_time`, falling back to when it was
+/// added for a post without a date) or added (`added`, as `added_or_tweet_time` resolved it).
+/// 0 when unknown.
+pub fn sort_time(sort: FeedSort, post_id: &str, created_at: Option<&str>, added: u64) -> u64 {
+    if sort.by_posted() { if let Some(t) = posted_time(post_id, created_at) { return t } }
+    added
+}
+
+/// Orders posts by `sort_time` (`sort` not `None`): newest or oldest first, ties by post id; a
+/// post's media in their order. Unknown times (0) always come last.
+pub fn compare_sorted(sort: FeedSort, a: (u64, &str, i64), b: (u64, &str, i64)) -> std::cmp::Ordering {
+    let time = match (a.0, b.0) {
+        (0, 0) => std::cmp::Ordering::Equal,
+        (0, _) => std::cmp::Ordering::Greater,
+        (_, 0) => std::cmp::Ordering::Less,
+        (x, y) if sort.newest_first() => y.cmp(&x),
+        (x, y) => x.cmp(&y),
+    };
+    time.then_with(|| a.1.cmp(b.1)).then(a.2.cmp(&b.2))
+}
+
+/// A post date as sources write it (ms since 1970): X's "Fri Oct 24 08:13:11 +0000 2025"
+/// (FxTwitter, the legacy 推文内容.txt), ISO 8601 ("2025-10-24T08:13:11Z", with fractions or an
+/// offset; a bare date is midnight UTC), or seconds or milliseconds since 1970. The same formats
+/// as the apps' `PostDate`.
+pub fn parse_post_date(raw: &str) -> Option<u64> {
+    let s = raw.trim();
+    if s.is_empty() { return None }
+    if let Ok(n) = s.parse::<f64>() {
+        if n > 1e9 { return Some(if n > 1e12 { n as u64 } else { (n * 1000.0) as u64 }) }
+        return None;
+    }
+    fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+        let y = if m <= 2 { y - 1 } else { y };
+        let era = y.div_euclid(400);
+        let yoe = y - era * 400;
+        let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        era * 146_097 + doe - 719_468
+    }
+    fn offset_secs(z: &str) -> Option<i64> {
+        if z == "Z" || z == "z" { return Some(0) }
+        let sign = match z.as_bytes().first()? { b'+' => 1, b'-' => -1, _ => return None };
+        let digits: String = z[1..].chars().filter(|c| *c != ':').collect();
+        if digits.len() != 4 || !digits.bytes().all(|b| b.is_ascii_digit()) { return None }
+        Some(sign * (digits[..2].parse::<i64>().ok()? * 3600 + digits[2..].parse::<i64>().ok()? * 60))
+    }
+    fn at(y: i64, mo: i64, d: i64, h: i64, mi: i64, sec: i64, ms: i64, off: i64) -> Option<u64> {
+        if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || sec > 60 { return None }
+        let t = (days_from_civil(y, mo, d) * 86_400 + h * 3600 + mi * 60 + sec - off) * 1000 + ms;
+        u64::try_from(t).ok()
+    }
+    // X: "Fri Oct 24 08:13:11 +0000 2025"
+    let parts: Vec<&str> = s.split_whitespace().collect();
+    if parts.len() == 6 {
+        const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        let mo = MONTHS.iter().position(|m| m.eq_ignore_ascii_case(parts[1]))? as i64 + 1;
+        let hms: Vec<i64> = parts[3].split(':').map(|p| p.parse().ok()).collect::<Option<_>>()?;
+        if hms.len() != 3 { return None }
+        return at(parts[5].parse().ok()?, mo, parts[2].parse().ok()?, hms[0], hms[1], hms[2], 0, offset_secs(parts[4])?);
+    }
+    // ISO 8601: date, optional "T" or space and time, optional fraction and offset
+    let b = s.as_bytes();
+    if b.len() < 10 || b[4] != b'-' || b[7] != b'-' { return None }
+    let num = |r: std::ops::Range<usize>| -> Option<i64> { let p = s.get(r)?; if p.bytes().all(|c| c.is_ascii_digit()) { p.parse().ok() } else { None } };
+    let (y, mo, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
+    if b.len() == 10 { return at(y, mo, d, 0, 0, 0, 0, 0) }
+    if b[10] != b'T' && b[10] != b't' && b[10] != b' ' { return None }
+    let rest = &s[11..];
+    let split = rest.find(|c: char| c == 'Z' || c == 'z' || c == '+' || c == '-').unwrap_or(rest.len());
+    let (time, zone) = rest.split_at(split);
+    let (hms, frac) = match time.split_once(['.', ',']) { Some((a, f)) => (a, f), None => (time, "") };
+    let hms: Vec<i64> = hms.split(':').map(|p| if p.len() == 2 && p.bytes().all(|c| c.is_ascii_digit()) { p.parse().ok() } else { None }).collect::<Option<_>>()?;
+    if hms.len() < 2 || hms.len() > 3 { return None }
+    if !frac.bytes().all(|c| c.is_ascii_digit()) { return None }
+    let ms = if frac.is_empty() { 0 } else { format!("{:0<3}", &frac[..frac.len().min(3)]).parse().ok()? };
+    let off = if zone.is_empty() { 0 } else { offset_secs(zone)? };
+    at(y, mo, d, hms[0], hms[1], *hms.get(2).unwrap_or(&0), ms, off)
+}
+
 /// Whether a mark made at `at` (ms, 0 = none) is shown at `now`.
 pub fn recent_active(at: u64, now: u64) -> bool {
     at != 0 && at <= now.saturating_add(RECENT_MAX_FUTURE_MS) && now < at.saturating_add(RECENT_MS)
@@ -550,6 +655,37 @@ pub fn safe_relative_bytes(p: &[u8]) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn post_dates_parse_like_the_apps() {
+        let t = 1_761_293_591_000; // 2025-10-24 08:13:11 UTC
+        assert_eq!(parse_post_date("Fri Oct 24 08:13:11 +0000 2025"), Some(t));
+        assert_eq!(parse_post_date("Fri Oct 24 16:13:11 +0800 2025"), Some(t));
+        assert_eq!(parse_post_date("2025-10-24T08:13:11Z"), Some(t));
+        assert_eq!(parse_post_date("2025-10-24T08:13:11.250Z"), Some(t + 250));
+        assert_eq!(parse_post_date("2025-10-24T10:13:11+02:00"), Some(t));
+        assert_eq!(parse_post_date("2025-10-24 08:13:11"), Some(t));
+        assert_eq!(parse_post_date("2025-10-24"), Some(t - (8 * 3600 + 13 * 60 + 11) * 1000));
+        assert_eq!(parse_post_date("1761293591"), Some(t));
+        assert_eq!(parse_post_date("1761293591000"), Some(t));
+        assert_eq!(parse_post_date("1970-01-01T00:00:00Z"), Some(0));
+        for bad in ["", "x", "yesterday", "2025-13-01", "2025-10-24T25:00:00Z", "Fri Foo 24 08:13:11 +0000 2025", "12345", "1969-12-31T23:59:59Z", "２０２５-10-24"] {
+            assert_eq!(parse_post_date(bad), None, "{bad}");
+        }
+        // an X id's own time comes before the date its source wrote
+        assert_eq!(posted_time("1900000000000000001", Some("2001-01-01")), tweet_time("1900000000000000001"));
+        assert_eq!(posted_time("loose:a", Some("2025-10-24")), parse_post_date("2025-10-24"));
+        assert_eq!(posted_time("loose:a", None), None);
+        // unknown times (0) last in both directions, then post id, then ordinal
+        use std::cmp::Ordering::*;
+        for sort in [FeedSort::PostedNewest, FeedSort::PostedOldest, FeedSort::AddedNewest, FeedSort::AddedOldest] {
+            assert_eq!(compare_sorted(sort, (0, "a", 0), (5, "b", 0)), Greater);
+            assert_eq!(compare_sorted(sort, (5, "a", 1), (5, "a", 0)), Greater);
+            assert_eq!(compare_sorted(sort, (5, "a", 1), (5, "b", 0)), Less);
+        }
+        assert_eq!(compare_sorted(FeedSort::PostedNewest, (9, "a", 0), (5, "b", 0)), Less);
+        assert_eq!(compare_sorted(FeedSort::PostedOldest, (9, "a", 0), (5, "b", 0)), Greater);
+    }
 
     #[test]
     fn archive_and_download_names_are_portable() {

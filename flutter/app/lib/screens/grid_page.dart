@@ -4,6 +4,7 @@ import 'package:tl_core/tl_core.dart';
 
 import '../app/library.dart';
 import '../app/places.dart';
+import '../app/prefs.dart';
 
 import 'package:flutter/services.dart';
 
@@ -57,6 +58,7 @@ class _GridPageState extends State<GridPage> {
           const PopupMenuDivider(),
           e(Icons.delete_forever_outlined, L('trash.emptyEllipsis'), () => purgeMedia(context, widget.library, [for (final i in items) i.media_id]), danger: true),
         ] else ...[
+          e(Icons.swap_vert, '${L('grid.sort')}: ${_sortTitle(Prefs.instance.gridSortKey)}', _chooseSort, key: 'gridSort'),
           if (widget.place.filter != null)
             e(Icons.view_agenda_outlined, L('grid.revealMedia'), () {
               widget.library.showInBrowse(widget.place.filter!);
@@ -73,6 +75,53 @@ class _GridPageState extends State<GridPage> {
       ],
     );
   }
+
+  static String _sortTitle(String key) => switch (key) {
+        'added' => L('grid.sort.added'),
+        'posted' => L('grid.sort.posted'),
+        _ => L('grid.sort.default'),
+      };
+
+  /// 排序方式: 默认 / 添加时间 / 发布时间, then 最新的在前 / 最早的在前 (off for 默认), as the
+  /// native grid's More ▸ 排序方式. Every grid follows the choice (`Prefs.gridSort`).
+  Future<void> _chooseSort() async {
+    await showDialog<void>(
+      context: context,
+      builder: (c) => StatefulBuilder(builder: (c, redraw) {
+        final p = Prefs.instance;
+        final timed = p.gridSortKey != 'none';
+        return SimpleDialog(
+          key: const ValueKey('gridSortDialog'),
+          title: Text(L('grid.sort')),
+          children: [
+            RadioGroup<String>(
+              groupValue: p.gridSortKey,
+              onChanged: (v) => redraw(() => p.gridSortKey = v!),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                for (final k in Prefs.gridSortKeys) RadioListTile<String>(key: ValueKey('gridSort.$k'), value: k, title: Text(_sortTitle(k))),
+              ]),
+            ),
+            const Divider(),
+            RadioGroup<bool>(
+              groupValue: timed ? p.gridSortNewest : null,
+              onChanged: (v) => redraw(() => p.gridSortNewest = v!),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                RadioListTile<bool>(key: const ValueKey('gridSort.newest'), value: true, enabled: timed, title: Text(L('grid.sort.newest'))),
+                RadioListTile<bool>(key: const ValueKey('gridSort.oldest'), value: false, enabled: timed, title: Text(L('grid.sort.oldest'))),
+              ]),
+            ),
+          ],
+        );
+      }),
+    );
+  }
+
+  /// The order changed (here or on another grid page): load again in it.
+  void _sortChanged() {
+    if (widget.place != Place.trash && Prefs.instance.gridSort != _loadedSort) _load();
+  }
+
+  FeedSort? _loadedSort;
 
   static const _keepChoices = [7, 30, 90, 365, 0];
   static String _keepTitle(int days) => switch (days) {
@@ -133,6 +182,7 @@ class _GridPageState extends State<GridPage> {
   void initState() {
     super.initState();
     widget.library.addListener(_changed);
+    Prefs.instance.addListener(_sortChanged);
     HardwareKeyboard.instance.addHandler(_key);
     _load();
   }
@@ -171,6 +221,7 @@ class _GridPageState extends State<GridPage> {
   @override
   void dispose() {
     widget.library.removeListener(_changed);
+    Prefs.instance.removeListener(_sortChanged);
     HardwareKeyboard.instance.removeHandler(_key);
     super.dispose();
   }
@@ -187,7 +238,8 @@ class _GridPageState extends State<GridPage> {
     if (place == Place.trash) {
       items = await loadBin();
     } else {
-      items = await widget.library.feed(FeedRequest(filter: place.filter));
+      _loadedSort = Prefs.instance.gridSort;
+      items = await widget.library.feed(FeedRequest(sort: _loadedSort!, filter: place.filter));
     }
     if (!mounted || gen != _generation) return;
     setState(() {

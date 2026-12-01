@@ -59,6 +59,9 @@ pub struct FeedRequest {
     /// By when it was added, newest first (instead of `seed`): a post's place is its newest media,
     /// its media stay in their order.
     #[serde(default)] pub newest_first: bool,
+    /// The photo grids' order (instead of `seed` and `newest_first`): by when posts were added or
+    /// published, newest or oldest first (`rules::FeedSort`); `none` keeps the library's order.
+    #[serde(default)] pub sort: crate::rules::FeedSort,
     /// Substring + semantic matching when true, exact label match when false.
     #[serde(default = "yes")] pub fuzzy: bool,
     /// Optional embedding per term (same order as `terms`), from `embed_model`.
@@ -663,7 +666,15 @@ impl Library {
             items = self.db().feed_filtered(&[], &[], req.scope, req.fields, &media_only)?;
             items.retain(|i| matched.contains(&i.post_id));
         }
-        if req.newest_first {
+        if req.sort != crate::rules::FeedSort::None {
+            let added = self.db().posts_added()?;
+            let mut keyed: Vec<(u64, FeedItem)> = items.into_iter().map(|it| {
+                let at = added.get(&it.post_id).copied().unwrap_or(0).max(0) as u64;
+                (crate::rules::sort_time(req.sort, &it.post_id, it.created_at.as_deref(), at), it)
+            }).collect();
+            keyed.sort_by(|(ta, a), (tb, b)| crate::rules::compare_sorted(req.sort, (*ta, &a.post_id, a.ordinal), (*tb, &b.post_id, b.ordinal)));
+            items = keyed.into_iter().map(|(_, it)| it).collect();
+        } else if req.newest_first {
             let added = self.db().posts_added()?;
             let at = |post: &str| added.get(post).copied().unwrap_or(0);
             items.sort_by(|a, b| at(&b.post_id).cmp(&at(&a.post_id)).then_with(|| a.post_id.cmp(&b.post_id)).then(a.ordinal.cmp(&b.ordinal)));
@@ -907,6 +918,51 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    /// The grids' time orders: posts by when they were added or published, newest or oldest
+    /// first, a post's media together in their order; a post without a date by when it was added.
+    #[test]
+    fn grid_sorts_by_added_and_posted_time() {
+        let dir = std::env::temp_dir().join(format!("tl-feed-sort-{:016x}", rand::random::<u64>()));
+        let lib = Library::open(&dir).unwrap();
+        // X ids carry their time: 1900… is from 2025, 1500… from 2022
+        let (new_x, old_x) = ("1900000000000000001", "1500000000000000001");
+        let posts: [(&str, Option<&str>, u64); 4] = [
+            (new_x, None, 1_000),                                      // published last, added first
+            (old_x, None, 3_000),                                      // published earliest, added last
+            ("site:1", Some("2024-03-01T00:00:00Z"), 2_000),           // dated by its source only
+            ("loose:x", None, 500),                                    // neither: when it was added
+        ];
+        let mut want_media = vec![];
+        {
+            let db = lib.db();
+            for (n, (post, date, added)) in posts.iter().enumerate() {
+                db.upsert_post(&crate::model::PostMeta { id: (*post).into(), created_at: date.map(str::to_string), ..Default::default() }).unwrap();
+                for ordinal in [1, 0] {
+                    let id = format!("{n}{ordinal}").repeat(32);
+                    db.add_media(&id, post, ordinal, &MediaKind::Photo, &crate::oplog::blob_rel(&id, "jpg"), false).unwrap();
+                    want_media.push((post.to_string(), id));
+                }
+                db.mark_added(post, *added).unwrap();
+            }
+        }
+        let order = |sort: &str| -> Vec<(String, i64)> {
+            let req: FeedRequest = serde_json::from_value(serde_json::json!({ "scope": "both", "sort": sort })).unwrap();
+            lib.feed(&req).unwrap().into_iter().map(|i| (i.post_id, i.ordinal)).collect()
+        };
+        let posts_of = |v: Vec<(String, i64)>| -> Vec<String> {
+            for pair in v.chunks(2) { assert_eq!((pair[0].1, pair[1].1), (0, 1), "a post's media stay together in order"); assert_eq!(pair[0].0, pair[1].0); }
+            v.into_iter().step_by(2).map(|p| p.0).collect()
+        };
+        assert_eq!(posts_of(order("posted_newest")), [new_x, "site:1", old_x, "loose:x"]);
+        assert_eq!(posts_of(order("posted_oldest")), ["loose:x", old_x, "site:1", new_x]);
+        assert_eq!(posts_of(order("added_newest")), [old_x, "site:1", new_x, "loose:x"]);
+        assert_eq!(posts_of(order("added_oldest")), ["loose:x", new_x, "site:1", old_x]);
+        // no sort: the library's own order, as before
+        let plain: FeedRequest = serde_json::from_value(serde_json::json!({ "scope": "both" })).unwrap();
+        assert_eq!(lib.feed(&plain).unwrap().len(), want_media.len());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn purge_leaves_file_when_checkpoint_is_blocked() {
         let dir = std::env::temp_dir().join(format!("tl-purge-checkpoint-{}", rand::random::<u64>()));
@@ -1011,7 +1067,7 @@ mod tests {
         lib.import_legacy_dir(&tmp.join("src")).unwrap();
         let a2 = hex::encode(Sha256::digest(crate::testutil::jpg(b"a2")));
         lib.db().tag_media(&a2, "猫", crate::model::Origin::USER).unwrap();
-        let req = |whole: bool, kind: Option<MediaKind>| FeedRequest { terms: vec!["猫".into()], scope: SearchScope::Both, seed: None, newest_first: false, fuzzy: false,
+        let req = |whole: bool, kind: Option<MediaKind>| FeedRequest { terms: vec!["猫".into()], scope: SearchScope::Both, seed: None, newest_first: false, sort: Default::default(), fuzzy: false,
             term_vectors: vec![], embed_model: None, threshold: 0.5, fields: SearchFields::default(),
             filter: FeedFilter { kind, ..Default::default() }, whole_posts: whole };
         let grid = lib.feed(&req(false, None)).unwrap();
@@ -1121,19 +1177,19 @@ mod tests {
         fs::write(src.join("帖子C/fake.mp4"), b"not a video").unwrap();
         let rep2 = lib.import_legacy_dir(&src).unwrap();
         assert!(rep2.skipped.iter().any(|s| s.contains("fake.mp4")));
-        let all = lib.feed(&FeedRequest { whole_posts: false, newest_first: false, terms: vec![], scope: SearchScope::Both, seed: Some(1), fuzzy: true, term_vectors: vec![], embed_model: None, threshold: 0.7, fields: Default::default(), filter: Default::default() }).unwrap();
+        let all = lib.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: vec![], scope: SearchScope::Both, seed: Some(1), fuzzy: true, term_vectors: vec![], embed_model: None, threshold: 0.7, fields: Default::default(), filter: Default::default() }).unwrap();
         assert_eq!(all.len(), 3);
         let b = all.iter().find(|i| i.post_id == "42").unwrap();
         assert_eq!(b.text.as_deref(), Some("hi"));
         lib.tag(&b.media_id, "白墙", Origin::AI).unwrap();
-        let q = |t: &str, s| lib.feed(&FeedRequest { whole_posts: false, newest_first: false, terms: vec![t.into()], scope: s, seed: Some(0), fuzzy: true, term_vectors: vec![], embed_model: None, threshold: 0.7, fields: Default::default(), filter: Default::default() }).unwrap().len();
+        let q = |t: &str, s| lib.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: vec![t.into()], scope: s, seed: Some(0), fuzzy: true, term_vectors: vec![], embed_model: None, threshold: 0.7, fields: Default::default(), filter: Default::default() }).unwrap().len();
         assert_eq!(q("墙", SearchScope::Both), 1);
         assert_eq!(q("墙", SearchScope::Mine), 0);
         assert_eq!(q("墙", SearchScope::Common), 0, "an AI-only tag is not common");
         lib.tag(&b.media_id, "白墙", Origin::USER).unwrap();
         assert_eq!(q("墙", SearchScope::Mine), 1);
         // text / author search
-        let f = |t: &str, fields: SearchFields| lib.feed(&FeedRequest { whole_posts: false, newest_first: false, terms: vec![t.into()], scope: SearchScope::Both, seed: Some(0), fuzzy: true, term_vectors: vec![], embed_model: None, threshold: 0.7, fields, filter: Default::default() }).unwrap().len();
+        let f = |t: &str, fields: SearchFields| lib.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: vec![t.into()], scope: SearchScope::Both, seed: Some(0), fuzzy: true, term_vectors: vec![], embed_model: None, threshold: 0.7, fields, filter: Default::default() }).unwrap().len();
         let text = SearchFields { tags: false, text: true, author: false };
         let author = SearchFields { tags: false, text: false, author: true };
         assert_eq!(f("hi", text), 1, "post text");
@@ -1145,9 +1201,9 @@ mod tests {
         assert_eq!(q("墙", SearchScope::Ai), 1);
         // "common": only where the tag is both mine and the AI's
         assert_eq!(q("墙", SearchScope::Common), 1, "the AI tag I also added is common");
-        let exact = lib.feed(&FeedRequest { whole_posts: false, newest_first: false, terms: vec!["墙".into()], scope: SearchScope::Both, seed: Some(0), fuzzy: false, term_vectors: vec![], embed_model: None, threshold: 0.7, fields: Default::default(), filter: Default::default() }).unwrap();
+        let exact = lib.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: vec!["墙".into()], scope: SearchScope::Both, seed: Some(0), fuzzy: false, term_vectors: vec![], embed_model: None, threshold: 0.7, fields: Default::default(), filter: Default::default() }).unwrap();
         assert!(!exact.is_empty(), "without fuzzy a term still matches the tags that contain it");
-        let none = lib.feed(&FeedRequest { whole_posts: false, newest_first: false, terms: vec!["不存在的词".into()], scope: SearchScope::Both, seed: Some(0), fuzzy: false, term_vectors: vec![], embed_model: None, threshold: 0.7, fields: Default::default(), filter: Default::default() }).unwrap();
+        let none = lib.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: vec!["不存在的词".into()], scope: SearchScope::Both, seed: Some(0), fuzzy: false, term_vectors: vec![], embed_model: None, threshold: 0.7, fields: Default::default(), filter: Default::default() }).unwrap();
         assert!(none.is_empty());
         fs::remove_dir_all(&tmp).unwrap();
     }
@@ -1166,7 +1222,7 @@ mod tests {
         }
         let lib = Library::open(tmp.join("lib")).unwrap();
         lib.import_legacy_dir(&src).unwrap();
-        let all = lib.feed(&FeedRequest { whole_posts: false, newest_first: false, terms: vec![], scope: SearchScope::Both, seed: None, fuzzy: true, term_vectors: vec![], embed_model: None, threshold: 0.7, fields: Default::default(), filter: Default::default() }).unwrap();
+        let all = lib.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: vec![], scope: SearchScope::Both, seed: None, fuzzy: true, term_vectors: vec![], embed_model: None, threshold: 0.7, fields: Default::default(), filter: Default::default() }).unwrap();
         let media = |post: &str| all.iter().find(|i| i.post_id == post).unwrap().media_id.clone();
         lib.tag(&media("2"), "小猫咪", Origin::AI).unwrap();
         lib.tag(&media("3"), "风景", Origin::USER).unwrap();
@@ -1174,7 +1230,7 @@ mod tests {
         lib.db().set_vector("m", "风景", &[0.0, 1.0]).unwrap();
         // "喵" means 小猫咪 (by vectors), and is written nowhere
         let run = |terms: &[&str], vecs: Vec<Option<Vec<f32>>>, fuzzy: bool, tags: bool, text: bool, author: bool| -> Vec<String> {
-            let mut v: Vec<String> = lib.feed(&FeedRequest { whole_posts: false, newest_first: false, terms: terms.iter().map(|t| t.to_string()).collect(), scope: SearchScope::Both, seed: None, fuzzy,
+            let mut v: Vec<String> = lib.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: terms.iter().map(|t| t.to_string()).collect(), scope: SearchScope::Both, seed: None, fuzzy,
                 term_vectors: vecs, embed_model: Some("m".into()), threshold: 0.7, fields: SearchFields { tags, text, author }, filter: Default::default() }).unwrap()
                 .into_iter().map(|i| i.post_id).collect();
             v.sort(); v

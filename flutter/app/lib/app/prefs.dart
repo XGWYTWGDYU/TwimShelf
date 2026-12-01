@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tl_core/tl_core.dart';
 
 /// This device's display preferences, under the native apps' `UserDefaults` names.
 class Prefs extends ChangeNotifier {
@@ -27,6 +28,8 @@ class Prefs extends ChangeNotifier {
         _p.setBool(key, b);
       case int i:
         _p.setInt(key, i);
+      case String t:
+        _p.setString(key, t);
       case null:
         _p.remove(key);
     }
@@ -40,6 +43,20 @@ class Prefs extends ChangeNotifier {
   /// 浏览 by when things were added, newest first, instead of at random.
   bool get feedByAdded => _bool('feed.sortByAdded', false);
   set feedByAdded(bool v) => _set('feed.sortByAdded', v);
+
+  /// 排序方式 of the photo grids (图片, 视频, folders…; the bin keeps its own order): 'none'
+  /// (默认, the library's order), 'added' (添加时间) or 'posted' (发布时间), newest or oldest
+  /// first. The native apps' keys.
+  static const gridSortKeys = ['none', 'added', 'posted'];
+  String get gridSortKey { final k = _p.getString('grid.sort'); return gridSortKeys.contains(k) ? k! : 'none'; }
+  set gridSortKey(String v) => _set('grid.sort', v);
+  bool get gridSortNewest => _bool('grid.sortNewest', true);
+  set gridSortNewest(bool v) => _set('grid.sortNewest', v);
+  FeedSort get gridSort => switch (gridSortKey) {
+        'added' => gridSortNewest ? FeedSort.added_newest : FeedSort.added_oldest,
+        'posted' => gridSortNewest ? FeedSort.posted_newest : FeedSort.posted_oldest,
+        _ => FeedSort.none,
+      };
 
   /// 应用锁: every opening asks first (`AppLock`).
   bool get appLock => _bool('appLock.enabled', false);
