@@ -267,7 +267,7 @@ class _ShellState extends State<Shell> {
             selected: selected,
             selectedColor: scheme.onSecondaryContainer,
             selectedTileColor: scheme.secondaryContainer,
-            leading: MascotIcon(mascot, fallback: Icon(selected ? p.selectedIcon : p.icon, color: p == Place.favorites ? const Color(0xFFF5B800) : null)),
+            leading: MascotIcon(mascot, fallback: Icon(selected ? p.selectedIcon : p.icon)),
             title: Text(p.title, overflow: TextOverflow.ellipsis),
             trailing: count == null ? null : Text(count, style: Theme.of(context).textTheme.labelMedium),
             onTap: press,

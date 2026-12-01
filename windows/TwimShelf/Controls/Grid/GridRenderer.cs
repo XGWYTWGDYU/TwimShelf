@@ -145,7 +145,7 @@ internal sealed unsafe class GridGpuDevice
                 float2 sp = float2(p.x - 12.5, (s - 12.5) - p.y);
                 float star = star5SDF(sp, 6.8, 0.42);
                 rgb = lerp(rgb, float3(0.0, 0.0, 0.0), cover(star - 1.2, scale * 0.35) * 0.4);
-                rgb = lerp(rgb, float3(0.98, 0.76, 0.08), cover(star, scale));
+                rgb = lerp(rgb, float3(1.0, 1.0, 1.0), cover(star, scale));
             }
 
             // Video play triangle bottom-left (shifted right when favorited, tiles >= 40 dip)

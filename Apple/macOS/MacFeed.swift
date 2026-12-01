@@ -50,6 +50,19 @@ final class FeedCard: NSCollectionViewItem {
         return mediaView.convert(frame, to: nil)
     }
 
+    /// The corners of `frameInWindow` (the media's place) that are the card's own rounded top
+    /// corners: only there does the media look round on the card.
+    func viewerSourceCorners(for frameInWindow: NSRect) -> CACornerMask {
+        guard mediaView.window != nil else { return [] }
+        let b = mediaView.convert(mediaView.bounds, to: nil)
+        let near: (CGFloat, CGFloat) -> Bool = { abs($0 - $1) < 1 }
+        guard near(frameInWindow.maxY, b.maxY) else { return [] }   // window coordinates: y up
+        var c: CACornerMask = []
+        if near(frameInWindow.minX, b.minX) { c.insert(.layerMinXMaxYCorner) }
+        if near(frameInWindow.maxX, b.maxX) { c.insert(.layerMaxXMaxYCorner) }
+        return c
+    }
+
     override func loadView() {
         let root = MacCardView()
         view = root
@@ -1072,7 +1085,8 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
                     mediaId: current.mediaId,
                     frameInWindow: frameInWindow,
                     cornerRadius: 18,
-                    image: img
+                    image: img,
+                    corners: (matching ?? card)?.viewerSourceCorners(for: frameInWindow) ?? []
                 )
             }
             effectiveSetHidden = { [weak self, weak card] mediaId in
@@ -1329,6 +1343,7 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         morph.backgroundColor = NSColor.windowBackgroundColor.cgColor
         morph.cornerCurve = .continuous
         morph.cornerRadius = opening ? info.cornerRadius : 0
+        morph.maskedCorners = info.corners
         morph.frame = fromOuter
 
         let inner = CALayer()
@@ -1357,7 +1372,11 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         CATransaction.setDisableActions(true)
         CATransaction.setCompletionBlock { [weak self, weak overlay, weak viewer] in
             if opening {
+                // the media is where the morph ended; the controls and caption fade in rather
+                // than appearing all at once
+                (viewer as? MacViewerChrome)?.prepareChromeFadeIn()
                 viewer?.alphaValue = 1
+                (viewer as? MacViewerChrome)?.fadeInChrome()
                 overlay?.removeFromSuperview()
                 if self?.gridTransitionOverlay === overlay { self?.gridTransitionOverlay = nil }
                 self?.gridSetHiddenMediaId?(nil)

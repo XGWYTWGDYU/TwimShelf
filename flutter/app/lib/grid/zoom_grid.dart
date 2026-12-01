@@ -503,7 +503,7 @@ class _GridPainter extends CustomPainter {
 
   static final _star = TextPainter(
     text: TextSpan(text: String.fromCharCode(Icons.star.codePoint),
-        style: TextStyle(fontFamily: Icons.star.fontFamily, package: Icons.star.fontPackage, fontSize: 16, color: const Color(0xFFF5B800),
+        style: TextStyle(fontFamily: Icons.star.fontFamily, package: Icons.star.fontPackage, fontSize: 16, color: Colors.white,
             shadows: const [Shadow(color: Color(0x88000000), blurRadius: 3)])),
     textDirection: TextDirection.ltr,
   )..layout();

@@ -28,14 +28,15 @@ struct PostCaptionView: View {
     ///
     /// No shade behind it: the text stands on the media with a soft shadow of its own. Moving to
     /// another media of the same post keeps it as it is (still open if it was); another post's
-    /// caption fades in as the old one fades out, rather than jumping.
+    /// caption fades in, and the old one goes at once (the viewer has already slid or faded it
+    /// away with its media, so it must never come back for a moment over the new media).
     var body: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
             if let item, Self.shows(item) {
                 PostCaptionContent(item: item, maxExpandedHeight: maxExpandedHeight, trailingInset: trailingInset, onExpandedChange: onExpandedChange, expanded: startsExpanded)
                     .id(item.postId + (startsExpanded ? "#open" : ""))      // a new post starts closed
-                    .transition(.opacity)
+                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
                     .background(GeometryReader { g in Color.clear.preference(key: CaptionHeightKey.self, value: g.size.height) })
             }
         }

@@ -148,7 +148,7 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
             c.text = title
             c.secondaryText = detail
             c.image = UIImage(systemName: symbol)
-            c.imageProperties.tintColor = m == .favorites ? UIColor(red: 0.96, green: 0.72, blue: 0.0, alpha: 1) : .label
+            c.imageProperties.tintColor = .label
             cell.contentConfiguration = c
             cell.accessories = [.disclosureIndicator()]
             cell.accessibilityIdentifier = "more-" + m.rawValue

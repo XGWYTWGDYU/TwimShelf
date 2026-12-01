@@ -200,7 +200,7 @@ final class MacSidebarViewController: NSViewController, NSOutlineViewDataSource,
         guard let r = item as? Row else { return nil }
         let v = o.makeView(withIdentifier: .init("row"), owner: self) as? SidebarCell ?? SidebarCell()
         v.identifier = .init("row")
-        let tint: NSColor? = r.place == .bad ? .systemRed : (r.place == .favorites ? NSColor(red: 0.96, green: 0.72, blue: 0.0, alpha: 1) : nil)
+        let tint: NSColor? = r.place == .bad ? .systemRed : nil
         v.set(title: r.place.title, symbol: r.place.symbol, count: r.count, tint: tint)
         v.setAccessibilityIdentifier("side-" + r.place.id)
         return v

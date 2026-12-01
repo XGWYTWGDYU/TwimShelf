@@ -8,6 +8,9 @@ struct MacGridTileTransitionInfo {
     let frameInWindow: NSRect
     let cornerRadius: CGFloat
     let image: NSImage?
+    /// Which corners are round there (a feed card's media rounds only the card's own top corners),
+    /// so the way back into it lands with the same shape instead of snapping square.
+    var corners: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
 }
 
 protocol MacMediaGridDelegate: AnyObject {

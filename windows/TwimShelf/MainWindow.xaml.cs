@@ -260,7 +260,6 @@ public sealed partial class MainWindow : Window
     {
         var icon = new FontIcon { Glyph = p.Glyph };
         if (p == Place.Bad) icon.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCriticalBrush"];
-        else if (p == Place.Favorites) icon.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 245, 184, 0));
         return icon;
     }
 

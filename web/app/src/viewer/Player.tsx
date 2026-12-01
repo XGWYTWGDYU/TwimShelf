@@ -28,10 +28,12 @@ export function fmt(s: number): string {
   return i >= 3600 ? `${Math.floor(i / 3600)}:${mm}:${ss}` : `${Math.floor(i / 60)}:${ss}`;
 }
 
-export const Player = forwardRef<PlayerHandle, { item: FeedItem; poster?: string; squarePreview?: { url: string; side: number }; favorited?: boolean; onToggleFavorite?: () => void; onClose: () => void; onShare: (el: Element) => void; onIdle: (idle: boolean) => void }>(
-  function Player({ item, poster, squarePreview, favorited = false, onToggleFavorite, onClose, onShare, onIdle }, ref) {
+export const Player = forwardRef<PlayerHandle, { item: FeedItem; poster?: string; squarePreview?: { url: string; side: number }; favorited?: boolean; resume?: boolean; onToggleFavorite?: () => void; onClose: () => void; onShare: (el: Element) => void; onIdle: (idle: boolean) => void }>(
+  // resume: go on from where its card was (only the media the viewer opened on); a video turned
+  // to starts from its beginning (a seek after loading would flash its first frame first)
+  function Player({ item, poster, squarePreview, favorited = false, resume = false, onToggleFavorite, onClose, onShare, onIdle }, ref) {
     const video = useRef<HTMLVideoElement>(null);
-    const [t, setT] = useState(position(item.media_id));
+    const [t, setT] = useState(resume ? position(item.media_id) : 0);
     const [d, setD] = useState(0);
     const [paused, setPaused] = useState(false);
     const [hasFrame, setHasFrame] = useState(false);
@@ -193,7 +195,7 @@ export const Player = forwardRef<PlayerHandle, { item: FeedItem; poster?: string
       <div className="player" onMouseMove={wake} onMouseDown={down} onMouseUp={up} onMouseLeave={up}>
         <video ref={video} className="player-video" src={core.fileUrl(item.path)} poster={poster} autoPlay playsInline loop
           controlsList="nodownload nofullscreen noremoteplayback" disableRemotePlayback
-          onLoadedMetadata={(e) => { const v = e.currentTarget; setD(v.duration); const at = position(item.media_id); if (at > 0 && at < v.duration) v.currentTime = at; }}
+          onLoadedMetadata={(e) => { const v = e.currentTarget; setD(v.duration); const at = resume ? position(item.media_id) : 0; if (at > 0 && at < v.duration) v.currentTime = at; }}
           onLoadedData={() => setHasFrame(true)}
           onPlaying={() => setHasFrame(true)}
           onDurationChange={(e) => setD(e.currentTarget.duration)}

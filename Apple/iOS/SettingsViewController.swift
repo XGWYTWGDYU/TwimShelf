@@ -8,7 +8,9 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
 
     private let stats = StatsCardView()
     private let linksView = PlaceholderTextView(placeholder: L("settings.links.placeholder"))
-    private var activityCards: [Activity.Kind: ActivityCardView] = [:]
+    /// Live work (syncing, downloading, tagging…) shows on the same floating card as in the feed,
+    /// not as rows of this page (which have no surface of their own here).
+    private let activityPanel = ActivityPanel()
     private var batchURLs: [String] = []
     private var batchFileName: String?
     private var concurrency = Double(UserDefaults.standard.object(forKey: "dl.concurrency") as? Int ?? 3)
@@ -46,16 +48,29 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
         }
         ActivityCenter.shared.refreshStats()
         build()
+        activityPanel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(activityPanel)
+        NSLayoutConstraint.activate([
+            activityPanel.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -10),
+            activityPanel.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
+            activityPanel.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
+            { let c = activityPanel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 14); c.priority = .defaultHigh; return c }(),
+            activityPanel.leadingAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 14),
+        ])
+        activityPanel.render(ActivityCenter.shared.activities)
+    }
+
+    /// The floating card keeps the last rows reachable: the list scrolls past it.
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let bottom = activityPanel.isHidden ? 0 : activityPanel.bounds.height + 20
+        if abs(collectionView.contentInset.bottom - bottom) > 0.5 {
+            collectionView.contentInset.bottom = bottom
+            collectionView.verticalScrollIndicatorInsets.bottom = bottom
+        }
     }
 
     deinit { observers.forEach(NotificationCenter.default.removeObserver) }
-
-    private func card(_ a: Activity) -> ActivityCardView {
-        let c = activityCards[a.kind] ?? ActivityCardView()
-        activityCards[a.kind] = c
-        c.update(a)
-        return c
-    }
 
     /// Top level, grouped as in Settings: library totals and live work first, then content,
     /// viewing, intelligence and sync, account, maintenance, and the destructive reset
@@ -97,19 +112,11 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
 
     private func build() {
         stats.update(ActivityCenter.shared.stats)
-        let acts = ActivityCenter.shared.activities
-        // syncing with another device: at the very top
-        let syncActs = acts.filter { $0.kind == .sync }
-        let otherActs = acts.filter { $0.kind != .sync }
-        var s: [Section] = syncActs.isEmpty ? [] : [Section(id: "sync", rows: syncActs.map { .banner("act-\($0.kind.rawValue)", card($0)) })]
-        s.append(Section(id: "stats", header: L("common.library"), rows: [.custom("stats", stats)]))
-        if !otherActs.isEmpty {
-            var rows: [Row] = otherActs.map { .banner("act-\($0.kind.rawValue)", card($0)) }
-            if Core.downloadStatus()?.running == true {
-                rows.append(.button(L("settings.cancelDownload"), icon: .init("xmark", .systemRed), destructive: true) { [weak self] in do { try Core.stopDownload(pause: false) } catch { self?.alert(L("common.couldNotCancel"), error.localizedDescription) } })
-            }
-            s.append(Section(id: "activity", header: L("settings.jobStatus"), rows: rows))
-        }
+        // live work shows on the floating card (`activityPanel`), not here; stopping a download
+        // is on its page
+        var s: [Section] = [Section(id: "stats", header: L("common.library"), rows: [.custom("stats", stats)])]
+        // the card shows, grows or goes with a short animation: room for it once that has settled
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in self?.view.setNeedsLayout() }
         if let d = Core.downloadStatus(), !d.running, !d.errors.isEmpty {
             s.append(Section(id: "lastdl", rows: [.navigation(L("settings.lastFailed", d.failed), detail: L("common.view"), icon: .init("exclamationmark.triangle.fill", .systemOrange)) { [weak self] in self?.showErrors(d.errors) }]))
         }

@@ -6,7 +6,13 @@ import SwiftUI
 /// Custom MP4 player shown inside the main window (no extra window, no AVPlayerView).
 /// Double-click = play/pause · Space / ←→ / ↑↓ / Esc / F keys. The controls (play · progress ·
 /// time · speed · share · close · picture in picture) sit right on the video, without a bar behind them.
-final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate {
+/// A viewer whose controls and caption can fade in after it opened (instead of appearing at once).
+protocol MacViewerChrome: NSView {
+    func prepareChromeFadeIn()
+    func fadeInChrome()
+}
+
+final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacViewerChrome {
     /// Called when the user closes the player (close button or Esc).
     var onClose: (() -> Void)?
     /// Called when the user toggles the favorite button next to share.
@@ -252,10 +258,33 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate {
         AppLog.error("pip", error.localizedDescription)
         onPiPFailed?()
     }
+    /// Back from picture in picture: the system's window flies in above everything and becomes the
+    /// video. Until it has landed (`didStop`) the video's place stays black and the controls and
+    /// caption stay hidden, so the video never shows twice and the window never covers the dock
+    /// and then drops behind it.
+    private var restoringFromPiP = false
     func pictureInPictureController(_ c: AVPictureInPictureController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler done: @escaping (Bool) -> Void) {
+        restoringFromPiP = true
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        playerLayer.opacity = 0
+        CATransaction.commit()
+        controls.alphaValue = 0
+        onControlsVisible?(false)
         onPiPRestore?(); done(true)
     }
-    func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) { onPiPEnd?() }
+    func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) {
+        if restoringFromPiP {
+            restoringFromPiP = false
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            playerLayer.opacity = 1
+            CATransaction.commit()
+            NSAnimationContext.runAnimationGroup { $0.duration = 0.25; controls.animator().alphaValue = 1 }
+            onControlsVisible?(true)
+        }
+        onPiPEnd?()
+    }
     required init?(coder: NSCoder) { fatalError() }
 
     /// Closes an active PiP window immediately in-place (without flying back to the main window)
@@ -341,8 +370,15 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate {
     }
     private func hideHUD() { NSAnimationContext.runAnimationGroup { $0.duration = 0.2; $0.timingFunction = .springy; hudBox.animator().alphaValue = 0 } }
 
+    func prepareChromeFadeIn() { controls.alphaValue = 0 }
+    func fadeInChrome() {
+        guard !restoringFromPiP else { return }
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.22; controls.animator().alphaValue = 1 }
+    }
+
     private func scheduleHide() {
         hideTimer?.invalidate()
+        guard !restoringFromPiP else { return }
         controls.animator().alphaValue = 1
         onControlsVisible?(true)
         NSCursor.unhide()
@@ -405,7 +441,7 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate {
 /// driven frame by frame (a display link), so a new swipe can catch a page mid-way. Over the
 /// bottom, the post's author and text (`PostCaptionView`); a click on a photo hides or shows it
 /// with the buttons.
-final class MacPhotoView: NSView {
+final class MacPhotoView: NSView, MacViewerChrome {
     var onClose: (() -> Void)?
     var onPiPWillStart: (() -> Void)?
     var onPiPStart: (() -> Void)?
@@ -599,6 +635,19 @@ final class MacPhotoView: NSView {
         page?.player?.isFavorited = fav
     }
 
+    private var chromeViews: [NSView] { [caption, photoPill, photoDock, prev, next, counter] }
+    func prepareChromeFadeIn() {
+        chromeViews.forEach { $0.alphaValue = 0 }
+        page?.player?.prepareChromeFadeIn()
+    }
+    func fadeInChrome() {
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.22
+            chromeViews.forEach { $0.animator().alphaValue = 1 }
+        }
+        page?.player?.fadeInChrome()
+    }
+
     var current: FeedItem { items[index] }
     private var page: MacViewerPage? { pages[index] }
     private var stride: CGFloat { bounds.width + Self.gap }
@@ -619,8 +668,12 @@ final class MacPhotoView: NSView {
         page?.showTransitionPoster(image)
     }
 
-    private func activatePage() {
-        let time = videoPositions[index] ?? videoPosition?(current) ?? .zero
+    /// `turnedTo`: reached by moving between pages. Only the media the viewer opened on goes on
+    /// from where its card was; one turned to starts from its beginning (seeking a new player
+    /// would show its first frame before jumping to the remembered place).
+    private func activatePage(turnedTo: Bool = false) {
+        let time = turnedTo ? .zero : (videoPositions[index] ?? videoPosition?(current) ?? .zero)
+        if turnedTo, index == lentIndex { lentPlayer?.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) }
         videoControlsVisible = true
         page?.activate(videoStart: time, isFavorited: current.isFavorite,
                        onClose: { [weak self] in self?.onClose?() },
@@ -694,7 +747,7 @@ final class MacPhotoView: NSView {
         index += delta
         offset += CGFloat(delta) * stride
         preparePages()
-        activatePage()
+        activatePage(turnedTo: true)
         updateChrome()
         window?.makeFirstResponder(self)
     }

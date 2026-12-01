@@ -183,7 +183,7 @@ export const ZoomGrid = forwardRef<ZoomGridHandle, ZoomGridProps>(function ZoomG
         ctx.fillRect(tile.x, tile.y, tile.side, tile.side);
       }
       const sd = tile.side;
-      // favorited: a golden five-pointed star bottom left, on tiles of 40 and up
+      // favorited: a white five-pointed star bottom left, on tiles of 40 and up
       const hasStar = Boolean(info?.favorited && sd >= 40);
       if (hasStar) {
         const cx = tile.x + 12.5, cy = tile.y + sd - 12.5, r = 6.5, rf = 0.46;
@@ -196,7 +196,7 @@ export const ZoomGrid = forwardRef<ZoomGridHandle, ZoomGridProps>(function ZoomG
         }
         ctx.closePath();
         ctx.shadowColor = 'rgba(0,0,0,0.38)'; ctx.shadowBlur = 2.5;
-        ctx.fillStyle = '#f5b800'; ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.fill();
         ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0;
       }
       // a video: a small play triangle bottom left (shifted right when favorited), on tiles of 40 and up

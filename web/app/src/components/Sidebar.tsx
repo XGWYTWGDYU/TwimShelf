@@ -92,7 +92,7 @@ export function Sidebar() {
         <Section title={L('sidebar.other')}>
           <Row to={{ page: 'grid', place: 'loose' }} icon={<SquareDashed size={z} strokeWidth={sw} />} label={L('place.loose')} />
           <Row to={{ page: 'grid', place: 'album' }} icon={<Images size={z} strokeWidth={sw} />} label={L('place.album')} />
-          <Row to={{ page: 'grid', place: 'favorites' }} icon={<Star size={z} strokeWidth={sw} fill="currentColor" />} tint="#E5A900" label={L('place.favorites')} />
+          <Row to={{ page: 'grid', place: 'favorites' }} icon={<Star size={z} strokeWidth={sw} fill="currentColor" />} label={L('place.favorites')} />
           <Row to={{ page: 'grid', place: 'unreviewed' }} icon={<BadgeCheck size={z} strokeWidth={sw} className="seal-open" />} label={L('place.unreviewed')} />
           <Row to={{ page: 'grid', place: 'reviewed' }} icon={<CheckCircle2 size={z} strokeWidth={sw} />} label={L('place.reviewed')} />
           {(s?.bad ?? 0) > 0 && <Row to={{ page: 'grid', place: 'bad' }} icon={<TriangleAlert size={z} strokeWidth={sw} />} label={L('place.bad')} count={s?.bad} tint="var(--danger)" />}

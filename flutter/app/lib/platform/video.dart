@@ -305,6 +305,17 @@ class VideoSession extends ChangeNotifier {
     }
   }
 
+  /// Turned to in the viewer: it plays from its beginning (only the media the viewer opened on
+  /// goes on from where its card was). The remembered place and its frame go, so neither the old
+  /// frame nor a jump to the old place shows.
+  void restartFromBeginning() {
+    _position = Duration.zero;
+    _lastFrame = null;
+    _frameLru.remove(path);
+    final v = _playback;
+    if (v != null) unawaited(v.seek(Duration.zero).catchError((Object _) {}));
+  }
+
   void saveFrame(Uint8List? frame) {
     if (frame == null || frame.isEmpty) return;
     _lastFrame = frame;

@@ -813,7 +813,7 @@ public sealed partial class Viewer : UserControl
         SyncNeighborVisibility();
     }
 
-    void ActivateCurrentPage()
+    void ActivateCurrentPage(bool turnedTo = false)
     {
         if (ActiveVideo is { } vp)
         {
@@ -823,7 +823,7 @@ public sealed partial class Viewer : UserControl
                 lent = _lent;
                 _lent = null;
             }
-            vp.Activate(lent);
+            vp.Activate(lent, fromStart: turnedTo && lent == null);
             WakeVideoChrome();
         }
         else
@@ -868,7 +868,7 @@ public sealed partial class Viewer : UserControl
         if (Math.Abs(_stripOffset) < 1.0) _stripOffset = 0;
 
         EnsurePages();
-        ActivateCurrentPage();
+        ActivateCurrentPage(turnedTo: true);
         if (_sourceHidden) _options.ActiveMediaChanged?.Invoke(Current.MediaId);
         UpdateChrome();
     }
@@ -1656,7 +1656,7 @@ public sealed partial class Viewer : UserControl
         _stripMotion = null;
 
         EnsurePages();
-        ActivateCurrentPage();
+        ActivateCurrentPage(turnedTo: true);
         if (_sourceHidden) _options.ActiveMediaChanged?.Invoke(Current.MediaId);
         UpdateChrome();
     }

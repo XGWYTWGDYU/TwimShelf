@@ -1653,11 +1653,23 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
                     ?? (media.width > 0 && media.height > 0 ? CGSize(width: media.width, height: media.height) : pageView.bounds.size)
                 let fitted = AVMakeRect(aspectRatio: naturalSize, insideRect: pageView.bounds)
                 guard !fitted.isEmpty else { return nil }
+                // round only the media's corners that are the card's own (rounded) corners
+                var corners: CACornerMask = []
+                if let card = pageView.superviewOfCardContent {
+                    let r = pageView.convert(fitted, to: card)
+                    let b = card.bounds
+                    let near: (CGFloat, CGFloat) -> Bool = { abs($0 - $1) < 1 }
+                    if near(r.minX, b.minX), near(r.minY, b.minY) { corners.insert(.layerMinXMinYCorner) }
+                    if near(r.maxX, b.maxX), near(r.minY, b.minY) { corners.insert(.layerMaxXMinYCorner) }
+                    if near(r.minX, b.minX), near(r.maxY, b.maxY) { corners.insert(.layerMinXMaxYCorner) }
+                    if near(r.maxX, b.maxX), near(r.maxY, b.maxY) { corners.insert(.layerMaxXMaxYCorner) }
+                }
                 return GridTileTransitionInfo(
                     mediaId: media.mediaId,
                     frame: pageView.convert(fitted, to: space),
                     cornerRadius: 22,
-                    image: img
+                    image: img,
+                    corners: corners
                 )
             },
             setHiddenMediaId: setHiddenBrowseMedia
@@ -2338,5 +2350,17 @@ private struct QuickDownloadPopover: View {
 
     var body: some View {
         QuickDownloadCard(links: $draft.links, width: width, openSettings: openSettings, download: download)
+    }
+}
+
+private extension UIView {
+    /// The content view of the feed card this view is in (the card's rounded clip).
+    var superviewOfCardContent: UIView? {
+        var v = superview
+        while let s = v {
+            if let cell = s.superview as? UICollectionViewCell, cell.contentView === s { return s }
+            v = s.superview
+        }
+        return nil
     }
 }

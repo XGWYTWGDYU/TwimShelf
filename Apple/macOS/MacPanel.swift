@@ -423,14 +423,8 @@ struct TagCard: View {
         .accessibilityAction(named: L("tags.onlyInBrowse", tag.label)) { model.showOnHome(tag.label) }
     }
 
-    @ViewBuilder private var cardBackground: some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        if #available(macOS 26.0, *) {
-            Color.clear.glassEffect(.regular, in: shape)
-        } else {
-            shape.fill(.regularMaterial).overlay(shape.strokeBorder(.separator))
-        }
-    }
+    /// The settings pages' white content card (not glass).
+    private var cardBackground: some View { CardSurface(radius: 18) }
 
     private func stat(_ name: String, _ n: Int, _ c: Color) -> some View {
         HStack(spacing: 4) {

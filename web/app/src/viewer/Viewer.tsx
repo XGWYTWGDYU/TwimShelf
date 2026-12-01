@@ -75,6 +75,9 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
   const [offset, setOffset] = useState(0);
   const [chromeHidden, setChromeHidden] = useState(false);
   const [idle, setIdle] = useState(false);
+  // moved away from the media it opened on: no video resumes any more, each starts from its beginning
+  const leftStart = useRef(false);
+  if (index !== start) leftStart.current = true;
   const [favOverrides, setFavOverrides] = useState<Map<string, boolean>>(() => new Map());
   const photos = useRef(new Map<number, PhotoHandle | null>());
   const player = useRef<PlayerHandle | null>(null);
@@ -402,7 +405,7 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
                 : i === index
                   ? <Player ref={player} item={items[i]} poster={previewOf(items[i])}
                       squarePreview={initialVideoPreview && squarePreview ? { url: squarePreview, side: Math.min(initialVideoPreview.width, initialVideoPreview.height) } : undefined}
-                      favorited={isFav(items[i])} onToggleFavorite={() => void toggleFavorite()}
+                      favorited={isFav(items[i])} resume={i === start && !leftStart.current} onToggleFavorite={() => void toggleFavorite()}
                       onClose={close} onShare={share} onIdle={setIdle} />
                   : <Poster item={items[i]} />}
             </div>

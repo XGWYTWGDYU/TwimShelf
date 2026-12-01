@@ -592,14 +592,12 @@ private struct IOSTagCard: View {
         .accessibilityAction(named: L("tags.onlyOnHome")) { model.onShowOnHome?(tag.label) }
     }
 
-    @ViewBuilder private var cardBackground: some View {
+    /// A white content card on the grouped page, as the Mac's settings and tags pages (not glass).
+    private var cardBackground: some View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        if #available(iOS 26.0, *) {
-            Color.clear.glassEffect(.regular, in: shape)
-        } else {
-            shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
-                .overlay(shape.strokeBorder(Color(uiColor: .separator).opacity(0.45), lineWidth: 0.5))
-        }
+        return shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.07), lineWidth: 1))
+            .shadow(color: .black.opacity(0.04), radius: 10, y: 3)
     }
 
     private func stat(_ name: String, _ n: Int, _ c: Color) -> some View {

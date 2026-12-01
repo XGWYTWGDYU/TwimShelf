@@ -112,13 +112,13 @@ fragment float4 gridTileFragment(GridVOut in [[stage_in]],
     float2 p = in.local;
     float3 rgb = (in.flags & 1u) ? picture.sample(smp, clamp(p / s, 0.0, 1.0)).rgb : in.placeholder.rgb;
 
-    // favorited: a golden five-pointed star bottom left, on tiles of 40 pt and up
+    // favorited: a white five-pointed star bottom left, on tiles of 40 pt and up
     bool hasStar = (in.flags & 8u) != 0u && s >= 40;
     if (hasStar) {
         float2 sp = float2(p.x - 12.5, (s - 12.5) - p.y);
         float star = star5SDF(sp, 6.5, 0.46);
         rgb = mix(rgb, float3(0), cover(star - 1.0, u.scale * 0.35) * 0.38);
-        rgb = mix(rgb, float3(0.98, 0.76, 0.08), cover(star, u.scale));
+        rgb = mix(rgb, float3(1), cover(star, u.scale));
     }
 
     // a video: a small play triangle bottom left (shifted right when favorited), on tiles of 40 pt and up

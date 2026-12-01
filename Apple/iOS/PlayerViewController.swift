@@ -36,6 +36,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         var pipDidStart: () -> Void = {}
         var pipRestore: (@escaping (Bool) -> Void) -> Void = { $0(true) }
         var pipDidStop: () -> Void = {}
+        /// The viewer itself follows a drag down (shrinking the page with the finger, closing or
+        /// springing back), so the player adds no swipe of its own.
+        var viewerDragsToClose = false
     }
     var embedding: Embedding?
     var viewerIndex: Int { embedding?.index ?? 0 }
@@ -46,6 +49,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
     private static var inPiP: PlayerViewController?
     private static var pipOwner: UIViewController?
     private var pipActive = false
+    /// Back from picture in picture outside the viewer: controls hidden until the window lands.
+    private var restoringControls = false
     private weak var parkedPiPWindow: UIWindow?
     private var speedMenuBackdrop: UIControl?
     private var speedMenuCard: UIView?
@@ -179,6 +184,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         stage.addSubview(posterView)
         stage.addSubview(volumeView)
         buildControls()
+        installCaption()
         if !canShowControls {
             controls.alpha = 0
             lockButton.alpha = 0
@@ -350,6 +356,13 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         // A pager may reuse this controller. Keep its observers until deallocation.
         if isInPiP || Self.inPiP === self || handedBack || embedding?.keepsPlayingOnDismiss() == true { return }
         player.pause()
+        // A page swiped away starts over when it comes back, and it is rewound now, while nobody
+        // sees it: the pager keeps the page, so it comes back showing its first frame, never the
+        // old frame jumping to another (or the first frame jumping to the old place).
+        if embedding != nil {
+            initialSeekTime = nil
+            player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+        }
     }
 
     func mediaFrame(in view: UIView, size: CGSize) -> CGRect {
@@ -370,6 +383,35 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
                 self?.posterObservation = nil
             }
         }
+    }
+
+    /// Whether the viewer may drag this page down to close it: not while locked or turned on its
+    /// own, and not when vertical drags set volume and brightness.
+    var allowsDragToClose: Bool { !dragGestures && !locked && quarterTurns == 0 }
+
+    /// The black behind the video goes while the viewer drags the page (its own backdrop fades
+    /// instead, showing what is behind), and comes back if the drag is given up.
+    func setBackdropShown(_ shown: Bool) {
+        let c = shown ? Self.viewerBackdrop : UIColor.clear
+        view.backgroundColor = c
+        stage.backgroundColor = c
+    }
+
+    func setTransitionMediaHidden(_ hidden: Bool) {
+        loadViewIfNeeded()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        playerLayer.isHidden = hidden
+        CATransaction.commit()
+        posterView.alpha = hidden ? 0 : 1
+        let backdrop = hidden ? UIColor.clear : Self.viewerBackdrop
+        view.backgroundColor = backdrop
+        stage.backgroundColor = backdrop
+    }
+
+    func insertTransitionMorph(_ morph: UIView) {
+        loadViewIfNeeded()
+        stage.insertSubview(morph, belowSubview: controls)
     }
 
     // MARK: Picture in picture
@@ -470,13 +512,32 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
 
     func pictureInPictureController(_ c: AVPictureInPictureController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler done: @escaping (Bool) -> Void) {
         restoreLayerToStageFromPiP()
+        // The picture-in-picture window flies back into this layer's place and becomes the
+        // video there: until it has landed (`didStop`) the place stays black, so the video never
+        // shows twice (the window over the same video already playing underneath).
+        hideVideoUntilPiPStops()
         if let embedding {
             embedding.pipRestore(done)
             return
         }
+        // the controls come back once the window has become the video (`didStop`)
+        hideControlsForDismiss()
+        restoringControls = true
         guard presentingViewController == nil, let host = Self.topViewController() else { done(true); return }
         modalPresentationStyle = .fullScreen
-        host.present(self, animated: true) { done(true) }
+        modalTransitionStyle = .crossDissolve
+        host.present(self, animated: true) { [weak self] in
+            self?.modalTransitionStyle = .coverVertical
+            done(true)
+        }
+    }
+
+    private func hideVideoUntilPiPStops() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        playerLayer.opacity = 0
+        CATransaction.commit()
+        posterView.isHidden = true
     }
 
     func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) {
@@ -487,6 +548,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         } else {
             if !playbackVisible { player.pause() }
             Self.pipOwner = nil
+            if restoringControls { restoringControls = false; setControls(visible: true) }
         }
         if Self.inPiP === self { Self.inPiP = nil }
     }
@@ -635,6 +697,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         posterView.frame = stage.bounds
         CATransaction.commit()
         layoutMediaShade()
+        if abs(stageHeight - captionStageHeight) > 1 { refreshCaption() }
         embedding?.mediaGeometryChanged()
     }
 
@@ -1051,7 +1114,50 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
             NSLayoutConstraint.activate(dockConstraints)
         }
         NSLayoutConstraint.activate(locked ? lockAtCenter : lockAtSlot)
+        refreshCaption()
         if hadMode { embedding?.layoutModeChanged() }
+    }
+
+    // MARK: Caption
+
+    /// The post of this page's video. Every video page carries its own caption (inside its
+    /// rotating controls, above the dock), so turning the page slides the caption away and in
+    /// with its video: the next video never shows the previous post's text.
+    var captionItem: FeedItem? { didSet { refreshCaption() } }
+    private var captionHosting: UIHostingController<PostCaptionView>?
+    private let captionHost = PassThroughView()
+    private var captionStageHeight: CGFloat = 0
+
+    private func installCaption() {
+        let h = UIHostingController(rootView: PostCaptionView(item: nil))
+        h.view.backgroundColor = .clear
+        addChild(h)
+        captionHost.addSubview(h.view)
+        h.view.frame = captionHost.bounds
+        h.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        captionHost.translatesAutoresizingMaskIntoConstraints = false
+        captionContainer.addSubview(captionHost)
+        NSLayoutConstraint.activate([
+            captionHost.topAnchor.constraint(equalTo: captionContainer.topAnchor),
+            captionHost.bottomAnchor.constraint(equalTo: captionContainer.bottomAnchor),
+            captionHost.leadingAnchor.constraint(equalTo: captionContainer.leadingAnchor),
+            captionHost.trailingAnchor.constraint(equalTo: captionContainer.trailingAnchor),
+        ])
+        h.didMove(toParent: self)
+        captionHosting = h
+        refreshCaption()
+    }
+
+    private func refreshCaption() {
+        guard isViewLoaded, let h = captionHosting else { return }
+        let it = captionItem
+        let compact = isCompactLandscape
+        captionStageHeight = stageHeight
+        captionHost.overrideUserInterfaceStyle = compact ? .dark : .unspecified
+        h.rootView = PostCaptionView(item: it, maxExpandedHeight: max(160, captionStageHeight) * 0.45,
+                                     trailingInset: compact ? landscapeTrailingInset : 16,
+                                     onHeight: { [weak self] in self?.captionHost.activeHeight = $0 })
+        captionHost.isHidden = !PostCaptionView.shows(it)
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
@@ -1191,7 +1297,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
             pan.maximumNumberOfTouches = 1
             pan.delegate = self
             stage.addGestureRecognizer(pan)
-        } else {
+        } else if embedding?.viewerDragsToClose != true {
             // without the drags, dragging down closes the player (or the viewer it is a page of),
             // as in the photo viewer
             let down = UISwipeGestureRecognizer(target: self, action: #selector(close))
@@ -1446,6 +1552,9 @@ struct GridTileTransitionInfo {
     let frame: CGRect
     let cornerRadius: CGFloat
     let image: UIImage?
+    /// Which corners are round there (a feed card rounds only the corners of the card itself:
+    /// media at its top has square bottom corners), so the morph lands with the same shape.
+    var corners: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
 }
 
 /// Apple Photos-style custom modal transition for the Metal photo grid (`UIViewControllerAnimatedTransitioning`
@@ -1529,19 +1638,26 @@ private final class GridViewerTransition: NSObject, UIViewControllerTransitionin
 
         setHiddenMediaId(source.mediaId)
 
-        let backdrop = UIView(frame: container.bounds)
-        backdrop.backgroundColor = PlayerViewController.viewerBackdrop
-        backdrop.alpha = 0
-        container.addSubview(backdrop)
+        // The viewer is there from the start with its black backdrop faded out and its media
+        // hidden: the morph grows at the media's level while the backdrop, the controls and the
+        // caption fade in with it (as Photos does), so nothing pops in when it lands.
+        viewer.transitionBackdrop.alpha = 0
+        viewer.setTransitionMediaHidden(true)
 
         // Explicit clipping container + inner image view: starts at exact center-cropped square
         // matching the Metal grid tile and smoothly un-crops into the full aspect-ratio destFrame
         // with zero blur-to-sharp or square-to-aspect pop.
-        let morphContainer = UIView(frame: source.frame)
+        let morphContainer = UIView()
         morphContainer.backgroundColor = .secondarySystemBackground
         morphContainer.clipsToBounds = true
+        morphContainer.isUserInteractionEnabled = false
         morphContainer.layer.cornerCurve = .continuous
         morphContainer.layer.cornerRadius = source.cornerRadius
+        morphContainer.layer.maskedCorners = source.corners
+        viewer.insertTransitionMorph(morphContainer)
+        let host = morphContainer.superview ?? container
+        morphContainer.frame = container.convert(source.frame, to: host)
+        let destInHost = container.convert(destFrame, to: host)
 
         let morphImage = viewer.currentMediaImage ?? source.image
         let inner = UIImageView(image: morphImage)
@@ -1549,20 +1665,17 @@ private final class GridViewerTransition: NSObject, UIViewControllerTransitionin
         let contentSize = morphImage?.size ?? destFrame.size
         inner.frame = Self.aspectFillFrame(of: contentSize, inside: source.frame.size)
         morphContainer.addSubview(inner)
-        container.addSubview(morphContainer)
-
-        viewer.view.alpha = 0
 
         let animator = UIViewPropertyAnimator(duration: transitionDuration(using: context), dampingRatio: 0.88) {
-            morphContainer.frame = destFrame
+            morphContainer.frame = destInHost
             morphContainer.layer.cornerRadius = 0
-            inner.frame = CGRect(origin: .zero, size: destFrame.size)
-            backdrop.alpha = 1
+            inner.frame = CGRect(origin: .zero, size: destInHost.size)
+            viewer.transitionBackdrop.alpha = 1
+            viewer.revealChrome()
         }
         animator.addCompletion { [weak self] _ in
-            viewer.view.alpha = 1
-            viewer.revealChrome()
-            backdrop.removeFromSuperview()
+            viewer.setTransitionMediaHidden(false)
+            viewer.transitionBackdrop.alpha = 1
             morphContainer.removeFromSuperview()
             // Viewer now fully covers the grid; restore the hidden tile immediately so PiP or
             // non-animated dismiss never leaves a hole in the Metal grid.
@@ -1608,13 +1721,14 @@ private final class GridViewerTransition: NSObject, UIViewControllerTransitionin
         backdrop.backgroundColor = PlayerViewController.viewerBackdrop
         backdrop.alpha = startBackdropAlpha
         backdrop.isUserInteractionEnabled = false
-        container.addSubview(backdrop)
+        container.insertSubview(backdrop, belowSubview: viewer.view)
 
         // Photos morph with a crisp aspect-fill UIImageView; live videos use a snapshot of the
         // current video rect inside a clipping container so the active playback frame flies back
         // smoothly with zero distortion.
         let morphContainer = UIView(frame: startFrame)
         morphContainer.clipsToBounds = true
+        morphContainer.layer.maskedCorners = target.corners
         morphContainer.backgroundColor = .secondarySystemBackground
         morphContainer.layer.cornerCurve = .continuous
         morphContainer.layer.cornerRadius = 0
@@ -1638,9 +1752,14 @@ private final class GridViewerTransition: NSObject, UIViewControllerTransitionin
             morphContainer.addSubview(iv)
             innerView = iv
         }
-        container.addSubview(morphContainer)
-
-        viewer.view.alpha = 0
+        // Below the viewer, whose media is hidden and backdrop cleared: its controls and caption
+        // fade out quickly over the morph instead of vanishing at once or shrinking with it.
+        container.insertSubview(morphContainer, belowSubview: viewer.view)
+        viewer.setTransitionMediaHidden(true)
+        viewer.transitionBackdrop.alpha = 0
+        UIView.animate(withDuration: 0.14, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
+            viewer.hideChrome()
+        }
 
         let initialVelocity: CGVector
         if let v = handoffVelocity {
@@ -1684,7 +1803,8 @@ private final class GridViewerTransition: NSObject, UIViewControllerTransitionin
 final class PhotoViewController: UIViewController, UIPageViewControllerDataSource, UIPageViewControllerDelegate, UIGestureRecognizerDelegate {
     private var items: [FeedItem]
     private var index: Int
-    private var videoPositions: [Int: CMTime] = [:]
+    /// The first page has been made: every page made after it was turned to.
+    private var pagesShown = false
     var videoPosition: ((FeedItem) -> CMTime)?
     var saveVideoPosition: ((FeedItem, CMTime) -> Void)?
     var onEnteringPiP: (() -> Void)?
@@ -1693,6 +1813,8 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     /// Keeps the viewer alive while one of its videos plays in picture-in-picture after dismissal.
     private static var inPiP: PhotoViewController?
     private var dismissingForPiP = false
+    /// Coming back from picture in picture until its window has landed (`pipDidStop`).
+    private var restoringFromPiP = false
     private var zoomSourceProvider: ((FeedItem) -> UIView?)?
     private var gridTransition: GridViewerTransition?
     private let backdropView = UIView()
@@ -1728,7 +1850,6 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     private let caption = UIHostingController(rootView: PostCaptionView(item: nil))
     private let captionHost = PassThroughView()
     private var captionPhotoConstraints: [NSLayoutConstraint] = []
-    private var captionVideoConstraints: [NSLayoutConstraint] = []
     private var captionAboveBar: NSLayoutConstraint!
     private var captionAboveLandscape: NSLayoutConstraint!
 
@@ -1799,6 +1920,19 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         else { (pages.viewControllers?.first as? ZoomPage)?.showTransitionPoster(image) }
     }
 
+    fileprivate var transitionBackdrop: UIView { backdropView }
+
+    fileprivate func setTransitionMediaHidden(_ hidden: Bool) {
+        (pages.viewControllers?.first as? ViewerPage)?.setTransitionMediaHidden(hidden)
+    }
+
+    /// Puts a transition's morph at the media's level: above the page's media and below every
+    /// control and the caption, which fade over it.
+    fileprivate func insertTransitionMorph(_ morph: UIView) {
+        if let page = pages.viewControllers?.first as? ViewerPage { page.insertTransitionMorph(morph) }
+        else { view.insertSubview(morph, aboveSubview: pages.view) }
+    }
+
     fileprivate func mediaFrameIn(_ coordinateView: UIView) -> CGRect? {
         guard let frame = mediaFrame, !frame.isEmpty else { return nil }
         return view.convert(frame, to: coordinateView)
@@ -1814,8 +1948,12 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
             return AVMakeRect(aspectRatio: context.sourceView.bounds.size, insideRect: frame)
         }
         options.interactiveDismissShouldBegin = { [weak self] context in
-            context.willBegin && self?.currentPlayer == nil
+            let begins = context.willBegin && self?.currentPlayer == nil
                 && (self?.pages.viewControllers?.first as? ZoomPage)?.isZoomed != true
+            // the zoom takes the viewer as it is when it starts: the controls and the caption
+            // must already be going, or they shrink with the photo into its card
+            if begins, let self { self.fadeChromeOutForDismiss() }
+            return begins
         }
         preferredTransition = .zoom(options: options) { context in
             guard let viewer = context.zoomedViewController as? PhotoViewController,
@@ -1843,11 +1981,8 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         if preferredTransition == nil, let provider = zoomSourceProvider {
             setZoomSource(provider)
         }
-        if !hasAppeared {
-            hasAppeared = true
-            revealChrome()
-            currentPlayer?.showPageControls()
-        } else {
+        hasAppeared = true
+        if !restoringFromPiP {
             revealChrome()
             currentPlayer?.showPageControls()
         }
@@ -1867,7 +2002,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         currentPlayer?.revealControlsForTransition()
     }
 
-    private func hideChrome() {
+    fileprivate func hideChrome() {
         photoDock.alpha = 0
         photoGlassPill.alpha = 0
         topCounter.alpha = 0
@@ -1944,6 +2079,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         super.viewWillAppear(animated)
         guard isBeingPresented else { return }
         dismissingForPiP = false
+        closing = false
         view.isUserInteractionEnabled = true
         pages.view.transform = .identity
         backdropView.alpha = 1
@@ -1952,7 +2088,9 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
             quickenZoom(in: presentingViewController?.view.window, isDismiss: false)
         }
         // Reveal caption & controls in parallel with the zoom opening so they are ready on arrival.
-        if let coordinator = transitionCoordinator {
+        if restoringFromPiP {
+            hideChrome()
+        } else if let coordinator = transitionCoordinator {
             coordinator.animate(alongsideTransition: { _ in self.revealChrome() })
         } else {
             revealChrome()
@@ -1971,14 +2109,17 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
             quickenZoom(in: view.window, isDismiss: true)
         }
         if let coordinator = transitionCoordinator {
-            coordinator.animate(alongsideTransition: { _ in
+            // The controls and the caption go quickly on their own (as in Photos) rather than
+            // along with the transition, where they would shrink with the media into its card.
+            UIView.animate(withDuration: 0.14, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
                 self.hideChrome()
-            }, completion: { [weak self] context in
+            }
+            coordinator.animate(alongsideTransition: nil, completion: { [weak self] context in
                 if !context.isCancelled {
                     self?.finishDismissal()
                 } else {
                     self?.view.isUserInteractionEnabled = true
-                    self?.revealChrome()
+                    UIView.animate(withDuration: 0.2) { self?.revealChrome() }
                 }
             })
         } else {
@@ -2035,6 +2176,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         view.addSubview(pages.view)
         pages.didMove(toParent: self)
         pages.setViewControllers([page(index)], direction: .forward, animated: false)
+        pagesShown = true
 
         // Portrait solid black bottom dock
         photoDock.backgroundColor = .black
@@ -2162,22 +2304,18 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         }
         if i == lentIndex, let lentPage { return lentPage }
         let item = items[i]
-        let start = videoPositions[i] ?? videoPosition?(item) ?? .zero
+        // Only the media the viewer opened on goes on from where its card was; one turned to
+        // starts from its beginning (seeking a new player shows its first frame before the place).
+        let start = i == lentIndex && !pagesShown ? (videoPosition?(item) ?? .zero) : .zero
         let lent = i == lentIndex ? lentPlayer : nil
         let p = PlayerViewController(url: item.fileURL, startAt: start, player: lent)
         p.isFavorited = item.isFavorite
+        p.captionItem = item
         if lent != nil { lentPage = p }
         p.embedding = .init(index: i, hasPrevious: i > 0, hasNext: i < items.count - 1,
                             step: { [weak self] d in self?.step(d) }, close: { [weak self] in self?.close() },
                             shown: { [weak self] in self?.shown(i) },
-                            canShowControls: { [weak self] in self?.hasAppeared ?? true },
-                            controlsVisible: { [weak self, weak p] on in
-                                guard let self, let p, self.currentPlayer === p else { return }
-                                // When hosted inside `p.captionContainer`, `p.controls.alpha` already fades the caption.
-                                if self.captionHost.superview !== p.captionContainer {
-                                    UIView.animate(withDuration: 0.2) { self.captionHost.alpha = on ? 1 : 0 }
-                                }
-                            },
+                            canShowControls: { [weak self] in (self?.hasAppeared ?? true) && self?.restoringFromPiP != true },
                             layoutModeChanged: { [weak self, weak p] in
                                 guard let self, let p, self.currentPlayer === p else { return }
                                 self.updateCaption()
@@ -2188,7 +2326,6 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
                             },
                             paused: { [weak self] time in
                                 guard let self else { return }
-                                self.videoPositions[i] = time
                                 if lent == nil { self.saveVideoPosition?(item, time) }
                             },
                             keepsPlayingOnDismiss: { [weak self] in
@@ -2221,25 +2358,33 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
                             },
                             pipRestore: { [weak self] done in
                                 guard let self else { done(true); return }
+                                // The system's window flies in above everything: the controls and the
+                                // caption stay hidden until it has become the video (`pipDidStop`),
+                                // or it would cover the dock and then drop behind it.
+                                self.restoringFromPiP = true
                                 guard self.presentingViewController == nil, let host = PlayerViewController.topViewController() else {
                                     self.view.isUserInteractionEnabled = true
-                                    self.revealChrome()
-                                    self.currentPlayer?.showPageControls()
+                                    self.hideChrome()
                                     done(true)
                                     return
                                 }
                                 self.dismissingForPiP = false
-                                if let gt = self.gridTransition {
-                                    self.modalPresentationStyle = .overFullScreen
-                                    self.modalPresentationCapturesStatusBarAppearance = true
-                                    self.transitioningDelegate = gt
-                                } else {
-                                    self.modalPresentationStyle = .fullScreen
-                                }
+                                // Back from picture in picture: the viewer fades in around a black
+                                // video place (no zoom from the card or tile, which would show the
+                                // video a second time under the window), then the window flies
+                                // into that place. The zoom or tile transition is set again for closing.
+                                let gt = self.gridTransition
+                                self.preferredTransition = nil
+                                self.transitioningDelegate = nil
+                                self.modalPresentationStyle = gt != nil ? .overFullScreen : .fullScreen
+                                self.modalPresentationCapturesStatusBarAppearance = gt != nil
+                                self.modalTransitionStyle = .crossDissolve
                                 host.present(self, animated: true) { [weak self] in
-                                    self?.view.isUserInteractionEnabled = true
-                                    self?.revealChrome()
-                                    self?.currentPlayer?.showPageControls()
+                                    guard let self else { done(true); return }
+                                    self.modalTransitionStyle = .coverVertical
+                                    if let gt { self.transitioningDelegate = gt }
+                                    else if let provider = self.zoomSourceProvider { self.setZoomSource(provider) }
+                                    self.view.isUserInteractionEnabled = true
                                     done(true)
                                 }
                             },
@@ -2247,12 +2392,20 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
                                 guard let self else { return }
                                 let retained = Self.inPiP === self
                                 if retained { Self.inPiP = nil }
+                                if self.restoringFromPiP {
+                                    self.restoringFromPiP = false
+                                    if self.presentingViewController != nil {
+                                        UIView.animate(withDuration: 0.25) { self.revealChrome() }
+                                        self.currentPlayer?.showPageControls()
+                                    }
+                                }
                                 self.dismissingForPiP = false
                                 if self.presentingViewController == nil {
                                     self.currentPlayer?.pauseIfHidden()
                                     self.finishDismissal()
                                 }
                             })
+        p.embedding?.viewerDragsToClose = gridTransition != nil
         return p
     }
 
@@ -2295,77 +2448,22 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         }
     }
 
-    /// Mounts `captionHost` inside the current video's rotating `captionContainer` (so tapping the
-    /// rotate button rotates the caption smoothly with the video and keeps it pinned directly above
-    /// the dock or compact-landscape bar), or back in `view` for photos.
-    /// Reparents the `UIHostingController` (`caption`) to match the owning view controller (`video`
-    /// vs `self`) so UIKit never raises `UIViewControllerHierarchyInconsistency` when paging live.
-    private func mountCaption(in video: PlayerViewController?) {
-        if let video {
-            video.loadViewIfNeeded()
-            if captionHost.superview !== video.captionContainer || caption.parent !== video {
-                NSLayoutConstraint.deactivate(captionPhotoConstraints + [captionAboveBar, captionAboveLandscape] + captionVideoConstraints)
-                if caption.parent !== video {
-                    if caption.parent != nil { caption.willMove(toParent: nil) }
-                    captionHost.removeFromSuperview()
-                    if caption.parent != nil { caption.removeFromParent() }
-                    video.addChild(caption)
-                    video.captionContainer.addSubview(captionHost)
-                    caption.didMove(toParent: video)
-                } else {
-                    captionHost.removeFromSuperview()
-                    video.captionContainer.addSubview(captionHost)
-                }
-                captionVideoConstraints = [
-                    captionHost.topAnchor.constraint(equalTo: video.captionContainer.topAnchor),
-                    captionHost.bottomAnchor.constraint(equalTo: video.captionContainer.bottomAnchor),
-                    captionHost.leadingAnchor.constraint(equalTo: video.captionContainer.leadingAnchor),
-                    captionHost.trailingAnchor.constraint(equalTo: video.captionContainer.trailingAnchor),
-                ]
-                NSLayoutConstraint.activate(captionVideoConstraints)
-            }
-        } else {
-            let landscape = isLandscapePhoto
-            if captionHost.superview !== view || caption.parent !== self {
-                NSLayoutConstraint.deactivate(captionVideoConstraints)
-                captionVideoConstraints = []
-                if caption.parent !== self {
-                    if caption.parent != nil { caption.willMove(toParent: nil) }
-                    captionHost.removeFromSuperview()
-                    if caption.parent != nil { caption.removeFromParent() }
-                    addChild(caption)
-                    view.insertSubview(captionHost, belowSubview: photoDock)
-                    caption.didMove(toParent: self)
-                } else {
-                    captionHost.removeFromSuperview()
-                    view.insertSubview(captionHost, belowSubview: photoDock)
-                }
-                NSLayoutConstraint.activate(captionPhotoConstraints)
-            }
-            captionAboveBar.isActive = !landscape
-            captionAboveLandscape.isActive = landscape
-        }
-    }
-
-    /// The caption for the media on screen: above the bar for a photo, or inside a video's rotating controls.
+    /// The caption for the media on screen: a photo's sits above the viewer's bar; a video page
+    /// shows its own (inside its rotating controls), so the viewer's is hidden then.
     private func updateCaption() {
         guard captionAboveBar != nil, captionAboveLandscape != nil else { return }
         let it = items[index]
-        let video = currentPlayer
         let landscape = isLandscapePhoto
-        mountCaption(in: video)
-        let shows = PostCaptionView.shows(it)
-        let compactLandscapeVideo = video?.isCompactLandscape == true
-        let trailing: CGFloat = compactLandscapeVideo
-            ? (video?.landscapeTrailingInset ?? 220)
-            : ((video == nil && landscape) ? 160 : 16)
-        let containerHeight = video != nil ? max(160, video!.stageHeight) : view.bounds.height
-        captionHost.overrideUserInterfaceStyle = compactLandscapeVideo ? .dark : .unspecified
-        caption.rootView = PostCaptionView(item: it, maxExpandedHeight: containerHeight * 0.45, trailingInset: trailing,
+        guard currentPlayer == nil else {
+            captionHost.isHidden = true
+            return
+        }
+        captionAboveBar.isActive = !landscape
+        captionAboveLandscape.isActive = landscape
+        caption.rootView = PostCaptionView(item: it, maxExpandedHeight: view.bounds.height * 0.45, trailingInset: landscape ? 160 : 16,
                                            onHeight: { [weak self] h in self?.captionHost.activeHeight = h })
-        // Inside `video.captionContainer`, `video.controls.alpha` already drives visibility.
-        captionHost.alpha = video != nil ? 1 : (hasAppeared ? 1 : 0)
-        captionHost.isHidden = !shows
+        captionHost.alpha = hasAppeared ? 1 : 0
+        captionHost.isHidden = !PostCaptionView.shows(it)
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
@@ -2373,11 +2471,11 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         coordinator.animate(alongsideTransition: nil) { _ in self.pageChanged() }
     }
 
-    /// Dragging down closes a photo; a video handles it itself (or not at all, when its vertical
-    /// drags set volume and brightness).
+    /// Dragging down shrinks the page with the finger and closes it on release (or springs back),
+    /// a photo or a video alike; not a video whose vertical drags set volume and brightness.
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         if g === dismissPan {
-            guard currentPlayer == nil,
+            guard currentPlayer?.allowsDragToClose ?? true,
                   (pages.viewControllers?.first as? ZoomPage)?.isZoomed != true,
                   let pan = g as? UIPanGestureRecognizer else { return false }
             let v = pan.velocity(in: view)
@@ -2399,6 +2497,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         switch g.state {
         case .began:
             panBaseMediaFrame = mediaFrame ?? view.bounds
+            currentPlayer?.setBackdropShown(false)
             UIView.animate(withDuration: 0.12) { self.hideChrome() }
             let info = gt.sourceProvider(items[index], view, true)
             gt.setHiddenMediaId(info?.mediaId)
@@ -2425,6 +2524,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
                     self.backdropView.alpha = 1
                     self.revealChrome()
                 } completion: { _ in
+                    self.currentPlayer?.setBackdropShown(true)
                     gt.setHiddenMediaId(nil)
                 }
             }
@@ -2490,10 +2590,28 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         present(vc, animated: true)
     }
     /// (A turned video turned only itself: nothing to turn back.)
+    /// The controls and the caption fade first (briefly, as in Photos): the way back into the
+    /// card or tile takes the media as it shows when it starts (a video is a snapshot of its
+    /// page), so anything still showing over it would shrink with it into the card.
     @objc private func close() {
-        dismiss(animated: true) { [weak self] in
-            self?.finishDismissal()
+        guard !closing else { return }
+        closing = true
+        let go = { [weak self] in
+            guard let self else { return }
+            self.dismiss(animated: true) { [weak self] in
+                self?.closing = false
+                self?.finishDismissal()
+            }
         }
+        guard preferredTransition != nil || gridTransition != nil, view.window != nil, !UIAccessibility.isReduceMotionEnabled else { go(); return }
+        fadeChromeOutForDismiss(then: go)
+    }
+    private var closing = false
+
+    private func fadeChromeOutForDismiss(then done: (() -> Void)? = nil) {
+        UIView.animate(withDuration: 0.12, delay: 0, options: [.beginFromCurrentState, .curveEaseOut], animations: {
+            self.hideChrome()
+        }, completion: { _ in done?() })
     }
 }
 
@@ -2526,7 +2644,14 @@ final class PassThroughView: UIView {
 }
 
 /// A page of the full-screen viewer: its position in the list.
-protocol ViewerPage: UIViewController { var viewerIndex: Int { get } }
+protocol ViewerPage: UIViewController {
+    var viewerIndex: Int { get }
+    /// Hides the media itself while a transition's morph stands in for it (the page's own
+    /// controls stay, so they can fade in or out over the morph).
+    func setTransitionMediaHidden(_ hidden: Bool)
+    /// Puts a transition's morph where the media is, below the page's own controls.
+    func insertTransitionMorph(_ morph: UIView)
+}
 
 /// One zoomable photo of the viewer.
 final class ZoomPage: UIViewController, UIScrollViewDelegate, ViewerPage {
@@ -2549,6 +2674,14 @@ final class ZoomPage: UIViewController, UIScrollViewDelegate, ViewerPage {
     func showTransitionPoster(_ image: UIImage) {
         loadViewIfNeeded()
         if imageView.image == nil { imageView.image = image }
+    }
+    func setTransitionMediaHidden(_ hidden: Bool) {
+        loadViewIfNeeded()
+        imageView.isHidden = hidden
+    }
+    func insertTransitionMorph(_ morph: UIView) {
+        loadViewIfNeeded()
+        view.addSubview(morph)
     }
     func mediaFrame(in view: UIView, size: CGSize) -> CGRect {
         let frame = imageView.convert(AVMakeRect(aspectRatio: imageView.image?.size ?? size, insideRect: imageView.bounds), to: view)

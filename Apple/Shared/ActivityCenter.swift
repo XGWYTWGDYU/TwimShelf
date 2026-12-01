@@ -148,6 +148,12 @@ final class ActivityCenter {
                 list.append(Activity(kind: .sync, title: L("activity.syncing"), detail: L("activity.syncDetail"), progress: nil, previewPath: nil, previewIsVideo: false))
             }
         }
+        #if DEBUG
+        // tests: a sync that never ends, to see where live work shows (TL_FAKE_ACTIVITY=1)
+        if ProcessInfo.processInfo.environment["TL_FAKE_ACTIVITY"] != nil, !list.contains(where: { $0.kind == .sync }) {
+            list.append(Activity(kind: .sync, title: L("activity.syncing"), detail: L("activity.syncDetail"), progress: nil, previewPath: nil, previewIsVideo: false))
+        }
+        #endif
         if let i = Core.importStatus(), i.running {
             list.append(Activity(kind: .importing, title: i.waiting == true ? L("activity.importWaiting") : L("activity.importing"),
                                  detail: L("activity.importProgress", i.foldersDone, i.foldersTotal, i.filesDone) + (i.issues > 0 ? L("activity.importIssues", i.issues) : ""),

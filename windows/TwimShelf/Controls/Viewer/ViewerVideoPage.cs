@@ -189,8 +189,14 @@ public sealed partial class ViewerVideoPage : Grid
     }
 
     /// Becomes the active page on screen: adopts the lent/parked player or opens a fresh one.
-    public void Activate(MediaPlayer? lent = null)
+    /// `fromStart`: reached by moving between pages, so it plays from its beginning (only the
+    /// media the viewer opened on goes on from where its card was). The surface stays behind the
+    /// poster until the first new frame plays, so the old frame never shows and then jumps.
+    bool _revealNearStart;
+
+    public void Activate(MediaPlayer? lent = null, bool fromStart = false)
     {
+        _revealNearStart = false;
         if (_active) return;
         _active = true;
         _preparedClose = false;
@@ -206,6 +212,8 @@ public sealed partial class ViewerVideoPage : Grid
                 m.IsLoopingEnabled = true;
                 m.Volume = Prefs.Instance.PlayerVolume;
                 m.PlaybackSession.PlaybackRate = SavedRate;
+                if (fromStart) m.PlaybackSession.Position = TimeSpan.Zero;
+                _revealNearStart = fromStart;
                 if (m.PlaybackSession.PlaybackState != MediaPlaybackState.Playing) m.Play();
             }
             catch { }
@@ -220,7 +228,7 @@ public sealed partial class ViewerVideoPage : Grid
                 IsMuted = SavedMuted,
                 Volume = Prefs.Instance.PlayerVolume,
             };
-            if (InlineVideo.PeekPosition(Item.Path) is { } from)
+            if (!fromStart && InlineVideo.PeekPosition(Item.Path) is { } from)
             {
                 void SeekOnce(MediaPlayer x, object _)
                 {
@@ -239,7 +247,7 @@ public sealed partial class ViewerVideoPage : Grid
         UpdateVideoDimensions(m);
 
         _player.SetMediaPlayer(m);
-        if (adopted)
+        if (adopted && !fromStart)
         {
             _hasFrame = true;
             _player.Opacity = 1;
@@ -295,6 +303,8 @@ public sealed partial class ViewerVideoPage : Grid
     void OnFirstFrame(MediaPlaybackSession session, object args)
     {
         if (session.Position <= TimeSpan.Zero) return;
+        // rewound to its beginning: a late report of the old place must not reveal the old frame
+        if (_revealNearStart && session.Position > TimeSpan.FromSeconds(1)) return;
         session.PositionChanged -= OnFirstFrame;
         DispatcherQueue.TryEnqueue(() =>
         {

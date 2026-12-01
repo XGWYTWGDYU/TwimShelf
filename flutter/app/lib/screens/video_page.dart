@@ -204,6 +204,8 @@ class VideoPageState extends State<VideoPage> {
     super.didUpdateWidget(oldWidget);
     final old = oldWidget;
     if (widget.active && !old.active) {
+      // turned to (the page the viewer opened on is active from the start): from the beginning
+      _session.restartFromBeginning();
       _activate();
     } else if (!widget.active && old.active) {
       _deactivate();
