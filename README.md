@@ -6,7 +6,7 @@
 
 TwimShelf  能把你喜欢的帖子媒体存储到本地，不必担心作者删帖或注销
 
-应用程序后端基于Rust，Apple平台和Windows有原生前端，Linux 桌面版和网页版是 React 前端（Linux桌面使用Electron），，Android 是 Flutter 前端
+应用程序后端基于Rust，Apple平台和Windows有原生前端，Linux 桌面版和网页版是 React 前端（Linux桌面使用Electron），Android 是 Flutter 前端
 
 项目完全开源
 
@@ -56,7 +56,7 @@ Apple 设备之间可以互传模型，GGUF 设备之间也可以。
 
 ## 下载
 
-在 [Releases](https://github.com/XGWYTWGDYU/TwimShelf/releases/latest) 页面下载。所有安装包都由 [GitHub Actions] 从公开源码自动构建
+在 [Releases](https://github.com/XGWYTWGDYU/TwimShelf/releases/latest) 页面下载。所有安装包都由 GitHub Actions 从公开源码自动构建
 
 - **macOS**：安装包采用ad-hoc签名，未经公证。首次打开时系统会阻止，使用xattr命令清除隔离标签即可
 - **iPhone、iPad**：`.ipa` 没有签名，需要用自己的侧载工具重新签名后安装
