@@ -204,6 +204,8 @@ chrome.runtime.onInstalled.addListener(() => { pump().catch(() => {}); checkUpda
 // ------------------------------------------------------------------------------------------
 // 检查更新: the newest release on GitHub (the repository in the manifest's homepage_url), only
 // told in the popup. An unpacked extension cannot update itself: the person replaces the folder.
+// The extension has its own version, in the name of its package in every release
+// (TwimShelf-extension-<version>.zip); the release's tag is the app's version.
 
 /** "1.5.6" newer than "1.5.4"? (numbers compared part by part; a "v" in front ignored) */
 function newer(tag, current) {
@@ -220,8 +222,9 @@ async function checkUpdate() {
   const r = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers: { Accept: "application/vnd.github+json" }, cache: "no-store" });
   if (!r.ok) return;
   const rel = await r.json();
-  const update = !rel.draft && !rel.prerelease && newer(rel.tag_name, m.version)
-    && /^https:\/\/github\.com\//.test(rel.html_url) ? { version: String(rel.tag_name).replace(/^v/i, ""), url: rel.html_url } : null;
+  const latest = (rel.assets || []).map((a) => /extension-(\d[\d.]*)\.zip$/i.exec(a.name || "")?.[1]).find(Boolean);
+  const update = latest && !rel.draft && !rel.prerelease && newer(latest, m.version)
+    && /^https:\/\/github\.com\//.test(rel.html_url) ? { version: latest, url: rel.html_url } : null;
   await chrome.storage.local.set({ update });
 }
 pump().catch(() => {});

@@ -166,7 +166,7 @@ TL_DATA=/某个测试目录 TL_WEB=web/app/dist TL_PORT=2778 "$(python3 scripts/
 
 ## 浏览器扩展
 
-`extension` 目录是独立的 Chromium 扩展（Manifest V3），和主项目没有关联：没有构建步骤。`manifest.json` 里的版本号跟随 `config.yaml`（见[发布新版本](#github-actions-自动构建和发布)），其余内容构建脚本都不处理。在 `chrome://extensions` 打开开发者模式，选择「加载已解压的扩展程序」并选中这个目录；改了代码后在同一页面点刷新。扩展和 App 之间的接口在 `core/src/extension.rs`：桌面版 App 监听 27800–27809 端口（仅本机和局域网），服务器在自己的端口下提供 `/ext/`。
+`extension` 目录是独立的 Chromium 扩展（Manifest V3），和主项目没有关联：没有构建步骤。扩展有自己的版本号，就是 `manifest.json` 里的 `version`，不跟随 `config.yaml`：改了扩展就手动提高它。发布时打包成 `TwimShelf-extension-<扩展版本>.zip`，桌面版 App 按这个文件名判断扩展有没有更新。其余内容构建脚本都不处理。在 `chrome://extensions` 打开开发者模式，选择「加载已解压的扩展程序」并选中这个目录；改了代码后在同一页面点刷新。扩展和 App 之间的接口在 `core/src/extension.rs`：桌面版 App 监听 27800–27809 端口（仅本机和局域网），服务器在自己的端口下提供 `/ext/`。
 
 ## 其他平台
 
@@ -324,7 +324,7 @@ cargo test -p tl-server
 
 只改文档（`*.md`、`docs/`）的推送不会触发构建。
 
-**发布新版本**：提高 `config.yaml` 里的 `version` 和 `build_number`，运行一次 `python3 scripts/apply.py versions`（任何一次构建也会做），它把版本号写进 `flutter/app/pubspec.yaml`、`server/Cargo.toml`、`Cargo.lock`、`extension/manifest.json` 和 `web/electron/package.json`；把这几个文件和 `config.yaml` 一起提交，推送到 `main`。版本号没写齐时 CI 的检查会失败。
+**发布新版本**：提高 `config.yaml` 里的 `version` 和 `build_number`，运行一次 `python3 scripts/apply.py versions`（任何一次构建也会做），它把版本号写进 `flutter/app/pubspec.yaml`、`server/Cargo.toml`、`Cargo.lock` 和 `web/electron/package.json`（浏览器扩展的版本号单独管理，见上文）；把这几个文件和 `config.yaml` 一起提交，推送到 `main`。版本号没写齐时 CI 的检查会失败。
 
 Release 页面没有说明文字，只包含所有安装包、`SHA256SUMS.txt`、`BUILD-INFO.json` 和 `THIRD-PARTY-NOTICES.txt`。
 

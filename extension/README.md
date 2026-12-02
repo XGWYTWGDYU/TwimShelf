@@ -5,7 +5,7 @@
 - 桌面版 TwimShelf App（macOS 和 Windows 的原生版、Linux 的 Electron 版），App 打开时接收；手机上的 App 不接收；
 - TwimShelf Linux 服务器（Docker），随时接收。
 
-这是一个免构建的 Chromium 扩展源码目录，发布时由 GitHub Actions 打包为 `TwimShelf-extension-<版本>.zip`，并由 Windows、macOS、Linux 桌面版 App 托管下载与更新（网页版 / Docker 服务器不托管扩展）。
+这是一个免构建的 Chromium 扩展源码目录，有自己的版本号（`manifest.json` 的 `version`，不跟随 App 的版本，改了扩展就手动提高），发布时由 GitHub Actions 打包为 `TwimShelf-extension-<扩展版本>.zip`，并由 Windows、macOS、Linux 桌面版 App 托管下载与更新（网页版 / Docker 服务器不托管扩展）。
 
 ## 安装
 

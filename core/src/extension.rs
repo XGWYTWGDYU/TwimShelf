@@ -146,18 +146,29 @@ fn fetch_extension_release(repo: &str) -> anyhow::Result<ExtensionRelease> {
         Ok::<_, anyhow::Error>(resp.json().await?)
     })?;
     if r.draft || r.prerelease { bail!(tr!("update.noInstaller")) }
-    let version = r.tag_name.trim_start_matches(['v', 'V']).to_string();
     // Prefer the dedicated small extension zip asset; fall back to the release tag source zip so
     // downloading also works against releases published before the extension zip asset existed.
     let asset = r.assets.iter().find(|a| {
         let n = a.name.to_ascii_lowercase();
         n.contains("extension") && n.ends_with(".zip")
     });
+    // The extension has its own version, in its package's name (TwimShelf-extension-<version>.zip);
+    // the release's tag is the app's version (the two were the same before 2.1.5).
+    let version = asset.and_then(|a| asset_version(&a.name))
+        .unwrap_or_else(|| r.tag_name.trim_start_matches(['v', 'V']).to_string());
     let (asset_url, asset_size, asset_digest) = match asset {
         Some(a) => (a.browser_download_url.clone(), a.size, a.digest.clone()),
         None => (format!("https://github.com/{repo}/archive/refs/tags/{}.zip", r.tag_name), 0, None),
     };
     Ok(ExtensionRelease { version, page_url: r.html_url, asset_url, asset_size, asset_digest })
+}
+
+/// The version in an extension package's name: `TwimShelf-extension-1.2.3.zip` → `1.2.3`.
+fn asset_version(name: &str) -> Option<String> {
+    let lower = name.to_ascii_lowercase();
+    let at = lower.find("extension-")? + "extension-".len();
+    let v = name[at..].strip_suffix(".zip").or_else(|| name[at..].strip_suffix(".ZIP"))?;
+    (!v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.') && v.chars().next()?.is_ascii_digit()).then(|| v.to_string())
 }
 
 /// Checks GitHub Releases for the latest extension version vs the app-hosted copy (if any).
@@ -773,6 +784,14 @@ async fn connection(mut s: tokio::net::TcpStream, _peer: SocketAddr) -> anyhow::
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn extension_version_comes_from_its_package_name() {
+        assert_eq!(super::asset_version("TwimShelf-extension-2.1.5.zip").as_deref(), Some("2.1.5"));
+        assert_eq!(super::asset_version("TwimShelf-extension-1.0.zip").as_deref(), Some("1.0"));
+        assert_eq!(super::asset_version("TwimShelf-extension.zip"), None);
+        assert_eq!(super::asset_version("TwimShelf-extension-latest.zip"), None);
+    }
+
     use super::*;
     /// The binding state is the process's: tests that bind take turns.
     static TURN: Mutex<()> = Mutex::new(());

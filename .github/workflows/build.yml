@@ -378,20 +378,12 @@ jobs:
         with:
           path: packages
           merge-multiple: true
-      - name: The Windows setup for the Flutter app's own updater too
-        # The Flutter Windows app (1.5.4 and earlier) looks for a setup with "Flutter" in its name; this
-        # copy of the native one reaches it, and installs over it (same folder, entry and data).
-        working-directory: packages
-        run: |
-          for f in TwimShelf-"$VERSION"-windows-*-setup.exe; do
-            if [ -e "$f" ]; then cp "$f" "${f/TwimShelf-/TwimShelf-Flutter-}"; fi
-          done
-          ls -la
       - name: Package browser extension
         run: |
           python3 - <<'PY'
-          import os, pathlib, zipfile
-          version = os.environ["VERSION"]
+          import json, pathlib, zipfile
+          # the extension has its own version (not the app's): the apps read it from this name
+          version = json.loads(pathlib.Path("extension/manifest.json").read_text())["version"]
           out = pathlib.Path("packages") / f"TwimShelf-extension-{version}.zip"
           src = pathlib.Path("extension")
           with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:

@@ -24,8 +24,8 @@ Writes small generated files that the projects read (never edits code; none of t
                                               version and build number
   windows/TwimShelf/product.json              the native Windows app's setup: version, "send to"
 config.yaml's version into the files in git that carry one (flutter/app/pubspec.yaml,
-server/Cargo.toml with Cargo.lock, extension/manifest.json, web/electron/package.json): commit them
-with config.yaml.
+server/Cargo.toml with Cargo.lock, web/electron/package.json): commit them with config.yaml. The
+browser extension has its own version (extension/manifest.json), raised by hand when it changes.
 the native Xcode project, from project.yml by XcodeGen (on a Mac, when project.yml changed)
 the build location (build.dir: <dir>/cache for every cache, <dir>/apps for packages):
   the Xcode projects' Derived Data location (per-user project settings, not committed) and
@@ -348,7 +348,6 @@ VERSIONED = (
     ('flutter/app/pubspec.yaml', r'^(version: )(.*)$', '{version}+{build_number}'),
     ('server/Cargo.toml', r'^(version = ")([^"]*)(")', '{version}'),
     ('Cargo.lock', r'^(name = "tl-server"\nversion = ")([^"]*)(")', '{version}'),
-    ('extension/manifest.json', r'^(  "version": ")([^"]*)(")', '{version}'),
     ('web/electron/package.json', r'^(  "version": ")([^"]*)(")', '{version}'),
 )
 
