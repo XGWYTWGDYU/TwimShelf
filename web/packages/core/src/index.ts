@@ -1,4 +1,4 @@
-export * from './generated/models';
+export * from './models';
 export { CoreBindings } from './generated/bindings';
 export * from './transport';
 export * from './core';

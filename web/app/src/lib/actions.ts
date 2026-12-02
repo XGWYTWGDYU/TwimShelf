@@ -1,4 +1,4 @@
-// Changes to media with Undo, as the apps make them (Core.action / Core.undo in tl_core.dart).
+// Changes to media with Undo, through the core's actions (tl_action / tl_action_undo).
 // Receipts carry hybrid-clock stamps (a u64 of milliseconds and a counter) beyond JavaScript's
 // exact integers: they are read as strings and written back as numbers, untouched.
 import { L, type ActionKind, type FeedItem } from '@twimshelf/core';

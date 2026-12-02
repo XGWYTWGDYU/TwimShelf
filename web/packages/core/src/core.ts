@@ -1,9 +1,9 @@
 // The core for the React front end: the generated bindings plus the core's result envelope.
 // Most C functions return `{"ok": value}` or `{"error": "<message key or text>"}` as a string;
-// `read` unwraps that. The Dart wrapper (flutter/tl_core/lib/tl_core.dart) is the reference for
-// which function takes which arguments: objects go as JSON strings, exactly as there.
+// `read` unwraps that. The core's own declarations (core/include/tl_core.h, core/src/ffi.rs) say
+// which function takes which arguments: objects go as JSON strings.
 import { CoreBindings } from './generated/bindings';
-import type { FeedFilter, FeedItem, FeedRequest, SearchFields, TagView } from './generated/models';
+import type { FeedFilter, FeedItem, FeedRequest, SearchFields, TagView } from './models';
 import type { Transport } from './transport';
 
 export class CoreError extends Error {}

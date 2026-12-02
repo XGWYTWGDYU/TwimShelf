@@ -31,7 +31,7 @@ await core.readJson<number>('tl_trash', { media: ids, post: null });
 `core.b.tl_*` are the C functions one to one (`POST /api/call/<name>`). Most return the envelope
 `{"ok": …}` / `{"error": …}` that `core.read` unwraps (it throws `CoreError`; its message is
 usually a string key, show it with `L(message)`). **Which arguments a function takes, and what it
-returns, is in the Dart wrapper `flutter/tl_core/lib/tl_core.dart`**; the native apps
+returns, is in the core: `core/include/tl_core.h` and `core/src/ffi.rs`**; the native apps
 (`Apple/macOS`, `Apple/Shared`) are the reference for layout and behaviour. Files:
 `core.fileUrl(item.path)`.
 

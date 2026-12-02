@@ -162,7 +162,7 @@ TL_DATA=/某个测试目录 TL_WEB=web/app/dist TL_PORT=2778 "$(python3 scripts/
 
 `core` 和 `server` 是同一个 Cargo workspace（根目录的 `Cargo.toml`），共用一份 `Cargo.lock`。
 
-服务器报告的版本取自环境变量 `TL_VERSION`（镜像构建时从 `config.yaml` 读取），不设时用 `server/Cargo.toml` 的版本，两者都来自 `config.yaml`。网页版的远程调用（`web/packages/core/src/generated/bindings.ts`）和服务器的分发表（`server/src/dispatch.rs`）由 `scripts/gen_web_bindings.py` 从 `flutter/tl_core/lib/src/bindings.dart` 生成，给核心加了新函数后运行一次。
+服务器报告的版本取自环境变量 `TL_VERSION`（镜像构建时从 `config.yaml` 读取），不设时用 `server/Cargo.toml` 的版本，两者都来自 `config.yaml`。网页版的远程调用（`web/packages/core/src/generated/bindings.ts`）和服务器的分发表（`server/src/dispatch.rs`）由 `scripts/gen_web_bindings.py` 从核心的 C 头文件 `core/include/tl_core.h` 生成，给核心加了新函数后运行一次（Windows 版的 `windows/TwimShelf/Core/Native.g.cs` 同样由 `scripts/windows_bindings.py` 从它生成）。网页版的数据类型 `web/packages/core/src/models.ts` 是手写的，核心的类型变了要同步修改。
 
 ## 浏览器扩展
 

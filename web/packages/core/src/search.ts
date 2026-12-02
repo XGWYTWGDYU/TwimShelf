@@ -2,7 +2,7 @@
 // SearchQuery): words are tag/text/author terms; condition words (视频, 文件夹 名字, 用户, 标签,
 // 我的, AI, …, in the current language) narrow the search; a minus excludes ("-视频", "-猫").
 // Each word becomes a stable key (t:猫, k:video, d:Trips, -t:狗) that does not depend on the language.
-import type { FeedFilter, MediaKind, ReviewFilter, SearchFields, SearchScope } from './generated/models';
+import type { FeedFilter, MediaKind, ReviewFilter, SearchFields, SearchScope } from './models';
 import type { FeedQuery } from './core';
 import { L } from './i18n';
 

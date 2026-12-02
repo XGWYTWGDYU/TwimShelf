@@ -18,6 +18,9 @@ python3 scripts/checks/frontend_contracts/run.py
 python3 scripts/checks/icons.py
 # config.yaml's version is in every file in git that carries one
 python3 scripts/apply.py versions --check
+# the bindings made from the core's header (core/include/tl_core.h) are current
+python3 scripts/windows_bindings.py --check
+python3 scripts/gen_web_bindings.py --check
 
 # interface text: each app's catalog is complete, and every key its code uses is in it
 python3 scripts/catalog.py check
