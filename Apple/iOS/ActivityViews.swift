@@ -227,25 +227,20 @@ final class StatsCardView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        // the icons in the app's tint, the system's accent colour
-        let items: [(String, String)] = [(L("common.posts"), "text.bubble.fill"), (L("search.kw.photo.word"), "photo.fill"),
-                                         (L("place.videos"), "play.rectangle.fill"), (L("common.tags"), "tag.fill")]
-        let cols = items.map { (name, sym) -> UIView in
-            let icon = UIImageView(image: UIImage(systemName: sym))
-            icon.tintColor = .tintColor
-            icon.preferredSymbolConfiguration = .init(pointSize: 13, weight: .semibold)
+        // what each number counts above it, at its left edge (no icons)
+        let items = [L("common.posts"), L("search.kw.photo.word"), L("place.videos"), L("common.tags")]
+        let cols = items.map { name -> UIView in
+            let l = UILabel()
+            l.text = name
+            l.font = .systemFont(ofSize: 12, weight: .medium)
+            l.textColor = .secondaryLabel
             let v = UILabel()
             v.font = .systemFont(ofSize: 24, weight: .bold).rounded
             v.text = "—"
             v.adjustsFontSizeToFitWidth = true
             v.minimumScaleFactor = 0.6
             values.append(v)
-            let l = UILabel()
-            l.text = name
-            l.font = .systemFont(ofSize: 12, weight: .medium)
-            l.textColor = .secondaryLabel
-            let head = UIStackView(arrangedSubviews: [icon, l]); head.spacing = 4
-            let st = UIStackView(arrangedSubviews: [v, head])
+            let st = UIStackView(arrangedSubviews: [l, v])
             st.axis = .vertical; st.alignment = .leading; st.spacing = 2
             return st
         }

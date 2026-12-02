@@ -222,7 +222,8 @@ public sealed partial class SettingsRoot(LibraryModel library) : SettingsSubpage
         {
             // one wide card, the four figures side by side with a line between them
             var row = new Grid();
-            (Func<LibraryStats, long>, string, string)[] cells = [(x => x.Posts, L("common.posts"), ""), (x => x.Photos, L("search.kw.photo.word"), ""), (x => x.Videos, L("place.videos"), ""), (x => x.Tags, L("common.tags"), "")];
+            // what each figure counts above it, at its left edge (no icons)
+            (Func<LibraryStats, long>, string)[] cells = [(x => x.Posts, L("common.posts")), (x => x.Photos, L("search.kw.photo.word")), (x => x.Videos, L("place.videos")), (x => x.Tags, L("common.tags"))];
             for (var i = 0; i < cells.Length; i++)
             {
                 if (i > 0)
@@ -233,7 +234,7 @@ public sealed partial class SettingsRoot(LibraryModel library) : SettingsSubpage
                     row.Children.Add(line);
                 }
                 row.ColumnDefinitions.Add(new ColumnDefinition());
-                var (value, label, glyph) = cells[i];
+                var (value, label) = cells[i];
                 var figure = new TextBlock { Text = value(s).ToString("N0"), Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] };
                 _figures.Add((figure, value));
                 var cell = new StackPanel
@@ -242,9 +243,8 @@ public sealed partial class SettingsRoot(LibraryModel library) : SettingsSubpage
                     Padding = new Thickness(i == 0 ? 0 : 20, 0, 12, 0),
                     Children =
                     {
-                        new FontIcon { Glyph = glyph, FontSize = 16, HorizontalAlignment = HorizontalAlignment.Left, Foreground = (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"] },
-                        figure,
                         new TextBlock { Text = label, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] },
+                        figure,
                     },
                 };
                 Grid.SetColumn(cell, row.ColumnDefinitions.Count - 1);

@@ -76,6 +76,20 @@ function deviceIcon(kind?: string | null, sz = 18) {
   }
 }
 
+/** What each device announced itself as, kept after it went offline (the core knows a device it
+ *  synced with only by id and name): an offline card still shows its type and crab. Per viewer. */
+function rememberKinds(peers: Array<{ device: string; kind?: string | null }>): Record<string, string> {
+  try {
+    const kinds = JSON.parse(localStorage.getItem('sync.kinds') ?? '{}') as Record<string, string>;
+    let changed = false;
+    for (const p of peers) if (p.kind && kinds[p.device] !== p.kind) { kinds[p.device] = p.kind; changed = true; }
+    if (changed) localStorage.setItem('sync.kinds', JSON.stringify(kinds));
+    return kinds;
+  } catch {
+    return Object.fromEntries(peers.filter((p) => p.kind).map((p) => [p.device, p.kind as string]));
+  }
+}
+
 function formatAgo(seconds: number): string {
   if (!seconds) return L('time.never');
   const diff = Math.max(0, Math.floor(Date.now() / 1000) - seconds);
@@ -183,6 +197,7 @@ export default function SyncPage() {
     : [];
   const known = status?.peers ?? [];
   const offline = known.filter((k) => !mine.some((m) => m.device === k.device));
+  const kinds = rememberKinds(mine);
   const reachable = mine.filter((p) => p.host && p.port);
 
   const joinGroups = [...allDiscovered
@@ -253,7 +268,7 @@ export default function SyncPage() {
 
           {account ? (
             <>
-              <div className="s-hero hero-green">
+              <div className="s-hero">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
                   <IconTile icon={<Laptop size={24} strokeWidth={2} />} color="green" size={52} mascot="laptop" />
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 5, flex: 1, minWidth: 0 }}>
@@ -345,7 +360,7 @@ export default function SyncPage() {
                       return (
                         <Card key={k.device} spacing={10} className="offline-device">
                           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, opacity: 0.8 }}>
-                            <IconTile icon={<Laptop size={18} strokeWidth={2} />} color="gray" size={40} />
+                            <IconTile icon={deviceIcon(kinds[k.device], 18)} color="gray" size={40} mascot={deviceMascot(kinds[k.device])} />
                             <div className="card-row-texts" style={{ gap: 4 }}>
                               <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--fg)' }}>{k.name}</div>
                               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 500, color: 'var(--fg-2)' }}>
@@ -355,7 +370,7 @@ export default function SyncPage() {
                             </div>
                           </div>
                           <div style={{ fontSize: 11, color: 'var(--fg-2)', lineHeight: 1.4 }}>
-                            {L('sync.lastSynced', formatAgo(k.last_sync))}
+                            {[deviceTypeName(kinds[k.device]), L('sync.lastSynced', formatAgo(k.last_sync))].filter(Boolean).join(' · ')}
                           </div>
                           {skew && <Banner text={skew} icon={<ClockAlert size={14} />} color="orange" />}
                         </Card>

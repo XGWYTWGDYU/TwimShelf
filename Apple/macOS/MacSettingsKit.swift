@@ -456,20 +456,15 @@ struct Banner: View {
     }
 }
 
-/// A big number with its label, for the hero.
+/// A big number with what it counts above it, at its left edge (no icon).
 struct BigStat: View {
     let value: Int?
     let name: String
-    let symbol: String
-    let color: Color
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name).font(.caption.weight(.medium)).foregroundStyle(.secondary)
             Text("\(value ?? 0)").font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
                 .contentTransition(.numericText()).minimumScaleFactor(0.6).lineLimit(1)
-            HStack(spacing: 5) {
-                Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(color)
-                Text(name).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
@@ -483,11 +478,10 @@ struct StatsStrip: View {
     let stats: LibraryStats?
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
-            // the icons in the system's accent colour (System Settings › Appearance)
-            BigStat(value: stats?.posts, name: L("common.posts"), symbol: "text.bubble.fill", color: .accentColor)
-            BigStat(value: stats?.photos, name: L("search.kw.photo.word"), symbol: "photo.fill", color: .accentColor)
-            BigStat(value: stats?.videos, name: L("place.videos"), symbol: "play.rectangle.fill", color: .accentColor)
-            BigStat(value: stats?.tags, name: L("common.tags"), symbol: "tag.fill", color: .accentColor)
+            BigStat(value: stats?.posts, name: L("common.posts"))
+            BigStat(value: stats?.photos, name: L("search.kw.photo.word"))
+            BigStat(value: stats?.videos, name: L("place.videos"))
+            BigStat(value: stats?.tags, name: L("common.tags"))
         }
     }
 }

@@ -38,7 +38,8 @@ final class SyncService: NSObject, NetServiceDelegate {
         var port: UInt16?
 
         /// The symbol and the plain name of its type (product names, not translated).
-        var typeSymbol: String {
+        var typeSymbol: String { Self.symbol(for: kind) }
+        static func symbol(for kind: String?) -> String {
             switch kind {
             case "mac": "laptopcomputer"
             case "iphone", "android-phone": "iphone"
@@ -47,7 +48,8 @@ final class SyncService: NSObject, NetServiceDelegate {
             default: "laptopcomputer.and.iphone"
             }
         }
-        var typeName: String? {
+        var typeName: String? { Self.typeName(for: kind) }
+        static func typeName(for kind: String?) -> String? {
             switch kind {
             case "mac": "macOS"
             case "iphone": "iPhone"
@@ -100,6 +102,11 @@ final class SyncService: NSObject, NetServiceDelegate {
     }
 
     private(set) var peers: [String: Peer] = [:]     // by device id
+    /// What each device announced itself as, kept after it went offline: the core knows a device
+    /// it synced with only by id and name, and an offline one still shows its type (and crab).
+    private(set) var kinds: [String: String] = UserDefaults.standard.dictionary(forKey: "sync.kinds") as? [String: String] ?? [:] {
+        didSet { if kinds != oldValue { UserDefaults.standard.set(kinds, forKey: "sync.kinds") } }
+    }
     private(set) var status: Status?
     private var browser: NWBrowser?
     private var service: NetService?
@@ -622,6 +629,7 @@ final class SyncService: NSObject, NetServiceDelegate {
                             host: same ? old?.host : nil, port: same ? old?.port : nil)
             if !same { cancelResolver(dev) }
             peers[dev] = peer
+            if let kind = txt["kind"], !kind.isEmpty { kinds[dev] = kind }
             endpoints[dev] = r.endpoint
             advertisementRevisions[dev] = txt["rev"]
             if peer.host == nil { resolve(r.endpoint, device: dev) }

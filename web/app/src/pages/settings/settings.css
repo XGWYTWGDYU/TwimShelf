@@ -144,9 +144,6 @@
 .s-hero.hero-purple {
   background: linear-gradient(135deg, color-mix(in srgb, var(--ai) 11%, var(--card)) 0%, color-mix(in srgb, var(--indigo) 6%, var(--card)) 55%, var(--card) 100%);
 }
-.s-hero.hero-green {
-  background: linear-gradient(135deg, color-mix(in srgb, var(--approved) 11%, var(--card)) 0%, color-mix(in srgb, var(--accent) 5%, var(--card)) 55%, var(--card) 100%);
-}
 
 .s-hero-top {
   display: flex;
@@ -173,7 +170,7 @@
 .big-stat {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   min-width: 0;
 }
 
@@ -190,9 +187,6 @@
 }
 
 .big-stat-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
   font-size: 11px;
   font-weight: 500;
   color: var(--fg-2);

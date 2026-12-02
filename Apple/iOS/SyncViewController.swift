@@ -141,7 +141,10 @@ final class SyncViewController: FormViewController {
                 return .value(p.name, detail, icon: peerIcon, id: "peer-\(p.device)")
             }
             for k in known where !mine.contains(where: { $0.device == k.device }) {
-                rows.append(.value(k.name, L("sync.offlineLast") + ago(k.lastSync), icon: .init("icloud.slash.fill", .systemGray), id: "peer-\(k.device)"))
+                // its type as it last announced it (the crab with a phone, tablet or computer), in grey
+                let kind = svc.kinds[k.device], symbol = SyncService.Peer.symbol(for: kind)
+                let detail = [SyncService.Peer.typeName(for: kind), L("sync.offlineLast") + ago(k.lastSync)].compactMap { $0 }.joined(separator: " · ")
+                rows.append(.value(k.name, detail, icon: .init(symbol, .systemGray, mascot: Mascot.name(forDevice: symbol)), id: "peer-\(k.device)"))
             }
             if rows.isEmpty { rows = [.value(L("sync.noOthers"), nil, icon: .init("wifi", .systemGray))] }
             s.append(Section(id: "peers", header: L("sync.devices"), footer: L("sync.devices.footer"), rows: rows))

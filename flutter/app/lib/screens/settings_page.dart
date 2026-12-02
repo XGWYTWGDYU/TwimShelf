@@ -137,10 +137,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
                     child: Row(children: [
-                      Expanded(child: _Stat(value: s.posts, label: L('common.posts'), icon: Icons.chat_bubble)),
-                      Expanded(child: _Stat(value: s.photos, label: L('search.kw.photo.word'), icon: Icons.photo)),
-                      Expanded(child: _Stat(value: s.videos, label: L('place.videos'), icon: Icons.smart_display)),
-                      Expanded(child: _Stat(value: s.tags, label: L('common.tags'), icon: Icons.sell)),
+                      Expanded(child: _Stat(value: s.posts, label: L('common.posts'))),
+                      Expanded(child: _Stat(value: s.photos, label: L('search.kw.photo.word'))),
+                      Expanded(child: _Stat(value: s.videos, label: L('place.videos'))),
+                      Expanded(child: _Stat(value: s.tags, label: L('common.tags'))),
                     ]),
                   ),
               ]),
@@ -521,22 +521,18 @@ class _CookieEditorState extends State<_CookieEditor> {
   }
 }
 
+/// One library total: what it counts above it, at its left edge, then the number.
 class _Stat extends StatelessWidget {
-  const _Stat({required this.value, required this.label, required this.icon});
+  const _Stat({required this.value, required this.label});
   final int value;
   final String label;
-  final IconData icon;
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      const SizedBox(height: 2),
       FittedBox(fit: BoxFit.scaleDown, child: Text('$value', style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700))),
-      Row(children: [
-        // the scheme's primary: Material You's colour (the wallpaper's on Android, or the one chosen)
-        Icon(icon, size: 14, color: Theme.of(context).colorScheme.primary),
-        const SizedBox(width: 4),
-        Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant))),
-      ]),
     ]);
   }
 }

@@ -59,7 +59,6 @@ struct SyncPageView: View {
 
     @ViewBuilder private func account(_ svc: SyncService, _ st: SyncService.Status?, _ acct: String) -> some View {
         let syncing = (st?.syncing ?? 0) > 0
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .center, spacing: 16) {
                 ZStack {
@@ -85,12 +84,7 @@ struct SyncPageView: View {
         }
         .padding(22)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            shape.fill(LinearGradient(colors: [Color.green.opacity(0.18), Color.teal.opacity(0.08), Color.blue.opacity(0.05)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay(shape.fill(Color(nsColor: .controlBackgroundColor).opacity(0.55)))
-                .overlay(shape.strokeBorder(Color.primary.opacity(0.08)))
-                .shadow(color: Color.green.opacity(0.12), radius: 16, y: 6)
-        }
+        .background { CardSurface(radius: 24) }
 
         devices(svc, st, acct)
         addDevice(svc, st)
@@ -123,7 +117,10 @@ struct SyncPageView: View {
                                    warning: info?.skewText, failed: info?.lastError != nil, discovered: true)
                     }
                     ForEach(offline, id: \.device) { k in
-                        deviceCard(name: k.name, online: false, detail: L("sync.lastSynced", ago(k.lastSync)), warning: k.skewText, failed: false)
+                        let kind = svc.kinds[k.device]
+                        deviceCard(name: k.name, symbol: SyncService.Peer.symbol(for: kind), online: false,
+                                   detail: [SyncService.Peer.typeName(for: kind), L("sync.lastSynced", ago(k.lastSync))].compactMap { $0 }.joined(separator: " · "),
+                                   warning: k.skewText, failed: false)
                     }
                 }
             }
