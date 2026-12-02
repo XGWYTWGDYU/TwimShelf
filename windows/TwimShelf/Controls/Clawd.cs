@@ -1,4 +1,4 @@
-// 使用 Claude Code 吉祥物: the mascot's icons (ClawdIconData, made by scripts/gen_icons.py from the
+// 使用 Claude Code 吉祥物: the mascot's icons (ClawdIconData.cs, from the
 // Clawd icons, MIT) as the other apps draw them: the crab in its own colours, what it holds in the
 // text colour. Each becomes a little SVG that WinUI draws itself (SvgImageSource), one per icon
 // and theme, made once.

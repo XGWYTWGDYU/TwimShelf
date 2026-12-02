@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { Button, Page } from '../../components/ui';
 import { mascotEnabled, setMascotEnabled } from '../../components/Mascot';
-import { clawdLicense } from '../../components/clawdIcons.generated';
+import { clawdLicense } from '../../components/clawdIcons';
 import { alertMessage } from '../../components/pickers';
 import { Select, useTask } from '../../components/libraryControls';
 import { core } from '../../lib/core';

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { store } from '@twimshelf/core';
 import { useStore } from '../lib/hooks';
-import { clawdIcons } from './clawdIcons.generated';
+import { clawdIcons } from './clawdIcons';
 import './Mascot.css';
 
 const preference = 'mascot.enabled';

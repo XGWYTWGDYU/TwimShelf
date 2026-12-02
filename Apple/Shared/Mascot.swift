@@ -62,8 +62,8 @@ final class MascotPulse {
     }
 }
 
-/// 使用 Claude Code 吉祥物: the mode's switch, its icons (drawn from `ClawdIconData`, see
-/// scripts/gen_icons.py) and the little Clawd's engine (core/src/pet.rs).
+/// 使用 Claude Code 吉祥物: the mode's switch, its icons (drawn from `ClawdIconData`, in
+/// ClawdIconData.swift) and the little Clawd's engine (core/src/pet.rs).
 enum Mascot {
     static let changed = Notification.Name("mascotChanged")
     static let key = "mascot.enabled"

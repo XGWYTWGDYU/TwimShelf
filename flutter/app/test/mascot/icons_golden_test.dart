@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:twimshelf/app/prefs.dart';
-import 'package:twimshelf/mascot/clawd_icons.g.dart';
+import 'package:twimshelf/mascot/clawd_icons.dart';
 import 'package:twimshelf/mascot/mascot.dart';
 
 /// Every mascot icon parses and draws (`--update-goldens` writes a sheet to look at).

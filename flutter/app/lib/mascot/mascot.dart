@@ -4,10 +4,10 @@ import 'package:flutter/material.dart';
 
 import '../app/prefs.dart';
 import '../l10n/l10n.dart';
-import 'clawd_icons.g.dart';
+import 'clawd_icons.dart';
 import '../widgets/text_menu.dart';
 
-/// One of the mascot's icons (scripts/gen_icons.py), drawn from its vector data: the crab in
+/// One of the mascot's icons (clawd_icons.dart), drawn from its vector data: the crab in
 /// its own colours, the object it holds in the foreground colour.
 class ClawdIcon extends StatelessWidget {
   const ClawdIcon(this.name, {super.key, this.size, this.color});
