@@ -55,9 +55,22 @@ final class ShareCollector: @unchecked Sendable {
         // a test window with the page's own code, which has no app group of its own
         if let d = ProcessInfo.processInfo.environment["TL_SHARES_DIR"] { return URL(fileURLWithPath: d, isDirectory: true) }
         #endif
+        #if os(macOS)
+        guard !groupID.isEmpty else { return localShares(sharesFolder) }   // the app without the extension
+        #else
         guard !groupID.isEmpty else { return nil }   // this build has no share extension
+        #endif
         return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID)?.appendingPathComponent(sharesFolder, isDirectory: true)
     }
+
+    #if os(macOS)
+    /// Where the Mac app keeps drops when it has no app group: its support folder (it is not
+    /// sandboxed then). The share extension always has a group when it is built in.
+    static func localShares(_ folder: String) -> URL? {
+        guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
+        return support.appendingPathComponent(Bundle.main.bundleIdentifier ?? "TwimShelf", isDirectory: true).appendingPathComponent(folder, isDirectory: true)
+    }
+    #endif
 
     /// The library's folders, as the app last wrote them (the extension cannot open the library).
     static func folders() -> [String] {

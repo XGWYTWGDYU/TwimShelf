@@ -392,11 +392,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         }
     }
 
-    /// twimshelf://share — the share extension launched the app. (No file opens the app: a
-    /// backup is imported only from 导入与备份, never by opening it in Finder.)
+    /// twimshelf://share — the share extension launched the app. Pictures, videos and folders
+    /// dropped on the Dock icon (Info.plist CFBundleDocumentTypes, rank None: never the default app)
+    /// are offered like a drop on the window. (A backup is imported only from 导入与备份, never by
+    /// opening it in Finder.)
     func application(_ application: NSApplication, open urls: [URL]) {
         guard libraryReady else { pendingOpenURLs.append(contentsOf: urls); return }
         if urls.contains(where: { $0.scheme?.hasPrefix("twimshelf") == true }) { ShareInbox.importPending() }
+        let files = urls.filter(\.isFileURL)
+        if !files.isEmpty { offerDropped(files) }
     }
 
     #if DEBUG

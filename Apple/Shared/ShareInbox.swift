@@ -43,7 +43,13 @@ enum ShareInbox {
         #else
         let folder = "Shares"
         #endif
+        #if os(macOS)
+        // a build without the share extension has no app group (and no sandbox): drops on the
+        // window or the Dock icon wait in the app's own support folder
+        guard !groupID.isEmpty else { return ShareCollector.localShares(folder) }
+        #else
         guard !groupID.isEmpty else { return nil }   // this build has no share extension
+        #endif
         return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID)?.appendingPathComponent(folder, isDirectory: true)
     }
     static var inbox: URL? { shares?.appendingPathComponent("Inbox", isDirectory: true) }
