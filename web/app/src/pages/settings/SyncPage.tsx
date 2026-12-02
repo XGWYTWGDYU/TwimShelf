@@ -453,7 +453,7 @@ export default function SyncPage() {
                 <Card spacing={12}>
                   {status?.join.error && (
                     <Banner
-                      text={`${L('sync.joinFailed')}：${L(status.join.error)}`}
+                      text={L('format.labelValue', L('sync.joinFailed'), L(status.join.error))}
                       icon={<TriangleAlert size={15} />}
                       color="red"
                     />

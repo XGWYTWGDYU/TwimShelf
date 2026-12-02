@@ -260,7 +260,7 @@ public sealed partial class TokenQuery
     public SearchMarks Marks => new(_terms, Fields);
 
     public const string PendingFolder = "p:folder";
-    static readonly char[] MinusSigns = ['-', '－', '−', '–'];
+    static readonly char[] MinusSigns = ['-', '－', '−', '–'];   // i18n-exempt: characters the parser recognizes, not text
     public static string TermKey(string term) => "t:" + term;
     public static string FolderKey(string name) => "d:" + name;
     public static bool IsExcluded(string key) => key.StartsWith('-');
@@ -279,7 +279,7 @@ public sealed partial class TokenQuery
         return SearchKeyword.From(word)?.Key ?? TermKey(word);
     }
 
-    [GeneratedRegex("[ 　\n\t]")]
+    [GeneratedRegex("[ 　\n\t]")]   // i18n-exempt: characters the parser recognizes, not text
     private static partial Regex Separators();
 
     /// The finished words of what was typed as capsules, and what is still being typed.
@@ -321,7 +321,7 @@ public sealed class SearchMarks(IReadOnlyList<string> terms, SearchFields fields
 
     static string Fold(string value)
     {
-        var source = value.Replace('ﾞ', '゛').Replace('ﾟ', '゜');
+        var source = value.Replace('ﾞ', '゛').Replace('ﾟ', '゜');   // i18n-exempt: characters the parser recognizes, not text
         var d = source.Normalize(NormalizationForm.FormKD).ToLowerInvariant();
         var sb = new StringBuilder(d.Length);
         foreach (var c in d) if (c < '̀' || c > 'ͯ') sb.Append(c);
@@ -340,7 +340,7 @@ public sealed class SearchMarks(IReadOnlyList<string> terms, SearchFields fields
         {
             var g = (string)e.Current;
             var offset = e.ElementIndex;
-            IEnumerable<string> pieces = g.Contains('ﾞ') || g.Contains('ﾟ') ? g.Select(c => c.ToString()) : [g];
+            IEnumerable<string> pieces = g.Contains('ﾞ') || g.Contains('ﾟ') ? g.Select(c => c.ToString()) : [g];   // i18n-exempt: characters the parser recognizes, not text
             foreach (var piece in pieces)
             {
                 var folded = Fold(piece);
@@ -361,7 +361,7 @@ public sealed class SearchMarks(IReadOnlyList<string> terms, SearchFields fields
                 var found = haystack.IndexOf(needle, from, StringComparison.Ordinal);
                 if (found < 0) break;
                 var end = found + needle.Length;
-                if (end < haystack.Length && haystack[end] is '゙' or '゚') { from = end; continue; }
+                if (end < haystack.Length && haystack[end] is '゙' or '゚') { from = end; continue; }   // i18n-exempt: characters the parser recognizes, not text
                 ranges.Add((starts[found], ends[end - 1]));
                 from = end;
             }

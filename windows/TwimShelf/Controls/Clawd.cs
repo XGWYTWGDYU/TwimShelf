@@ -169,7 +169,7 @@ public static class Clawd
         _ => null,
     };
 
-    /// The license of the icons (the switch's notice refers to it), as written.
+    /// The license of the icons (the switch's notice refers to it), as written. i18n-exempt: third-party license text
     public const string License = """
         Clawd Icons
         https://github.com/TangfanOVO/clawd-icons

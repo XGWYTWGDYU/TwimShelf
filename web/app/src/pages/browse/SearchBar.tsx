@@ -47,7 +47,7 @@ async function allTags(version: number): Promise<TagCount[]> {
   return tags;
 }
 
-const MINUS_SIGNS = ['-', '－', '−', '–'];
+const MINUS_SIGNS = ['-', '－', '−', '–'];   // i18n-exempt: characters the parser recognizes, not text
 const byCount = (a: TagCount, b: TagCount) => b.count - a.count;
 
 /** The sections of the list, as the native apps make them. */
@@ -234,7 +234,7 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
         onChange={(e) => {
           const v = e.target.value;
           setOpen(true);
-          if (/[ 　]$/.test(v) && v.trim()) { commit(v.trim().split(/[ 　]+/)); return; }
+          if (/[ 　]$/.test(v) && v.trim()) { commit(v.trim().split(/[ 　]+/)); return; }   // i18n-exempt: characters the parser recognizes, not text
           setText(v);
         }}
         onKeyDown={(e) => {
@@ -244,7 +244,7 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
           else if (e.key === 'Tab' && open && rows.length && (pick >= 0 || text.trim())) { e.preventDefault(); perform(rows[Math.max(pick, 0)].action!); }
           else if (e.key === 'Enter') {
             if (open && pick >= 0 && rows[pick]) { perform(rows[pick].action!); return; }
-            const ks = text.trim() ? commit(text.trim().split(/[ 　]+/)) : keys;
+            const ks = text.trim() ? commit(text.trim().split(/[ 　]+/)) : keys;   // i18n-exempt: characters the parser recognizes, not text
             search(ks);
             input.current?.blur();
           } else if ((e.key === 'Backspace' || e.key === 'Delete') && !text && keys.length) {

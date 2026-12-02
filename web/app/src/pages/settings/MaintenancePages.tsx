@@ -455,7 +455,7 @@ function parseProblemLines(raw: string, startIdx: number): ProblemEntry[] {
         area: bracket[2] ?? 'log',
         message: bracket[3] || line,
       });
-    } else if (/error|warn|fail|问题|错误|失败/i.test(line)) {
+    } else if (/error|warn|fail|问题|错误|失败/i.test(line)) {   // i18n-exempt: words looked for in log lines, not text
       out.push({
         id: `${startIdx}-${i}`,
         ts: '',

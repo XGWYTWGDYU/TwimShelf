@@ -41,6 +41,7 @@ class _PageSpec {
   final IconData icon;
   final Color color;
   final String? body;
+  // i18n-keys: welcome.p*
   String get badge => L('welcome.p$n.badge');
   String get title => L('welcome.p$n.title');
   String get text => L(body ?? 'welcome.p$n.body');

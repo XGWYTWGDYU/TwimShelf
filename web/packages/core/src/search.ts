@@ -32,7 +32,7 @@ export function keywordFrom(value: string): SearchKeyword | undefined {
 }
 
 export const PENDING_FOLDER = 'p:folder';
-const MINUS = new Set(['-', '－', '−', '–']);
+const MINUS = new Set(['-', '－', '−', '–']);   // i18n-exempt: characters the parser recognizes, not text
 export const termKey = (t: string) => `t:${t}`;
 export const folderKey = (n: string) => `d:${n}`;
 export const isExcluded = (k: string) => k.startsWith('-');
@@ -52,13 +52,13 @@ export function keyFor(word: string, after?: string | null): string {
 }
 
 export function quoteSearchWord(word: string): string {
-  if (!/[ 　\n\t"]/.test(word)) return word;
+  if (!/[ 　\n\t"]/.test(word)) return word;   // i18n-exempt: characters the parser recognizes, not text
   return `"${word.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
 /** The finished words of `text` as keys, and the word still being typed. */
 export function splitQuery(text: string): { keys: string[]; rest: string } {
-  const isSep = (c: string) => c === ' ' || c === '　' || c === '\n' || c === '\t';
+  const isSep = (c: string) => c === ' ' || c === '　' || c === '\n' || c === '\t';   // i18n-exempt: characters the parser recognizes, not text
   const words: string[] = [];
   let i = 0;
   let rest = '';

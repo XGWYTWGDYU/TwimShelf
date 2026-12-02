@@ -1,4 +1,5 @@
 // The setup's few texts: it runs before the app's catalog is in use, and must stand alone.
+// i18n-exempt-file: the setup's own texts in every language (not from the catalog)
 namespace TwimShelf.Setup;
 
 public static class SetupStrings

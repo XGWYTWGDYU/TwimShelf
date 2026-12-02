@@ -23,7 +23,7 @@ public static class Suggestions
         var typed = raw.Trim();
         var present = keys.ToHashSet();
         var terms = keys.Where(s => s.StartsWith("t:")).Select(s => s[2..].ToLowerInvariant()).ToHashSet();
-        var lone = typed.Length == 1 && "-－−–".Contains(typed[0]);
+        var lone = typed.Length == 1 && "-－−–".Contains(typed[0]);   // i18n-exempt: characters the parser recognizes, not text
         var negative = lone || TokenQuery.Negated(typed) != null;
         var q = (lone ? "" : TokenQuery.Negated(typed) ?? typed).ToLowerInvariant();
 

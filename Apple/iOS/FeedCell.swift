@@ -523,10 +523,10 @@ struct CardLayout {
             let body = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
             let attrs: [NSAttributedString.Key: Any] = [.font: body]
             let unbounded = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-            let oneLine = ("Ag 文" as NSString).boundingRect(with: unbounded, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attrs, context: nil).height
-            let twoLines = ("Ag 文\nAg 文" as NSString).boundingRect(with: unbounded, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attrs, context: nil).height
+            let oneLine = ("Ag 文" as NSString).boundingRect(with: unbounded, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attrs, context: nil).height   // i18n-exempt: font measurement sample
+            let twoLines = ("Ag 文\nAg 文" as NSString).boundingRect(with: unbounded, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attrs, context: nil).height   // i18n-exempt: font measurement sample
             let latin = "abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789"
-            let han = "的一是不了人我在有他这为之大来以个中上们"
+            let han = "的一是不了人我在有他这为之大来以个中上们"   // i18n-exempt: font measurement sample
             let latinW = (latin as NSString).boundingRect(with: unbounded, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attrs, context: nil).width
             let hanW = (han as NSString).boundingRect(with: unbounded, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attrs, context: nil).width
             let e = Estimator(
