@@ -19,7 +19,7 @@ To work on it in Visual Studio, run `build.ps1 windows` once: it writes the gene
 `product.json` (also `python scripts/apply.py`) and puts the Rust core into
 `windows\TwimShelf\lib`. Then open `windows\TwimShelf\TwimShelf.csproj`.
 
-- The core's functions are bound from `Apple/Shared/tl_core.h` by `scripts/windows_bindings.py`
+- The core's functions are bound from the core's header `core/include/tl_core.h` by `scripts/windows_bindings.py`
   (`Core/Native.g.cs`; `--check` says whether it is current).
 - Interface texts come from `flutter/app/assets/l10n/*.json` (made from
   `Apple/Resources/Localizable.xcstrings` by `scripts/to_flutter.py`), embedded at build time.

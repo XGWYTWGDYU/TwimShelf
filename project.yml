@@ -15,7 +15,7 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    SWIFT_OBJC_BRIDGING_HEADER: Apple/Shared/tl_core.h
+    SWIFT_OBJC_BRIDGING_HEADER: core/include/tl_core.h
     OTHER_LDFLAGS: -ltl_core
     LIBRARY_SEARCH_PATHS: $(BUILT_PRODUCTS_DIR)
     CODE_SIGN_IDENTITY: "-"

@@ -31,7 +31,7 @@ export ANDROID_SDK_ROOT="$ANDROID_HOME"
 if [[ -z "${JAVA_HOME:-}" && -d '/Applications/Android Studio.app/Contents/jbr/Contents/Home' ]]; then
   export JAVA_HOME='/Applications/Android Studio.app/Contents/jbr/Contents/Home'
 fi
-HEADER="$ROOT/Apple/Shared/tl_core.h"
+HEADER="$ROOT/core/include/tl_core.h"
 DEST="$ROOT/flutter/tl_core"
 expected=$(awk '/^[a-zA-Z_].*tl_[a-zA-Z0-9_]+\(/ { line=$0; sub(/\(.*/, "", line); sub(/.*[ *]/, "", line); print line }' "$HEADER" | sort -u)
 expected_count=$(printf '%s\n' "$expected" | wc -l | tr -d ' ')
