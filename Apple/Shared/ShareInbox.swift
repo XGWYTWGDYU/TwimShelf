@@ -87,7 +87,7 @@ enum ShareInbox {
     }
 
     /// What the person chose on the share page, in `_share.json`.
-    private struct Choice: Decodable { var folder: String?; var links: [String]?; var dropped: Bool? }
+    private struct Choice: Decodable { var folder: String?; var links: [String]?; var dropped: Bool?; var album: Bool? }
 
     /// One confirmed share: its downloaded post (a pack), its files, into the folder chosen. Links
     /// the page could not download go to the download queue, with the same folder.
@@ -114,7 +114,7 @@ enum ShareInbox {
             try fm.removeItem(at: dir)
             return reports
         }
-        reports.append(try Core.importLooseDir(dir, folder: folder, consume: true, keepTo: keepTo, album: choice?.dropped != true))
+        reports.append(try Core.importLooseDir(dir, folder: folder, consume: true, keepTo: keepTo, album: choice?.album ?? (choice?.dropped != true)))
         return reports
     }
 

@@ -3,10 +3,11 @@ import SwiftUI
 import UniformTypeIdentifiers
 import os
 
-/// Files dragged onto the main window or the Dock icon: the share page offers them as a sheet, and
-/// they go in as loose media. (The window's delegate receives what no view under the pointer takes,
-/// such as the drop area of 下载帖子.) Finder hands over files; Photos, Mail and others only promise
-/// them, and write them into a temporary folder after the drop (`PromisedFiles`).
+/// Files dragged onto the main window: the share page offers them as a sheet, and they go in as
+/// loose media; what comes from Photos goes in as 从相册导入, as a share from Photos does. (The
+/// window's delegate receives what no view under the pointer takes, such as the drop area of
+/// 下载帖子.) Finder hands over files; Photos, Mail and others may only promise them, and write
+/// them into a temporary folder after the drop (`PromisedFiles`).
 @MainActor
 extension AppDelegate: NSWindowDelegate {
     private static var dropModel: ShareSheetModel?
@@ -25,6 +26,15 @@ extension AppDelegate: NSWindowDelegate {
 
     private func dropped(_ info: NSDraggingInfo) -> [URL] {
         info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    }
+
+    /// Photos puts this type of its own on every drag of its pictures and videos (whether it
+    /// hands over files or promises them); no other app does. A future macOS without it only
+    /// means such drops are no longer marked 从相册导入.
+    private static let photosAsset = NSPasteboard.PasteboardType("com.apple.photos.object-reference.asset")
+
+    private func fromPhotos(_ info: NSDraggingInfo) -> Bool {
+        info.draggingPasteboard.pasteboardItems?.contains { $0.types.contains(Self.photosAsset) } ?? false
     }
 
     private func promises(_ info: NSDraggingInfo) -> [NSFilePromiseReceiver] {
@@ -46,36 +56,38 @@ extension AppDelegate: NSWindowDelegate {
         #if DEBUG
         Logger(subsystem: "TwimShelf", category: "drop").info("drop types: \((sender.draggingPasteboard.types ?? []).map(\.rawValue).joined(separator: ", "), privacy: .public)")
         #endif
+        let album = fromPhotos(sender)
         // a file URL wins: what Finder drags may also carry promises
         let urls = dropped(sender)
         if !urls.isEmpty {
-            offerDropped(urls)
+            offerDropped(urls, fromPhotos: album)
             return true
         }
         // the promises are asked for now, while the drag lasts; the sheet waits for each file
         let receivers = promises(sender)
         guard !receivers.isEmpty, let files = PromisedFiles(receivers) else { return false }
         Self.promised = files
-        offer(files.providers)
+        offer(files.providers, fromPhotos: album)
         return true
     }
 
-    /// Files from the Dock icon, Finder's Open With, or a drop on the window.
-    func offerDropped(_ urls: [URL]) {
+    /// Files dropped on the window (or given by a debug run).
+    func offerDropped(_ urls: [URL], fromPhotos: Bool = false) {
         offer(urls.compactMap { url in
             let p = NSItemProvider(contentsOf: url)
             p?.suggestedName = url.lastPathComponent
             return p
-        })
+        }, fromPhotos: fromPhotos)
     }
 
-    private func offer(_ providers: [NSItemProvider]) {
+    private func offer(_ providers: [NSItemProvider], fromPhotos: Bool) {
         guard Self.dropModel == nil, !providers.isEmpty else { return }
         NSApp.activate(ignoringOtherApps: true)
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         let model = ShareSheetModel()
         model.dropped = true
+        model.fromPhotos = fromPhotos
         Self.dropModel = model
         let host = NSHostingController(rootView: AnyView(EmptyView()))
         func done() {

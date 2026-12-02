@@ -243,14 +243,15 @@ public sealed partial class ShareInbox
                     foreach (var e in Directory.EnumerateFileSystemEntries(batch, "*", SearchOption.AllDirectories))
                         if (File.GetAttributes(e).HasFlag(FileAttributes.ReparsePoint)) throw new IOException("shareInbox.symlink");
                     string? folder = null;
-                    var album = true;
+                    // 从相册导入 is for pictures that come from a photo library (Photos on the Mac, the
+                    // iOS share sheet); what Windows hands over (发送到, a drop) is files: never marked
+                    const bool album = false;
                     if (File.Exists(choice))
                     {
                         choiceText = File.ReadAllText(choice);
                         var chosen = JsonNode.Parse(choiceText)!;
                         var name = (string?)chosen["folder"] ?? "";
                         folder = name.Length == 0 ? null : name;
-                        album = chosen["dropped"]?.GetValue<bool>() != true;
                         var left = chosen["links"]?.AsArray().Select(n => (string?)n ?? "").Where(s => s.Length > 0).ToList() ?? [];
                         if (left.Count > 0)
                         {

@@ -138,13 +138,6 @@ targets:
         NSPrincipalClass: NSApplication
         NSLocalNetworkUsageDescription: Used to find your other devices on the local network and sync the library with them directly.
         NSBonjourServices: [_twlib._tcp, _twlib-debug._tcp]   # the debug build advertises its own type
-        # pictures, videos and folders dropped on the Dock icon are imported (AppDelegate
-        # application(_:open:)); rank None: TwimShelf is never the default app for them
-        CFBundleDocumentTypes:
-          - CFBundleTypeName: Pictures, videos and folders to import
-            CFBundleTypeRole: Viewer
-            LSHandlerRank: None
-            LSItemContentTypes: [public.image, public.movie, public.folder]
         # the backup's own type, for the file pickers; no app opens it (a double-click in Finder or
         # Files must never import a backup again), and it is not offered as a ZIP to unpack either
         UTExportedTypeDeclarations:

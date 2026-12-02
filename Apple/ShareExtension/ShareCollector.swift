@@ -127,12 +127,13 @@ final class ShareCollector: @unchecked Sendable {
         return batch
     }
 
-    /// The person chose: hands it all to the app.
-    func publish(_ batch: Batch, folder: String?, dropped: Bool = false) async throws {
+    /// The person chose: hands it all to the app. `album`: a drop that came from Photos still
+    /// goes in as 从相册导入 (other drops do not).
+    func publish(_ batch: Batch, folder: String?, dropped: Bool = false, album: Bool = false) async throws {
         guard let partial, let shares else { return }
         let fm = FileManager.default
         if batch.staged, let staging { try await Self.pack(staging, to: partial.appendingPathComponent("post.tlpack")) }
-        let choice: [String: Any] = ["version": 1, "folder": folder ?? "", "links": batch.failedLinks, "dropped": dropped]
+        let choice: [String: Any] = ["version": 1, "folder": folder ?? "", "links": batch.failedLinks, "dropped": dropped, "album": album || !dropped]
         try JSONSerialization.data(withJSONObject: choice).write(to: partial.appendingPathComponent("_share.json"))
         try fm.moveItem(at: partial, to: shares.appendingPathComponent("Inbox/" + batch.id, isDirectory: true))
         self.partial = nil

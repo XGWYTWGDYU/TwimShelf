@@ -32,8 +32,11 @@ final class ShareSheetModel: ObservableObject {
     /// Links that could not be downloaded here, which the app can try with its own settings.
     @Published var linksLeft: [String] = []
 
-    /// Dropped on a window of the app: it goes in as loose media only, not as 从相册导入.
+    /// Dropped on a window of the app: it goes in as loose media only, not as 从相册导入
+    /// (unless `fromPhotos`).
     var dropped = false
+    /// The drop came from Photos (the drag carries Photos' own marker): it is 从相册导入 after all.
+    var fromPhotos = false
     /// A post's link was shared: however much it holds, it is one card on a low page.
     @Published var post = false
     /// The media fills the page: the iOS extension, whose sheet keeps the system's height.
@@ -99,7 +102,7 @@ final class ShareSheetModel: ObservableObject {
         Task {
             defer { publishing = false }
             do {
-                try await collector.publish(batch, folder: folder, dropped: dropped)
+                try await collector.publish(batch, folder: folder, dropped: dropped, album: fromPhotos)
                 onFinish?()
             } catch {
                 collector.discard()
