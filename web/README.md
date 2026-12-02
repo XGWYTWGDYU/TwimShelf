@@ -11,7 +11,7 @@ look is the Antigravity concept's (`app/src/theme.css`). It must never feel like
 |---|---|---|
 | `packages/core` | The core over HTTP: generated bindings and types, result envelope, feed unpacking, i18n, a tiny store | **No DOM, no React.** Kept portable so a React Native app could reuse it. |
 | `app` | The React DOM UI (Vite) | Builds only on `packages/core` and `app/src/components`. |
-| `electron` | The Electron shell: starts the bundled `twimshelf-server` on localhost and shows `app` | Later step. |
+| `electron` | The Electron shell: starts the bundled `twimshelf-server` on localhost and shows `app` | Only `preload.cjs` is exposed to the page (`window.twimshelf`). |
 
 Generated, never edit by hand:
 - `packages/core/src/generated/bindings.ts` ← `python3 scripts/gen_web_bindings.py` (from `flutter/tl_core/lib/src/bindings.dart`)
@@ -79,4 +79,4 @@ TL_DATA=/path/to/test-data TL_WEB=web/app/dist TL_PASSWORD=dev TL_PORT=8080 /tmp
 | Viewer and player | `app/src/viewer/*` | `Apple/macOS/MacPlayer.swift`, `Apple/Shared/PostCaptionView.swift` |
 | Folders overview | `app/src/pages/FoldersPage.tsx` | `MacFoldersOverview` in `MacMainWindow.swift` |
 | Settings | `app/src/pages/settings/*` | `Apple/macOS/MacSettings*.swift` |
-| Electron | `web/electron` (name, id, version and icon from `config.yaml` via `scripts/apply.py desktop`) | — |
+| Electron | `web/electron` (name, id and version from `config.yaml` via `scripts/apply.py desktop`; the icon is the committed `web/electron/icon.png`) | — |

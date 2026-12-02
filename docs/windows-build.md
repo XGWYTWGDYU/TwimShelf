@@ -9,12 +9,14 @@ powershell -ExecutionPolicy Bypass -File build.ps1 windows
 
 It checks the tools (Visual Studio Build Tools with C++, Rust, the .NET SDK of `global.json`, the
 Vulkan SDK for GPU AI), offers to install what is missing with winget, builds the Rust core,
-llama.cpp, the app and the setup (named and with the icon from `config.yaml`), and writes
-`TwimShelf-<version>-windows-x64-setup.exe` to `build\apps` (`build.dir` in `config.yaml` moves
-everything elsewhere). `-Check` only checks.
+llama.cpp, the app and the setup (version from `config.yaml`, icon from the committed
+`windows/TwimShelf/Assets/AppIcon.ico`), and writes `TwimShelf-<version>-windows-<arch>-setup.exe`
+to `build\apps` (`build.dir` in `config.yaml` moves everything elsewhere). `-Check` only checks.
+It builds for the machine it runs on: x64, or ARM64 on an ARM64 Windows (without local models:
+no llama.cpp, no Vulkan SDK; external models still work).
 
-To work on it in Visual Studio, run `build.ps1 windows` (or `python scripts/apply.py`) once:
-it writes the generated files (`product.json`, the icon) and puts the Rust core into
+To work on it in Visual Studio, run `build.ps1 windows` once: it writes the generated
+`product.json` (also `python scripts/apply.py`) and puts the Rust core into
 `windows\TwimShelf\lib`. Then open `windows\TwimShelf\TwimShelf.csproj`.
 
 - The core's functions are bound from `Apple/Shared/tl_core.h` by `scripts/windows_bindings.py`

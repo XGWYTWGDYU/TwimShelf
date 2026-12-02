@@ -1,6 +1,8 @@
 # HEIC and AVIF
 
-The `heif` feature of the core, on in the Flutter app's builds. `fetch.cmake` fetches these, each
+The `heif` feature of the core, on in every build except the native Apple apps': the Flutter
+app, the native Windows app (`build.ps1`) and the server (a default feature of
+`server/Cargo.toml`, so Docker and the Electron app have it too). `fetch.cmake` fetches these, each
 checked against its hash, into `<cargo target>/heif-src`; `../build.rs` builds them with CMake and
 links them in statically, so no target needs a system library.
 

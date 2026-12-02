@@ -12,15 +12,7 @@ Outputs are deterministic for the same arguments and ffmpeg version/presence. Th
 
 The UI owner must call `await seedIfRequested()` from `lib/dev/seed.dart` **after Core.open succeeds and before loading feed/stats**. The helper returns immediately outside debug builds. For validation without touching the UI, use `--target lib/dev/seed_smoke.dart`. Its only screen is the catalog-formatted stats line. The helper imports posts and loose files, adds mine/AI/both tags and a collection, and places one item in the bin. The damaged fixture is explicitly flagged through Core.reportBad. The existing core marks recent only during downloads; legacy/loose imports do not create recent entries, so this seed deliberately leaves recent empty (no network downloads or new core API). A marker in the selected library makes subsequent launches skip seeding. Always use a fresh test library, never your personal library. Before importing, the helper refuses a nonempty library (including bin items), so an omitted test-directory override cannot seed an existing personal collection. If initialization was interrupted before its completion marker, start again with a fresh test library.
 
-## Linux
-
-```
-cd flutter/app
-TL_LIBRARY_DIR=/tmp/tl-test-library TL_IMPORT_DIR=/tmp/tl-seed \
-  flutter run -d linux --target lib/dev/seed_smoke.dart
-```
-
-A direct launch of the built executable inherits these same environment variables. Build output goes to build.dir of config.yaml (scripts/apply.py links the Flutter build folders there).
+The Flutter app runs on Android and iOS/iPadOS only. Build output goes to build.dir of config.yaml (scripts/apply.py links the Flutter build folders there). The other apps (native Apple, native Windows, the server and the Electron app) have no seed helper: import the generated `posts` folder through their own import, into an empty library chosen with `TL_LIBRARY_DIR` (the native Mac app reads it in Debug builds only) or, for the server and the Electron app, `TL_DATA`.
 
 ## iOS simulator / native iPad test build
 

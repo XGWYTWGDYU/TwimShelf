@@ -113,7 +113,7 @@ function Need-Vulkan {
   # the variable alone is not enough: it outlives an SDK that was removed
   if ($env:VULKAN_SDK -and (Test-Path "$env:VULKAN_SDK\Include\vulkan\vulkan.h")) { return }
   if ($env:VULKAN_SDK) { Say "VULKAN_SDK is $env:VULKAN_SDK, but no Vulkan SDK is there" }
-  Say 'Missing: Vulkan SDK (GPU support for on-device AI; about 500 MB). Without it the AI runs on the processor only.'
+  Say 'Missing: Vulkan SDK (GPU support for on-device AI; about 500 MB). Without it only NVIDIA cards run local models, and only with the CUDA toolkit; models never run on the processor.'
   if (Ask 'Install the Vulkan SDK with winget?') { winget install --id KhronosGroup.VulkanSDK -e --accept-source-agreements --accept-package-agreements; Refresh-Path }
 }
 

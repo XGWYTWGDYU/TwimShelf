@@ -1,8 +1,9 @@
 // Shared by the background worker and the popup: the bound devices, the tasks, and how to talk
 // to a device (the core's extension API: core/src/extension.rs in the TwimShelf repository).
 //
-// A device is a TwimShelf app (Windows, Linux, macOS, Flutter or native) or a TwimShelf server
-// (Docker). It is reached at one of its addresses ("http://192.168.1.5:27800",
+// A device is a TwimShelf desktop app (native on macOS and Windows, Electron on Linux; older
+// Flutter desktop versions still answer as "flutter") or a TwimShelf server (Docker). It is
+// reached at one of its addresses ("http://192.168.1.5:27800",
 // "https://twimshelf.example.com"), with the token it gave when it was bound.
 
 export const API = 1;
@@ -185,7 +186,8 @@ export async function bindAny(input, address = "") {
   return { error: best === "no_code" ? "no_code_here" : best };
 }
 
-/// How a device is named under its name: "Mac app", "Flutter · Windows", "Server".
+/// How a device is named under its name: "Mac app", "Server", "Linux" (the Electron app), or
+/// "Flutter · Windows" for an older Flutter desktop version.
 export function kindOf(d) {
   const os = { macos: "macOS", windows: "Windows", linux: "Linux" }[d.platform] || "";
   if (d.platform === "server" || d.flavor === "server") return t("kindServer");

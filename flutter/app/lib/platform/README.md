@@ -1,8 +1,9 @@
 # Platform integration hooks
 
-These helpers deliberately do not edit main.dart or any UI-owned file.
+What the helpers here expect of their callers. Both are wired in `lib/app/library.dart` (after
+the core opens) and `lib/services/downloads.dart`; keep these rules when changing that code.
 
-## Secrets (F6)
+## Secrets
 
 After WidgetsFlutterBinding.ensureInitialized and successful Core.open, call:
 
@@ -15,8 +16,9 @@ if (result is SecretsUnavailable<void>) {
 
 Import platform/secrets.dart (use an import prefix if your UI also has a Session type). Secrets.read/write/delete return typed results; they never expose backend exception text. Cookie keys are auth_token and ct0. Empty writes delete a key. Reapply both cookies after edits. No plaintext fallback exists, including debug. Secrets live in the Keychain (iOS) and the Keystore (Android).
 
-## Android shares (F5a)
+## Shares
 
+`share_inbox.dart` receives what Android's share sheet and the iOS share extension hand over.
 Create one ShareInbox after the core library is opened, subscribe first, then await inbox.start(). It observes resume automatically. Dispose the subscription and inbox at shutdown.
 
 ```dart

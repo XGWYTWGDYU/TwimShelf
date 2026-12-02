@@ -2,7 +2,7 @@
 
 在 X 的每条帖子旁加一个下载按钮，点一下就交给已绑定的 TwimShelf 设备下载，并一直跟踪到完成。可以绑定：
 
-- Windows、Linux、macOS 上的 TwimShelf App（Flutter 版和原生版），App 打开时接收；
+- 桌面版 TwimShelf App（macOS 和 Windows 的原生版、Linux 的 Electron 版），App 打开时接收；手机上的 App 不接收；
 - TwimShelf Linux 服务器（Docker），随时接收。
 
 这是一个免构建的 Chromium 扩展源码目录，发布时由 GitHub Actions 打包为 `TwimShelf-extension-<版本>.zip`，并由 Windows、macOS、Linux 桌面版 App 托管下载与更新（网页版 / Docker 服务器不托管扩展）。
@@ -34,7 +34,7 @@
 - **其他电脑或 Linux 服务器**：复制「绑定文本」粘贴进去，粘贴后自动绑定。绑定文本里带着设备的地址。
 - **地址不通时**（不同网络、VPN）：展开「通过地址连接设备」，填写 `主机:端口`，再输入绑定码。
 
-绑定码只能用一次，10 分钟内有效，输错 5 次就作废。扩展会列出这台电脑上打开的 TwimShelf，并标明是原生 App、Flutter 版还是服务器，方便区分同名的设备。
+绑定码只能用一次，10 分钟内有效，输错 5 次就作废。扩展会列出这台电脑上打开的 TwimShelf，并标明是原生 App、Linux 桌面版还是服务器（旧的 Flutter 桌面版标为 Flutter），方便区分同名的设备。
 
 ## 使用
 
