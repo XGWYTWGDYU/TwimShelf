@@ -900,6 +900,8 @@ enum Core {
 
     /// Live media after `after` (a media id; "" = from the start), in id order.
     static func mediaPage(after: String, limit: Int) -> [MediaRef] { (try? call(tl_media_page(after, Int64(limit)), as: [MediaRef].self)) ?? [] }
+    /// The default tagging prompt in a language (the core's core/prompts/<language>.txt).
+    static func aiDefaultPrompt(_ lang: String) -> AIEngine.Prompt? { try? call(tl_ai_default_prompt(lang), as: AIEngine.Prompt.self) }
     static func aiCounts() -> (done: Int, total: Int) {
         let v = (try? call(tl_ai_counts(), as: [Int].self)) ?? [0, 0]
         return (v.first ?? 0, v.last ?? 0)

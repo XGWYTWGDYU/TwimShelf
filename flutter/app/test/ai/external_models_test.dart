@@ -1,8 +1,4 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:twimshelf/ai/external_models.dart';
 import 'package:twimshelf/l10n/l10n.dart';
@@ -23,16 +19,14 @@ const model = ExternalModel(
 Matcher failure(ExternalFailureKind kind) =>
     isA<ExternalFailure>().having((e) => e.kind, 'kind', kind);
 
-class PromptBundle extends CachingAssetBundle {
-  @override
-  Future<ByteData> load(String key) async => ByteData.sublistView(
-    Uint8List.fromList(
-      utf8.encode(
-        '# comment\n[system]\nNative system\n[prompt]\nNative question\n[existing]\nReuse {existing}\n[vocabulary]\nUse {tags}\n[context]\nPost {text}',
-      ),
-    ),
-  );
-}
+/// What the core answers for the default prompt (tl_ai_default_prompt), without the core.
+Map<String, dynamic> corePrompt(String language) => {
+  'system': 'Native system',
+  'prompt': 'Native question',
+  'existing': 'Reuse {existing}',
+  'vocabulary': 'Use {tags}',
+  'context': 'Post {text}',
+};
 
 class BrokenSecrets implements SecretBackend {
   @override
@@ -61,25 +55,11 @@ void main() {
     models = ExternalModels(preferences, secrets: secrets, defaults: prompt, shared: settings);
     await models.save(model);
   });
-  test(
-    'all four bundled defaults preserve the approved native resources',
-    () async {
-      for (final language in ['en', 'ja', 'zh-Hans', 'zh-Hant']) {
-        final native = await File(
-          '../../Apple/Resources/$language.lproj/AIPrompt.txt',
-        ).readAsString();
-        expect(await File('assets/ai/$language.txt').readAsString(), native);
-        final loaded = await AiPrompt.bundledDefaults(language: language);
-        final expected = native
-            .split('[prompt]')
-            .last
-            .split('[existing]')
-            .first
-            .trim();
-        expect(loaded.prompt, expected);
-      }
-    },
-  );
+  test('without the core, the defaults are the catalog\'s texts', () async {
+    final defaults = await AiPrompt.coreDefaults(language: 'en', read: (_) => throw StateError('no core'));
+    expect(defaults.prompt, L('prompt.default.prompt'));
+    expect(defaults.system, L('prompt.default.system'));
+  });
   test('partial saved prompts use native catalog fallbacks and bundled tag templates', () async {
     shared['ai.prompt'] = '{"prompt":"Custom"}';
     final p = models.promptFor('m');
@@ -89,15 +69,12 @@ void main() {
     expect(p.vocabulary, prompt.vocabulary);
   });
   test(
-    'bundled native sections and locale reload override catalog fallbacks',
+    'the core\'s sections and a locale reload override catalog fallbacks',
     () async {
-      final native = await AiPrompt.bundledDefaults(
-        bundle: PromptBundle(),
-        language: 'en',
-      );
+      final native = await AiPrompt.coreDefaults(language: 'en', read: corePrompt);
       expect(native.system, 'Native system');
       expect(native.prompt, 'Native question');
-      await models.reloadDefaults(bundle: PromptBundle());
+      await models.reloadDefaults(read: corePrompt);
       expect(models.promptFor('m').prompt, 'Native question');
     },
   );

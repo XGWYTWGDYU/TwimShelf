@@ -75,6 +75,11 @@ class Core {
   /// free, total}], memory, chosen}`. No GPU: on-device AI is off (never the processor).
   static Map<String, dynamic> aiHardware() => _read(_bindings.tl_ai_hardware()) as Map<String, dynamic>;
 
+  /// The default tagging prompt in a language (`core/prompts/<language>.txt`): `{system, prompt,
+  /// context, existing, vocabulary}`.
+  static Map<String, dynamic> aiDefaultPrompt(String language) =>
+      _call((arena) => _read(_bindings.tl_ai_default_prompt(_string(language, arena))) as Map<String, dynamic>);
+
   /// Frees the on-device model now.
   static void aiUnload() => _bindings.tl_ai_unload();
   static NStr _string(String? value, NArena arena) => toNStr(value, arena);

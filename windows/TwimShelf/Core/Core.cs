@@ -474,6 +474,10 @@ public static unsafe class TlCore
     /// What this device has for on-device AI: {engine, gpus, memory, chosen}.
     public static JsonElement AiHardware() => Ok(Native.tl_ai_hardware());
 
+    /// The default tagging prompt in a language (core/prompts/<language>.txt): {system, prompt,
+    /// context, existing, vocabulary}.
+    public static JsonElement AiDefaultPrompt(string language) => Ok(Native.tl_ai_default_prompt(language));
+
     public static void AiUnload() => Native.tl_ai_unload();
 
     public static void SetVectors(string model, IEnumerable<(string Label, IReadOnlyList<double> Vector)> items, long? atEpoch = null)

@@ -39,35 +39,12 @@ public sealed record AiPrompt(string System, string Prompt, string Context, stri
 {
     public static AiPrompt CatalogDefaults() => new(L("prompt.default.system"), L("prompt.default.prompt"), L("prompt.default.context"), L("prompt.default.existing"), L("prompt.default.vocabulary"));
 
-    /// The prompts that ship with the app (assets/ai/<language>.txt, shared with the Flutter app).
-    public static AiPrompt BundledDefaults()
+    /// The core's defaults (core/prompts) in the app's language; the catalog's texts when the
+    /// core cannot answer.
+    public static AiPrompt CoreDefaults()
     {
         var fallback = CatalogDefaults();
-        try
-        {
-            using var s = typeof(AiPrompt).Assembly.GetManifestResourceStream($"ai.{L10n.LanguageTag}.txt")
-                ?? typeof(AiPrompt).Assembly.GetManifestResourceStream("ai.en.txt");
-            if (s == null) return fallback;
-            using var r = new StreamReader(s);
-            var sections = new Dictionary<string, string>();
-            string? section = null;
-            var lines = new List<string>();
-            void Flush()
-            {
-                var v = string.Join('\n', lines).Trim();
-                if (section != null && v.Length > 0) sections[section] = v;
-                lines.Clear();
-            }
-            while (r.ReadLine() is { } line)
-            {
-                if (line.StartsWith('#')) continue;
-                var t = line.Trim();
-                if (t.StartsWith('[') && t.EndsWith(']')) { Flush(); section = t[1..^1]; }
-                else lines.Add(line);
-            }
-            Flush();
-            return FromJson(sections, fallback);
-        }
+        try { return FromJson(JsonNode.Parse(TlCore.AiDefaultPrompt(L10n.LanguageTag).GetRawText()), fallback) ?? fallback; }
         catch { return fallback; }
     }
 
@@ -93,7 +70,7 @@ public sealed record AiPrompt(string System, string Prompt, string Context, stri
 public sealed class ExternalModels
 {
     public event Action? Changed;
-    public AiPrompt Defaults { get; private set; } = AiPrompt.BundledDefaults();
+    public AiPrompt Defaults { get; private set; } = AiPrompt.CoreDefaults();
     readonly SemaphoreSlim _writes = new(1, 1);
     const string PromptKey = "ai.modelPrompt.";
 

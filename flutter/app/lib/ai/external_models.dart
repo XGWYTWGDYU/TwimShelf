@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tl_core/tl_core.dart';
 
@@ -163,36 +162,16 @@ class AiPrompt {
     existing: L('prompt.default.existing'),
     vocabulary: L('prompt.default.vocabulary'),
   );
-  static Future<AiPrompt> bundledDefaults({
-    AssetBundle? bundle,
+  /// The core's defaults (core/prompts) in [language] (the app's when null); the catalog's
+  /// texts when the core cannot answer. [read] stands in for the core in tests.
+  static Future<AiPrompt> coreDefaults({
     String? language,
+    Map<String, dynamic> Function(String language)? read,
   }) async {
     final fallback = AiPrompt.catalogDefaults();
     try {
-      final raw = await (bundle ?? rootBundle).loadString(
-        'assets/ai/${language ?? L10n.languageTag}.txt',
-      );
-      final sections = <String, String>{};
-      String? section;
-      var lines = <String>[];
-      void flush() {
-        final value = lines.join('\n').trim();
-        if (section != null && value.isNotEmpty) sections[section] = value;
-        lines = [];
-      }
-
-      for (final line in const LineSplitter().convert(raw)) {
-        if (line.startsWith('#')) continue;
-        final text = line.trim();
-        if (text.startsWith('[') && text.endsWith(']')) {
-          flush();
-          section = text.substring(1, text.length - 1);
-        } else {
-          lines.add(line);
-        }
-      }
-      flush();
-      return AiPrompt.fromJson(sections, defaults: fallback);
+      final data = (read ?? Core.aiDefaultPrompt)(language ?? L10n.languageTag);
+      return AiPrompt.fromJson(data, defaults: fallback);
     } catch (_) {
       return fallback;
     }
@@ -238,12 +217,9 @@ class ExternalModels extends ChangeNotifier {
   final SharedSettings shared;
   final SecretStore secrets;
   AiPrompt defaults;
-  static Future<ExternalModels> create({
-    SecretStore? secrets,
-    AssetBundle? bundle,
-  }) async {
+  static Future<ExternalModels> create({SecretStore? secrets}) async {
     final preferences = await SharedPreferences.getInstance();
-    final defaults = await AiPrompt.bundledDefaults(bundle: bundle);
+    final defaults = await AiPrompt.coreDefaults();
     final result = ExternalModels(
       preferences,
       secrets: secrets,
@@ -252,8 +228,8 @@ class ExternalModels extends ChangeNotifier {
     return result;
   }
 
-  Future<void> reloadDefaults({AssetBundle? bundle}) => _serial(() async {
-    defaults = await AiPrompt.bundledDefaults(bundle: bundle);
+  Future<void> reloadDefaults({Map<String, dynamic> Function(String language)? read}) => _serial(() async {
+    defaults = await AiPrompt.coreDefaults(read: read);
     notifyListeners();
   });
   Future<void> _writes = Future.value();

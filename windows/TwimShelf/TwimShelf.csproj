@@ -60,8 +60,6 @@
   <ItemGroup>
     <!-- the app's own string catalogs (Strings/<language>.json; checked by scripts/catalog.py) -->
     <EmbeddedResource Include="Strings\*.json" LogicalName="l10n.%(Filename).json" />
-    <!-- the prompts that ship with the app, as in the Flutter app -->
-    <EmbeddedResource Include="..\..\flutter\app\assets\ai\*.txt" LogicalName="ai.%(Filename).txt" />
     <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
     <!-- every library there: tl_core.dll, tl_llama.dll and llama.cpp's (ggml, its CPU and Vulkan backends) -->
     <None Include="$(TlNativeDir)\*.dll" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />

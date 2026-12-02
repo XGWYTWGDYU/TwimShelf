@@ -102,8 +102,8 @@ actor AIEngine {
     }
     #endif
 
-    /// The tagging prompt is an in-app setting (Settings → AI 模型 → 提示词). The bundled
-    /// AIPrompt.txt only supplies the defaults.
+    /// The tagging prompt is an in-app setting (Settings → AI 模型 → 提示词). The core supplies
+    /// the defaults (tl_ai_default_prompt).
     struct Prompt: Codable, Equatable {
         var system = L("prompt.default.system")
         var prompt = L("prompt.default.prompt")
@@ -137,30 +137,8 @@ actor AIEngine {
             return defaults
         }
 
-        /// Defaults from the bundled AIPrompt.txt ([system] / [prompt] / [context] sections).
-        static var defaults: Prompt {
-            guard let url = Bundle.main.url(forResource: "AIPrompt", withExtension: "txt"), let raw = try? String(contentsOf: url, encoding: .utf8) else { return Prompt() }
-            var p = Prompt(), section: String?, buf: [String] = []
-            func flush() {
-                let text = buf.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-                if !text.isEmpty {
-                    switch section {
-                    case "system": p.system = text; case "prompt": p.prompt = text; case "context": p.context = text
-                    case "existing": p.existing = text; case "vocabulary": p.vocabulary = text
-                    default: break
-                    }
-                }
-                buf = []
-            }
-            for line in raw.components(separatedBy: .newlines) {
-                if line.hasPrefix("#") { continue }
-                let t = line.trimmingCharacters(in: .whitespaces)
-                if t.hasPrefix("[") && t.hasSuffix("]") { flush(); section = String(t.dropFirst().dropLast()); continue }
-                buf.append(line)
-            }
-            flush()
-            return p
-        }
+        /// The core's defaults (core/prompts) in the app's language.
+        static var defaults: Prompt { Core.aiDefaultPrompt(L10n.coreLanguage) ?? Prompt() }
     }
 
     /// MLX as the core's on-device engine (the core asks it, through TLLocalAI.CoreBridge), once.
