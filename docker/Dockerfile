@@ -33,7 +33,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     export TL_VERSION="$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' config.yaml)" TL_UPDATE_REPO="$TL_UPDATE_REPO" && \
     cargo build -p tl-server --release --locked && cp target/release/twimshelf-server /twimshelf-server
 
-# ---- llama.cpp (flutter/tl_llama): Vulkan and CUDA, the core picks the device ----
+# ---- llama.cpp (core/engines/llama): Vulkan and CUDA, the core picks the device ----
 # Ubuntu 24.04 with only the parts of CUDA the build needs (its compiler, runtime and cuBLAS) from
 # NVIDIA's repository, for amd64 and arm64 alike: about a fifth of NVIDIA's development image to
 # download. The driver's library is linked through its stub; the real one comes from the host
@@ -53,9 +53,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     rm -rf /var/lib/apt/lists/* && ln -sfn "/usr/local/cuda-$CUDA_VERSION" /usr/local/cuda
 ENV PATH=/usr/local/cuda/bin:$PATH CUDACXX=/usr/local/cuda/bin/nvcc
 WORKDIR /src
-COPY flutter/tl_llama/src flutter/tl_llama/src
+COPY core/engines/llama core/engines/llama
 RUN --mount=type=cache,id=llama-gpu,target=/src/llama-build \
-    cmake -S flutter/tl_llama/src -B /src/llama-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    cmake -S core/engines/llama -B /src/llama-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH='$ORIGIN' \
       -DTL_LLAMA_VULKAN=ON -DTL_LLAMA_VULKAN_HEADERS=ON -DTL_LLAMA_CUDA=ON && \
     cmake --build /src/llama-build --target tl_llama && \

@@ -1,4 +1,4 @@
-//! The on-device engine: llama.cpp through `tl_llama` (flutter/tl_llama/src), loaded at run time so
+//! The on-device engine: llama.cpp through `tl_llama` (core/engines/llama), loaded at run time so
 //! the app still starts and uses services where it is missing. On the Apple devices MLX takes its
 //! place through a function the app registers (`tl_ai_set_mlx`).
 //!

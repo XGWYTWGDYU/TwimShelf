@@ -6,7 +6,7 @@ options:
 packages:
   # the MLX engine, shared with the Flutter app's Apple runner (it brings mlx-swift-lm and
   # swift-transformers)
-  TLLocalAI: { path: Apple/TLLocalAI }
+  TLLocalAI: { path: core/engines/mlx }
 # The Xcode project is made from this file (scripts/apply.py runs XcodeGen; it is not in git).
 # bundle ids, version, team, app groups, share extensions: from config.yaml (scripts/apply.py)
 configFiles:

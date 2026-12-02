@@ -3,11 +3,11 @@
 import Foundation
 import PackageDescription
 
-// The repository's shared MLX engine (Apple/TLLocalAI). Flutter reaches this manifest through
+// The core's MLX engine (core/engines/mlx). Flutter reaches this manifest through
 // a symbolic link in the app's ephemeral folder, so the path is taken from where the file really
 // is.
 let here = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent()
-let localAI = here.appendingPathComponent("../../../../Apple/TLLocalAI").standardizedFileURL.path
+let localAI = here.appendingPathComponent("../../../../core/engines/mlx").standardizedFileURL.path
 
 let package = Package(
   name: "tl_native",

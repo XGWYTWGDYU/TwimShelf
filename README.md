@@ -122,8 +122,8 @@ Bundle ID 和包名、版本号、签名、分享扩展开关、构建目录都�
 
 | 目录 | 内容 |
 | --- | --- |
-| `core` | Rust 核心：数据库、下载、导入、同步、搜索、资料库管理（和 `server` 同属根目录的 Cargo workspace） |
-| `Apple` | 原生苹果版（工程由 XcodeGen 按根目录的 `project.yml` 生成）：`Shared` 共享代码，`iOS`、`macOS` 平台界面，`ShareExtension` 分享扩展，`TLLocalAI` 本地模型引擎 |
+| `core` | Rust 核心：数据库、下载、导入、同步、搜索、资料库管理（和 `server` 同属根目录的 Cargo workspace）；`include/tl_core.h` 是它的 C 接口，`engines` 是它调用的本地模型引擎（`llama` 为 llama.cpp，`mlx` 为苹果设备上的 MLX） |
+| `Apple` | 原生苹果版（工程由 XcodeGen 按根目录的 `project.yml` 生成）：`Shared` 共享代码，`iOS`、`macOS` 平台界面，`ShareExtension` 分享扩展 |
 | `flutter/app` | Flutter 版应用（Android/iOS/iPadOS） |
 | `web` | React 前端：网页版（服务器提供）和 Linux 桌面版（`web/electron`） |
 | `windows` | 原生 Windows 版：`TwimShelf`，`Setup/stub` 安装包外壳 |

@@ -1,6 +1,6 @@
 # llama.cpp with a small C interface (tl_llama.cpp), loaded at run time by the Rust core (tl-core's
 # `ai` module) in the Android, Windows and Linux apps and the server; the Apple builds run MLX
-# instead (Apple/TLLocalAI). llama.cpp itself is built as released, unpatched.
+# instead (core/engines/mlx). llama.cpp itself is built as released, unpatched.
 #
 # Backends are loaded at run time (GGML_BACKEND_DL): Vulkan (AMD, Intel, Mali, ...), CUDA beside it
 # where TL_LLAMA_CUDA is on (NVIDIA: the core picks one of the two devices such a card shows up as),

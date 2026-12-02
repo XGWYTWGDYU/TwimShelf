@@ -2,8 +2,8 @@
 
 import PackageDescription
 
-/// The on-device MLX engine, shared by the native Apple apps and the Flutter app's Apple runner
-/// (through `flutter/tl_native`). It knows nothing of the library: it is given a model folder,
+/// The core's on-device MLX engine on Apple devices (the core asks it through `tl_ai_set_mlx`); the
+/// native Apple apps and the Flutter app's Apple runner (through `flutter/tl_native`) hand it over. It knows nothing of the library: it is given a model folder,
 /// a prompt and a picture, and answers with text or vectors.
 let package = Package(
     name: "TLLocalAI",

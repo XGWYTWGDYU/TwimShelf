@@ -225,7 +225,7 @@ build_llama_linux() {   # build_llama_linux <output directory>
   if [[ -n "$nvcc" ]]; then cuda=ON; extra+=("-DCMAKE_CUDA_COMPILER=$nvcc")
   elif [[ -n "${TL_REQUIRE_CUDA:-}" ]]; then fail "The CUDA toolkit (nvcc) is required"; fi
   # The packaged libraries sit together, so resolve them relative to each other.
-  cmake -S "$ROOT/flutter/tl_llama/src" -B "$build" -G Ninja \
+  cmake -S "$ROOT/core/engines/llama" -B "$build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH='$ORIGIN' \
     -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$build/lib" -DTL_LLAMA_VULKAN=$vk -DTL_LLAMA_VULKAN_HEADERS=ON -DTL_LLAMA_CUDA=$cuda "${extra[@]}"
   cmake --build "$build" --target tl_llama

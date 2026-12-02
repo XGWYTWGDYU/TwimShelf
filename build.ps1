@@ -13,7 +13,7 @@
 #   FLUTTER_ROOT    an existing Flutter SDK; ANDROID_HOME an existing Android SDK
 #   TL_UPDATE_REPO  owner/name: a GitHub build (检查更新); empty for local builds
 #   TL_VERSION      the version in the packages' file names (default: version in config.yaml)
-#   TL_LLAMA_SOURCE a local llama.cpp checkout of the tag in flutter/tl_llama/src/CMakeLists.txt,
+#   TL_LLAMA_SOURCE a local llama.cpp checkout of the tag in core/engines/llama/CMakeLists.txt,
 #                   for networks that cannot download it
 param([string[]]$Targets = @(), [switch]$Check, [switch]$Yes)
 $ErrorActionPreference = 'Stop'
@@ -160,7 +160,7 @@ function Build-Core-Windows {
   Copy-Item "$Cache\cargo\$RustTarget\release\tl_core.dll" "$Root\windows\TwimShelf\lib\" -Force
 }
 
-# llama.cpp for on-device AI (flutter\tl_llama\src: the C interface and its build): Vulkan (AMD,
+# llama.cpp for on-device AI (core\engines\llama: the C interface and its build): Vulkan (AMD,
 # Intel, NVIDIA), and CUDA beside it on x64 where the CUDA toolkit is installed (NVIDIA; its runtime
 # and cuBLAS go into the app, so users need only the driver). Models never run on the processor.
 function Build-Llama-Windows {
@@ -169,7 +169,7 @@ function Build-Llama-Windows {
   $cmake = "$vs\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
   $ninja = "$vs\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe"
   $build = "$Cache\llama-win-$Arch"
-  # TL_LLAMA_SOURCE: a local llama.cpp checkout of the tag in tl_llama/src/CMakeLists.txt (no download)
+  # TL_LLAMA_SOURCE: a local llama.cpp checkout of the tag in core/engines/llama/CMakeLists.txt (no download)
   $source = @()
   if ($env:TL_LLAMA_SOURCE) { $source += "-DTL_LLAMA_SOURCE=$($env:TL_LLAMA_SOURCE -replace '\\', '/')" }
   $cuda = (-not $Arm) -and $env:CUDA_PATH -and (Test-Path "$env:CUDA_PATH\bin\nvcc.exe")
@@ -191,7 +191,7 @@ function Build-Llama-Windows {
     Say "llama.cpp: using Ninja + MSVC $($msvc144.Name) for CUDA"
     $rel = "$build\Release"
     $cfgArgs = @(
-      '-S', "$Root\flutter\tl_llama\src", '-B', $build, '-G', 'Ninja',
+      '-S', "$Root\core\engines\llama", '-B', $build, '-G', 'Ninja',
       "-DCMAKE_MAKE_PROGRAM=$($ninja -replace '\\','/')",
       '-DCMAKE_BUILD_TYPE=Release',
       "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=$($rel -replace '\\','/')",
@@ -220,7 +220,7 @@ function Build-Llama-Windows {
       $source += '-DCMAKE_CUDA_FLAGS=-allow-unsupported-compiler'
     }
     $gen = if ($vsMajor -ge 18) { 'Visual Studio 18 2026' } else { 'Visual Studio 17 2022' }
-    & $cmake -S "$Root\flutter\tl_llama\src" -B $build -G $gen -A $(if ($Arm) { 'ARM64' } else { 'x64' }) -Wno-dev @source | Out-Null
+    & $cmake -S "$Root\core\engines\llama" -B $build -G $gen -A $(if ($Arm) { 'ARM64' } else { 'x64' }) -Wno-dev @source | Out-Null
     if ($LASTEXITCODE) { Fail 'Configuring llama.cpp failed' }
     & $cmake --build $build --config Release --target tl_llama --parallel
     if ($LASTEXITCODE) { Fail 'Building llama.cpp failed' }

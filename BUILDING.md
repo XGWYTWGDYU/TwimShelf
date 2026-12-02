@@ -204,7 +204,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1 windows
 
 Windows 版是原生的（`windows/TwimShelf`，WinUI 3、.NET 原生 AOT），需要 Windows 11。脚本通过 winget 询问并安装 Visual Studio 生成工具（含 C++）、Rust、`global.json` 指定的 .NET SDK 和 Vulkan SDK。CUDA 工具包需要自己安装（[NVIDIA](https://developer.nvidia.com/cuda-downloads)，约 3 GB，安装程序会设置 `CUDA_PATH`），不装时安装包里没有 CUDA 后端。在 ARM64 的 Windows 上运行时构建 ARM64 版（没有本机模型，不需要 Vulkan SDK 和 CUDA）。不带参数时还会构建 Android 版（需要 Flutter）。更多说明见 [docs/windows-build.md](docs/windows-build.md)。
 
-下载不了 llama.cpp 源码时（受限网络），先在别处取得 `flutter/tl_llama/src/CMakeLists.txt` 里写的那个版本的源码，再用 `TL_LLAMA_SOURCE` 指向它：
+下载不了 llama.cpp 源码时（受限网络），先在别处取得 `core/engines/llama/CMakeLists.txt` 里写的那个版本的源码，再用 `TL_LLAMA_SOURCE` 指向它：
 
 ```powershell
 $env:TL_LLAMA_SOURCE = 'D:\src\llama.cpp-0.8.0'
