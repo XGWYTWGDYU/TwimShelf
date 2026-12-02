@@ -117,8 +117,10 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
         var s: [Section] = [Section(id: "stats", header: L("common.library"), rows: [.custom("stats", stats)])]
         // the card shows, grows or goes with a short animation: room for it once that has settled
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in self?.view.setNeedsLayout() }
-        if let d = Core.downloadStatus(), !d.running, !d.errors.isEmpty {
-            s.append(Section(id: "lastdl", rows: [.navigation(L("settings.lastFailed", d.failed), detail: L("common.view"), icon: .init("exclamationmark.triangle.fill", .systemOrange)) { [weak self] in self?.showErrors(d.errors) }]))
+        // failed links stay until retried or deleted (also after a restart)
+        let failed = Core.downloadFailures().count
+        if Core.downloadStatus()?.running != true, failed > 0 {
+            s.append(Section(id: "lastdl", rows: [.navigation(L("download.failed.summary", failed), detail: L("common.view"), icon: .init("exclamationmark.triangle.fill", .systemOrange), id: "n:failed") { [weak self] in self?.showFailures() }]))
         }
         let downloadIcon = Icon("arrow.down.circle.fill", .systemBlue, mascot: Core.downloadStatus()?.running == true ? "bag" : nil)
         let aiIcon = Icon("sparkles", .systemPurple, mascot: AutoTagger.shared.running ? "camera" : nil)
@@ -238,9 +240,14 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
             }
             s.append(Section(id: "dlprogress", header: Core.downloadStatus()?.outcomeText ?? L("settings.downloadStatus"), rows: rows))
         } else if let d = Core.downloadStatus(), d.total > 0 {
-            var rows: [Row] = [.value(d.outcomeText, L("settings.doneSkipped", d.done, d.skipped) + (d.failed > 0 ? L("settings.failedSuffix", d.failed) : ""), icon: .init("checkmark.circle", .systemGreen), id: "v:lastdl")]
-            if !d.errors.isEmpty { rows.append(.navigation(L("settings.viewFailed"), detail: L("common.items", d.errors.count), icon: .init("exclamationmark.triangle.fill", .systemOrange)) { [weak self] in self?.showErrors(d.errors) }) }
+            let rows: [Row] = [.value(d.outcomeText, L("settings.doneSkipped", d.done, d.skipped) + (d.failed > 0 ? L("settings.failedSuffix", d.failed) : ""), icon: .init("checkmark.circle", .systemGreen), id: "v:lastdl")]
             s.append(Section(id: "dlprogress", header: L("settings.lastDownload"), rows: rows))
+        }
+        let failed = Core.downloadFailures().count
+        if failed > 0 {
+            s.append(Section(id: "dlfailed", rows: [
+                .navigation(L("download.failed.title"), detail: L("common.items", failed), icon: .init("exclamationmark.triangle.fill", .systemOrange), id: "n:dlfailed") { [weak self] in self?.showFailures() },
+            ]))
         }
         if let d = Core.downloadStatus(), !d.running, d.paused > 0 {
             s.append(Section(id: "dlpaused", header: L("settings.paused", d.paused), footer: L("settings.paused.footer"), rows: [
@@ -505,19 +512,24 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
         } catch { alert(L("common.couldNotStartDownload"), error.localizedDescription) }
     }
 
-    private func showErrors(_ errors: [[String]]) {
-        let vc = FormViewController()
-        vc.title = L("settings.failures")
-        vc.loadViewIfNeeded()
-        vc.sections = [.init(id: "e", rows: errors.reversed().enumerated().map { i, e in
-            let l = UILabel()
-            l.numberOfLines = 0
-            l.font = .preferredFont(forTextStyle: .footnote)
-            l.text = "\(e.first ?? "")\n\(e.last ?? "")"
-            return .custom("e\(i)", l)
-        })]
-        vc.reloadForm(animated: false)
+    /// The failed links, with retry and delete; adding a cookie goes to the download page's cookies.
+    private func showFailures() {
+        let vc = FailedDownloadsViewController()
+        vc.onAddCookie = { [weak self] in self?.showCookies() }
         navigationController?.pushViewController(vc, animated: true)
+    }
+
+    /// The download page, scrolled to the account cookies (where one is added).
+    private func showCookies() {
+        guard let nav = navigationController else { return }
+        if let page = subpage, nav.viewControllers.contains(page), page.title == L("common.downloadPosts") {
+            nav.popToViewController(page, animated: true)
+        } else {
+            nav.popToViewController(self, animated: false)
+            openSub(L("common.downloadPosts")) { [weak self] in self?.downloadSections() ?? [] }
+        }
+        // after the page is back on screen
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in self?.subpage?.reveal(row: "ck:add", in: "cookie") }
     }
 
     func confirmWipe() {

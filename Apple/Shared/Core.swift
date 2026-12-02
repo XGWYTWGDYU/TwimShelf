@@ -368,6 +368,35 @@ struct DownloadStatus: Decodable {
     var finished: Int { done + skipped + failed }
 }
 
+/// A link that failed (`tl_download_failures`): kept until retried or removed.
+struct FailedLink: Decodable, Hashable {
+    let url: String
+    /// A code: private, maybe_private, needs_cookie, cookie_rejected, gone, no_media,
+    /// rate_limited, network, bad_link, other.
+    let reason: String
+    let message: String
+    /// When it failed (Unix seconds).
+    let at: Int64
+    private static let known: Set<String> = ["private", "maybe_private", "needs_cookie", "cookie_rejected", "gone", "no_media", "rate_limited", "network", "bad_link"]
+    private var code: String { Self.known.contains(reason) ? reason : "other" }
+    // i18n-keys: download.reason.*
+    var title: String { L("download.reason." + code) }
+    var hint: String { L("download.reason." + code + ".hint") }
+    /// Something the person can fix in the account cookies (shown with a way there).
+    var needsCookie: Bool { ["private", "maybe_private", "needs_cookie", "cookie_rejected"].contains(code) }
+    var symbol: String {
+        switch code {
+        case "private", "maybe_private", "needs_cookie", "cookie_rejected": "lock.fill"
+        case "gone": "trash.slash"
+        case "no_media", "bad_link": "questionmark.circle"
+        case "rate_limited": "hourglass"
+        case "network": "wifi.exclamationmark"
+        default: "exclamationmark.triangle.fill"
+        }
+    }
+    var date: Date { Date(timeIntervalSince1970: TimeInterval(at)) }
+}
+
 struct CoreError: Error, LocalizedError { let message: String; var errorDescription: String? { message } }
 
 /// Thin Swift wrapper over the Rust core's C ABI. All calls are synchronous and thread-safe.
@@ -664,6 +693,22 @@ enum Core {
         let req = DownloadRequest(urls: [], concurrency: d.object(forKey: "dl.concurrency") as? Int ?? 3, intervalMs: UInt64(d.object(forKey: "dl.interval") as? Int ?? 500))
         _ = try call(tl_download_resume(json(req)), as: Int.self)
         ActivityCenter.shared.refreshNow()
+    }
+    static func downloadFailures() -> [FailedLink] { (try? call(tl_download_failures(), as: [FailedLink].self)) ?? [] }
+    /// Downloads failed links again (all when `urls` is nil), with the saved concurrency and interval.
+    @MainActor @discardableResult static func retryDownloads(_ urls: [String]?) throws -> Int {
+        let d = UserDefaults.standard
+        let payload: [String: Any] = ["urls": urls.map { $0 as Any } ?? NSNull(), "concurrency": d.object(forKey: "dl.concurrency") as? Int ?? 3, "interval_ms": d.object(forKey: "dl.interval") as? Int ?? 500]
+        let n = try call(tl_download_retry(String(decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self)), as: Int.self)
+        ActivityCenter.shared.refreshNow(); ActivityCenter.shared.refreshStats()
+        return n
+    }
+    /// Removes failed links from the queue (all when `urls` is nil).
+    @MainActor @discardableResult static func forgetDownloads(_ urls: [String]?) throws -> Int {
+        let payload: [String: Any] = ["urls": urls.map { $0 as Any } ?? NSNull()]
+        let n = try call(tl_download_forget(String(decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self)), as: Int.self)
+        ActivityCenter.shared.refreshStats()
+        return n
     }
     static func setCookies(authToken: String, ct0: String) { tl_set_cookies(authToken, ct0) }
 

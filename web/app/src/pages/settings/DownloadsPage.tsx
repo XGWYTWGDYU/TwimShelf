@@ -12,6 +12,7 @@ import { core } from '../../lib/core';
 import { useAsync, useInterval, useStore } from '../../lib/hooks';
 import { folders, libraryChanged } from '../../lib/library';
 import { removeFile, upload, writeText } from './serverFiles';
+import { FailedDownloads } from './FailedDownloads';
 import {
   defaultDownloadOptions, downloadLinks, downloadOptionFile, downloadRoutes, parseLinks,
   readDownloadOptionFile, type DownloadOptions,
@@ -411,18 +412,7 @@ export default function DownloadsPage() {
 
       <CookieSettings />
 
-      {!!current?.errors.length && (
-        <SectionGroup title={L('mac.failures', current.errors.length)}>
-          <Card tint="orange" spacing={10}>
-            {current.errors.slice(-8).reverse().map(([url, reason], i) => (
-              <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--fg)', overflowWrap: 'anywhere' }}>{url}</div>
-                <div className="selectable" style={{ fontSize: 11, color: 'var(--fg-2)', overflowWrap: 'anywhere' }}>{L(reason)}</div>
-              </div>
-            ))}
-          </Card>
-        </SectionGroup>
-      )}
+      <FailedDownloads options={{ concurrency, intervalMs }} refreshKey={`${current?.generation ?? 0}/${current?.failed ?? 0}/${current?.running ?? false}`} />
     </SettingsScreen>
   );
 }

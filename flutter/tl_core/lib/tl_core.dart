@@ -737,6 +737,29 @@ class Core {
       });
   static Future<int> resumeDownloadAsync(DownloadRequest json) =>
       runAsync(() => resumeDownload(json));
+
+  /// The links that failed, newest first (kept until retried or removed).
+  static List<FailedLink> downloadFailures() => _call((arena) {
+        final value = _read(_bindings.tl_download_failures());
+        return [for (final e in value as List) FailedLink.fromJson(e as Map<String, dynamic>)];
+      });
+  static Future<List<FailedLink>> downloadFailuresAsync() => runAsync(downloadFailures);
+
+  /// Downloads failed links again (all when [urls] is null), each with its own options.
+  static int retryDownloads(List<String>? urls, {int concurrency = 1, int intervalMs = 0}) => _call((arena) {
+        final value = _read(_bindings.tl_download_retry(_string(
+            jsonEncode({'urls': urls, 'concurrency': concurrency, 'interval_ms': intervalMs}), arena)));
+        return (value as num).toInt();
+      });
+  static Future<int> retryDownloadsAsync(List<String>? urls, {int concurrency = 1, int intervalMs = 0}) =>
+      runAsync(() => retryDownloads(urls, concurrency: concurrency, intervalMs: intervalMs));
+
+  /// Removes failed links from the queue (all when [urls] is null).
+  static int forgetDownloads(List<String>? urls) => _call((arena) {
+        final value = _read(_bindings.tl_download_forget(_string(jsonEncode({'urls': urls}), arena)));
+        return (value as num).toInt();
+      });
+  static Future<int> forgetDownloadsAsync(List<String>? urls) => runAsync(() => forgetDownloads(urls));
   static IntegritySummary integritySummary() => _call((arena) {
         final value = _read(_bindings.tl_integrity_summary());
         return IntegritySummary.fromJson(value as Map<String, dynamic>);

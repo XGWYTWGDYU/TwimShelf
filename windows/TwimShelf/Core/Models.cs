@@ -410,6 +410,18 @@ public sealed class DownloadStatus
     public List<string> Recent { get; init; } = [];
 }
 
+/// A link that failed (tl_download_failures), kept until retried or deleted. Reason is a code:
+/// private, maybe_private, needs_cookie, cookie_rejected, gone, no_media, rate_limited, network,
+/// bad_link, other.
+public sealed class FailedLink
+{
+    public string Url { get; init; } = "";
+    public string Reason { get; init; } = "other";
+    public string Message { get; init; } = "";
+    /// When it failed (Unix seconds).
+    public long At { get; init; }
+}
+
 public sealed class DeletedReports
 {
     public long Reports { get; init; }
@@ -653,6 +665,7 @@ public sealed class CookieAccount
 [JsonSerializable(typeof(IntegritySummary))]
 [JsonSerializable(typeof(DownloadRequest))]
 [JsonSerializable(typeof(DownloadStatus))]
+[JsonSerializable(typeof(List<FailedLink>))]
 [JsonSerializable(typeof(DeletedReports))]
 [JsonSerializable(typeof(ActionReceipt))]
 [JsonSerializable(typeof(BinSnapshot))]

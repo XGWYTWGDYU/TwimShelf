@@ -240,6 +240,14 @@ public static unsafe class TlCore
     public static void CancelDownload() => Native.tl_download_cancel();
     public static long StopDownload(bool pause) => OkLong(Native.tl_download_stop(pause));
     public static long ResumeDownload(DownloadRequest r) => OkLong(Native.tl_download_resume(Json(r, J.DownloadRequest)));
+    public static List<FailedLink> DownloadFailures() => Ok(Native.tl_download_failures(), J.ListFailedLink);
+    /// Downloads failed links again (all when urls is null), each with the options it was asked with.
+    public static long RetryDownloads(IReadOnlyList<string>? urls, int concurrency, int intervalMs) =>
+        OkLong(Native.tl_download_retry(Json(new JsonObject { ["urls"] = UrlArray(urls), ["concurrency"] = concurrency, ["interval_ms"] = intervalMs })));
+    /// Removes failed links from the queue (all when urls is null).
+    public static long ForgetDownloads(IReadOnlyList<string>? urls) =>
+        OkLong(Native.tl_download_forget(Json(new JsonObject { ["urls"] = UrlArray(urls) })));
+    static JsonArray? UrlArray(IReadOnlyList<string>? urls) => urls == null ? null : Strings(urls);
     public static void SetCookies(string authToken, string ct0) => Native.tl_set_cookies(authToken, ct0);
     public static CookieCheck CheckCookies(string authToken, string ct0) => Ok(Native.tl_check_cookies(authToken, ct0), J.CookieCheck);
     public static List<CookieAccount> CookiesList() => Ok(Native.tl_cookies_list(), J.ListCookieAccount);

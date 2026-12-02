@@ -179,6 +179,18 @@ pub extern "C" fn tl_download_cancel() { let p = tl_download_stop(false); tl_str
 pub extern "C" fn tl_download_stop(pause: bool) -> *mut c_char { with(|l| download::stop(&l, pause)) }
 #[no_mangle]
 pub extern "C" fn tl_download_resume(json: *const c_char) -> *mut c_char { with(|l| download::resume(l, serde_json::from_str(&s(json))?)) }
+/// The links that failed, newest first: `[{url, reason, message, at}]` (`download::FailedLink`).
+/// The reason is a code (private, maybe_private, needs_cookie, cookie_rejected, gone, no_media,
+/// rate_limited, network, bad_link, other) that each app words itself.
+#[no_mangle]
+pub extern "C" fn tl_download_failures() -> *mut c_char { with(|l| download::failures(&l)) }
+/// Downloads failed links again: `{"urls": [...] | null (all), "concurrency", "interval_ms"}`.
+/// Returns how many went back into the queue.
+#[no_mangle]
+pub extern "C" fn tl_download_retry(json: *const c_char) -> *mut c_char { with(|l| download::retry(l, serde_json::from_str(&s(json))?)) }
+/// Removes failed links from the queue: `{"urls": [...] | null (all)}`. Returns how many.
+#[no_mangle]
+pub extern "C" fn tl_download_forget(json: *const c_char) -> *mut c_char { with(|l| download::forget(&l, serde_json::from_str(&s(json))?)) }
 
 /// Legacy no-op: cookies are now synced in the library via `tl_cookies_list` / `tl_cookie_save` / `tl_cookie_delete`.
 #[no_mangle]

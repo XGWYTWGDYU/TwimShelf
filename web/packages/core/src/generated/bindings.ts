@@ -122,6 +122,9 @@ export class CoreBindings {
   tl_action_undo(a0: string | null): Promise<string | null> { return this.t.call('tl_action_undo', [a0]) as Promise<string | null>; }
   tl_download_stop(a0: boolean): Promise<string | null> { return this.t.call('tl_download_stop', [a0]) as Promise<string | null>; }
   tl_download_resume(a0: string | null): Promise<string | null> { return this.t.call('tl_download_resume', [a0]) as Promise<string | null>; }
+  tl_download_failures(): Promise<string | null> { return this.t.call('tl_download_failures', []) as Promise<string | null>; }
+  tl_download_retry(a0: string | null): Promise<string | null> { return this.t.call('tl_download_retry', [a0]) as Promise<string | null>; }
+  tl_download_forget(a0: string | null): Promise<string | null> { return this.t.call('tl_download_forget', [a0]) as Promise<string | null>; }
   tl_integrity_summary(): Promise<string | null> { return this.t.call('tl_integrity_summary', []) as Promise<string | null>; }
   tl_media_sizes_filling(): Promise<boolean> { return this.t.call('tl_media_sizes_filling', []) as Promise<boolean>; }
   tl_thumbnail(a0: string | null, a1: number, a2: string | null): Promise<string | null> { return this.t.call('tl_thumbnail', [a0, a1, a2]) as Promise<string | null>; }

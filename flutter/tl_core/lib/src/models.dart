@@ -1224,6 +1224,24 @@ class DownloadRequest implements JsonModel {
       };
 }
 
+/// A link that failed (`tl_download_failures`). [reason] is a code the app words itself:
+/// private, maybe_private, needs_cookie, cookie_rejected, gone, no_media, rate_limited, network,
+/// bad_link, other.
+class FailedLink {
+  const FailedLink({required this.url, required this.reason, required this.message, required this.at});
+  final String url;
+  final String reason;
+  final String message;
+  /// When it failed (Unix seconds).
+  final int at;
+  factory FailedLink.fromJson(Map<String, dynamic> json) => FailedLink(
+        url: json['url'] as String,
+        reason: json['reason'] as String? ?? 'other',
+        message: json['message'] as String? ?? '',
+        at: (json['at'] as num?)?.toInt() ?? 0,
+      );
+}
+
 class DownloadStatus implements JsonModel {
   DownloadStatus(
       {required this.outcome,

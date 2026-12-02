@@ -313,19 +313,7 @@ struct DownloadPageView: View {
 
             MacCookiesSection()
 
-            if let status, !status.errors.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    SectionHeading(L("mac.failures", status.errors.count))
-                    Card(tint: .orange, spacing: 10) {
-                        ForEach(Array(status.errors.suffix(8).reversed().enumerated()), id: \.offset) { _, e in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(e.first ?? "").font(.caption.weight(.semibold))
-                                Text(e.last ?? "").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                            }
-                        }
-                    }
-                }
-            }
+            FailedDownloadsSection(failures: Core.downloadFailures())
         }
         .onAppear { live.start(every: 1) }
         .onDisappear { live.stop() }
@@ -864,5 +852,92 @@ struct AboutPageView: View {
             }
         }
         .onAppear { live.start() }
+    }
+}
+
+/// The links that failed (kept in the library until retried or deleted): why, what can be done
+/// (for a private post: the cookie of an account that can see it, in 账号 Cookie above), the link
+/// and the core's message, each retried or deleted on its own or all at once.
+struct FailedDownloadsSection: View {
+    @EnvironmentObject private var env: PaneEnv
+    let failures: [FailedLink]
+    @State private var expanded = false
+    private static let dates: DateFormatter = { let f = DateFormatter(); f.dateFormat = L("date.monthDayTimeSeconds"); return f }()
+    /// Shown before "show all".
+    private let first = 8
+
+    var body: some View {
+        if !failures.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeading(L("download.failed.summary", failures.count), note: L("download.failed.footer"), trailing: AnyView(HStack(spacing: 8) {
+                    Button { retry(nil) } label: { Label(L("download.failed.retryAll"), systemImage: "arrow.clockwise") }
+                    Button(role: .destructive) { confirmRemoveAll() } label: { Label(L("download.failed.removeAll"), systemImage: "trash") }
+                }.controlSize(.small)))
+                Card(tint: .orange, spacing: 0) {
+                    let shown = expanded ? failures : Array(failures.prefix(first))
+                    ForEach(Array(shown.enumerated()), id: \.element.url) { i, f in
+                        if i > 0 { Divider().padding(.vertical, 12) }
+                        row(f)
+                    }
+                    if failures.count > first {
+                        Divider().padding(.vertical, 12)
+                        Button(expanded ? L("download.failed.showLess") : L("download.failed.showAll", failures.count)) { withAnimation { expanded.toggle() } }
+                            .buttonStyle(.link)
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ f: FailedLink) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: f.symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(f.needsCookie ? Color.purple : Color.orange)
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(f.title).font(.system(size: 13, weight: .semibold))
+                Text(f.hint).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(f.url).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                Text(L("download.failed.details", f.message) + " · " + Self.dates.string(from: f.date))
+                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                Button(L("download.failed.retry")) { retry([f.url]) }
+                Menu {
+                    if let url = URL(string: f.url), url.scheme?.hasPrefix("http") == true {
+                        Button(L("download.failed.openPost")) { NSWorkspace.shared.open(url) }
+                    }
+                    Button(L("download.failed.copyLink")) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(f.url, forType: .string)
+                    }
+                    Divider()
+                    Button(L("download.failed.remove"), role: .destructive) { remove([f.url]) }
+                } label: { Image(systemName: "ellipsis") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help(L("grid.more"))
+            }
+            .controlSize(.small)
+        }
+    }
+
+    private func retry(_ urls: [String]?) {
+        do { try Core.retryDownloads(urls) } catch { macAlert(env.window, L("common.couldNotStartDownload"), error.localizedDescription) }
+    }
+
+    private func remove(_ urls: [String]?) {
+        do { try Core.forgetDownloads(urls) } catch { macAlert(env.window, L("models.error"), error.localizedDescription) }
+    }
+
+    private func confirmRemoveAll() {
+        let a = NSAlert()
+        a.messageText = L("download.failed.removeAll")
+        a.informativeText = L("download.failed.removeAll.confirm", failures.count)
+        a.addButton(withTitle: L("download.failed.removeAll")).hasDestructiveAction = true
+        a.addButton(withTitle: L("common.cancel"))
+        let done: (NSApplication.ModalResponse) -> Void = { r in if r == .alertFirstButtonReturn { remove(nil) } }
+        if let w = env.window { a.beginSheetModal(for: w, completionHandler: done) } else { done(a.runModal()) }
     }
 }

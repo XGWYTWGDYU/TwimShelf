@@ -92,15 +92,9 @@ public sealed partial class DownloadsSettings : SettingsSubpage
                 Add(new ProgressBar { Value = 100.0 * (s.Done + s.Skipped + s.Failed) / s.Total, Margin = new Thickness(2, 4, 2, 4) });
             if (D.ErrorKey != null) Add(new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Error, Message = L(D.ErrorKey) });
             if (D.DamagedQueue != null) Add(new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning, Message = D.DamagedQueue });
-            if (s is { Errors.Count: > 0 })
-            {
-                var ex = new SettingsExpander { Header = L("settings.viewFailed"), HeaderIcon = Icon("") };
-                foreach (var e in s.Errors)
-                    ex.Items.Add(new SettingsCard { Header = new TextBlock { Text = e.FirstOrDefault() ?? "", IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap }, Description = e.Count > 1 ? string.Join(" · ", e.Skip(1)) : null });
-                Add(ex);
-            }
             if (phase == DownloadPhase.Paused) Footer(L("settings.paused.footer"));
         }
+        BuildFailures();
 
         Header(L("settings.section.method"));
         var route = new Segmented { MinWidth = 300 };
@@ -368,5 +362,107 @@ public sealed partial class DownloadsSettings : SettingsSubpage
         }
 
         public void Release() => Detach.From(this);
+    }
+
+    // MARK: failed links
+
+    // i18n-keys: download.reason.*
+    static readonly HashSet<string> KnownReasons = ["private", "maybe_private", "needs_cookie", "cookie_rejected", "gone", "no_media", "rate_limited", "network", "bad_link"];
+    static readonly HashSet<string> CookieReasons = ["private", "maybe_private", "needs_cookie", "cookie_rejected"];
+    bool _allFailures;
+    const int FirstFailures = 8;
+
+    /// The links that failed (kept in the library until retried or deleted): why, what can be done
+    /// (for a private post: the cookie of an account that can see it, under 账号 Cookie below), the
+    /// link and the core's message, each retried or deleted on its own or all at once.
+    void BuildFailures()
+    {
+        List<FailedLink> failures;
+        try { failures = TlCore.DownloadFailures(); } catch { return; }
+        if (failures.Count == 0) return;
+        Header(L("download.failed.summary", failures.Count));
+        var all = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var retryAll = new Button { Content = L("download.failed.retryAll") };
+        retryAll.Click += (_, _) => _ = Retry(null);
+        var removeAll = new Button { Content = L("download.failed.removeAll") };
+        var count = failures.Count;
+        removeAll.Click += async (_, _) =>
+        {
+            if (await Dialogs.Confirm(W, L("download.failed.removeAll"), L("download.failed.removeAll.confirm", count), L("download.failed.removeAll"), destructive: true)) Remove(null);
+        };
+        all.Children.Add(retryAll);
+        all.Children.Add(removeAll);
+        Card(L("download.failed.title"), L("download.failed.footer"), "", all);
+        var secondary = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        foreach (var f in _allFailures ? failures : failures.Take(FirstFailures).ToList())
+        {
+            var code = KnownReasons.Contains(f.Reason) ? f.Reason : "other";
+            var when = DateTimeOffset.FromUnixTimeSeconds(f.At).ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+            var description = new StackPanel { Spacing = 2 };
+            description.Children.Add(new TextBlock { Text = L($"download.reason.{code}.hint"), TextWrapping = TextWrapping.Wrap });
+            description.Children.Add(new TextBlock { Text = f.Url, IsTextSelectionEnabled = true, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = secondary });
+            description.Children.Add(new TextBlock { Text = L("download.failed.details", f.Message) + " · " + when, IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap, Foreground = secondary });
+            var url = f.Url;
+            var retry = new Button { Content = L("download.failed.retry") };
+            retry.Click += (_, _) => _ = Retry([url]);
+            var more = new Button { Content = new FontIcon { Glyph = "", FontSize = 14 } };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more, L("grid.more"));
+            var menu = new MenuFlyout();
+            if (url.StartsWith("http", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            {
+                var open = new MenuFlyoutItem { Text = L("download.failed.openPost"), Icon = new FontIcon { Glyph = "" } };
+                open.Click += (_, _) => _ = Windows.System.Launcher.LaunchUriAsync(uri);
+                menu.Items.Add(open);
+            }
+            var copy = new MenuFlyoutItem { Text = L("download.failed.copyLink"), Icon = new FontIcon { Glyph = "" } };
+            copy.Click += (_, _) =>
+            {
+                var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                data.SetText(url);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+                Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
+            };
+            menu.Items.Add(copy);
+            menu.Items.Add(new MenuFlyoutSeparator());
+            var delete = new MenuFlyoutItem { Text = L("download.failed.remove"), Icon = new FontIcon { Glyph = "" } };
+            delete.Click += (_, _) => Remove([url]);
+            menu.Items.Add(delete);
+            more.Flyout = menu;
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            buttons.Children.Add(retry);
+            buttons.Children.Add(more);
+            Add(new SettingsCard
+            {
+                Header = L($"download.reason.{code}"),
+                Description = description,
+                HeaderIcon = Icon(CookieReasons.Contains(code) ? "" : ""),
+                Content = buttons,
+            });
+        }
+        if (failures.Count > FirstFailures)
+        {
+            var toggle = new HyperlinkButton { Content = _allFailures ? L("download.failed.showLess") : L("download.failed.showAll", failures.Count) };
+            toggle.Click += (_, _) => { _allFailures = !_allFailures; Build(); };
+            Add(toggle);
+        }
+    }
+
+    async Task Retry(IReadOnlyList<string>? urls)
+    {
+        try
+        {
+            var n = TlCore.RetryDownloads(urls, D.Concurrency, D.IntervalMs);
+            if (urls == null || n > 1) Dialogs.Toast(W, L("download.failed.retried", n));
+            await D.Poll();
+        }
+        catch (Exception e) { Dialogs.Toast(W, L("common.couldNotStartDownload") + ": " + e.Message); }
+        Build();
+    }
+
+    void Remove(IReadOnlyList<string>? urls)
+    {
+        try { TlCore.ForgetDownloads(urls); }
+        catch (Exception e) { Dialogs.Toast(W, e.Message); }
+        Build();
     }
 }

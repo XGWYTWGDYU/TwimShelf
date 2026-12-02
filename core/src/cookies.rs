@@ -6,7 +6,7 @@
 //! learned author mappings without platform-specific keychain encryption.
 //!
 //! There is no default or primary cookie: all accounts are equal.
-use crate::download::Route;
+use crate::download::{fail, FailReason, Route};
 use crate::library::Library;
 use crate::net::{self, RemotePost};
 use crate::protected::{Credentials, ProtectedError};
@@ -292,7 +292,7 @@ where
     if route == Route::Fx {
         let post = fx_fn(url.to_string()).await?;
         if post.media.is_empty() {
-            bail!(tr!("download.noMedia"));
+            return Err(fail(FailReason::NoMedia, tr!("download.noMedia")));
         }
         return Ok(post);
     }
@@ -312,13 +312,13 @@ where
 
     if route == Route::Cookie {
         if accounts.is_empty() {
-            bail!(tr!("download.noCookie"));
+            return Err(fail(FailReason::NeedsCookie, tr!("download.noCookie")));
         }
         let order = cookie_attempt_order(accounts, cached_account);
         return match try_cookies_in_order(lib, url, url_author.as_deref(), order, now_ms, &mut cookie_fn).await {
             Ok(post) => Ok(post),
-            Err(ProtectedError::NoMedia) => bail!(tr!("download.noMedia")),
-            Err(e) => bail!("{e}"),
+            Err(ProtectedError::NoMedia) => Err(fail(FailReason::NoMedia, tr!("download.noMedia"))),
+            Err(e) => Err(fail(FailReason::of_protected(&e, false), e.to_string())),
         };
     }
 
@@ -332,8 +332,8 @@ where
         let order = cookie_attempt_order(accounts, cached_account);
         return match try_cookies_in_order(lib, url, url_author.as_deref(), order, now_ms, &mut cookie_fn).await {
             Ok(post) => Ok(post),
-            Err(ProtectedError::NoMedia) => bail!(tr!("download.noMedia")),
-            Err(e) => bail!("{e}"),
+            Err(ProtectedError::NoMedia) => Err(fail(FailReason::NoMedia, tr!("download.noMedia"))),
+            Err(e) => Err(fail(FailReason::of_protected(&e, false), e.to_string())),
         };
     }
 
@@ -341,15 +341,17 @@ where
     match fx_fn(url.to_string()).await {
         Ok(post) if !post.media.is_empty() => Ok(post),
         first => {
+            // FxTwitter said the post is private: the cookies decide whether anyone here can see it
+            let fx_private = matches!(&first, Err(e) if crate::download::FailReason::of(e) == FailReason::Private);
             if accounts.is_empty() {
                 first?;
-                bail!(tr!("download.noMediaMaybeLocked"));
+                return Err(fail(FailReason::MaybePrivate, tr!("download.noMediaMaybeLocked")));
             }
             let order = cookie_attempt_order(accounts, cached_account);
             match try_cookies_in_order(lib, url, url_author.as_deref(), order, now_ms, &mut cookie_fn).await {
                 Ok(post) => Ok(post),
-                Err(ProtectedError::NoMedia) => bail!(tr!("download.noMedia")),
-                Err(e) => Err(anyhow!(tr!("download.bothFailed", e = e))),
+                Err(ProtectedError::NoMedia) => Err(fail(FailReason::NoMedia, tr!("download.noMedia"))),
+                Err(e) => Err(fail(FailReason::of_protected(&e, fx_private), tr!("download.bothFailed", e = e))),
             }
         }
     }

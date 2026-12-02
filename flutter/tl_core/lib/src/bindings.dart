@@ -332,6 +332,15 @@ class CoreBindings {
   late final tl_download_resume = library.lookupFunction<
       Pointer<Utf8> Function(Pointer<Utf8>),
       Pointer<Utf8> Function(Pointer<Utf8>)>('tl_download_resume');
+  late final tl_download_failures = library.lookupFunction<
+      Pointer<Utf8> Function(),
+      Pointer<Utf8> Function()>('tl_download_failures');
+  late final tl_download_retry = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_download_retry');
+  late final tl_download_forget = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_download_forget');
   late final tl_media_sizes_filling = library
       .lookupFunction<Bool Function(), bool Function()>('tl_media_sizes_filling');
 

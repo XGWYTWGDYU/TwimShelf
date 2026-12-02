@@ -1429,10 +1429,13 @@ impl Store {
     /// Finishes a link only if it was not asked for again meanwhile (then it stays pending).
     /// Returns false when the link was requested again meanwhile (a newer epoch): this run's
     /// result is then not counted, the newer request is.
-    pub fn finish_job_epoch(&self, url: &str, epoch: i64, error: Option<String>) -> rusqlite::Result<bool> {
+    /// `error` is (reason code, message): kept in the error column as `reason` + U+001F + message,
+    /// so the failure list can say why without a new column (an older app shows the text as is).
+    pub fn finish_job_epoch(&self, url: &str, epoch: i64, error: Option<(&str, String)>) -> rusqlite::Result<bool> {
         use rusqlite::OptionalExtension;
         let now: Option<i64> = self.conn.query_row("SELECT epoch FROM job WHERE url=?1", [url], |r| r.get(0)).optional()?;
         if !now.map_or(false, |n| crate::rules::job_finishes(n, epoch)) { return Ok(false); }
+        let error = error.map(|(reason, message)| format!("{reason}{JOB_REASON_SEP}{message}"));
         Ok(self.conn.execute("UPDATE job SET status=?2, error=?3, updated=unixepoch() WHERE url=?1 AND epoch=?4",
             params![url, if error.is_some() { "failed" } else { "done" }, error, epoch])? > 0)
     }
@@ -1440,7 +1443,39 @@ impl Store {
     /// A link's row in the queue: its status (pending, done, failed, paused, cancelled) and error.
     pub fn job_state(&self, url: &str) -> rusqlite::Result<Option<(String, Option<String>)>> {
         use rusqlite::OptionalExtension;
-        self.conn.query_row("SELECT status, error FROM job WHERE url=?1", [url], |r| Ok((r.get(0)?, r.get(1)?))).optional()
+        self.conn.query_row("SELECT status, error FROM job WHERE url=?1", [url], |r| Ok((r.get(0)?, r.get::<_, Option<String>>(1)?.map(|e| split_job_error(&e).1)))).optional()
+    }
+
+    /// Failed links, newest first: (url, reason code, message, when it failed).
+    pub fn failed_jobs(&self) -> rusqlite::Result<Vec<(String, Option<String>, String, i64)>> {
+        let mut st = self.conn.prepare("SELECT url, error, updated FROM job WHERE status='failed' ORDER BY updated DESC, rowid DESC")?;
+        let v = st.query_map([], |r| {
+            let (reason, message) = split_job_error(&r.get::<_, Option<String>>(1)?.unwrap_or_default());
+            Ok((r.get(0)?, reason, message, r.get::<_, Option<i64>>(2)?.unwrap_or(0)))
+        })?.collect();
+        v
+    }
+
+    /// Failed links back to pending (with their own options), all or these. Returns how many.
+    pub fn retry_failed_jobs(&self, urls: Option<&[String]>) -> rusqlite::Result<usize> {
+        self.on_failed_jobs("UPDATE job SET status='pending', error=NULL, epoch=epoch+1, updated=unixepoch() WHERE status='failed'", urls)
+    }
+
+    /// Failed links removed from the queue, all or these. Returns how many.
+    pub fn forget_failed_jobs(&self, urls: Option<&[String]>) -> rusqlite::Result<usize> {
+        self.on_failed_jobs("DELETE FROM job WHERE status='failed'", urls)
+    }
+
+    fn on_failed_jobs(&self, sql: &str, urls: Option<&[String]>) -> rusqlite::Result<usize> {
+        match urls {
+            None => self.conn.execute(sql, []),
+            Some(urls) => self.atomic(|| {
+                let mut st = self.conn.prepare(&format!("{sql} AND url=?1"))?;
+                let mut n = 0;
+                for u in urls { n += st.execute([u])?; }
+                Ok(n)
+            }),
+        }
     }
 
     pub fn finish_job(&self, url: &str, error: Option<String>) -> rusqlite::Result<()> {
@@ -1825,5 +1860,16 @@ mod chatgpt_atomic_tests {
         assert!(db.version_vector().unwrap().is_empty());
         db.set_setting("after", Some("ok")).unwrap();
         assert_eq!(db.setting("after").unwrap(), Some("ok".into()));
+    }
+}
+
+/// Separates a failed job's reason code from its message in the error column.
+const JOB_REASON_SEP: char = '\u{1f}';
+
+/// (reason code, message) of a job's error column; errors written before reasons have none.
+fn split_job_error(e: &str) -> (Option<String>, String) {
+    match e.split_once(JOB_REASON_SEP) {
+        Some((r, m)) if !r.is_empty() && r.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') => (Some(r.to_string()), m.to_string()),
+        _ => (None, e.to_string()),
     }
 }

@@ -157,6 +157,14 @@ class FormViewController: UIViewController, UICollectionViewDelegate {
         collectionView.scrollRectToVisible(rect.insetBy(dx: 0, dy: -12), animated: true)
     }
 
+    /// Scrolls a row into view (also one off screen, which the keyboard's own reveal cannot find).
+    /// `row` is the row's id as `Row` makes it (a custom row's begins with "c:").
+    func reveal(row: String, in section: String, animated: Bool = true) {
+        guard let ip = dataSource?.indexPath(for: section + "/" + row) else { return }
+        collectionView.layoutIfNeeded()
+        collectionView.scrollToItem(at: ip, at: .centeredVertically, animated: animated)
+    }
+
     func reloadForm(animated: Bool = true) {
         guard dataSource != nil else { return }
         var snap = NSDiffableDataSourceSnapshot<String, String>()

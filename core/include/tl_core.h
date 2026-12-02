@@ -124,6 +124,9 @@ char *tl_action_undo(const char *json);
 
 char *tl_download_stop(bool pause);
 char *tl_download_resume(const char *json);
+char *tl_download_failures(void);
+char *tl_download_retry(const char *json);
+char *tl_download_forget(const char *json);
 
 char *tl_integrity_summary(void);
 bool tl_media_sizes_filling(void);

@@ -55,6 +55,95 @@ static CANCEL: AtomicBool = AtomicBool::new(false);
 const MAX_MEDIA_BYTES: u64 = 8 << 30;
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
+/// Why a link failed, kept with the job for the failure list: each app words every reason itself,
+/// with what the person can do (for a private post: add the cookie of an account that can see it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailReason {
+    /// The post is from a protected account, and no cookie set here can see it.
+    Private,
+    /// The post came back without media and no cookie is set: perhaps a protected account.
+    MaybePrivate,
+    /// The cookie route was chosen and no account cookie is set.
+    NeedsCookie,
+    /// X turned the account cookie down (expired or signed out).
+    CookieRejected,
+    /// The post was deleted, or does not exist.
+    Gone,
+    /// The post has no picture or video.
+    NoMedia,
+    RateLimited,
+    Network,
+    /// Not a post's link.
+    BadLink,
+    Other,
+}
+
+impl FailReason {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Private => "private", Self::MaybePrivate => "maybe_private", Self::NeedsCookie => "needs_cookie",
+            Self::CookieRejected => "cookie_rejected", Self::Gone => "gone", Self::NoMedia => "no_media",
+            Self::RateLimited => "rate_limited", Self::Network => "network", Self::BadLink => "bad_link", Self::Other => "other",
+        }
+    }
+    pub fn from_code(c: &str) -> Option<Self> {
+        [Self::Private, Self::MaybePrivate, Self::NeedsCookie, Self::CookieRejected, Self::Gone, Self::NoMedia,
+         Self::RateLimited, Self::Network, Self::BadLink, Self::Other].into_iter().find(|r| r.code() == c)
+    }
+
+    /// The reason of a failed link: the first tagged error in the chain, else what the error is.
+    pub fn of(e: &anyhow::Error) -> Self {
+        for c in e.chain() {
+            if let Some(f) = c.downcast_ref::<Failure>() { return f.0; }
+            if let Some(p) = c.downcast_ref::<crate::protected::ProtectedError>() { return Self::of_protected(p, false); }
+            if let Some(r) = c.downcast_ref::<reqwest::Error>() {
+                return match r.status() {
+                    Some(s) if s.as_u16() == 429 => Self::RateLimited,
+                    Some(_) => Self::Other,
+                    None => Self::Network,
+                };
+            }
+        }
+        Self::Other
+    }
+
+    /// The reason of the protected-account route's error; `fx_private` when FxTwitter said the
+    /// post is private (then "not found" means no account here can see it).
+    pub fn of_protected(e: &crate::protected::ProtectedError, fx_private: bool) -> Self {
+        use crate::protected::ProtectedError as P;
+        match e {
+            P::Unauthorized(_) => Self::CookieRejected,
+            P::NotFound(_) => if fx_private { Self::Private } else { Self::Gone },
+            P::RateLimited { .. } => Self::RateLimited,
+            P::NoMedia => Self::NoMedia,
+            P::Network(_) => Self::Network,
+            P::Other(_) => if fx_private { Self::Private } else { Self::Other },
+        }
+    }
+}
+
+/// An error with its reason; it reads as its message.
+#[derive(Debug)]
+pub struct Failure(pub FailReason, pub String);
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(&self.1) }
+}
+impl std::error::Error for Failure {}
+
+/// `bail!` with a reason.
+pub fn fail(reason: FailReason, message: impl Into<String>) -> anyhow::Error { anyhow::Error::new(Failure(reason, message.into())) }
+
+/// A failed link in the queue (`failures`), newest first.
+#[derive(Debug, Clone, Serialize)]
+pub struct FailedLink {
+    pub url: String,
+    pub reason: FailReason,
+    pub message: String,
+    /// When it failed (Unix seconds).
+    pub at: i64,
+}
+
 pub fn runtime() -> &'static tokio::runtime::Runtime {
     static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     RT.get_or_init(|| tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().expect("tokio"))
@@ -108,6 +197,47 @@ impl Drop for Running {
 /// Returns how many links are waiting now.
 pub fn start(lib: Arc<Library>, req: DownloadRequest) -> anyhow::Result<usize> { start_impl(lib, req, false) }
 pub fn resume(lib: Arc<Library>, req: DownloadRequest) -> anyhow::Result<usize> { start_impl(lib, req, true) }
+
+/// The links that failed, newest first (kept in the library until retried or removed).
+pub fn failures(lib: &Library) -> anyhow::Result<Vec<FailedLink>> {
+    Ok(lib.db().failed_jobs()?.into_iter().map(|(url, reason, message, at)| FailedLink {
+        url, reason: reason.as_deref().and_then(FailReason::from_code).unwrap_or(FailReason::Other), message, at,
+    }).collect())
+}
+
+/// What `retry` and `forget` act on: these links, or every failed one when `urls` is absent.
+#[derive(Debug, Deserialize)]
+pub struct FailedRequest {
+    #[serde(default)] pub urls: Option<Vec<String>>,
+    #[serde(default = "one")] pub concurrency: usize,
+    #[serde(default)] pub interval_ms: u64,
+}
+
+/// Downloads failed links again, each with the options it was asked with (route, folder …), and
+/// starts the queue (or joins the running one). Returns how many links went back into it.
+pub fn retry(lib: Arc<Library>, req: FailedRequest) -> anyhow::Result<usize> {
+    let n = lib.db().retry_failed_jobs(req.urls.as_deref())?;
+    forget_errors(req.urls.as_deref());
+    if n > 0 {
+        start_impl(lib, DownloadRequest { urls: vec![], concurrency: req.concurrency, interval_ms: req.interval_ms, route: Route::Auto, revive: false, folder: None, mark_recent: false }, false)?;
+    }
+    Ok(n)
+}
+
+/// Removes failed links from the queue. Returns how many were removed.
+pub fn forget(lib: &Library, req: FailedRequest) -> anyhow::Result<usize> {
+    let n = lib.db().forget_failed_jobs(req.urls.as_deref())?;
+    forget_errors(req.urls.as_deref());
+    Ok(n)
+}
+
+/// The run's error list follows the queue: links retried or removed leave it.
+fn forget_errors(urls: Option<&[String]>) {
+    update(|s| match urls {
+        Some(u) => s.errors.retain(|(e, _)| !u.contains(e)),
+        None => s.errors.clear(),
+    });
+}
 fn start_impl(lib: Arc<Library>, req: DownloadRequest, resume_paused: bool) -> anyhow::Result<usize> {
     let opts = LinkOpts { route: req.route, revive: req.revive, folder: req.folder.clone().filter(|f| !f.trim().is_empty()), recent: req.mark_recent, staged: false };
     let opts_json = serde_json::to_string(&opts)?;
@@ -117,7 +247,9 @@ fn start_impl(lib: Arc<Library>, req: DownloadRequest, resume_paused: bool) -> a
         let db = lib.db();
         let tx = db.conn().unchecked_transaction()?;
         if resume_paused { db.resume_jobs()?; }
-        for u in &req.urls { db.enqueue_job_with(u.trim(), Some(&opts_json))?; }
+        // one row per post: the same post shared with other query strings (?s=…, ?a=…, ?t=…, share
+        // tokens) is one link, and those tokens are not kept
+        for u in &req.urls { db.enqueue_job_with(&crate::extension::canonical_post(u).unwrap_or_else(|| u.trim().to_string()), Some(&opts_json))?; }
         tx.commit()?;
         db.pending_jobs()?
     };
@@ -179,7 +311,7 @@ fn start_impl(lib: Arc<Library>, req: DownloadRequest, resume_paused: bool) -> a
                     };
                     // the cause only (the link itself is the user's content)
                     if let Err(e) = &r { if !CANCEL.load(Ordering::SeqCst) { lib.diag("download_error", serde_json::json!({ "route": format!("{:?}", o.route), "error": crate::diagnostics::scrub(&format!("{e:#}")) })); } }
-                    let counts = lib.db().finish_job_epoch(&url, epoch, r.as_ref().err().map(|e| e.to_string())).unwrap_or(true);
+                    let counts = lib.db().finish_job_epoch(&url, epoch, r.as_ref().err().map(|e| (FailReason::of(e).code(), e.to_string()))).unwrap_or(true);
                     update(|s| {
                         s.active.retain(|u| u != &url);
                         if !counts { return; }   // superseded by a newer request of the same link
@@ -218,7 +350,7 @@ async fn process_with(lib: &Library, cookie_lib: Option<&Library>, url: &str, o:
     let (route, revive, folder) = (o.route, o.revive, o.folder.as_deref());
     // a wipe meanwhile: nothing fetched for the old library may be written into the new one
     let epoch = lib.epoch();
-    let (_, id) = net::parse_status_url(url).ok_or_else(|| anyhow!(tr!("download.badLink")))?;
+    let (_, id) = net::parse_status_url(url).ok_or_else(|| fail(FailReason::BadLink, tr!("download.badLink")))?;
     let known = {
         let db = lib.db_at(epoch)?;
         let total = db.post_media_count(&id)?;
@@ -412,4 +544,57 @@ mod chatgpt_regressions {
         drop(lib);
         std::fs::remove_dir_all(dir).unwrap();
     }
+
+    #[test]
+    fn failures_keep_their_reason_and_can_be_retried_or_removed() {
+        let dir = std::env::temp_dir().join(format!("tl-failed-{}", rand::random::<u64>()));
+        let lib = Library::open(&dir).unwrap();
+        {
+            let db = lib.db();
+            // the same post with share tokens is one link, stored without them
+            db.enqueue_job_with(&crate::extension::canonical_post("https://x.com/vidjag/status/2128005824970908107?a=91EHOA3h_KPzZwUgEJc&s=20").unwrap(), None).unwrap();
+            db.enqueue_job_with(&crate::extension::canonical_post("https://twitter.com/vidjag/status/2128005824970908107?s=46&t=abc").unwrap(), None).unwrap();
+            db.enqueue_job_with("https://x.com/b/status/2", None).unwrap();
+            db.enqueue_job_with("https://x.com/c/status/3", None).unwrap();
+            let jobs = db.pending_jobs_epoch().unwrap();
+            assert_eq!(jobs.iter().map(|j| j.0.as_str()).collect::<Vec<_>>(), ["https://x.com/vidjag/status/2128005824970908107", "https://x.com/b/status/2", "https://x.com/c/status/3"]);
+            for (url, epoch, _) in &jobs {
+                let e = fail(if url.ends_with('2') { FailReason::Gone } else { FailReason::Private }, "why");
+                assert!(db.finish_job_epoch(url, *epoch, Some((FailReason::of(&e).code(), e.to_string()))).unwrap());
+            }
+            // an error written before reasons existed
+            db.conn().execute("UPDATE job SET error='old text' WHERE url='https://x.com/c/status/3'", []).unwrap();
+            assert_eq!(db.job_state("https://x.com/b/status/2").unwrap(), Some(("failed".into(), Some("why".into()))));
+        }
+        let mut f = failures(&lib).unwrap();
+        f.sort_by(|a, b| a.url.cmp(&b.url));
+        assert_eq!(f.iter().map(|x| (x.reason, x.message.as_str())).collect::<Vec<_>>(),
+            [(FailReason::Gone, "why"), (FailReason::Other, "old text"), (FailReason::Private, "why")]);
+        assert_eq!(lib.db().retry_failed_jobs(Some(&["https://x.com/b/status/2".to_string()])).unwrap(), 1);
+        assert_eq!(lib.db().pending_jobs().unwrap(), ["https://x.com/b/status/2"]);
+        assert_eq!(forget(&lib, FailedRequest { urls: Some(vec!["https://x.com/c/status/3".into()]), concurrency: 1, interval_ms: 0 }).unwrap(), 1);
+        assert_eq!(failures(&lib).unwrap().len(), 1);
+        assert_eq!(forget(&lib, FailedRequest { urls: None, concurrency: 1, interval_ms: 0 }).unwrap(), 1);
+        assert!(failures(&lib).unwrap().is_empty());
+        drop(lib);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reasons_of_errors() {
+        use crate::protected::ProtectedError as P;
+        assert_eq!(FailReason::of(&net::parse_fx(&serde_json::json!({"code": 401, "message": "PRIVATE_TWEET"})).unwrap_err()), FailReason::Private);
+        assert_eq!(FailReason::of(&net::parse_fx(&serde_json::json!({"code": 404, "message": "NOT_FOUND"})).unwrap_err()), FailReason::Gone);
+        assert_eq!(FailReason::of(&anyhow!(P::RateLimited { retry_after_secs: None })), FailReason::RateLimited);
+        assert_eq!(FailReason::of(&fail(FailReason::NoMedia, "x").context("more")), FailReason::NoMedia);
+        assert_eq!(FailReason::of(&anyhow!("something")), FailReason::Other);
+        assert_eq!(FailReason::of_protected(&P::NotFound("x".into()), true), FailReason::Private);
+        assert_eq!(FailReason::of_protected(&P::NotFound("x".into()), false), FailReason::Gone);
+        for r in [FailReason::Private, FailReason::MaybePrivate, FailReason::NeedsCookie, FailReason::CookieRejected, FailReason::Gone,
+                  FailReason::NoMedia, FailReason::RateLimited, FailReason::Network, FailReason::BadLink, FailReason::Other] {
+            assert_eq!(FailReason::from_code(r.code()), Some(r));
+            assert_eq!(serde_json::to_value(r).unwrap(), r.code());
+        }
+    }
+
 }

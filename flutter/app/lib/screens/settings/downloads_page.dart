@@ -10,6 +10,7 @@ import '../../l10n/l10n.dart';
 import '../../mascot/mascot.dart';
 import '../../services/downloads.dart';
 import '../settings_page.dart';
+import 'failed_downloads_page.dart';
 import '../../widgets/text_menu.dart';
 import '../../platform/files.dart';
 
@@ -30,6 +31,26 @@ class DownloadsPage extends StatefulWidget {
 class _DownloadsPageState extends State<DownloadsPage> {
   late final _links = TextEditingController(text: widget.initialLinks);
   DownloadService get d => widget.downloads;
+  /// How many links failed (kept in the library until retried or deleted).
+  int _failed = 0;
+  /// The status the count was last read for: read again when a run moves on.
+  Object? _failedFor;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFailed();
+  }
+
+  Future<void> _loadFailed() async {
+    final n = (await Core.downloadFailuresAsync()).length;
+    if (mounted && n != _failed) setState(() => _failed = n);
+  }
+
+  Future<void> _openFailures() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FailedDownloadsPage(downloads: d)));
+    await _loadFailed();
+  }
 
   static const _json = XTypeGroup(label: 'JSON', extensions: ['json'], uniformTypeIdentifiers: ['public.json'], mimeTypes: ['application/json']);
 
@@ -130,6 +151,11 @@ class _DownloadsPageState extends State<DownloadsPage> {
         builder: (context, _) {
           final s = d.status;
           final phase = d.phase;
+          final key = (s?.generation, s?.failed, s?.running);
+          if (key != _failedFor) {
+            _failedFor = key;
+            WidgetsBinding.instance.addPostFrameCallback((_) => _loadFailed());
+          }
           final busy = phase == DownloadPhase.running || phase == DownloadPhase.queued || phase == DownloadPhase.pausing;
           final text = Theme.of(context).textTheme;
           return Scaffold(
@@ -168,14 +194,17 @@ class _DownloadsPageState extends State<DownloadsPage> {
                         title: Text(L('settings.cancelDownload'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
                         onTap: () => _run(d.cancel),
                       ),
-                    if (s != null && s.errors.isNotEmpty)
-                      ExpansionTile(
-                        title: Text(L('settings.viewFailed')),
-                        children: [
-                          for (final e in s.errors)
-                            ListTile(dense: true, title: SelectableText(contextMenuBuilder: appTextMenu, e.first), subtitle: e.length > 1 ? Text(e.sublist(1).join(' · ')) : null),
-                        ],
-                      ),
+                  ]),
+                if (_failed > 0)
+                  SettingsSection(children: [
+                    ListTile(
+                      key: const ValueKey('download-failures'),
+                      leading: const Icon(Icons.warning_amber_rounded, color: Colors.orange),
+                      title: Text(L('download.failed.title')),
+                      subtitle: Text(L('download.failed.summary', [_failed])),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: _openFailures,
+                    ),
                   ]),
                 SettingsSection(title: L('settings.section.method'), footer: L('settings.method.footer'), children: [
                   Padding(

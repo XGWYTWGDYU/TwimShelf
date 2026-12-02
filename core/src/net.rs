@@ -69,7 +69,12 @@ fn best_mp4(variants: &[Value]) -> Option<String> {
 // ---------- FxTwitter ----------
 
 pub fn parse_fx(v: &Value) -> anyhow::Result<RemotePost> {
-    if v["code"].as_i64() != Some(200) { bail!("FxTwitter: {}", v["message"].as_str().unwrap_or("error")); }
+    if v["code"].as_i64() != Some(200) {
+        use crate::download::{fail, FailReason};
+        // FxTwitter: 401 PRIVATE_TWEET (a protected account), 404 NOT_FOUND (deleted or never there)
+        let reason = match v["code"].as_i64() { Some(401) => FailReason::Private, Some(404) => FailReason::Gone, _ => FailReason::Other };
+        return Err(fail(reason, format!("FxTwitter: {}", v["message"].as_str().unwrap_or("error"))));
+    }
     let t = &v["tweet"];
     let meta = PostMeta {
         id: t["id"].as_str().context("tweet.id")?.to_string(),
@@ -101,7 +106,14 @@ fn orig_photo(u: &str) -> String {
 pub async fn fetch_fx(url: &str) -> anyhow::Result<RemotePost> {
     let api = crate::bookmarks::to_fx_api(url).ok_or_else(|| anyhow!("not a status link: {url}"))?;
     let resp = client().get(&api).timeout(std::time::Duration::from_secs(30)).send().await?;
-    let v: Value = serde_json::from_slice(&read_limited(resp, 8 << 20).await?)?;
+    let status = resp.status().as_u16();
+    let body = read_limited(resp, 8 << 20).await?;
+    // not FxTwitter's JSON (a web page, an empty answer): the HTTP status says what it can
+    let v: Value = serde_json::from_slice(&body).map_err(|e| {
+        use crate::download::{fail, FailReason};
+        let reason = match status { 401 | 403 => FailReason::Private, 404 => FailReason::Gone, 429 => FailReason::RateLimited, _ => FailReason::Other };
+        fail(reason, format!("FxTwitter: HTTP {status}, {e}"))
+    })?;
     parse_fx(&v)
 }
 
