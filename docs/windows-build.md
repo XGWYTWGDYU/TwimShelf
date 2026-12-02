@@ -21,8 +21,8 @@ To work on it in Visual Studio, run `build.ps1 windows` once: it writes the gene
 
 - The core's functions are bound from the core's header `core/include/tl_core.h` by `scripts/windows_bindings.py`
   (`Core/Native.g.cs`; `--check` says whether it is current).
-- Interface texts come from `flutter/app/assets/l10n/*.json` (made from
-  `Apple/Resources/Localizable.xcstrings` by `scripts/to_flutter.py`), embedded at build time.
+- Interface texts are the app's own, `windows/TwimShelf/Strings/*.json` (four languages), embedded
+  at build time and checked by `scripts/catalog.py check`.
 - The lowest Windows is 11 (10.0.22000): the Community Toolkit's settings controls need it.
 
 ## The setup

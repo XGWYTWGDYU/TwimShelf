@@ -294,7 +294,7 @@ cargo test -p tl-core --locked --features heif
 scripts/checks/run.sh
 ```
 
-界面文字只改 `Apple/Resources/Localizable.xcstrings`（批量加入可以用 `python3 scripts/catalog.py add`），再运行 `python3 scripts/to_flutter.py` 导出给 Flutter。不要直接改 `flutter/app/assets/l10n` 里的文件，下一次导出会覆盖它们。
+每个前端有自己的界面文字目录，互不导出：原生苹果版 `Apple/Resources/Localizable.xcstrings`，Flutter 版 `flutter/app/assets/l10n/*.json`（iOS 分享扩展另有 `flutter/app/ios/ShareExtension/Localizable.xcstrings`），网页版和 Linux 桌面版 `web/packages/core/src/strings/*.json`，Windows 版 `windows/TwimShelf/Strings/*.json`。改哪个前端就改它自己的目录；同一条文字要在几个前端都加时，可以用 `python3 scripts/catalog.py add 条目.json --to apple,flutter,web,windows` 一次写进去。`scripts/catalog.py check` 分别检查每个前端：四种语言是否齐全、参数是否一致、代码用到的键在不在它自己的目录里、有没有写死在代码里的文字。
 
 Flutter 版：
 

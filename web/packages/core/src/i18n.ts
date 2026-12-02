@@ -1,5 +1,5 @@
-// UI strings: generated from Apple/Resources/Localizable.xcstrings by scripts/to_web.py into
-// generated/strings/<language>.json (never edit those). `L(key, …args)` fills %@ / %lld / %1$@;
+// UI strings: this front end's own catalogs, strings/<language>.json (edit them there; checked
+// by scripts/catalog.py). `L(key, …args)` fills %@ / %lld / %1$@;
 // a plural entry ({one, other, …}) is chosen by the first numeric argument.
 export type Strings = Record<string, string | Record<string, string>>;
 

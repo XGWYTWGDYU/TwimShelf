@@ -1,6 +1,6 @@
 // The app's one Core: the page's own server (the web), or the local one the Electron app gives.
 import { Core, httpTransport, setStrings, pickLanguage, type Strings } from '@twimshelf/core';
-import en from '@twimshelf/core/src/generated/strings/en.json';
+import en from '@twimshelf/core/src/strings/en.json';
 
 /** An item of a system menu (Electron): what the page sends to the desktop app. */
 export type NativeMenuItem = 'separator' | { id?: string; label: string; enabled?: boolean; checked?: boolean; accel?: string; role?: string; children?: NativeMenuItem[] };
@@ -50,9 +50,9 @@ export const core = new Core(
 );
 
 const languages: Record<string, () => Promise<{ default: Strings }>> = {
-  'zh-Hans': () => import('@twimshelf/core/src/generated/strings/zh-Hans.json'),
-  'zh-Hant': () => import('@twimshelf/core/src/generated/strings/zh-Hant.json'),
-  ja: () => import('@twimshelf/core/src/generated/strings/ja.json'),
+  'zh-Hans': () => import('@twimshelf/core/src/strings/zh-Hans.json'),
+  'zh-Hant': () => import('@twimshelf/core/src/strings/zh-Hant.json'),
+  ja: () => import('@twimshelf/core/src/strings/ja.json'),
 };
 
 export let language = 'en';

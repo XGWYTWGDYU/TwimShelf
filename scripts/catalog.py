@@ -1,21 +1,28 @@
 #!/usr/bin/env python3
-"""String catalog maintenance for TwimShelf.
+"""String catalog maintenance for TwimShelf. Each app keeps its own catalog; nothing is exported
+from one app to another:
 
-  catalog.py add FILE.json   merge entries into Apple/Resources/Localizable.xcstrings
-                             (or core/messages.json with --core)
-  catalog.py check           fail on hard-coded user-visible text and incomplete catalogs
+  apple          Apple/Resources/Localizable.xcstrings            (Apple/: Swift)
+  flutter        flutter/app/assets/l10n/<language>.json          (flutter/app/lib: Dart)
+  flutter-share  flutter/app/ios/ShareExtension/Localizable.xcstrings
+                                                                  (the Flutter iOS share extension)
+  web            web/packages/core/src/strings/<language>.json    (web/: TypeScript)
+  windows        windows/TwimShelf/Strings/<language>.json        (windows/: C#, XAML)
+  core           core/messages.json                               (core/: Rust, {name} placeholders)
+
+  catalog.py add FILE.json --to apple,flutter,web,windows   merge entries into those catalogs
+  catalog.py add FILE.json --core                           merge into core/messages.json
+  catalog.py check            fail on hard-coded user-visible text and incomplete catalogs
 
 Entry file format (add):  {"key": {"en": "...", "zh-Hans": "...", "zh-Hant": "...", "ja": "...",
                                     "comment": "optional"}}
 A value may be {"one": "...", "other": "..."} for plural variations (the count is the argument).
-Swift formats use %@ (text), %lld (whole number), %.1f (decimal), positional %1$@ when reordered.
-Core (Rust) messages use {name} placeholders.
+App formats use %@ (text), %lld (whole number), %.1f (decimal), positional %1$@ when reordered.
 
-`check` looks at every app that reads the catalog: Swift (Apple/), Dart (flutter/app/lib), the
-React front end (web/app/src, web/packages/core/src) and the native Windows app (windows/, C# and
-XAML), plus core Rust code against core/messages.json. Each L("key") must be in the catalog; keys
-built at run time ("place." + id, 'welcome.p$n.title', `hub.tier.${t}`) are skipped and listed
-with `// i18n-keys: prefix.*` comments.
+`check`, for each app: every key has all four languages (not empty) with the same arguments; each
+L("key") in its code is in its own catalog (keys built at run time, such as "place." + id,
+'welcome.p$n.title' or `hub.tier.${t}`, are skipped and listed with `// i18n-keys: prefix.*`
+comments); and no user-visible text is written into the code.
 
 What `check` treats as hard-coded text: Han, kana or hangul characters in a string literal of
 Swift code outside `#if DEBUG` blocks, of Dart code, and of core Rust code outside test modules;
@@ -29,23 +36,89 @@ review covers them.
 import json, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-XC = os.path.join(ROOT, "Apple/Resources/Localizable.xcstrings")
 CORE = os.path.join(ROOT, "core/messages.json")
 LANGS = ["en", "zh-Hans", "zh-Hant", "ja"]
 CJK = re.compile(r"[\u3000-\u303f\uff00-\uffef\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]")
 SPEC = re.compile(r"%(?:(\d+)\$)?[-+ #0']*\d*(?:\.\d+)?(?:ll|l|h|hh|q|z|t|j)?([@dDiuUxXoOfFeEgGcsaA])")
 
 
-def load_xc():
-    if not os.path.exists(XC):
-        return {"sourceLanguage": "en", "strings": {}, "version": "1.0"}
-    with open(XC, encoding="utf-8") as f:
-        return json.load(f)
+# ---- catalogs ---------------------------------------------------------------------------------
+
+class XcCatalog:
+    """An Xcode string catalog (.xcstrings)."""
+
+    def __init__(self, rel):
+        self.rel, self.path = rel, os.path.join(ROOT, rel)
+
+    def load(self):
+        if not os.path.exists(self.path):
+            return {"sourceLanguage": "en", "strings": {}, "version": "1.0"}
+        with open(self.path, encoding="utf-8") as f:
+            return json.load(f)
+
+    def entries(self):
+        """{key: {language: text or {plural form: text}}}"""
+        out = {}
+        for k, s in self.load()["strings"].items():
+            out[k] = {l: xc_value(loc) for l, loc in s.get("localizations", {}).items() if l in LANGS}
+        return out
+
+    def add(self, entries):
+        d = self.load()
+        for k, e in entries.items():
+            s = {"extractionState": "manual", "localizations": {l: to_loc(e[l]) for l in LANGS}}
+            if e.get("comment"):
+                s["comment"] = e["comment"]
+            d["strings"][k] = s
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write(json.dumps(d, indent=2, ensure_ascii=False, sort_keys=True, separators=(",", " : ")) + "\n")
+        return len(d["strings"])
 
 
-def save_xc(d):
-    with open(XC, "w", encoding="utf-8") as f:
-        f.write(json.dumps(d, indent=2, ensure_ascii=False, sort_keys=True, separators=(",", " : ")) + "\n")
+class JsonCatalog:
+    """One JSON file per language: {key: text or {plural form: text}}."""
+
+    def __init__(self, rel):
+        self.rel, self.path = rel, os.path.join(ROOT, rel)
+
+    def file(self, lang):
+        return os.path.join(self.path, lang + ".json")
+
+    def tables(self):
+        out = {}
+        for l in LANGS:
+            if os.path.exists(self.file(l)):
+                with open(self.file(l), encoding="utf-8") as f:
+                    out[l] = json.load(f)
+            else:
+                out[l] = {}
+        return out
+
+    def entries(self):
+        out = {}
+        for l, table in self.tables().items():
+            for k, v in table.items():
+                out.setdefault(k, {})[l] = v
+        return out
+
+    def add(self, entries):
+        tables = self.tables()
+        for l in LANGS:
+            for k, e in entries.items():
+                tables[l][k] = e[l]
+            os.makedirs(self.path, exist_ok=True)
+            with open(self.file(l), "w", encoding="utf-8") as f:
+                f.write(json.dumps(tables[l], ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+        return len(tables["en"])
+
+
+def xc_value(loc):
+    if "stringUnit" in loc:
+        return loc["stringUnit"]["value"]
+    plural = loc.get("variations", {}).get("plural")
+    if plural is not None:
+        return {k: xc_value(v) for k, v in plural.items()}
+    return ""
 
 
 def unit(v):
@@ -58,15 +131,9 @@ def to_loc(v):
     return unit(v)
 
 
-def values_of(loc):
-    """Every text of one localization (each plural form)."""
-    if "stringUnit" in loc:
-        return [loc["stringUnit"]["value"]]
-    out = []
-    for forms in loc.get("variations", {}).values():
-        for f in forms.values():
-            out += values_of(f)
-    return out
+def texts(value):
+    """Every text of one language's value (each plural form)."""
+    return list(value.values()) if isinstance(value, dict) else [value]
 
 
 def kinds(fmt):
@@ -81,36 +148,16 @@ def kinds(fmt):
     return out
 
 
-def add(path, core=False):
-    with open(path, encoding="utf-8") as f:
-        entries = json.load(f)
-    if core:
-        d = json.load(open(CORE, encoding="utf-8")) if os.path.exists(CORE) else {}
-        for k, e in entries.items():
-            d[k] = {l: e[l] for l in ["zh-Hans", "en", "zh-Hant", "ja"]}
-        with open(CORE, "w", encoding="utf-8") as f:
-            f.write(json.dumps(d, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
-        print(f"{len(entries)} core messages merged ({len(d)} total)")
-        return
-    d = load_xc()
-    for k, e in entries.items():
-        missing = [l for l in LANGS if l not in e]
-        if missing:
-            sys.exit(f"{k}: missing {missing}")
-        s = {"extractionState": "manual", "localizations": {l: to_loc(e[l]) for l in LANGS}}
-        if e.get("comment"):
-            s["comment"] = e["comment"]
-        d["strings"][k] = s
-    save_xc(d)
-    print(f"{len(entries)} entries merged ({len(d['strings'])} total)")
+# ---- code ---------------------------------------------------------------------------------------
 
-
-def swift_files():
-    for base in ["Apple/Shared", "Apple/iOS", "Apple/macOS", "Apple/ShareExtension"]:
+def walk(bases, suffixes, skip=()):
+    for base in bases:
         for dp, _, fs in os.walk(os.path.join(ROOT, base)):
-            for f in fs:
-                if f.endswith(".swift"):
-                    yield os.path.join(dp, f)
+            if any(part in skip for part in dp.split(os.sep)):
+                continue
+            for name in sorted(fs):
+                if name.endswith(suffixes):
+                    yield os.path.join(dp, name)
 
 
 LIT = re.compile(r'"(?:[^"\\\n]|\\.)*"')
@@ -183,11 +230,16 @@ def code_lines(path, rust=False):
         yield i, out
 
 
-def dart_files():
-    for dp, _, fs in os.walk(os.path.join(ROOT, "flutter/app/lib")):
-        for name in sorted(fs):
-            if name.endswith(".dart"):
-                yield os.path.join(dp, name)
+def scan_swift(path):
+    """(keys used: [(line, key)], hard-coded text: [(line, text)])"""
+    keys, text = [], []
+    for n, code in code_lines(path):
+        for m in re.finditer(r'\bL\(\s*"([^"\\]+)"', code):
+            keys.append((n, m.group(1)))
+        for m in LIT.finditer(code):
+            if CJK.search(m.group(0)):
+                text.append((n, m.group(0)[:60]))
+    return keys, text
 
 
 # Match comments and Dart literals together, so comment markers inside literals
@@ -198,7 +250,7 @@ DART_TOKEN = re.compile(
 )
 
 
-def dart_source(path):
+def scan_dart(path):
     source = open(path, encoding="utf-8").read()
     lines = source.splitlines()
     literals = []
@@ -217,33 +269,21 @@ def dart_source(path):
         if "i18n-exempt" in original else line
         for original, line in zip(source.splitlines(), code.splitlines(keepends=True))
     )
-    return code, literals
-
-
-def web_files():
-    """The React front end's own code (the generated bindings, models and strings excluded)."""
-    for base in ["web/app/src", "web/packages/core/src"]:
-        for dp, _, fs in os.walk(os.path.join(ROOT, base)):
-            if "generated" in dp.split(os.sep):
-                continue
-            for name in sorted(fs):
-                if name.endswith((".ts", ".tsx")):
-                    yield os.path.join(dp, name)
-
-
-def windows_files():
-    for dp, _, fs in os.walk(os.path.join(ROOT, "windows")):
-        if any(part in ("bin", "obj") for part in dp.split(os.sep)):
-            continue
-        for name in sorted(fs):
-            if name.endswith((".cs", ".xaml")):
-                yield os.path.join(dp, name)
+    keys = []
+    for m in re.finditer(r"\bL\(\s*([\"'])([^\"'\\]+)\1", code):
+        if "$" not in m.group(2):   # built at run time ('welcome.p$n.title'): listed with `i18n-keys:`
+            keys.append((code.count("\n", 0, m.start()) + 1, m.group(2)))
+    text = [(n, lit[:60]) for n, lit in literals if CJK.search(lit)]
+    return keys, text
 
 
 # Comments and literals together, so markers inside one do not start the other.
 TS_TOKEN = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`", re.DOTALL)
 CS_TOKEN = re.compile(r"//[^\n]*|/\*.*?\*/|\"\"\".*?\"\"\"|@\"(?:[^\"]|\"\")*\"|\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'", re.DOTALL)
 XAML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+# L('key', …) in the React code (also "key" and `key`), L("key", …) in the Windows app's
+WEB_L = re.compile(r"(?<![\w.$])L\(\s*(['\"`])([^'\"`\\]+)\1")
+CS_L = re.compile(r"(?<![\w.])L\(\s*\"([^\"\\]+)\"")
 
 
 def without_comments(path):
@@ -258,14 +298,14 @@ def without_comments(path):
     blank = lambda m: "".join("\n" if c == "\n" else " " for c in m.group(0))
 
     def token_code(m):
-        text = m.group(0)
-        if text.startswith(("//", "/*")):
+        t = m.group(0)
+        if t.startswith(("//", "/*")):
             return blank(m)
-        if "\n" in text:
+        if "\n" in t:
             first = source.count("\n", 0, m.start())
             if any("i18n-exempt" in lines[i] for i in (first - 1, first) if i >= 0):
                 return blank(m)
-        return text
+        return t
     if path.endswith(".xaml"):
         code = XAML_COMMENT.sub(blank, source)
     else:
@@ -275,119 +315,151 @@ def without_comments(path):
                      for raw, line in zip(source.split("\n"), code.split("\n")))
 
 
-# L('key', …) in the React code (also "key" and `key`), L("key", …) in the Windows app's
-WEB_L = re.compile(r"(?<![\w.$])L\(\s*(['\"`])([^'\"`\\]+)\1")
-CS_L = re.compile(r"(?<![\w.])L\(\s*\"([^\"\\]+)\"")
+def scanner_for(call):
+    def scan(path):
+        keys, text = [], []
+        code = without_comments(path)
+        if code is None:
+            return keys, text
+        for n, line in enumerate(code.split("\n"), 1):
+            for m in call.finditer(line):
+                key = m.groups()[-1]
+                if "${" not in key:   # built at run time: listed with `i18n-keys:`
+                    keys.append((n, key))
+            if CJK.search(line):
+                text.append((n, line.strip()[:60]))
+        return keys, text
+    return scan
 
 
-def check():
-    problems = []
-    d = load_xc()
-    strings = d["strings"]
-    for k, s in strings.items():
-        locs = s.get("localizations", {})
+# ---- the apps ---------------------------------------------------------------------------------
+
+APPS = {
+    "apple": (XcCatalog("Apple/Resources/Localizable.xcstrings"),
+              lambda: walk(["Apple/Shared", "Apple/iOS", "Apple/macOS", "Apple/ShareExtension"], (".swift",)),
+              scan_swift),
+    "flutter-share": (XcCatalog("flutter/app/ios/ShareExtension/Localizable.xcstrings"),
+                      lambda: walk(["flutter/app/ios/ShareExtension"], (".swift",)),
+                      scan_swift),
+    "flutter": (JsonCatalog("flutter/app/assets/l10n"),
+                lambda: walk(["flutter/app/lib"], (".dart",)),
+                scan_dart),
+    "web": (JsonCatalog("web/packages/core/src/strings"),
+            lambda: walk(["web/app/src", "web/packages/core/src"], (".ts", ".tsx"), skip=("generated",)),
+            scanner_for(WEB_L)),
+    "windows": (JsonCatalog("windows/TwimShelf/Strings"),
+                lambda: walk(["windows"], (".cs", ".xaml"), skip=("bin", "obj")),
+                scanner_for(CS_L)),
+}
+
+
+def add(path, targets, core=False):
+    with open(path, encoding="utf-8") as f:
+        entries = json.load(f)
+    for k, e in entries.items():
+        missing = [l for l in LANGS if l not in e]
+        if missing:
+            sys.exit(f"{k}: missing {missing}")
+    if core:
+        d = json.load(open(CORE, encoding="utf-8")) if os.path.exists(CORE) else {}
+        for k, e in entries.items():
+            d[k] = {l: e[l] for l in ["zh-Hans", "en", "zh-Hant", "ja"]}
+        with open(CORE, "w", encoding="utf-8") as f:
+            f.write(json.dumps(d, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
+        print(f"{len(entries)} core messages merged ({len(d)} total)")
+        return
+    if not targets:
+        sys.exit("add: say which catalogs with --to " + ",".join(APPS))
+    for t in targets:
+        if t not in APPS:
+            sys.exit(f"add: no catalog {t!r} (one of {', '.join(APPS)})")
+        total = APPS[t][0].add(entries)
+        print(f"{t}: {len(entries)} entries merged ({total} total)")
+
+
+def check_catalog(name, catalog, entries, problems):
+    for k, langs in entries.items():
         base = None
         for l in LANGS:
-            if l not in locs:
-                problems.append(f"catalog: {k} has no {l}")
+            if l not in langs:
+                problems.append(f"{catalog.rel}: {k} has no {l}")
                 continue
-            for v in values_of(locs[l]):
-                if not v.strip() and not k.endswith((".aliases", ".separator")):
-                    problems.append(f"catalog: {k} empty in {l}")
-                kk = kinds(v)
+            for v in texts(langs[l]):
+                if not str(v).strip() and not k.endswith((".aliases", ".separator")):
+                    problems.append(f"{catalog.rel}: {k} empty in {l}")
+                kk = kinds(str(v))
                 if base is None:
                     base = kk
                 elif kk != base and not (l != "en" and set(kk.items()) <= set(base.items())):
-                    problems.append(f"catalog: {k} {l} arguments {kk} differ from {base}")
-    used = set()
-    for p in swift_files():
-        rel = os.path.relpath(p, ROOT)
-        for n, code in code_lines(p):
-            for m in re.finditer(r'\bL\(\s*"([^"\\]+)"', code):
-                used.add(m.group(1))
-                if m.group(1) not in strings and not m.group(1).endswith("."):
-                    problems.append(f"{rel}:{n}: key {m.group(1)!r} not in the catalog")
-            for m in LIT.finditer(code):
-                if CJK.search(m.group(0)):
-                    problems.append(f"{rel}:{n}: hard-coded text {m.group(0)[:60]}")
-    for p in dart_files():
-        rel = os.path.relpath(p, ROOT)
-        code, literals = dart_source(p)
-        for m in re.finditer(r"\bL\(\s*([\"'])([^\"'\\]+)\1", code):
-            key = m.group(2)
-            if "$" in key:   # built at run time ('welcome.p$n.title'): listed with `i18n-keys:`
-                continue
-            used.add(key)
-            if key not in strings and not key.endswith("."):
-                number = code.count("\n", 0, m.start()) + 1
-                problems.append(f"{rel}:{number}: key {key!r} not in the catalog")
-        for number, literal in literals:
-            if CJK.search(literal):
-                problems.append(f"{rel}:{number}: hard-coded text {literal[:60]}")
-    # the React front end and the native Windows app read the same catalog (exported by
-    # to_flutter.py); text in any script of the four languages, outside comments, is hard-coded
-    # (literals, JSX text and XAML alike)
-    for files, call in ((web_files(), WEB_L), (windows_files(), CS_L)):
-        for p in files:
+                    problems.append(f"{catalog.rel}: {k} {l} arguments {kk} differ from {base}")
+
+
+def check():
+    problems, notes = [], []
+    counts = []
+    for name, (catalog, files, scan) in APPS.items():
+        entries = catalog.entries()
+        check_catalog(name, catalog, entries, problems)
+        used, dynamic = set(), set()
+        for p in files():
             rel = os.path.relpath(p, ROOT)
-            code = without_comments(p)
-            if code is None:
-                continue
-            for number, line in enumerate(code.split("\n"), 1):
-                for m in call.finditer(line):
-                    key = m.groups()[-1]
-                    if "${" in key or key.endswith("."):   # built at run time
-                        continue
-                    used.add(key)
-                    if key not in strings:
-                        problems.append(f"{rel}:{number}: key {key!r} not in the catalog")
-                if CJK.search(line):
-                    problems.append(f"{rel}:{number}: hard-coded text {line.strip()[:60]}")
-    # keys built at run time (prefix + name) are listed with `i18n-keys:` comments
-    dynamic = set()
-    for p in list(swift_files()) + list(dart_files()) + list(web_files()) + list(windows_files()):
-        for line in open(p, encoding="utf-8"):
-            for m in re.finditer(r"i18n-keys:\s*([\w.\-*, ]+)", line):
-                dynamic |= {x.strip() for x in m.group(1).split(",") if x.strip()}
-    unused = [k for k in strings if k not in used and not any(k.startswith(x.rstrip("*")) for x in dynamic if x.endswith("*")) and k not in dynamic]
+            keys, text = scan(p)
+            for n, key in keys:
+                if key.endswith("."):   # a prefix: "place." + id
+                    continue
+                used.add(key)
+                if key not in entries:
+                    problems.append(f"{rel}:{n}: key {key!r} not in {catalog.rel}")
+            for n, t in text:
+                problems.append(f"{rel}:{n}: hard-coded text {t}")
+            # keys built at run time (prefix + name) are listed with `i18n-keys:` comments
+            for line in open(p, encoding="utf-8-sig"):
+                for m in re.finditer(r"i18n-keys:\s*([\w.\-*, ]+)", line):
+                    dynamic |= {x.strip() for x in m.group(1).split(",") if x.strip()}
+        unused = sorted(k for k in entries if k not in used and k not in dynamic
+                        and not any(k.startswith(x.rstrip("*")) for x in dynamic if x.endswith("*")))
+        if unused:
+            notes.append(f"note: {name}: {len(unused)} keys not referenced literally: {', '.join(unused[:12])}{' …' if len(unused) > 12 else ''}")
+        counts.append(f"{name} {len(entries)}")
     # core
     core = json.load(open(CORE, encoding="utf-8")) if os.path.exists(CORE) else {}
     core_used = set()
-    for dp, _, fs in os.walk(os.path.join(ROOT, "core")):
-        if "/target" in dp or "/tests" in dp:
+    for p in walk(["core"], (".rs",), skip=("target", "tests")):
+        if os.path.basename(p) in ("tests.rs", "messages.rs"):
             continue
-        for f in fs:
-            if not f.endswith(".rs") or f in ("tests.rs", "messages.rs"):
-                continue
-            p = os.path.join(dp, f)
-            rel = os.path.relpath(p, ROOT)
-            for n, code in code_lines(p, rust=True):
-                for m in re.finditer(r'(?<![\w_])tr!\(\s*"([^"\\]+)"', code):
-                    core_used.add(m.group(1))
-                    if m.group(1) not in core:
-                        problems.append(f"{rel}:{n}: core key {m.group(1)!r} not in messages.json")
-                for m in LIT.finditer(code):
-                    if CJK.search(m.group(0)):
-                        problems.append(f"{rel}:{n}: hard-coded text {m.group(0)[:60]}")
+        rel = os.path.relpath(p, ROOT)
+        for n, code in code_lines(p, rust=True):
+            for m in re.finditer(r'(?<![\w_])tr!\(\s*"([^"\\]+)"', code):
+                core_used.add(m.group(1))
+                if m.group(1) not in core:
+                    problems.append(f"{rel}:{n}: core key {m.group(1)!r} not in messages.json")
+            for m in LIT.finditer(code):
+                if CJK.search(m.group(0)):
+                    problems.append(f"{rel}:{n}: hard-coded text {m.group(0)[:60]}")
     for k, v in core.items():
         for l in ["zh-Hans", "en", "zh-Hant", "ja"]:
             if not v.get(l, "").strip():
                 problems.append(f"messages.json: {k} has no {l}")
+    core_unused = sorted(k for k in core if k not in core_used)
+    if core_unused:
+        notes.append(f"note: core: {len(core_unused)} keys not referenced literally: {', '.join(core_unused[:12])}")
+    counts.append(f"core {len(core)}")
     for p in problems:
         print(p)
-    if unused:
-        print(f"note: {len(unused)} catalog keys not referenced literally: {', '.join(sorted(unused)[:20])}{' …' if len(unused) > 20 else ''}")
-    core_unused = [k for k in core if k not in core_used]
-    if core_unused:
-        print(f"note: {len(core_unused)} core keys not referenced literally: {', '.join(sorted(core_unused)[:20])}")
-    print(f"{len(problems)} problems; {len(strings)} app keys, {len(core)} core keys")
+    for n in notes:
+        print(n)
+    print(f"{len(problems)} problems; keys: {', '.join(counts)}")
     sys.exit(1 if problems else 0)
 
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if a[:1] == ["add"]:
-        add(a[-1], core="--core" in a)
+    if a[:1] == ["add"] and len(a) >= 2:
+        targets = []
+        if "--to" in a:
+            i = a.index("--to")
+            targets = [t for t in a[i + 1].split(",") if t] if i + 1 < len(a) else []
+        add(a[1], targets, core="--core" in a)
     elif a[:1] == ["check"]:
         check()
     else:

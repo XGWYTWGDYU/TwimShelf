@@ -1,5 +1,5 @@
-// The app's strings: the same catalogs as every other app (flutter/app/assets/l10n, exported
-// from Apple/Resources/Localizable.xcstrings by scripts/to_flutter.py), embedded in the exe.
+// The app's strings: its own catalogs (Strings/<language>.json, checked by scripts/catalog.py),
+// embedded in the exe.
 // Formats are Apple's (%@, %d, %1$@ …), read as the Flutter app reads them.
 using System.Globalization;
 using System.Text;

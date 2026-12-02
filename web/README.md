@@ -13,10 +13,11 @@ look is the Antigravity concept's (`app/src/theme.css`). It must never feel like
 | `app` | The React DOM UI (Vite) | Builds only on `packages/core` and `app/src/components`. |
 | `electron` | The Electron shell: starts the bundled `twimshelf-server` on localhost and shows `app` | Only `preload.cjs` is exposed to the page (`window.twimshelf`). |
 
-Generated, never edit by hand:
-- `packages/core/src/generated/bindings.ts` ← `python3 scripts/gen_web_bindings.py` (from `flutter/tl_core/lib/src/bindings.dart`)
-- `packages/core/src/generated/models.ts` ← `python3 scripts/gen_web_models.py` (from `flutter/tl_core/lib/src/models.dart`)
-- `packages/core/src/generated/strings/*.json` ← `python3 scripts/to_flutter.py` (from `Apple/Resources/Localizable.xcstrings`)
+This front end shares nothing with the other apps except the backend (the core and the server):
+- `packages/core/src/strings/*.json`: its own UI strings (four languages), checked by `python3 scripts/catalog.py check`.
+- `packages/core/src/models.ts`: the TypeScript types of the core's JSON, kept by hand.
+- `packages/core/src/generated/bindings.ts` and the server's `server/src/dispatch.rs` are generated
+  from the core's C header (`core/include/tl_core.h`) by `python3 scripts/gen_web_bindings.py`; never edit them by hand.
 
 ## Talking to the core
 
@@ -40,8 +41,8 @@ and open lists reload.
 ## UI conventions
 
 - Strings: `L('key', ...args)` from `@twimshelf/core`. Never hard-code UI text; a missing string is
-  added to `Apple/Resources/Localizable.xcstrings` (all four languages) and exported with
-  `python3 scripts/to_flutter.py`.
+  added to `packages/core/src/strings/*.json` (all four languages; `python3 scripts/catalog.py add
+  FILE.json --to web`).
 - Look: the native app's layouts with the theme's tokens (`app/src/theme.css`); building blocks in
   `app/src/components` (`Toolbar`, `ui.tsx`, `Menu.tsx`, `pickers.tsx` for alerts); icons from
   `lucide-react`. Light and dark both work.
