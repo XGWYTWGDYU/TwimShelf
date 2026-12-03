@@ -8,6 +8,7 @@ pub mod rules;
 pub mod offload;
 pub mod residency;
 pub mod previews;
+pub mod offloader;
 pub mod oplog;
 pub mod sync;
 pub mod bookmarks;

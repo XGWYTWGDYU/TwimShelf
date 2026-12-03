@@ -45,10 +45,11 @@ impl Store {
     /// The residency of a media here; `None` for a media this device knows nothing of.
     pub fn residency(&self, media_id: &str) -> rusqlite::Result<Option<Residency>> {
         let c = self.conn();
+        // a permanent deletion first: its file and offload state are being removed (`settle`)
+        if self.trash_reg(media_id)?.state == crate::rules::PURGED { return Ok(Some(Residency::Purged)); }
         if let Some(code) = c.prepare_cached("SELECT state FROM offload WHERE media_id=?1")?.query_row([media_id], |r| r.get::<_, i64>(0)).optional()? {
             if let Some(r) = from_code(code) { return Ok(Some(r)); }
         }
-        if self.trash_reg(media_id)?.state == crate::rules::PURGED { return Ok(Some(Residency::Purged)); }
         if c.prepare_cached("SELECT 1 FROM media WHERE id=?1")?.exists([media_id])? {
             // a file found missing is asked for again: wanted, though the row stays
             return Ok(Some(if self.bad_reason(media_id)?.as_deref() == Some("missing") { Residency::Wanted } else { Residency::Present }));

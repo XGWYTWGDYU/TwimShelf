@@ -318,6 +318,12 @@ impl Library {
         // Housekeeping below writes to the database; on a full disk it fails, and the library must
         // still open (so media can be deleted to make room). Each step is retried at the next start.
         if let Err(e) = lib.settle() { lib.diag("maintenance_skipped", serde_json::json!({ "step": "settle", "error": crate::diagnostics::scrub(&format!("{e:#}")) })); } // finish file removals interrupted by a quit
+        // removals of originals interrupted by a quit (optimize storage): finished or cancelled
+        match crate::offloader::reconcile_at_startup(&lib) {
+            Ok(n) if n > 0 => lib.diag("offload_reconciled", serde_json::json!({ "media": n })),
+            Ok(_) => {}
+            Err(e) => lib.diag("maintenance_skipped", serde_json::json!({ "step": "offload", "error": crate::diagnostics::scrub(&format!("{e:#}")) })),
+        }
         if !recovering {
             if let Ok(n) = lib.sweep_orphan_blobs() { if n > 0 { lib.diag("orphan_files_removed", serde_json::json!({ "files": n })); } }
         }
