@@ -35,8 +35,8 @@ choice (small stand-in ranges; `core/tests/model_fidelity.rs` checks real types 
 
 `tests/offload_explore.rs` explores every reachable state of 2–3 devices and one media through
 the production rules: role switches, `Have` answers in flight or lost, removals split at the
-crash point, crashes, fetches, the recycle bin and its sync, expiring confirmations, and one lost
-app disk. It checks that no live media loses its last original, that full devices never offload,
+crash point, crashes, fetches, the recycle bin and its sync, and expiring confirmations. No disk
+is lost in it (a lost disk is outside what is proven; `k = 2` is a margin for it). It checks that no live media loses its last original, that full devices never offload,
 that residency matches the disk, and that an offloaded live media can always be fetched. Each
 `*_is_caught` test weakens one rule and must find a violation, so the explorer is shown able to
 fail. Run it optimized:

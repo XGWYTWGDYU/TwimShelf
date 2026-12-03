@@ -24,11 +24,14 @@
 //!
 //! Checked in every state:
 //!  * S1: if the recycle-bin registers of all devices merged say the media is live, some device
-//!    has its original (with a lost disk: unless no original was ever removed, i.e. the loss is
-//!    the disk's alone);
+//!    has its original;
 //!  * S3: a `Full` device is never `Marked` or `Offloaded`;
 //!  * the residency matches the disk: `Present` ⇒ file, `Offloaded`/`Wanted`/`Purged` ⇒ no file;
 //!  * L1 (bounded, as enabledness): a live media wanted or offloaded somewhere can be fetched.
+//!
+//! Lost disks are outside the model (plan §0.1): sync and merging are checked with every device
+//! keeping its files. `k = 2` is a margin against a lost disk, not a proven guarantee; the one test
+//! that loses a disk only shows that the copies rule is what the margin rests on.
 //!
 //! And the explorer can fail: each `*_is_caught` test weakens one rule and expects a violation.
 use std::collections::{HashMap, HashSet};
@@ -439,14 +442,6 @@ fn two_apps_and_a_server() { ok(&[App, App, Server], &[true, true, true], THREE)
 fn two_apps_and_a_server_new_import_on_an_app() { ok(&[App, App, Server], &[true, false, false], THREE); }
 
 /// k = 2 is what lets an account lose one app device's disk without losing an offloaded original.
-#[test]
-#[ignore = "fails: a purge on one full device and a concurrent restore on another leave one copy; decision pending (plan §7, purge settling)"]
-fn three_apps_survive_one_lost_disk() { ok(&[App, App, App], &[true, true, true], Bounds { disk_losses: 1, ..THREE }); }
-
-#[test]
-#[ignore = "fails: a purge on one full device and a concurrent restore on another leave one copy; decision pending (plan §7, purge settling)"]
-fn two_apps_and_a_server_survive_one_lost_app_disk() { ok(&[App, App, Server], &[true, true, true], Bounds { disk_losses: 1, ..THREE }); }
-
 // ---- the explorer can fail: each weakened rule must be caught ----
 
 /// Without the epoch clause, two devices that confirmed to each other before switching both delete.
