@@ -5,12 +5,13 @@ import UIKit
 final class StorageViewController: UIHostingController<AnyView> {
     init() {
         super.init(rootView: AnyView(EmptyView()))
+        title = L("storage.title")
         rootView = AnyView(
             ScrollView {
-                StorageUsageView(showsTitle: true) { [weak self] in
+                StorageUsageView(showsTitle: false) { [weak self] in
                     self?.navigationController?.pushViewController(ModelsViewController(), animated: true)
                 }
-                .padding(.horizontal, 16).padding(.bottom, 24)
+                .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 24)
             }
             .background(Color(uiColor: .systemGroupedBackground))
         )
