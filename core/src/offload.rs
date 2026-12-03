@@ -2,7 +2,7 @@
 //! `Offloading` may delete the original of a media and keep only its previews; a `Full` device
 //! keeps every original. Nothing here does I/O: the store, the sync session and the policy runner
 //! call these functions, the Kani proofs below check them on every input, and
-//! `core/tests/offload_explore.rs` drives them through every interleaving of a small account.
+//! `core/verification/tests/offload_explore.rs` drives them through every interleaving of a small account.
 //!
 //! The one property everything serves (S1 in the plan): no live media ever loses its last
 //! original. Its pieces:

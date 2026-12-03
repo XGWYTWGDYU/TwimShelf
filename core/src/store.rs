@@ -36,7 +36,7 @@ pub struct TrashItem { #[serde(flatten)] pub item: FeedItem, /// When it was mov
 /// Schema version. Versions from `OLDEST` (the first release's) on are migrated in place;
 /// anything older, or a newer one (written by a newer app), is refused: a library is never
 /// rebuilt from nothing or downgraded.
-const VERSION: i64 = 20;
+const VERSION: i64 = 21;
 const OLDEST: i64 = 14;
 
 const SCHEMA: &str = "
@@ -103,6 +103,18 @@ CREATE TABLE IF NOT EXISTS setting(key TEXT PRIMARY KEY, value TEXT, hlc INTEGER
 CREATE TABLE IF NOT EXISTS ai_fail(media_id TEXT NOT NULL, model TEXT NOT NULL, attempts INTEGER NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(media_id, model));
 -- Records from a newer app version: stored in op (passed on to peers), applied after an update.
 CREATE TABLE IF NOT EXISTS op_pending(device TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(device, seq));
+-- Optimize storage (v21), LOCAL ONLY: never in the op log, never synced, cleared by a wipe (see
+-- residency.rs). Originals removed or being removed here (state: 2 = Marked, 3 = Offloaded, as
+-- `residency::state_code`); no row = the media row and want_blob say where the original is.
+CREATE TABLE IF NOT EXISTS offload(media_id TEXT PRIMARY KEY, state INTEGER NOT NULL, at INTEGER NOT NULL);
+-- Yes-I-have-the-original answers received: this device's role epoch when it asked, the
+-- media's recycle-bin incarnation on the answering device, when it arrived (ms).
+CREATE TABLE IF NOT EXISTS remote_copy(media_id TEXT NOT NULL, device TEXT NOT NULL, epoch INTEGER NOT NULL, inc INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(media_id, device));
+CREATE INDEX IF NOT EXISTS remote_copy_device ON remote_copy(device);
+-- Devices that answered, as their authenticated Hello said (kind: 0 app, 1 server), last seen (ms).
+CREATE TABLE IF NOT EXISTS copy_peer(device TEXT PRIMARY KEY, kind INTEGER NOT NULL, seen_at INTEGER NOT NULL);
+-- Stored previews of a media, kept when its original is removed (path relative to the library).
+CREATE TABLE IF NOT EXISTS preview(media_id TEXT NOT NULL, kind TEXT NOT NULL, side INTEGER NOT NULL, path TEXT NOT NULL, PRIMARY KEY(media_id, kind, side));
 ";
 
 /// SQL condition: media `m` is in folder ?N (live membership in a live folder).
@@ -718,6 +730,7 @@ impl Store {
             self.conn.execute("INSERT OR REPLACE INTO want_blob SELECT id, post_id, ordinal, kind, substr(path, length(rtrim(path, replace(path, '.', ''))) + 1) FROM media WHERE id=?1", [media_id])?;
             self.conn.execute("DELETE FROM media WHERE id=?1", [media_id])?;
             self.conn.execute("DELETE FROM bad_media WHERE media_id=?1", [media_id])?;
+            self.forget_offload(media_id)?;
         }
         self.conn.execute("DELETE FROM gc WHERE media_id=?1", [media_id])?;
         Ok(())
@@ -1778,7 +1791,7 @@ impl Store {
 
     /// Wipes every row. Never recorded in the sync log.
     pub fn wipe(&self) -> rusqlite::Result<()> {
-        self.atomic(|| self.conn.execute_batch("DELETE FROM album; DELETE FROM favorite; DELETE FROM tag_src; DELETE FROM tag_media; DELETE FROM tag_vec; DELETE FROM ai_done; DELETE FROM tag; DELETE FROM media; DELETE FROM post; DELETE FROM job; DELETE FROM op; DELETE FROM want_blob; DELETE FROM media_claim; DELETE FROM setting; DELETE FROM meta; DELETE FROM trash; DELETE FROM gc; DELETE FROM verified_media; DELETE FROM media_size; DELETE FROM bad_media; DELETE FROM tag_alias; DELETE FROM folder; DELETE FROM folder_media; DELETE FROM recent; DELETE FROM post_added; DELETE FROM op_pending; DELETE FROM ai_fail;"))
+        self.atomic(|| self.conn.execute_batch("DELETE FROM album; DELETE FROM favorite; DELETE FROM tag_src; DELETE FROM tag_media; DELETE FROM tag_vec; DELETE FROM ai_done; DELETE FROM tag; DELETE FROM media; DELETE FROM post; DELETE FROM job; DELETE FROM op; DELETE FROM want_blob; DELETE FROM media_claim; DELETE FROM setting; DELETE FROM meta; DELETE FROM trash; DELETE FROM gc; DELETE FROM verified_media; DELETE FROM media_size; DELETE FROM bad_media; DELETE FROM tag_alias; DELETE FROM folder; DELETE FROM folder_media; DELETE FROM recent; DELETE FROM post_added; DELETE FROM op_pending; DELETE FROM ai_fail; DELETE FROM offload; DELETE FROM remote_copy; DELETE FROM copy_peer; DELETE FROM preview;"))
     }
 
     pub fn conn(&self) -> &Connection { &self.conn }

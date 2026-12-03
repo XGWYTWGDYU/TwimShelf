@@ -1,0 +1,269 @@
+//! Where originals are on this device (优化存储), as the store keeps it: the role, the residency of
+//! each media, the confirmations received from other devices and the stored previews. Everything
+//! here is LOCAL ONLY (never in the op log, never synced: S9) and cleared by a wipe. The decisions
+//! themselves are the pure rules of `offload.rs`; this module only reads and writes their inputs.
+//!
+//! A media's residency is derived, so the old meaning of the tables stays true wherever this
+//! feature is off: an `offload` row says Marked or Offloaded; otherwise a permanent deletion says
+//! Purged, a `media` row says Present and a `want_blob` row says Wanted.
+use crate::offload::{self, Confirmation, DeviceKind, Residency, Role};
+use crate::store::Store;
+use rusqlite::{params, OptionalExtension};
+
+const ROLE_KEY: &str = "offload_role";
+const EPOCH_KEY: &str = "offload_epoch";
+
+/// The code of an `offload` row (only these two are stored).
+pub fn state_code(r: Residency) -> Option<i64> {
+    match r { Residency::Marked => Some(2), Residency::Offloaded => Some(3), _ => None }
+}
+fn from_code(c: i64) -> Option<Residency> {
+    match c { 2 => Some(Residency::Marked), 3 => Some(Residency::Offloaded), _ => None }
+}
+fn kind_code(k: DeviceKind) -> i64 { match k { DeviceKind::App => 0, DeviceKind::Server => 1 } }
+
+/// One confirmation as stored, with the confirming device's kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredCopy { pub device: String, pub kind: DeviceKind, pub confirmation: Confirmation }
+
+impl Store {
+    /// This device's role and role epoch (`Full`, 0 for a library that never switched).
+    pub fn offload_role(&self) -> rusqlite::Result<(Role, u32)> {
+        let role = match self.meta_get(ROLE_KEY)?.as_deref() { Some("offloading") => Role::Offloading, _ => Role::Full };
+        let epoch = self.meta_get(EPOCH_KEY)?.and_then(|v| v.parse().ok()).unwrap_or(0);
+        Ok((role, epoch))
+    }
+
+    /// Records a role switch decided by `offload::role_switch` (role and epoch together).
+    pub fn set_offload_role(&self, role: Role, epoch: u32) -> rusqlite::Result<()> {
+        self.atomic(|| {
+            self.meta_set(ROLE_KEY, match role { Role::Full => "full", Role::Offloading => "offloading" })?;
+            self.meta_set(EPOCH_KEY, &epoch.to_string())
+        })
+    }
+
+    /// The residency of a media here; `None` for a media this device knows nothing of.
+    pub fn residency(&self, media_id: &str) -> rusqlite::Result<Option<Residency>> {
+        let c = self.conn();
+        if let Some(code) = c.prepare_cached("SELECT state FROM offload WHERE media_id=?1")?.query_row([media_id], |r| r.get::<_, i64>(0)).optional()? {
+            if let Some(r) = from_code(code) { return Ok(Some(r)); }
+        }
+        if self.trash_reg(media_id)?.state == crate::rules::PURGED { return Ok(Some(Residency::Purged)); }
+        if c.prepare_cached("SELECT 1 FROM media WHERE id=?1")?.exists([media_id])? { return Ok(Some(Residency::Present)); }
+        if c.prepare_cached("SELECT 1 FROM want_blob WHERE media_id=?1")?.exists([media_id])? { return Ok(Some(Residency::Wanted)); }
+        Ok(None)
+    }
+
+    /// Writes the stored part of a residency: Marked or Offloaded get a row, anything else
+    /// removes it (the other tables then say where the original is).
+    pub fn set_residency(&self, media_id: &str, r: Residency, at_ms: u64) -> rusqlite::Result<()> {
+        match state_code(r) {
+            Some(code) => self.conn().execute("INSERT OR REPLACE INTO offload VALUES(?1,?2,?3)", params![media_id, code, at_ms as i64])?,
+            None => self.conn().execute("DELETE FROM offload WHERE media_id=?1", [media_id])?,
+        };
+        Ok(())
+    }
+
+    /// Media whose stored residency is `r` (Marked or Offloaded).
+    pub fn media_in(&self, r: Residency) -> rusqlite::Result<Vec<String>> {
+        let Some(code) = state_code(r) else { return Ok(Vec::new()) };
+        let mut st = self.conn().prepare("SELECT media_id FROM offload WHERE state=?1 ORDER BY media_id")?;
+        let v = st.query_map([code], |r| r.get(0))?.collect();
+        v
+    }
+
+    /// A device answered yes for a media: kept with this device's epoch when it asked and the
+    /// incarnation the answer was given for. A newer answer from the same device replaces it.
+    pub fn record_copy(&self, media_id: &str, device: &str, asked_in_epoch: u32, incarnation: u32, at_ms: u64) -> rusqlite::Result<()> {
+        self.conn().execute("INSERT OR REPLACE INTO remote_copy VALUES(?1,?2,?3,?4,?5)",
+            params![media_id, device, asked_in_epoch as i64, incarnation as i64, at_ms as i64]).map(|_| ())
+    }
+
+    /// A confirming device was seen in an authenticated session, as the kind its Hello said.
+    pub fn copy_peer_seen(&self, device: &str, kind: DeviceKind, at_ms: u64) -> rusqlite::Result<()> {
+        self.conn().execute("INSERT INTO copy_peer VALUES(?1,?2,?3) ON CONFLICT(device) DO UPDATE SET kind=excluded.kind, seen_at=max(seen_at, excluded.seen_at)",
+            params![device, kind_code(kind), at_ms as i64]).map(|_| ())
+    }
+
+    /// The confirmations held for a media. One whose device was never seen in a session counts
+    /// as an app last seen at 0, so it never counts.
+    pub fn copies(&self, media_id: &str) -> rusqlite::Result<Vec<StoredCopy>> {
+        let mut st = self.conn().prepare_cached("SELECT r.device, r.epoch, r.inc, coalesce(p.kind, 0), coalesce(p.seen_at, 0) FROM remote_copy r LEFT JOIN copy_peer p ON p.device=r.device WHERE r.media_id=?1 ORDER BY r.device")?;
+        let v = st.query_map([media_id], |r| Ok(StoredCopy {
+            device: r.get(0)?,
+            kind: if r.get::<_, i64>(3)? == 1 { DeviceKind::Server } else { DeviceKind::App },
+            confirmation: Confirmation { asked_in_epoch: r.get::<_, i64>(1)? as u32, incarnation: r.get::<_, i64>(2)? as u32, confirmer_last_seen_ms: r.get::<_, i64>(4)?.max(0) as u64 },
+        }))?.collect();
+        v
+    }
+
+    /// Whether the confirmations held for a media are enough to remove its original now: each one
+    /// judged by `offload::confirmation_valid` against this device's role, epoch and the media's
+    /// incarnation here, then counted by `offload::enough_copies`.
+    pub fn enough_copies(&self, media_id: &str, now_ms: u64) -> rusqlite::Result<bool> {
+        let (role, epoch) = self.offload_role()?;
+        let inc = self.trash_reg(media_id)?.inc;
+        let valid: Vec<(String, DeviceKind)> = self.copies(media_id)?.into_iter()
+            .filter(|c| offload::confirmation_valid(&c.confirmation, epoch, role, inc, now_ms))
+            .map(|c| (c.device, c.kind)).collect();
+        Ok(offload::enough_copies(&valid))
+    }
+
+    /// Drops every confirmation (after a role switch they can never count again; kept small).
+    pub fn forget_copies(&self) -> rusqlite::Result<()> {
+        self.conn().execute("DELETE FROM remote_copy", []).map(|_| ())
+    }
+
+    /// A permanently deleted media: its offload state and confirmations go (previews stay until
+    /// their files are removed).
+    pub fn forget_offload(&self, media_id: &str) -> rusqlite::Result<()> {
+        self.conn().execute("DELETE FROM offload WHERE media_id=?1", [media_id])?;
+        self.conn().execute("DELETE FROM remote_copy WHERE media_id=?1", [media_id])?;
+        Ok(())
+    }
+
+    /// Records a stored preview of a media (`kind` such as "thumb", "display", "poster"; `side`
+    /// its longer side in pixels; `path` relative to the library).
+    pub fn set_preview(&self, media_id: &str, kind: &str, side: u32, path: &str) -> rusqlite::Result<()> {
+        self.conn().execute("INSERT OR REPLACE INTO preview VALUES(?1,?2,?3,?4)", params![media_id, kind, side as i64, path]).map(|_| ())
+    }
+
+    /// The stored previews of a media: (kind, side, path), smallest first.
+    pub fn previews(&self, media_id: &str) -> rusqlite::Result<Vec<(String, u32, String)>> {
+        let mut st = self.conn().prepare_cached("SELECT kind, side, path FROM preview WHERE media_id=?1 ORDER BY side, kind")?;
+        let v = st.query_map([media_id], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u32, r.get(2)?)))?.collect();
+        v
+    }
+
+    /// Forgets the previews of a media (after their files were removed).
+    pub fn forget_previews(&self, media_id: &str) -> rusqlite::Result<()> {
+        self.conn().execute("DELETE FROM preview WHERE media_id=?1", [media_id]).map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::PostMeta;
+
+    struct Dir(std::path::PathBuf);
+    impl Drop for Dir { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
+    fn dir() -> Dir {
+        let d = std::env::temp_dir().join(format!("tl-residency-{:016x}", rand::random::<u64>()));
+        std::fs::create_dir_all(&d).unwrap();
+        Dir(d)
+    }
+    fn store() -> (Dir, Store) {
+        let d = dir();
+        let s = Store::open(d.0.join("db.sqlite").to_str().unwrap()).unwrap();
+        (d, s)
+    }
+
+    #[test]
+    fn role_defaults_to_full_and_round_trips() {
+        let (_d, s) = store();
+        assert_eq!(s.offload_role().unwrap(), (Role::Full, 0));
+        s.set_offload_role(Role::Offloading, 1).unwrap();
+        assert_eq!(s.offload_role().unwrap(), (Role::Offloading, 1));
+    }
+
+    #[test]
+    fn residency_is_derived_from_the_tables() {
+        let (_d, s) = store();
+        assert_eq!(s.residency("x").unwrap(), None);
+        s.conn().execute_batch("INSERT INTO post(id) VALUES('p'); INSERT INTO media(id, post_id, ordinal, kind, path) VALUES('m','p',0,'photo','blobs/m.jpg'); INSERT INTO want_blob VALUES('w','p',1,'photo','jpg');").unwrap();
+        assert_eq!(s.residency("m").unwrap(), Some(Residency::Present));
+        assert_eq!(s.residency("w").unwrap(), Some(Residency::Wanted));
+        s.set_residency("m", Residency::Marked, 5).unwrap();
+        assert_eq!(s.residency("m").unwrap(), Some(Residency::Marked));
+        s.set_residency("m", Residency::Offloaded, 6).unwrap();
+        assert_eq!(s.residency("m").unwrap(), Some(Residency::Offloaded));
+        assert_eq!(s.media_in(Residency::Offloaded).unwrap(), vec!["m".to_string()]);
+        s.set_residency("m", Residency::Present, 7).unwrap();
+        assert_eq!(s.residency("m").unwrap(), Some(Residency::Present));
+        s.conn().execute_batch("INSERT INTO trash VALUES('m', 0, 2, 1);").unwrap();
+        assert_eq!(s.residency("m").unwrap(), Some(Residency::Purged));
+    }
+
+    #[test]
+    fn copies_count_through_the_rules() {
+        let (_d, s) = store();
+        let now = 100 * 24 * 3600 * 1000;
+        s.set_offload_role(Role::Offloading, 1).unwrap();
+        s.record_copy("m", "a", 1, 0, now).unwrap();
+        // a device never seen counts as last seen at 0: too long ago
+        assert!(!s.enough_copies("m", now).unwrap());
+        s.copy_peer_seen("a", DeviceKind::App, now).unwrap();
+        assert!(!s.enough_copies("m", now).unwrap(), "one app is not enough");
+        s.record_copy("m", "b", 1, 0, now).unwrap();
+        s.copy_peer_seen("b", DeviceKind::App, now).unwrap();
+        assert!(s.enough_copies("m", now).unwrap());
+        // seen-at never goes back
+        s.copy_peer_seen("b", DeviceKind::App, 0).unwrap();
+        assert!(s.enough_copies("m", now).unwrap());
+        assert!(!s.enough_copies("m", now + offload::UNSEEN_LIMIT_MS + 1).unwrap(), "unseen for too long");
+        // a restore makes a new incarnation: the answers were for the old one
+        s.conn().execute_batch("INSERT INTO trash VALUES('m', 1, 0, 9);").unwrap();
+        assert!(!s.enough_copies("m", now).unwrap());
+        // one server is enough, in the current epoch and incarnation only
+        s.record_copy("m", "srv", 1, 1, now).unwrap();
+        s.copy_peer_seen("srv", DeviceKind::Server, now).unwrap();
+        assert!(s.enough_copies("m", now).unwrap());
+        s.set_offload_role(Role::Offloading, 2).unwrap();
+        assert!(!s.enough_copies("m", now).unwrap(), "asked in an earlier epoch");
+        s.set_offload_role(Role::Full, 3).unwrap();
+        s.record_copy("m", "srv", 3, 1, now).unwrap();
+        assert!(!s.enough_copies("m", now).unwrap(), "a full device never removes");
+        s.forget_copies().unwrap();
+        assert!(s.copies("m").unwrap().is_empty());
+    }
+
+    #[test]
+    fn previews_and_forgetting() {
+        let (_d, s) = store();
+        s.set_preview("m", "display", 896, "previews/m.d.jpg").unwrap();
+        s.set_preview("m", "thumb", 256, "previews/m.t.jpg").unwrap();
+        assert_eq!(s.previews("m").unwrap(), vec![("thumb".into(), 256, "previews/m.t.jpg".into()), ("display".into(), 896, "previews/m.d.jpg".into())]);
+        s.set_residency("m", Residency::Offloaded, 1).unwrap();
+        s.record_copy("m", "a", 0, 0, 1).unwrap();
+        s.forget_offload("m").unwrap();
+        assert!(s.media_in(Residency::Offloaded).unwrap().is_empty() && s.copies("m").unwrap().is_empty());
+        assert_eq!(s.previews("m").unwrap().len(), 2, "previews stay until their files are gone");
+        s.forget_previews("m").unwrap();
+        assert!(s.previews("m").unwrap().is_empty());
+    }
+
+    #[test]
+    fn local_state_is_never_recorded_and_a_wipe_clears_it() {
+        let (_d, s) = store();
+        s.upsert_post(&PostMeta { id: "p".into(), ..Default::default() }).unwrap();
+        let ops = |s: &Store| s.conn().query_row("SELECT count(*) FROM op", [], |r| r.get::<_, i64>(0)).unwrap();
+        let before = ops(&s);
+        s.set_offload_role(Role::Offloading, 1).unwrap();
+        s.set_residency("m", Residency::Offloaded, 1).unwrap();
+        s.record_copy("m", "a", 1, 0, 1).unwrap();
+        s.copy_peer_seen("a", DeviceKind::Server, 1).unwrap();
+        s.set_preview("m", "thumb", 256, "p.jpg").unwrap();
+        assert_eq!(ops(&s), before, "nothing of it goes into the op log (S9)");
+        s.wipe().unwrap();
+        assert_eq!(s.offload_role().unwrap(), (Role::Full, 0));
+        for t in ["offload", "remote_copy", "copy_peer", "preview"] {
+            assert_eq!(s.conn().query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get::<_, i64>(0)).unwrap(), 0, "{t}");
+        }
+    }
+
+    #[test]
+    fn a_v20_library_gets_the_tables() {
+        let d = dir();
+        let p = d.0.join("db.sqlite");
+        {
+            let s = Store::open(p.to_str().unwrap()).unwrap();
+            s.upsert_post(&PostMeta { id: "keep".into(), ..Default::default() }).unwrap();
+            s.conn().execute_batch("DROP TABLE offload; DROP TABLE remote_copy; DROP TABLE copy_peer; DROP TABLE preview; PRAGMA user_version=20;").unwrap();
+        }
+        let s = Store::open(p.to_str().unwrap()).unwrap();
+        assert_eq!(s.conn().query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 21);
+        s.set_residency("m", Residency::Offloaded, 1).unwrap();
+        assert!(s.conn().prepare("SELECT 1 FROM post WHERE id='keep'").unwrap().exists([]).unwrap());
+    }
+}
