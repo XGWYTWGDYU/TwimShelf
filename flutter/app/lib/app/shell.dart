@@ -391,12 +391,10 @@ class ShellBackHandler extends StatelessWidget {
 }
 
 /// A phone's places as Material 3 Expressive's floating bar: a capsule over the page, as wide as
-/// its contents; the chosen place opens up to show its name. [trailing] (the search) is a round
-/// button of its own beside it, as the search tab of the native iPhone app.
+/// its contents; the chosen place opens up to show its name.
 class FloatingNavBar extends StatelessWidget {
-  const FloatingNavBar({super.key, required this.places, this.trailing, required this.current, required this.onTap});
+  const FloatingNavBar({super.key, required this.places, required this.current, required this.onTap});
   final List<Place> places;
-  final Place? trailing;
   final Place current;
   final void Function(Place) onTap;
 
@@ -421,32 +419,15 @@ class FloatingNavBar extends StatelessWidget {
             ]),
           ),
         ),
-        if (trailing case final t?) ...[
-          const SizedBox(width: 10),
-          Material(
-            key: const ValueKey('floatingBarTrailing'),
-            color: scheme.surfaceContainer,
-            elevation: 4,
-            shadowColor: Colors.black38,
-            shape: const StadiumBorder(),
-            clipBehavior: Clip.antiAlias,
-            child: Padding(
-              padding: const EdgeInsets.all(6),
-              child: _FloatingNavItem(place: t, selected: t == current, onTap: () => onTap(t), showTitle: false),
-            ),
-          ),
-        ],
       ]),
     );
   }
 }
 
 class _FloatingNavItem extends StatelessWidget {
-  const _FloatingNavItem({required this.place, required this.selected, required this.onTap, this.showTitle = true});
+  const _FloatingNavItem({required this.place, required this.selected, required this.onTap});
   final Place place;
   final bool selected;
-  /// The chosen place opens up to show its name (not the round search button).
-  final bool showTitle;
   final VoidCallback onTap;
 
   @override
@@ -459,7 +440,7 @@ class _FloatingNavItem extends StatelessWidget {
       place.mascotIcon,
       onPressed: onTap,
       builder: (context, mascot, press) => Tooltip(
-        message: selected && showTitle ? '' : place.title,
+        message: selected ? '' : place.title,
         child: Semantics(
           selected: selected,
           button: true,
@@ -473,7 +454,7 @@ class _FloatingNavItem extends StatelessWidget {
               customBorder: const StadiumBorder(),
               onTap: press,
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: showTitle ? 18 : 12, vertical: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
                 child: AnimatedSize(
                   duration: time,
                   curve: spring,
@@ -482,7 +463,7 @@ class _FloatingNavItem extends StatelessWidget {
                       data: IconThemeData(color: color),
                       child: MascotIcon(mascot, fallback: Icon(selected ? place.selectedIcon : place.icon)),
                     ),
-                    if (selected && showTitle) ...[
+                    if (selected) ...[
                       const SizedBox(width: 8),
                       Text(place.title, style: Theme.of(context).textTheme.labelLarge?.copyWith(color: color, fontWeight: FontWeight.w600)),
                     ],

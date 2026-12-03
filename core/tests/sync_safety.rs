@@ -127,29 +127,6 @@ fn hand_and_ai_tags_from_two_devices_keep_both_bits() {
 }
 
 /// Fuzzy search fills the vector cache while a wipe runs: the two used to take their locks in
-/// opposite orders (search: cache, then store; wipe: store, then cache) and could freeze each
-/// other forever. Checked deterministically: while the store is held, a search with a cold cache
-/// must wait for the store without holding the cache.
-#[test]
-fn search_never_holds_the_cache_while_waiting_for_the_store() {
-    let dir = tmp("lock");
-    let lib = Arc::new(Library::open(&dir).unwrap());
-    lib.set_vectors("m", &[("猫".into(), vec![1.0, 0.0])]).unwrap();   // leaves the cache cold
-    let store = lib.db();   // like a wipe in progress
-    let l = lib.clone();
-    // (the vector lookup itself: a search reaches it after reading the labels)
-    let search = std::thread::spawn(move || l.load_vectors_for_test("m"));
-    std::thread::sleep(std::time::Duration::from_millis(300));   // the search is now waiting for the store
-    assert!(!lib.vector_cache_busy(), "the waiting search must not hold the cache (a wipe needs it next)");
-    drop(store);
-    assert_eq!(search.join().unwrap(), 1);
-    let req: FeedRequest = serde_json::from_value(serde_json::json!({ "terms": ["猫"], "scope": "both", "term_vectors": [[1.0, 0.0]], "embed_model": "m" })).unwrap();
-    lib.feed(&req).unwrap();
-    // and wipes interleaved with searches finish
-    for _ in 0..20 { lib.wipe(false).unwrap(); lib.set_vectors("m", &[("猫".into(), vec![1.0, 0.0])]).unwrap(); }
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 /// Work started before a wipe (a download that already fetched its files, a sync session) can
 /// no longer write: the store refuses it after the wipe.
 #[test]

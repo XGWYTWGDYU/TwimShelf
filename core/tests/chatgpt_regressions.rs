@@ -93,9 +93,7 @@ fn old_ai_and_vectors_cannot_write_after_wipe_even_if_media_returns() {
         db.add_media(ID, "p", 0, &MediaKind::Photo, &format!("blobs/aa/{ID}.jpg"), false).unwrap();
     }
     assert!(lib.apply_ai_tags_at(epoch, ID, "model", &["stale".into()], false).is_err());
-    assert!(lib.set_vectors_at(epoch, "model", &[("stale".into(), vec![1.0])]).is_err());
     assert!(lib.db().media_tags(ID).unwrap().is_empty());
-    assert_eq!(lib.load_vectors_for_test("model"), 0);
     lib.apply_ai_tags_at(lib.epoch(), ID, "model", &["fresh".into()], false).unwrap();
     assert_eq!(lib.db().media_tags(ID).unwrap(), vec![("fresh".into(), 2)]);
     drop(lib);

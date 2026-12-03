@@ -33,8 +33,7 @@ class LocalModels extends ChangeNotifier {
   static const _native = MethodChannel('tl/native');
 
   String get format => apple ? 'mlx' : 'gguf';
-  // no semantic search here: its embedding models are not offered
-  late List<CatalogEntry> catalog = Core.modelCatalog(format).where((c) => !c.embedder).toList();
+  late List<CatalogEntry> catalog = Core.modelCatalog(format);
 
   bool supported = false;
   /// The GPU llama.cpp runs models on (e.g. "Vulkan0 (Mali-G720)"); null on Apple devices, and

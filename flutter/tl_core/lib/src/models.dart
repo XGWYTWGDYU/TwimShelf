@@ -396,16 +396,10 @@ class FeedRequest implements JsonModel {
       this.seed,
       this.newest_first = false,
       this.sort = FeedSort.none,
-      this.fuzzy = true,
-      List<List<double>?> term_vectors = const [],
-      this.embed_model,
-      this.threshold = 0.55,
       SearchFields? fields,
       FeedFilter? filter,
       this.whole_posts = false})
       : terms = List<String>.unmodifiable(terms.map((v) => v)),
-        term_vectors = List<List<double>?>.unmodifiable(term_vectors.map((v) =>
-            v == null ? null : List<double>.unmodifiable(v.map((v) => v)))),
         fields = fields ?? SearchFields(),
         filter = filter ?? FeedFilter();
   final List<String> terms;
@@ -414,10 +408,6 @@ class FeedRequest implements JsonModel {
   final bool newest_first;
   /// The photo grids' order (instead of `seed` and `newest_first`).
   final FeedSort sort;
-  final bool fuzzy;
-  final List<List<double>?> term_vectors;
-  final String? embed_model;
-  final double threshold;
   final SearchFields fields;
   final FeedFilter filter;
   /// Post cards: a post found through any of its media comes with all of them.
@@ -435,19 +425,6 @@ class FeedRequest implements JsonModel {
         sort: json['sort'] == null
             ? FeedSort.none
             : FeedSort.values.firstWhere((v) => v.wireValue == json['sort']),
-        fuzzy: json['fuzzy'] == null ? true : json['fuzzy'] as bool,
-        term_vectors: json['term_vectors'] == null
-            ? const []
-            : (json['term_vectors'] as List)
-                .map((v) => v == null
-                    ? null
-                    : (v as List).map((v) => (v as num).toDouble()).toList())
-                .toList(),
-        embed_model:
-            json['embed_model'] == null ? null : json['embed_model'] as String,
-        threshold: json['threshold'] == null
-            ? 0.55
-            : (json['threshold'] as num).toDouble(),
         fields: json['fields'] == null
             ? SearchFields()
             : SearchFields.fromJson(json['fields'] as Map<String, dynamic>),
@@ -463,12 +440,6 @@ class FeedRequest implements JsonModel {
         'seed': seed == null ? null : seed!,
         'newest_first': newest_first,
         'sort': sort.wireValue,
-        'fuzzy': fuzzy,
-        'term_vectors': term_vectors
-            .map((v) => v == null ? null : v.map((v) => v).toList())
-            .toList(),
-        'embed_model': embed_model == null ? null : embed_model!,
-        'threshold': threshold,
         'fields': fields.toJson(),
         'filter': filter.toJson(),
         'whole_posts': whole_posts,
@@ -797,7 +768,6 @@ class CatalogEntry {
   final int bytes, recommend_gb;
   final bool uncensored;
   final String? weights, projector;
-  bool get embedder => role == 'embedder';
   factory CatalogEntry.fromJson(Map<String, dynamic> j) => CatalogEntry(
         repo: j['repo'] as String,
         format: j['format'] as String,

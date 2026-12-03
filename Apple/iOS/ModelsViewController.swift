@@ -128,22 +128,18 @@ final class ModelsViewController: FormViewController {
         s.append(Section(id: "auto", header: L("models.tagging"), rows: auto))
 
         s.append(Section(id: "defaults", header: L("models.defaultModel"), rows: [
-            .navigation(L("models.tagging"), detail: store.activeTaggerId.map { store.displayName($0) } ?? L("common.notInstalled"), icon: .init("eye.fill", .systemPink)) { [weak self] in self?.choose(.tagger) },
-            .navigation(L("models.semanticSearch"), detail: store.activeEmbedder.map { store.displayName($0.id) } ?? L("common.notInstalled"), icon: .init("text.magnifyingglass", .systemTeal)) { [weak self] in self?.choose(.embedder) },
+            .navigation(L("models.tagging"), detail: store.activeTaggerId.map { store.displayName($0) } ?? L("common.notInstalled"), icon: .init("eye.fill", .systemPink)) { [weak self] in self?.chooseTagger() },
         ]))
 
         let installed: [Row] = store.installed.flatMap { m -> [Row] in
-            let isDefault = m.id == store.activeTaggerId || m.id == store.activeEmbedderId
+            let isDefault = m.id == store.activeTaggerId
             let card = "m:\(m.id)"
             var rows: [Row] = [.expander(store.displayName(m.id), detail: (isDefault ? L("models.defaultPrefix") : "") + ActivityCenter.bytes(m.bytes), expanded: expanded.contains(card),
-                                         icon: .init(m.vision ? "eye" : "text.magnifyingglass", m.vision ? .systemPink : .systemTeal), id: card) { [weak self] in self?.toggleCard(card) }]
+                                         icon: .init("eye", .systemPink), id: card) { [weak self] in self?.toggleCard(card) }]
             guard expanded.contains(card) else { return rows }
-            if m.vision { rows.append(.custom("prompt-\(m.id)", promptEditor(m.id))) }
-            if m.vision, store.activeTaggerId != m.id {
+            rows.append(.custom("prompt-\(m.id)", promptEditor(m.id)))
+            if store.activeTaggerId != m.id {
                 rows.append(.button(L("models.setDefaultTagger"), icon: .init("star", .systemYellow), id: "d:\(m.id)") { store.activeTaggerId = m.id })
-            }
-            if !m.vision, store.activeEmbedderId != m.id {
-                rows.append(.button(L("models.setDefaultEmbedder"), icon: .init("star", .systemYellow), id: "e:\(m.id)") { store.activeEmbedderId = m.id })
             }
             rows.append(.button(L("common.delete"), icon: .init("trash", .systemRed), destructive: true, id: "x:\(m.id)") { [weak self] in self?.confirmDelete(m) })
             return rows
@@ -227,17 +223,15 @@ final class ModelsViewController: FormViewController {
         present(a, animated: true)
     }
 
-    private enum Role { case tagger, embedder }
-
-    private func choose(_ role: Role) {
+    private func chooseTagger() {
         let store = ModelStore.shared
-        let list = role == .tagger ? store.taggerIds : store.embedders.map(\.id)
+        let list = store.taggerIds
         guard !list.isEmpty else { return alert(L("models.none.title"), L("models.none.message")) }
-        let sheet = UIAlertController(title: role == .tagger ? L("models.defaultTagger") : L("models.defaultEmbedder"), message: L("models.change.footer"), preferredStyle: .actionSheet)
+        let sheet = UIAlertController(title: L("models.defaultTagger"), message: L("models.change.footer"), preferredStyle: .actionSheet)
         for id in list {
-            let current = (role == .tagger ? store.activeTaggerId : store.activeEmbedderId) == id
+            let current = store.activeTaggerId == id
             sheet.addAction(UIAlertAction(title: (current ? "✓ " : "") + store.displayName(id), style: .default) { _ in
-                if role == .tagger { store.activeTaggerId = id } else { store.activeEmbedderId = id; Task { await AutoTagger.shared.embedMissingLabels() } }
+                store.activeTaggerId = id
             })
         }
         sheet.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel))

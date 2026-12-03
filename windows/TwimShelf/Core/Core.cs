@@ -460,7 +460,6 @@ public static unsafe class TlCore
     public static void CancelModelDownload() => Native.tl_model_cancel();
     public static List<ModelInfo> InstalledModels() => Ok(Native.tl_models_installed(), J.ListModelInfo);
     public static void DeleteModel(string id) => Done(Native.tl_model_delete(id));
-    public static List<string> LabelsMissingVectors(string model) => Ok(Native.tl_labels_missing_vectors(model), J.ListString);
     public static List<MediaRef> AiPending(long limit) => Ok(Native.tl_ai_pending(limit), J.ListMediaRef);
     public static List<MediaRef> AiPendingFor(string model, long since, long limit) => Ok(Native.tl_ai_pending_for(model, since, limit), J.ListMediaRef);
     public static List<AiFailure> AiFailures() => Ok(Native.tl_ai_failures(), J.ListAiFailure);
@@ -504,11 +503,4 @@ public static unsafe class TlCore
     public static JsonElement AiDefaultPrompt(string language) => Ok(Native.tl_ai_default_prompt(language));
 
     public static void AiUnload() => Native.tl_ai_unload();
-
-    public static void SetVectors(string model, IEnumerable<(string Label, IReadOnlyList<double> Vector)> items, long? atEpoch = null)
-    {
-        var arr = new JsonArray();
-        foreach (var (label, vector) in items) arr.Add((JsonNode)new JsonArray(JsonValue.Create(label), new JsonArray(vector.Select(d => (JsonNode?)JsonValue.Create(d)).ToArray())));
-        Done(Native.tl_set_vectors(Json(new JsonObject { ["model"] = model, ["epoch"] = atEpoch ?? Epoch(), ["items"] = arr })));
-    }
 }

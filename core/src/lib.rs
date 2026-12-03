@@ -29,7 +29,6 @@ pub mod hub;
 pub mod modelscope;
 pub mod pet;
 pub mod catalog;
-pub mod semantic;
 pub mod verify;
 pub mod media_size;
 pub mod import;

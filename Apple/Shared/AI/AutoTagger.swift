@@ -175,7 +175,6 @@ final class AutoTagger {
             current = nil
             currentPath = nil
             post()
-            if queue.isEmpty { await embedMissingLabels() }
             pump()
         }
     }
@@ -320,26 +319,6 @@ final class AutoTagger {
             }
         }
         if changedSinceReload > 0 { NotificationCenter.default.post(name: .libraryChanged, object: self) }
-    }
-
-    /// Computes vectors for every tag label the default embedder has not seen.
-    func embedMissingLabels() async {
-        guard let repo = ModelStore.shared.activeEmbedderId, AIEngine.isSupported else { return }
-        guard let epoch = try? Core.epoch() else { return }
-        let missing = Core.labelsMissingVectors(model: repo)
-        guard !missing.isEmpty else { return }
-        for chunk in stride(from: 0, to: missing.count, by: 64).map({ Array(missing[$0..<min($0 + 64, missing.count)]) }) {
-            if Task.isCancelled { return }
-            do {
-                let vecs = try await AIEngine.shared.embed(chunk, repo: repo)
-                try Task.checkCancellation()
-                try Core.setVectors(model: repo, items: Array(zip(chunk, vecs)), epoch: epoch)
-            } catch {
-                lastError = error.localizedDescription
-                post()
-                return
-            }
-        }
     }
 }
 

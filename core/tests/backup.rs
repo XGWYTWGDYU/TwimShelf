@@ -22,7 +22,7 @@ fn post(root: &Path, folder: &str, id: &str, files: &[(&str, Vec<u8>)]) {
     for (n, b) in files { std::fs::write(d.join(n), b).unwrap(); }
 }
 fn feed(lib: &Library, filter: serde_json::Value) -> Vec<FeedItem> {
-    let req: FeedRequest = serde_json::from_value(serde_json::json!({ "scope": "both", "fuzzy": false, "filter": filter })).unwrap();
+    let req: FeedRequest = serde_json::from_value(serde_json::json!({ "scope": "both", "filter": filter })).unwrap();
     let mut v = lib.feed(&req).unwrap();
     v.sort_by(|a, b| a.media_id.cmp(&b.media_id));
     v

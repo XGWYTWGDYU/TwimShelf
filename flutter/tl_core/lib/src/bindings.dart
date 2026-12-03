@@ -86,12 +86,6 @@ class CoreBindings {
   late final tl_string_free = library.lookupFunction<
       Void Function(Pointer<Utf8>),
       void Function(Pointer<Utf8>)>('tl_string_free');
-  late final tl_labels_missing_vectors = library.lookupFunction<
-      Pointer<Utf8> Function(Pointer<Utf8>),
-      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_labels_missing_vectors');
-  late final tl_set_vectors = library.lookupFunction<
-      Pointer<Utf8> Function(Pointer<Utf8>),
-      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_set_vectors');
   late final tl_sync_new_account = library.lookupFunction<
       Pointer<Utf8> Function(),
       Pointer<Utf8> Function()>('tl_sync_new_account');

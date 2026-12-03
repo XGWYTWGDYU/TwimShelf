@@ -170,9 +170,6 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
                 .navigation(L("applock.section"), detail: nil, icon: .init("lock.shield.fill", .systemBlue), id: "n:privacy") { [weak self] in
                     self?.openSub(L("applock.section")) { self?.privacySections() ?? [] } },
             ]),
-            Section(id: "search", header: L("common.search"), rows: [
-                .toggle(L("settings.fuzzy"), LibraryPrefs.fuzzySearch, enabled: LibraryPrefs.semanticSearchAvailable, icon: .init("sparkle.magnifyingglass", .systemPurple), id: "t:fuzzy") { on in LibraryPrefs.fuzzySearch = on },
-            ]),
             Section(id: "smart", header: L("settings.section.smart"), rows: [
                 .navigation(L("common.aiModels"), detail: ModelStore.shared.activeTaggerId.map { ModelStore.shared.displayName($0) } ?? L("common.notInstalled"), icon: aiIcon) { [weak self] in
                     self?.navigationController?.pushViewController(ModelsViewController(), animated: true) },

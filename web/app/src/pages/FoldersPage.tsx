@@ -70,9 +70,10 @@ function FolderTile({ f, side }: { f: Folder; side: number }) {
         { label: L('folder.renameShort'), run: () => void renameFolder(f.name) },
         { label: L('folder.deleteEllipsis'), run: () => void deleteFolder(f.name) },
       ])}>
-      <div className="folder-cover" style={{ height: side }}>{url && <img src={url} alt="" draggable={false} />}</div>
-      <div className="folder-name">{f.name}</div>
-      <div className="folder-detail">{L('search.row.mediaCount', f.count) + (f.videos > 0 ? L('folders.videosSuffix', f.videos) : '')}</div>
+      <div className="folder-cover" style={{ height: side }}>
+        {url && <img src={url} alt="" draggable={false} />}
+        <div className="folder-name">{f.name}</div>
+      </div>
     </div>
   );
 }

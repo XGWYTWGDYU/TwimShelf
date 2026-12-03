@@ -863,16 +863,6 @@ final class FeedUITests: XCTestCase {
         XCTAssertEqual(typed(), "")
     }
 
-    /// Fuzzy search is a setting; there is no search style to choose any more.
-    func testFuzzyIsASetting() {
-        openSettings()
-        let fuzzy = app.switches["语义模糊搜索"].exists ? app.switches["语义模糊搜索"] : app.cells["语义模糊搜索"]
-        for _ in 0..<6 where !fuzzy.isHittable { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(fuzzy.exists)
-        XCTAssertFalse(el("search/m:searchStyle").exists, "no search style setting")
-        snap("search-settings")
-    }
-
     /// The grid: pinching changes how many tiles fit; "选择" selects by tapping, and the toolbar
     /// acts on the selection (here: put it into a new folder).
     func testGridPinchAndSelection() {

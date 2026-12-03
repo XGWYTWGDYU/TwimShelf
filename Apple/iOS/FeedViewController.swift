@@ -58,7 +58,6 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     var query = TokenQuery() { didSet { collectionView?.visibleCells.forEach { ($0 as? FeedCell)?.highlight = query.marks } } }
     var terms: [String] { query.terms }
     /// Settings → 搜索 → 语义模糊搜索.
-    private var fuzzy: Bool { LibraryPrefs.fuzzySearch }
     private var grouped: Bool { LibraryPrefs.feedGrouped }
     /// Random order from the system RNG; ranks survive reloads until the next reshuffle.
     private var order = FeedOrder()
@@ -862,18 +861,12 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         reloadGeneration += 1
         let gen = reloadGeneration
         let fields = query.searchFields
-        var req = FeedRequest(terms: terms, scope: query.scope, newestFirst: byAdded, fuzzy: fuzzy, fields: fields, filter: currentFilter, wholePosts: grouped)
+        let req = FeedRequest(terms: terms, scope: query.scope, newestFirst: byAdded, fields: fields, filter: currentFilter, wholePosts: grouped)
         // a search that asks for something and its opposite finds nothing, without asking the core
         // the search tab's page shows cards only for a search (the suggestions before it)
         let contradictory = query.isContradictory || (role == .search && nothingAsked)
-        let needsVectors = !contradictory && fuzzy && (fields.tags || fields.text || !fields.author) && !terms.isEmpty && ModelStore.shared.activeEmbedderId != nil && AIEngine.isSupported
         reloadWork.submit { [weak self] isCurrent in
             guard let self, isCurrent() else { return }
-            if needsVectors, let q = await AIEngine.shared.queryVectors(req.terms) {
-                req.termVectors = q.vectors
-                req.embedModel = q.model
-            }
-            guard isCurrent() else { return }
             let items = contradictory ? [] : await Task.detached(priority: .userInitiated) { () -> [FeedItem] in
                 do { return try Core.feed(req) } catch { AppLog.error("feed", "\(error)"); return [] }
             }.value

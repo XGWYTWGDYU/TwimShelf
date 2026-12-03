@@ -43,8 +43,6 @@ export class CoreBindings {
   tl_update_check(a0: string | null): Promise<string | null> { return this.t.call('tl_update_check', [a0]) as Promise<string | null>; }
   tl_update_download(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_update_download', [a0, a1]) as Promise<string | null>; }
   tl_wipe(a0: boolean): Promise<string | null> { return this.t.call('tl_wipe', [a0]) as Promise<string | null>; }
-  tl_labels_missing_vectors(a0: string | null): Promise<string | null> { return this.t.call('tl_labels_missing_vectors', [a0]) as Promise<string | null>; }
-  tl_set_vectors(a0: string | null): Promise<string | null> { return this.t.call('tl_set_vectors', [a0]) as Promise<string | null>; }
   tl_sync_new_account(): Promise<string | null> { return this.t.call('tl_sync_new_account', []) as Promise<string | null>; }
   tl_sync_start(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_sync_start', [a0, a1]) as Promise<string | null>; }
   tl_sync_status(): Promise<string | null> { return this.t.call('tl_sync_status', []) as Promise<string | null>; }

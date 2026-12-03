@@ -197,7 +197,6 @@ enum Diagnostics {
             "last_run_abnormal": CrashWatch.shared.lastRunAbnormal,
             "prefs": [
                 "auto_tag": ModelStore.shared.autoTag, "has_tagger": ModelStore.shared.activeTaggerId != nil,
-                "has_embedder": ModelStore.shared.activeEmbedderId != nil,
             ],
         ]
         #if os(iOS)

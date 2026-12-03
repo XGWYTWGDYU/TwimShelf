@@ -56,7 +56,7 @@ CREATE INDEX IF NOT EXISTS tag_media_tag ON tag_media(tag_id);
 CREATE TABLE IF NOT EXISTS tag_src(media_id TEXT NOT NULL, tag_id INTEGER NOT NULL REFERENCES tag(id), model TEXT NOT NULL, present INTEGER NOT NULL, hlc INTEGER NOT NULL, PRIMARY KEY(media_id, tag_id, model));
 -- Grow-only set: media analysed by a model (synced, so other devices don't redo the work).
 CREATE TABLE IF NOT EXISTS ai_done(media_id TEXT NOT NULL, model TEXT NOT NULL, PRIMARY KEY(media_id, model));
-CREATE TABLE IF NOT EXISTS tag_vec(label TEXT NOT NULL, model TEXT NOT NULL, vec BLOB NOT NULL, PRIMARY KEY(label, model));
+DROP TABLE IF EXISTS tag_vec;
 -- opts: per-link download options; epoch: a request counter
 CREATE TABLE IF NOT EXISTS job(url TEXT PRIMARY KEY, status TEXT NOT NULL, error TEXT, updated INTEGER, opts TEXT, epoch INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -1168,23 +1168,6 @@ impl Store {
         v
     }
 
-    pub fn labels_missing_vectors(&self, model: &str) -> rusqlite::Result<Vec<String>> {
-        let mut st = self.conn.prepare(&format!("SELECT DISTINCT t.label FROM tag_c t JOIN tag_media tm ON tm.tag_id=t.raw_id JOIN media m ON m.id=tm.media_id WHERE tm.origin != 0 AND {LIVE_SQL} AND t.label NOT IN (SELECT label FROM tag_vec WHERE model=?1)"))?;
-        let v = st.query_map([model], |r| r.get(0))?.collect();
-        v
-    }
-
-    pub fn set_vector(&self, model: &str, label: &str, v: &[f32]) -> rusqlite::Result<()> {
-        self.conn.execute("INSERT OR REPLACE INTO tag_vec(label, model, vec) VALUES(?1,?2,?3)", params![label.trim().to_lowercase(), model, crate::semantic::to_blob(v)])?;
-        Ok(())
-    }
-
-    pub fn vectors(&self, model: &str) -> rusqlite::Result<std::collections::HashMap<String, Vec<f32>>> {
-        let mut st = self.conn.prepare("SELECT label, vec FROM tag_vec WHERE model=?1")?;
-        let v = st.query_map([model], |r| Ok((r.get::<_, String>(0)?, crate::semantic::from_blob(&r.get::<_, Vec<u8>>(1)?))))?.collect();
-        v
-    }
-
     /// Media no model has analysed yet (switching the default model does not re-trigger work).
     pub fn media_needing_ai(&self, limit: i64) -> rusqlite::Result<Vec<MediaRef>> {
         self.media_needing_ai_for("", 0, limit)
@@ -1667,7 +1650,6 @@ impl Store {
             AND NOT EXISTS(SELECT 1 FROM tag_src s WHERE s.tag_id=tag.id)
             AND NOT EXISTS(SELECT 1 FROM tag_alias a WHERE a.src=tag.label OR a.dst=tag.label)
             AND NOT EXISTS(SELECT 1 FROM tag o WHERE o.canon=tag.id)", [])?;
-        self.conn.execute(&format!("DELETE FROM tag_vec WHERE label NOT IN (SELECT DISTINCT t.label FROM tag_c t JOIN tag_media tm ON tm.tag_id=t.raw_id JOIN media m ON m.id=tm.media_id WHERE tm.origin != 0 AND {LIVE_SQL})"), [])?;
         Ok(n)
     }
 
@@ -1814,7 +1796,7 @@ impl Store {
 
     /// Wipes every row. Never recorded in the sync log.
     pub fn wipe(&self) -> rusqlite::Result<()> {
-        self.atomic(|| self.conn.execute_batch("DELETE FROM album; DELETE FROM favorite; DELETE FROM tag_src; DELETE FROM tag_media; DELETE FROM tag_vec; DELETE FROM ai_done; DELETE FROM tag; DELETE FROM media; DELETE FROM post; DELETE FROM job; DELETE FROM op; DELETE FROM want_blob; DELETE FROM media_claim; DELETE FROM setting; DELETE FROM meta; DELETE FROM trash; DELETE FROM gc; DELETE FROM verified_media; DELETE FROM media_size; DELETE FROM bad_media; DELETE FROM tag_alias; DELETE FROM folder; DELETE FROM folder_media; DELETE FROM recent; DELETE FROM post_added; DELETE FROM op_pending; DELETE FROM ai_fail; DELETE FROM offload; DELETE FROM remote_copy; DELETE FROM copy_peer; DELETE FROM preview; DELETE FROM media_used;"))
+        self.atomic(|| self.conn.execute_batch("DELETE FROM album; DELETE FROM favorite; DELETE FROM tag_src; DELETE FROM tag_media; DELETE FROM ai_done; DELETE FROM tag; DELETE FROM media; DELETE FROM post; DELETE FROM job; DELETE FROM op; DELETE FROM want_blob; DELETE FROM media_claim; DELETE FROM setting; DELETE FROM meta; DELETE FROM trash; DELETE FROM gc; DELETE FROM verified_media; DELETE FROM media_size; DELETE FROM bad_media; DELETE FROM tag_alias; DELETE FROM folder; DELETE FROM folder_media; DELETE FROM recent; DELETE FROM post_added; DELETE FROM op_pending; DELETE FROM ai_fail; DELETE FROM offload; DELETE FROM remote_copy; DELETE FROM copy_peer; DELETE FROM preview; DELETE FROM media_used;"))
     }
 
     pub fn conn(&self) -> &Connection { &self.conn }

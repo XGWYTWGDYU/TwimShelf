@@ -34,8 +34,7 @@ public sealed class LocalModels
         var dir = DataHome.ModelsDir;
         Directory.CreateDirectory(dir);
         TlCore.SetModelsDirectory(dir);
-        // no semantic search here: its embedding models are not offered
-        try { Catalog = TlCore.ModelCatalog(Format).Where(c => !c.Embedder).ToList(); } catch { }
+        try { Catalog = TlCore.ModelCatalog(Format).ToList(); } catch { }
         try
         {
             var hw = await TlCore.Run(TlCore.AiHardware);

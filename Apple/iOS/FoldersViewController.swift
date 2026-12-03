@@ -74,17 +74,12 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
                 // a little more than two covers per screen on a phone: the next one peeks in
                 let w = width > 700 ? 190 : floor((width - side * 2 - 14) / 2.18)
                 let rows = n > 4 ? 2 : 1
-                let cellH = w + 46
+                let cellH = w
                 if self.dataSource.snapshot().itemIdentifiers(inSection: .folders).last == .empty {
-                    // no folders: the new-folder tile, and beside it how folders come about,
-                    // centred on the tile's square
-                    let tile = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .absolute(w), heightDimension: .absolute(cellH)))
-                    let hint = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .absolute(max(width - side * 2 - w - 16, 80)), heightDimension: .absolute(w)))
-                    let group = NSCollectionLayoutGroup.horizontal(layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .absolute(cellH)), subitems: [tile, hint])
-                    group.interItemSpacing = .fixed(16)
+                    let hint = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .estimated(44)))
+                    let group = NSCollectionLayoutGroup.horizontal(layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .estimated(44)), subitems: [hint])
                     let s = NSCollectionLayoutSection(group: group)
-                    s.contentInsets = .init(top: 4, leading: side, bottom: 24, trailing: side)
-                    s.boundarySupplementaryItems = [header]
+                    s.contentInsets = .init(top: 12, leading: side, bottom: 24, trailing: side)
                     return s
                 }
                 let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .absolute(cellH)))
@@ -94,19 +89,18 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
                 let s = NSCollectionLayoutSection(group: group)
                 s.orthogonalScrollingBehavior = .continuousGroupLeadingBoundary
                 s.interGroupSpacing = 14
-                s.contentInsets = .init(top: 4, leading: side, bottom: 24, trailing: side)
-                s.boundarySupplementaryItems = [header]
+                s.contentInsets = .init(top: n > 4 ? 4 : 12, leading: side, bottom: 24, trailing: side)
+                if n > 4 { s.boundarySupplementaryItems = [header] }
                 return s
             case .more:
-                var cfg = UICollectionLayoutListConfiguration(appearance: .insetGrouped)
-                cfg.headerMode = .supplementary
-                cfg.backgroundColor = .clear
-                let s = NSCollectionLayoutSection.list(using: cfg, layoutEnvironment: env)
-                // the same edges as the cards above (a list would go by the layout margins)
+                let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .fractionalWidth(0.5), heightDimension: .absolute(56)))
+                let group = NSCollectionLayoutGroup.horizontal(layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .absolute(56)), repeatingSubitem: item, count: 2)
+                group.interItemSpacing = .fixed(4)
+                let s = NSCollectionLayoutSection(group: group)
+                s.interGroupSpacing = 4
                 s.contentInsetsReference = .safeArea
-                s.contentInsets.leading = side
-                s.contentInsets.trailing = side
-                s.contentInsets.bottom = 24
+                s.contentInsets = .init(top: 8, leading: side, bottom: 24, trailing: side)
+                s.boundarySupplementaryItems = [header]
                 return s
             }
         }
@@ -129,28 +123,21 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
             cell.contentConfiguration = c
             cell.backgroundConfiguration = .clear()
         }
-        // photos and videos: rows of the list below like the other collections, with their counts
-        let kindCell = UICollectionView.CellRegistration<UICollectionViewListCell, Item> { cell, _, item in
-            guard case let .kind(k, n) = item else { return }
-            var c = UIListContentConfiguration.valueCell()
-            c.image = UIImage(systemName: k == .video ? "video" : "photo")
-            c.imageProperties.tintColor = .label
-            c.text = k == .video ? L("place.videos") : L("place.photos")
-            c.secondaryText = "\(n)"
-            cell.contentConfiguration = c
-            cell.accessories = [.disclosureIndicator()]
+        // photos, videos and other collections: two-column grouped tile grid
+        let kindCell = UICollectionView.CellRegistration<CollectionTileCell, Item> { [weak self] cell, ip, item in
+            guard case let .kind(k, _) = item else { return }
+            let total = self?.dataSource.snapshot().numberOfItems(inSection: .more) ?? 1
+            cell.configure(title: k == .video ? L("place.videos") : L("place.photos"),
+                           symbol: k == .video ? "video" : "photo",
+                           tint: .secondaryLabel,
+                           index: ip.item, total: total)
             cell.accessibilityIdentifier = "kind-" + k.rawValue
         }
-        let moreCell = UICollectionView.CellRegistration<UICollectionViewListCell, Item> { cell, _, item in
-            guard case let .more(m, detail) = item else { return }
-            var c = UIListContentConfiguration.valueCell()
+        let moreCell = UICollectionView.CellRegistration<CollectionTileCell, Item> { [weak self] cell, ip, item in
+            guard case let .more(m, _) = item else { return }
             let (title, symbol) = Self.moreInfo(m)
-            c.text = title
-            c.secondaryText = detail
-            c.image = UIImage(systemName: symbol)
-            c.imageProperties.tintColor = .label
-            cell.contentConfiguration = c
-            cell.accessories = [.disclosureIndicator()]
+            let total = self?.dataSource.snapshot().numberOfItems(inSection: .more) ?? 1
+            cell.configure(title: title, symbol: symbol, tint: m == .bad ? .systemRed : .secondaryLabel, index: ip.item, total: total)
             cell.accessibilityIdentifier = "more-" + m.rawValue
         }
         dataSource = UICollectionViewDiffableDataSource(collectionView: collectionView) { cv, ip, item in
@@ -166,7 +153,7 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
             switch s {
             case .folders:
                 let n = self.overview?.folders.count ?? 0
-                v.configure(title: L("folders.mine"), detail: n > 0 ? "\(n)" : nil, action: n > 4 ? L("search.kw.all.word") : nil) { [weak self] in self?.showAllFolders() }
+                v.configure(title: "", detail: nil, action: n > 4 ? L("search.kw.all.word") : nil) { [weak self] in self?.showAllFolders() }
             case .more: v.configure(title: L("grid.more"), detail: nil, action: nil, nil)
             }
             v.listInsets = s == .more
@@ -211,10 +198,10 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
         // no folders: no section for them (+ at the top makes one), except where it is all the page has
         if !folders.isEmpty {
             snap.appendSections([.folders])
-            snap.appendItems(folders.map(Item.folder) + [.newFolder], toSection: .folders)
+            snap.appendItems(folders.map(Item.folder), toSection: .folders)
         } else if foldersOnly {
             snap.appendSections([.folders])
-            snap.appendItems([.newFolder, .empty], toSection: .folders)
+            snap.appendItems([.empty], toSection: .folders)
         }
         if !foldersOnly { snap.appendSections([.more]) }
         if !foldersOnly { appendKindsAndMore(&snap, o) }
@@ -248,13 +235,11 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
         case .folder(let f): open(MediaGridViewController(title: f.name, filter: FeedFilter(folder: f.name), folder: f.name))
         case .newFolder, .empty: createFolder()
         case .kind(let k, _):
-            if Mascot.isOn, let cell = cv.cellForItem(at: ip), let normal = UIImage(systemName: k == .video ? "video" : "photo") {
+            if Mascot.isOn, let cell = cv.cellForItem(at: ip) as? CollectionTileCell, let normal = UIImage(systemName: k == .video ? "video" : "photo") {
                 kindPress?.cancel()
-                kindPress = MascotPulse(k == .video ? "video" : "image", side: 32, normal: normal, show: { [weak cell, weak cv] image in
-                    // the cell may have gone on to show another row
-                    guard let cell, cv?.indexPath(for: cell) == ip, var content = cell.contentConfiguration as? UIListContentConfiguration else { return }
-                    content.image = image
-                    cell.contentConfiguration = content
+                kindPress = MascotPulse(k == .video ? "video" : "image", side: 24, normal: normal, show: { [weak cell, weak cv] image in
+                    guard let cell, cv?.indexPath(for: cell) == ip else { return }
+                    cell.setIcon(image)
                 })
             }
             open(MediaGridViewController(title: k == .video ? L("place.videos") : L("place.photos"), filter: FeedFilter(kind: k)))
@@ -458,13 +443,13 @@ final class FoldersSectionHeader: UICollectionReusableView {
     }
 }
 
-/// A folder as a large rounded cover with its name and count below (or the L("common.newFolder") tile).
+/// A folder as a large rounded cover with its name overlaid at the bottom-left (or the L("common.newFolder") tile).
 final class FolderCoverCell: UICollectionViewCell {
     private let cover = UIImageView()
+    private let scrim = CAGradientLayer()
     private let placeholder = UIImageView()
     private let videoBadge = UIImageView(image: UIImage(systemName: "play.fill"))
     private let name = UILabel()
-    private let count = UILabel()
     private let dashed = CAShapeLayer()
     private var token: String?
 
@@ -472,9 +457,11 @@ final class FolderCoverCell: UICollectionViewCell {
         super.init(frame: frame)
         cover.contentMode = .scaleAspectFill
         cover.clipsToBounds = true
-        cover.layer.cornerRadius = 12
+        cover.layer.cornerRadius = 14
         cover.layer.cornerCurve = .continuous
         cover.backgroundColor = .tertiarySystemFill
+        scrim.colors = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.55).cgColor]
+        cover.layer.addSublayer(scrim)
         placeholder.contentMode = .center
         placeholder.preferredSymbolConfiguration = .init(pointSize: 34, weight: .regular)
         placeholder.tintColor = .tertiaryLabel
@@ -483,26 +470,25 @@ final class FolderCoverCell: UICollectionViewCell {
         videoBadge.layer.shadowOpacity = 0.4
         videoBadge.layer.shadowRadius = 2
         videoBadge.layer.shadowOffset = .zero
-        name.font = .preferredFont(forTextStyle: .subheadline)
+        name.font = .preferredFont(forTextStyle: .subheadline).withWeight(.semibold)
         name.adjustsFontForContentSizeCategory = true
-        count.font = .preferredFont(forTextStyle: .footnote)
-        count.textColor = .secondaryLabel
+        name.numberOfLines = 1
+        name.lineBreakMode = .byTruncatingTail
         dashed.fillColor = nil
         dashed.strokeColor = UIColor.tertiaryLabel.cgColor
         dashed.lineDashPattern = [6, 4]
         dashed.lineWidth = 1.5
         cover.layer.addSublayer(dashed)
-        for v in [cover, placeholder, videoBadge, name, count] { v.translatesAutoresizingMaskIntoConstraints = false; contentView.addSubview(v) }
+        for v in [cover, placeholder, videoBadge, name] { v.translatesAutoresizingMaskIntoConstraints = false; contentView.addSubview(v) }
         NSLayoutConstraint.activate([
             cover.topAnchor.constraint(equalTo: contentView.topAnchor),
             cover.leadingAnchor.constraint(equalTo: contentView.leadingAnchor), cover.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            cover.heightAnchor.constraint(equalTo: cover.widthAnchor),
-            placeholder.centerXAnchor.constraint(equalTo: cover.centerXAnchor), placeholder.centerYAnchor.constraint(equalTo: cover.centerYAnchor),
-            videoBadge.leadingAnchor.constraint(equalTo: cover.leadingAnchor, constant: 8), videoBadge.bottomAnchor.constraint(equalTo: cover.bottomAnchor, constant: -8),
-            name.topAnchor.constraint(equalTo: cover.bottomAnchor, constant: 6),
-            name.leadingAnchor.constraint(equalTo: contentView.leadingAnchor), name.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor),
-            count.topAnchor.constraint(equalTo: name.bottomAnchor, constant: 1),
-            count.leadingAnchor.constraint(equalTo: contentView.leadingAnchor), count.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor),
+            cover.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            placeholder.centerXAnchor.constraint(equalTo: cover.centerXAnchor), placeholder.centerYAnchor.constraint(equalTo: cover.centerYAnchor, constant: -8),
+            videoBadge.trailingAnchor.constraint(equalTo: cover.trailingAnchor, constant: -8), videoBadge.topAnchor.constraint(equalTo: cover.topAnchor, constant: 8),
+            name.leadingAnchor.constraint(equalTo: cover.leadingAnchor, constant: 10),
+            name.trailingAnchor.constraint(lessThanOrEqualTo: cover.trailingAnchor, constant: -10),
+            name.bottomAnchor.constraint(equalTo: cover.bottomAnchor, constant: -10),
         ])
         isAccessibilityElement = true
         accessibilityTraits = .button
@@ -512,7 +498,9 @@ final class FolderCoverCell: UICollectionViewCell {
     override func layoutSubviews() {
         super.layoutSubviews()
         dashed.frame = cover.bounds
-        dashed.path = UIBezierPath(roundedRect: cover.bounds.insetBy(dx: 0.75, dy: 0.75), cornerRadius: 12).cgPath
+        dashed.path = UIBezierPath(roundedRect: cover.bounds.insetBy(dx: 0.75, dy: 0.75), cornerRadius: 14).cgPath
+        let h = min(cover.bounds.height * 0.42, 60)
+        scrim.frame = CGRect(x: 0, y: cover.bounds.height - h, width: cover.bounds.width, height: h)
     }
 
     private var imageRequest: MediaLoader.Token?
@@ -524,16 +512,24 @@ final class FolderCoverCell: UICollectionViewCell {
         cover.image = nil
     }
 
+    private func setNameStyle(hasPhoto: Bool) {
+        scrim.isHidden = !hasPhoto
+        name.textColor = hasPhoto ? .white : .label
+        name.layer.shadowOpacity = hasPhoto ? 0.45 : 0
+        name.layer.shadowRadius = hasPhoto ? 2.5 : 0
+        name.layer.shadowOffset = CGSize(width: 0, height: 1)
+    }
+
     func configure(_ f: FolderOverview.Folder) {
         MediaLoader.shared.cancel(imageRequest); imageRequest = nil
         name.text = f.name
-        count.text = f.videos > 0 && f.videos < f.count ? L("folders.cell.detail", f.count, f.videos) : "\(f.count)"
         dashed.isHidden = true
         placeholder.image = UIImage(systemName: "folder")
         placeholder.isHidden = false
         videoBadge.isHidden = true
         cover.backgroundColor = .tertiarySystemFill
-        accessibilityLabel = L("folders.cell.spoken", f.name, f.count)
+        setNameStyle(hasPhoto: false)
+        accessibilityLabel = f.name
         accessibilityIdentifier = "folder-" + f.name
         token = f.coverPath
         guard let path = f.coverPath else { return }
@@ -543,6 +539,7 @@ final class FolderCoverCell: UICollectionViewCell {
             self.cover.image = img
             self.placeholder.isHidden = true
             self.videoBadge.isHidden = !f.coverVideo
+            self.setNameStyle(hasPhoto: true)
         }
     }
 
@@ -556,9 +553,107 @@ final class FolderCoverCell: UICollectionViewCell {
         placeholder.isHidden = false
         videoBadge.isHidden = true
         name.text = L("common.newFolder")
-        count.text = " "
+        setNameStyle(hasPhoto: false)
         accessibilityLabel = L("common.newFolder")
         accessibilityIdentifier = "newFolderTile"
+    }
+}
+
+private extension UIFont {
+    func withWeight(_ weight: UIFont.Weight) -> UIFont {
+        let d = fontDescriptor.addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: weight]])
+        return UIFont(descriptor: d, size: pointSize)
+    }
+}
+
+/// Two-column rounded tile for media types and other collections (outer corners larger, inner corners tight).
+final class CollectionTileCell: UICollectionViewCell {
+    private let bg = UIView()
+    private let maskLayer = CAShapeLayer()
+    private let iconView = UIImageView()
+    private let titleLabel = UILabel()
+    private var radii: (tl: CGFloat, tr: CGFloat, bl: CGFloat, br: CGFloat) = (8, 8, 8, 8)
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        bg.backgroundColor = .secondarySystemGroupedBackground
+        bg.layer.mask = maskLayer
+        bg.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(bg)
+        iconView.contentMode = .scaleAspectFit
+        iconView.preferredSymbolConfiguration = .init(pointSize: 19, weight: .regular)
+        titleLabel.font = .systemFont(ofSize: 15.5, weight: .regular)
+        titleLabel.textColor = .label
+        titleLabel.lineBreakMode = .byTruncatingTail
+        for v in [iconView, titleLabel] { v.translatesAutoresizingMaskIntoConstraints = false; bg.addSubview(v) }
+        NSLayoutConstraint.activate([
+            bg.topAnchor.constraint(equalTo: contentView.topAnchor),
+            bg.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            bg.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            bg.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            iconView.leadingAnchor.constraint(equalTo: bg.leadingAnchor, constant: 16),
+            iconView.centerYAnchor.constraint(equalTo: bg.centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 24),
+            iconView.heightAnchor.constraint(equalToConstant: 24),
+            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 12),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: bg.trailingAnchor, constant: -12),
+            titleLabel.centerYAnchor.constraint(equalTo: bg.centerYAnchor),
+        ])
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isHighlighted: Bool {
+        didSet {
+            UIView.animate(withDuration: 0.14) {
+                self.bg.backgroundColor = self.isHighlighted ? .tertiarySystemFill : .secondarySystemGroupedBackground
+            }
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        maskLayer.frame = bg.bounds
+        maskLayer.path = Self.roundedPath(bg.bounds, tl: radii.tl, tr: radii.tr, bl: radii.bl, br: radii.br).cgPath
+    }
+
+    func setIcon(_ image: UIImage?) { iconView.image = image }
+
+    func configure(title: String, symbol: String, tint: UIColor, index: Int, total: Int) {
+        titleLabel.text = title
+        iconView.image = UIImage(systemName: symbol)
+        iconView.tintColor = tint
+        accessibilityLabel = title
+        let big: CGFloat = 20, small: CGFloat = 6
+        let row = index / 2, col = index % 2
+        let lastRow = max(0, (total - 1) / 2)
+        let isTop = row == 0
+        let isBottom = row == lastRow
+        let isLeft = col == 0
+        let isRight = col == 1 || index == total - 1
+        radii = (
+            tl: isTop && isLeft ? big : small,
+            tr: isTop && isRight ? big : small,
+            bl: isBottom && isLeft ? big : small,
+            br: isBottom && isRight ? big : small
+        )
+        setNeedsLayout()
+    }
+
+    private static func roundedPath(_ r: CGRect, tl: CGFloat, tr: CGFloat, bl: CGFloat, br: CGFloat) -> UIBezierPath {
+        let p = UIBezierPath()
+        p.move(to: CGPoint(x: r.minX + tl, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX - tr, y: r.minY))
+        p.addArc(withCenter: CGPoint(x: r.maxX - tr, y: r.minY + tr), radius: tr, startAngle: -.pi / 2, endAngle: 0, clockwise: true)
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - br))
+        p.addArc(withCenter: CGPoint(x: r.maxX - br, y: r.maxY - br), radius: br, startAngle: 0, endAngle: .pi / 2, clockwise: true)
+        p.addLine(to: CGPoint(x: r.minX + bl, y: r.maxY))
+        p.addArc(withCenter: CGPoint(x: r.minX + bl, y: r.maxY - bl), radius: bl, startAngle: .pi / 2, endAngle: .pi, clockwise: true)
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + tl))
+        p.addArc(withCenter: CGPoint(x: r.minX + tl, y: r.minY + tl), radius: tl, startAngle: .pi, endAngle: 3 * .pi / 2, clockwise: true)
+        p.close()
+        return p
     }
 }
 
@@ -581,8 +676,8 @@ final class AllFoldersViewController: UIViewController, UICollectionViewDataSour
             let columns = max(2, Int(width / 220))
             let side: CGFloat = 20, gap: CGFloat = 16
             let w = floor((width - side * 2 - gap * CGFloat(columns - 1)) / CGFloat(columns))
-            let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .absolute(w), heightDimension: .absolute(w + 46)))
-            let group = NSCollectionLayoutGroup.horizontal(layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .absolute(w + 46)), repeatingSubitem: item, count: columns)
+            let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .absolute(w), heightDimension: .absolute(w)))
+            let group = NSCollectionLayoutGroup.horizontal(layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .absolute(w)), repeatingSubitem: item, count: columns)
             group.interItemSpacing = .fixed(gap)
             let s = NSCollectionLayoutSection(group: group)
             s.interGroupSpacing = 18

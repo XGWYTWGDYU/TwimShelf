@@ -178,10 +178,6 @@ struct FeedRequest: Encodable {
     var newestFirst = false
     /// The photo grids' order (instead of `seed` and `newestFirst`).
     var sort: FeedSort = .none
-    var fuzzy = true
-    var termVectors: [[Float]?] = []
-    var embedModel: String? = nil
-    var threshold: Float = 0.55
     var fields = SearchFields.saved
     var filter = FeedFilter()
     /// Post cards: a post found through any of its media comes with all of them.
@@ -814,7 +810,7 @@ enum Core {
     static func wipe(includeModels: Bool) throws { try callUnit(tl_wipe(includeModels)) }
 
     /// Preferences that belong to the AI models (kept when models are kept).
-    static let aiPreferenceKeys = ["ai.tagger.id", "ai.embedder.id", "ai.autotag"]
+    static let aiPreferenceKeys = ["ai.tagger.id", "ai.autotag"]
 
     // MARK: Models (standard Hugging Face / MLX folders)
 
@@ -962,12 +958,6 @@ enum Core {
     static func aiApply(mediaId: String, model: String, labels: [String], replaceOld: Bool = false, epoch: UInt64? = nil) throws {
         struct A: Encodable { let mediaId: String; let model: String; let labels: [String]; let replaceOld: Bool; let epoch: UInt64 }
         try callUnit(tl_ai_apply(String(decoding: try encoder.encode(A(mediaId: mediaId, model: model, labels: labels, replaceOld: replaceOld, epoch: try epoch ?? Core.epoch())), as: UTF8.self)))
-    }
-    static func labelsMissingVectors(model: String) -> [String] { (try? call(tl_labels_missing_vectors(model), as: [String].self)) ?? [] }
-    static func setVectors(model: String, items: [(String, [Float])], epoch: UInt64? = nil) throws {
-        let payload: [String: Any] = ["epoch": try epoch ?? Core.epoch(), "model": model, "items": items.map { [$0.0, $0.1] as [Any] }]
-        let data = try JSONSerialization.data(withJSONObject: payload)
-        try callUnit(tl_set_vectors(String(decoding: data, as: UTF8.self)))
     }
 
     static func fxAPIURL(for link: String) -> URL? {

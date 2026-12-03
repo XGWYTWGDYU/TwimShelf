@@ -295,8 +295,6 @@ class TokenQuery {
     scope: scope,
     seed: seed,
     newest_first: newestFirst,
-    // no fuzzy or semantic matching in the Flutter apps: a term matches its tag exactly
-    fuzzy: false,
     fields: searchFields,
     filter: filter(over: over),
     whole_posts: wholePosts,

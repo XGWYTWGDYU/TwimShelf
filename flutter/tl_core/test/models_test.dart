@@ -42,7 +42,7 @@ void main() {
   });
   test('FeedRequest wire round trip', () {
     final json = jsonDecode(
-            r'''{"terms": ["sample"], "scope": "mine", "seed": null, "newest_first": true, "fuzzy": true, "term_vectors": [null], "embed_model": null, "threshold": 0.55, "fields": {"tags": true, "text": true, "author": true}, "filter": {"author": null, "labels": ["sample"], "review": "any", "bad_only": true, "folder": null, "loose_only": true, "album_only": true, "favorite_only": true, "recent_only": true, "kind": null, "exclude_terms": ["sample"], "origins": null, "exclude_folders": ["sample"], "exclude_recent": true, "exclude_loose": true, "exclude_favorite": true, "require": {"tags": true, "text": false, "author": true}}, "whole_posts": true}''')
+            r'''{"terms": ["sample"], "scope": "mine", "seed": null, "newest_first": true, "fields": {"tags": true, "text": true, "author": true}, "filter": {"author": null, "labels": ["sample"], "review": "any", "bad_only": true, "folder": null, "loose_only": true, "album_only": true, "favorite_only": true, "recent_only": true, "kind": null, "exclude_terms": ["sample"], "origins": null, "exclude_folders": ["sample"], "exclude_recent": true, "exclude_loose": true, "exclude_favorite": true, "require": {"tags": true, "text": false, "author": true}}, "whole_posts": true}''')
         as Map<String, dynamic>;
     expect(FeedRequest.fromJson(json).toJson(), json);
   });
@@ -228,24 +228,8 @@ void main() {
   test('FeedRequest defaults match the Swift request and Rust wire keys', () {
     final json = FeedRequest().toJson();
     expect(json['scope'], 'both');
-    expect(json['threshold'], 0.55);
-    expect(json['fuzzy'], true);
-    expect(json['term_vectors'], isEmpty);
     expect(json['fields'], {'tags': true, 'text': false, 'author': false});
     expect((json['filter'] as Map)['review'], 'any');
-  });
-  test('nullable vectors and floating point values survive JSON', () {
-    final request = FeedRequest(term_vectors: [
-      null,
-      [1, 0.5]
-    ]);
-    expect(
-        FeedRequest.fromJson(jsonDecode(jsonEncode(request.toJson())))
-            .term_vectors,
-        [
-          null,
-          [1.0, 0.5]
-        ]);
   });
   test('model collections take immutable defensive copies', () {
     final labels = ['a'];
@@ -253,10 +237,5 @@ void main() {
     labels.add('b');
     expect(filter.labels, ['a']);
     expect(() => filter.labels.add('c'), throwsUnsupportedError);
-    final vector = [1.0];
-    final request = FeedRequest(term_vectors: [vector]);
-    vector.add(2);
-    expect(request.term_vectors.single, [1.0]);
-    expect(() => request.term_vectors.single!.add(2), throwsUnsupportedError);
   });
 }

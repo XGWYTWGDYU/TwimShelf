@@ -390,7 +390,7 @@ export default function AIPage() {
                       <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--fg)' }}>{item.repo || item.id}</div>
                       <div className="chips-row" style={{ gap: 5 }}>
                         <Pill
-                          text={item.vision ? L('mac.models.role.tagger') : L('models.semanticSearch')}
+                          text={L('mac.models.role.tagger')}
                           color="accent"
                         />
                         <Pill text={size(item.bytes)} color="secondary" />

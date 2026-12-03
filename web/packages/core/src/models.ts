@@ -92,10 +92,6 @@ export interface FeedRequest {
   newest_first: boolean;
   /** The photo grids' order (instead of `seed` and `newest_first`). */
   sort: FeedSort;
-  fuzzy: boolean;
-  term_vectors?: (number[] | null)[];
-  embed_model?: string | null;
-  threshold: number;
   fields: SearchFields;
   filter: FeedFilter;
   /** Post cards: a post found through any of its media comes with all of them. */

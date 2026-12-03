@@ -478,7 +478,6 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
     private(set) var query = TokenQuery() { didSet { collection.visibleItems().forEach { ($0 as? FeedCard)?.highlight = query.marks } } }
     var terms: [String] { query.terms }
     /// Settings → 语义模糊搜索.
-    var fuzzy: Bool { LibraryPrefs.fuzzySearch }
     /// A tag clicked on a card (or L("card.menu.searchTag")) goes into the toolbar's search field.
     var onSearchTag: ((String) -> Void)?
     /// A tag was renamed: the search field's capsule follows.
@@ -748,14 +747,11 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         let f = currentFilter
         let activeFilter = f
         let fields = query.searchFields
-        var req = FeedRequest(terms: terms, scope: query.scope, newestFirst: LibraryPrefs.feedByAdded, fuzzy: fuzzy, fields: fields, filter: activeFilter, wholePosts: grouped)
+        let req = FeedRequest(terms: terms, scope: query.scope, newestFirst: LibraryPrefs.feedByAdded, fields: fields, filter: activeFilter, wholePosts: grouped)
         // a search that asks for something and its opposite finds nothing, without asking the core
         let contradictory = query.isContradictory
-        let wantsVectors = !contradictory && fuzzy && (fields.tags || fields.text || !fields.author) && !terms.isEmpty && ModelStore.shared.activeEmbedderId != nil
         reloadWork.submit { [weak self] isCurrent in
             guard let self, isCurrent() else { return }
-            if wantsVectors, let q = await AIEngine.shared.queryVectors(req.terms) { req.termVectors = q.vectors; req.embedModel = q.model }
-            guard isCurrent() else { return }
             let items = contradictory ? [] : await Task.detached(priority: .userInitiated) { (try? Core.feed(req)) ?? [] }.value
             guard gen == self.generation else { return }
             self.shownGeneration = gen

@@ -123,9 +123,6 @@ struct SettingsRootView: View {
             SectionHeading(L("mac.prefs"))
             Card(spacing: 14) {
                 groupLabel(L("common.search"))
-                ToggleRow(symbol: "sparkle.magnifyingglass", color: .purple, title: L("settings.fuzzy"),
-                          isOn: Binding(get: { LibraryPrefs.fuzzySearch }, set: { LibraryPrefs.fuzzySearch = $0; NotificationCenter.default.post(name: .libraryChanged, object: nil) }),
-                          disabled: !LibraryPrefs.semanticSearchAvailable)
                 VStack(alignment: .leading, spacing: 8) {
                     FlowLayout(spacing: 6) {
                         ForEach(SearchKeyword.all, id: \.key) { kw in Pill(text: kw.info.word, color: .accentColor, symbol: kw.info.symbol) }

@@ -76,7 +76,7 @@ enum SelfTest {
         log(&r, "progress_samples", Array(samples.prefix(6)) + (samples.count > 6 ? ["…", samples.last!] : []), url)
         log(&r, "synced_after_s", Date().timeIntervalSince(t1), url)
         log(&r, "items_after", after, url)
-        let tagged = (try? Core.feed(FeedRequest(terms: ["白墙"], scope: .both, seed: 1, fuzzy: false)))?.count ?? 0
+        let tagged = (try? Core.feed(FeedRequest(terms: ["白墙"], scope: .both, seed: 1)))?.count ?? 0
         log(&r, "items_tagged_白墙", tagged, url)
         let all = (try? Core.feed(FeedRequest(seed: 1))) ?? []
         log(&r, "items_with_ai_sources", all.filter { $0.tags.contains { !$0.models.isEmpty } }.count, url)
@@ -94,7 +94,6 @@ enum SelfTest {
         guard let tagger = store.taggers.first?.id else { log(&r, "result", "no tagger installed (self-test never downloads)", url); return }
         log(&r, "models", store.installed.map(\.id), url)
         store.activeTaggerId = tagger
-        store.activeEmbedderId = store.embedders.first?.id
 
         // 1. automatic tagging of untagged media
         var tagged: [[String: Any]] = []

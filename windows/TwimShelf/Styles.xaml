@@ -27,16 +27,21 @@
             </Border>
         </Grid>
     </DataTemplate>
-    <!-- 文件夹: the cover (or a folder glyph), the name, the count -->
+    <!-- 文件夹: the cover (or a folder glyph) with the name overlaid at the bottom-left -->
     <DataTemplate x:Key="FolderTileTemplate">
-        <StackPanel Spacing="2">
-            <Grid CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                <Image Stretch="UniformToFill" />
-                <FontIcon Glyph="&#xE8B7;" FontSize="40" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-            </Grid>
-            <TextBlock Margin="2,6,0,0" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-            <TextBlock Margin="2,0,0,0" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-        </StackPanel>
+        <Grid CornerRadius="10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+            <Image Stretch="UniformToFill" />
+            <FontIcon Glyph="&#xE8B7;" FontSize="40" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+            <Border VerticalAlignment="Bottom" Padding="10,22,10,8">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#00000000" Offset="0" />
+                        <GradientStop Color="#8C000000" Offset="1" />
+                    </LinearGradientBrush>
+                </Border.Background>
+                <TextBlock FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis" />
+            </Border>
+        </Grid>
     </DataTemplate>
     <!-- 标签 settings: one tag card (Mac/Web TagCard in Fluent 2) -->
     <DataTemplate x:Key="TagCardTemplate">

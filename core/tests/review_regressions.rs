@@ -354,12 +354,11 @@ fn search_term_matches_tags_that_contain_it_without_semantic_search() {
         db.add_media(&id, "p", 0, &MediaKind::Photo, &rel, false).unwrap();
         db.tag_media(&id, "棒球服", Origin::AI).unwrap();
     }
-    let run = |term: &str, fuzzy: bool| l.feed(&FeedRequest {
-        whole_posts: false, newest_first: false, sort: Default::default(), terms: vec![term.into()], scope: SearchScope::Both, seed: Some(0), fuzzy, term_vectors: vec![], embed_model: None, threshold: 0.7,
+    let run = |term: &str| l.feed(&FeedRequest {
+        whole_posts: false, newest_first: false, sort: Default::default(), terms: vec![term.into()], scope: SearchScope::Both, seed: Some(0),
         fields: SearchFields { tags: true, text: true, author: true }, filter: Default::default(),
     }).unwrap().len();
-    assert_eq!(run("棒球", false), 1, "no embedding model: still a containing match");
-    assert_eq!(run("棒球", true), 1);
-    assert_eq!(run("棒球服", false), 1);
-    assert_eq!(run("篮球", false), 0);
+    assert_eq!(run("棒球"), 1, "a term matches tags that contain it");
+    assert_eq!(run("棒球服"), 1);
+    assert_eq!(run("篮球"), 0);
 }

@@ -17,7 +17,6 @@ let package = Package(
         .target(name: "TLLocalAI", dependencies: [
             .product(name: "MLXVLM", package: "mlx-swift-lm"),
             .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
-            .product(name: "MLXEmbedders", package: "mlx-swift-lm"),
             .product(name: "Tokenizers", package: "swift-transformers"),
         ]),
     ]

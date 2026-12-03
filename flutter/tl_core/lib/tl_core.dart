@@ -313,14 +313,6 @@ class Core {
       });
   static Future<void> wipeAsync({bool includeModels = false}) =>
       runAsync(() => wipe(includeModels: includeModels));
-  static List<String> labelsMissingVectors(String model) => _call((arena) {
-        final value =
-            _read(_bindings.tl_labels_missing_vectors(_string(model, arena)));
-        return (value as List).map((v) => v as String).toList();
-      });
-  static void _setVectors(Map<String, dynamic> json) => _call((arena) {
-        _read(_bindings.tl_set_vectors(_string(jsonEncode(json), arena)));
-      });
   static String syncNewAccount() => _call((arena) {
         final value = _read(_bindings.tl_sync_new_account());
         return value as String;

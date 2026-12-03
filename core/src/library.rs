@@ -40,7 +40,6 @@ fn checkpoint_wal(db: &Store) -> anyhow::Result<()> {
 pub struct Library {
     pub dir: PathBuf,
     store: Mutex<Store>,
-    vec_cache: Mutex<Option<(String, std::sync::Arc<std::collections::HashMap<String, Vec<f32>>>)>>,
     /// Model folders live outside the library by default so tests and resets don't re-download them.
     models: Mutex<PathBuf>,
     /// Bumped by `wipe` while it holds the store: work started before (a download whose media
@@ -62,12 +61,6 @@ pub struct FeedRequest {
     /// The photo grids' order (instead of `seed` and `newest_first`): by when posts were added or
     /// published, newest or oldest first (`rules::FeedSort`); `none` keeps the library's order.
     #[serde(default)] pub sort: crate::rules::FeedSort,
-    /// Substring + semantic matching when true, exact label match when false.
-    #[serde(default = "yes")] pub fuzzy: bool,
-    /// Optional embedding per term (same order as `terms`), from `embed_model`.
-    #[serde(default)] pub term_vectors: Vec<Option<Vec<f32>>>,
-    #[serde(default)] pub embed_model: Option<String>,
-    #[serde(default = "default_threshold")] pub threshold: f32,
     /// Where each term may match (any enabled field counts). Default: tags only.
     #[serde(default)] pub fields: SearchFields,
     #[serde(default)] pub filter: FeedFilter,
@@ -142,7 +135,6 @@ pub struct SearchFields {
     #[serde(default)] pub author: bool,
 }
 impl Default for SearchFields { fn default() -> Self { SearchFields { tags: true, text: false, author: false } } }
-fn default_threshold() -> f32 { 0.55 }
 fn yes() -> bool { true }
 
 #[derive(Debug, Serialize, Clone)]
@@ -320,7 +312,8 @@ impl Library {
         // Leftovers from interrupted downloads/syncs/imports: nothing is mid-write at startup.
         let _ = fs::remove_dir_all(dir.join("tmp"));
         let models = dir.join("models");
-        let lib = Library { dir, store: Mutex::new(store), vec_cache: Mutex::new(None), models: Mutex::new(models), epoch: Default::default() };
+        crate::models::prune_embedders(&models);
+        let lib = Library { dir, store: Mutex::new(store), models: Mutex::new(models), epoch: Default::default() };
         // Replay ready records before settling deletes or sweeping files they may still reference.
         let applied = lib.db().retry_pending_ops(|id, ext| lib.dir.join(crate::oplog::blob_rel(id, ext)).exists());
         if let Ok(n) = applied {
@@ -661,22 +654,12 @@ impl Library {
 
     /// Media matching every term (substring on tag labels within scope), shuffled by seed.
     pub fn feed(&self, req: &FeedRequest) -> anyhow::Result<Vec<FeedItem>> {
-        let (term_indices, terms): (Vec<_>, Vec<_>) = req.terms.iter().enumerate()
-            .map(|(i, t)| (i, t.trim().to_lowercase())).filter(|(_, t)| !t.is_empty()).unzip();
+        let terms: Vec<String> = req.terms.iter().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()).collect();
         let sets: Vec<Vec<String>> = if terms.is_empty() || (!req.fields.tags && !req.fields.text && req.fields.author) {
             vec![]
-        } else if !req.fuzzy {
-            // without the semantic part a term still matches every tag that contains it
-            // (棒球 → 棒球服): "contains" is the baseline, meaning-based matches come on top
-            let labels = self.db().all_labels()?;
-            terms.iter().map(|t| labels.iter().filter(|l| l.contains(t.as_str())).cloned().collect()).collect()
         } else {
             let labels = self.db().all_labels()?;
-            let vectors = match &req.embed_model { Some(m) => self.vectors(m)?, None => Default::default() };
-            terms.iter().zip(term_indices).map(|(t, i)| {
-                let qv = req.term_vectors.get(i).and_then(|v| v.as_deref());
-                crate::semantic::expand(t, &labels, qv, &vectors, req.threshold)
-            }).collect()
+            terms.iter().map(|t| labels.iter().filter(|l| l.contains(t.as_str())).cloned().collect()).collect()
         };
         let mut items = self.db().feed_filtered(&sets, &terms, req.scope, req.fields, &req.filter)?;
         if req.whole_posts && (!terms.is_empty() || req.filter.content()) {
@@ -739,6 +722,9 @@ impl Library {
                 let n = e.file_name().to_string_lossy().into_owned();
                 if n.starts_with(".import-") || n.starts_with(".pull-") { let _ = fs::remove_dir_all(e.path()); }
             }
+        }
+        if !busy {
+            crate::models::prune_embedders(&p);
         }
         *self.models.lock().unwrap() = p;
         Ok(())
@@ -828,39 +814,6 @@ impl Library {
         Ok(())
     }
 
-    /// Tag vectors for a model, cached in memory until they change.
-    /// Never holds the cache lock while waiting for the store (wipe takes the store, then the
-    /// cache: holding them in the other order here could deadlock with it).
-    fn vectors(&self, model: &str) -> anyhow::Result<std::sync::Arc<std::collections::HashMap<String, Vec<f32>>>> {
-        if let Some((m, v)) = self.vec_cache.lock().unwrap().as_ref() { if m == model { return Ok(v.clone()); } }
-        let (v, epoch) = { let db = self.db(); (std::sync::Arc::new(db.vectors(model)?), self.epoch()) };
-        // store it only if no wipe happened meanwhile
-        let mut cache = self.vec_cache.lock().unwrap();
-        if self.epoch() == epoch { *cache = Some((model.to_string(), v.clone())); }
-        Ok(v)
-    }
-
-    /// For the lock-order test: whether someone holds the vector cache right now.
-    #[doc(hidden)]
-    pub fn vector_cache_busy(&self) -> bool { self.vec_cache.try_lock().is_err() }
-    #[doc(hidden)]
-    pub fn load_vectors_for_test(&self, model: &str) -> usize { self.vectors(model).map_or(0, |v| v.len()) }
-
-    pub fn set_vectors(&self, model: &str, items: &[(String, Vec<f32>)]) -> anyhow::Result<()> {
-        self.set_vectors_at(self.epoch(), model, items)
-    }
-
-    pub fn set_vectors_at(&self, epoch: u64, model: &str, items: &[(String, Vec<f32>)]) -> anyhow::Result<()> {
-        {
-            let db = self.db_at(epoch)?;
-            let tx = db.conn().unchecked_transaction()?;
-            for (l, v) in items { db.set_vector(model, l, v)?; }
-            tx.commit()?;
-        }
-        *self.vec_cache.lock().unwrap() = None;
-        Ok(())
-    }
-
     pub fn tag(&self, media_id: &str, label: &str, origin: Origin) -> anyhow::Result<()> {
         Ok(self.db().tag_media(media_id, label, origin)?)
     }
@@ -878,8 +831,6 @@ impl Library {
         for (key, value) in kept { db.set_setting(&key, Some(&value))?; }
         // Logical deletion is committed even if optional compaction cannot allocate space.
         let _ = db.conn().execute_batch("VACUUM");
-        // after the store: the same order as everywhere else (store, then cache)
-        *self.vec_cache.lock().unwrap() = None;
         // import records list source paths and problem files: they are library content too
         let mut dirs = vec![self.dir.join("blobs"), self.dir.join("tmp"), self.dir.join("logs").join("import-reports"), self.dir.join(crate::previews::DIR)];
         if include_models { dirs.push(self.models_dir()); }
@@ -898,7 +849,6 @@ impl Library {
         let n = db.rename_tag(from, to)?;
         tx.commit()?;
         drop(db);
-        *self.vec_cache.lock().unwrap() = None;
         self.diag("rename_tag", serde_json::json!({ "renames_active": self.db().renames()?.len() }));
         Ok(n)
     }
@@ -911,7 +861,7 @@ impl Library {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn whole_posts_keep_exclusions_and_fuzzy_vectors_keep_their_term_index() {
+    fn whole_posts_keep_exclusions() {
         let dir = std::env::temp_dir().join(format!("tl-feed-filters-{:016x}", rand::random::<u64>()));
         let lib = Library::open(&dir).unwrap();
         let a = "a".repeat(64);
@@ -928,12 +878,6 @@ mod tests {
             "scope": "both", "whole_posts": true, "filter": {"exclude_terms": ["cat"]},
         })).unwrap();
         assert_eq!(lib.feed(&exclude).unwrap().iter().map(|item| &item.media_id).collect::<Vec<_>>(), [&b]);
-        lib.set_vectors("m", &[("cat".into(), vec![1.0, 0.0]), ("dog".into(), vec![0.0, 1.0])]).unwrap();
-        let fuzzy: FeedRequest = serde_json::from_value(serde_json::json!({
-            "scope": "both", "terms": ["  ", "puppy"], "fuzzy": true, "embed_model": "m",
-            "term_vectors": [[1.0, 0.0], [0.0, 1.0]],
-        })).unwrap();
-        assert_eq!(lib.feed(&fuzzy).unwrap().iter().map(|item| &item.media_id).collect::<Vec<_>>(), [&b]);
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1086,8 +1030,8 @@ mod tests {
         lib.import_legacy_dir(&tmp.join("src")).unwrap();
         let a2 = hex::encode(Sha256::digest(crate::testutil::jpg(b"a2")));
         lib.db().tag_media(&a2, "猫", crate::model::Origin::USER).unwrap();
-        let req = |whole: bool, kind: Option<MediaKind>| FeedRequest { terms: vec!["猫".into()], scope: SearchScope::Both, seed: None, newest_first: false, sort: Default::default(), fuzzy: false,
-            term_vectors: vec![], embed_model: None, threshold: 0.5, fields: SearchFields::default(),
+        let req = |whole: bool, kind: Option<MediaKind>| FeedRequest { terms: vec!["猫".into()], scope: SearchScope::Both, seed: None, newest_first: false, sort: Default::default(),
+            fields: SearchFields::default(),
             filter: FeedFilter { kind, ..Default::default() }, whole_posts: whole };
         let grid = lib.feed(&req(false, None)).unwrap();
         assert_eq!(grid.iter().map(|i| i.media_id.clone()).collect::<Vec<_>>(), vec![a2.clone()]);
@@ -1196,19 +1140,19 @@ mod tests {
         fs::write(src.join("帖子C/fake.mp4"), b"not a video").unwrap();
         let rep2 = lib.import_legacy_dir(&src).unwrap();
         assert!(rep2.skipped.iter().any(|s| s.contains("fake.mp4")));
-        let all = lib.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: vec![], scope: SearchScope::Both, seed: Some(1), fuzzy: true, term_vectors: vec![], embed_model: None, threshold: 0.7, fields: Default::default(), filter: Default::default() }).unwrap();
+        let all = lib.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: vec![], scope: SearchScope::Both, seed: Some(1), fields: Default::default(), filter: Default::default() }).unwrap();
         assert_eq!(all.len(), 3);
         let b = all.iter().find(|i| i.post_id == "42").unwrap();
         assert_eq!(b.text.as_deref(), Some("hi"));
         lib.tag(&b.media_id, "白墙", Origin::AI).unwrap();
-        let q = |t: &str, s| lib.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: vec![t.into()], scope: s, seed: Some(0), fuzzy: true, term_vectors: vec![], embed_model: None, threshold: 0.7, fields: Default::default(), filter: Default::default() }).unwrap().len();
+        let q = |t: &str, s| lib.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: vec![t.into()], scope: s, seed: Some(0), fields: Default::default(), filter: Default::default() }).unwrap().len();
         assert_eq!(q("墙", SearchScope::Both), 1);
         assert_eq!(q("墙", SearchScope::Mine), 0);
         assert_eq!(q("墙", SearchScope::Common), 0, "an AI-only tag is not common");
         lib.tag(&b.media_id, "白墙", Origin::USER).unwrap();
         assert_eq!(q("墙", SearchScope::Mine), 1);
         // text / author search
-        let f = |t: &str, fields: SearchFields| lib.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: vec![t.into()], scope: SearchScope::Both, seed: Some(0), fuzzy: true, term_vectors: vec![], embed_model: None, threshold: 0.7, fields, filter: Default::default() }).unwrap().len();
+        let f = |t: &str, fields: SearchFields| lib.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: vec![t.into()], scope: SearchScope::Both, seed: Some(0), fields, filter: Default::default() }).unwrap().len();
         let text = SearchFields { tags: false, text: true, author: false };
         let author = SearchFields { tags: false, text: false, author: true };
         assert_eq!(f("hi", text), 1, "post text");
@@ -1220,52 +1164,10 @@ mod tests {
         assert_eq!(q("墙", SearchScope::Ai), 1);
         // "common": only where the tag is both mine and the AI's
         assert_eq!(q("墙", SearchScope::Common), 1, "the AI tag I also added is common");
-        let exact = lib.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: vec!["墙".into()], scope: SearchScope::Both, seed: Some(0), fuzzy: false, term_vectors: vec![], embed_model: None, threshold: 0.7, fields: Default::default(), filter: Default::default() }).unwrap();
-        assert!(!exact.is_empty(), "without fuzzy a term still matches the tags that contain it");
-        let none = lib.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: vec!["不存在的词".into()], scope: SearchScope::Both, seed: Some(0), fuzzy: false, term_vectors: vec![], embed_model: None, threshold: 0.7, fields: Default::default(), filter: Default::default() }).unwrap();
+        let exact = lib.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: vec!["墙".into()], scope: SearchScope::Both, seed: Some(0), fields: Default::default(), filter: Default::default() }).unwrap();
+        assert!(!exact.is_empty(), "a term matches the tags that contain it");
+        let none = lib.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: vec!["不存在的词".into()], scope: SearchScope::Both, seed: Some(0), fields: Default::default(), filter: Default::default() }).unwrap();
         assert!(none.is_empty());
-        fs::remove_dir_all(&tmp).unwrap();
-    }
-
-    /// Fuzzy search works on tags and post text — for every such condition present, alone or
-    /// together — and never on authors; terms combine with AND.
-    #[test]
-    fn fuzzy_reaches_tags_and_text_but_not_authors() {
-        let tmp = std::env::temp_dir().join(format!("tl-fuzzy-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&tmp);
-        let src = tmp.join("src");
-        for (dir, id, author, text, byte) in [("p1", "1", "小猫咪粉丝 (@fan)", "一只小猫咪在睡觉", b"1"), ("p2", "2", "路人 (@walker)", "今天天气好", b"2"), ("p3", "3", "小猫咪 (@neko)", "睡觉中", b"3")] {
-            fs::create_dir_all(src.join(dir)).unwrap();
-            fs::write(src.join(dir).join("1.jpg"), crate::testutil::jpg(byte)).unwrap();
-            fs::write(src.join(dir).join(SIDECAR_NAME), format!("作者: {author}\n推文 ID: {id}\n【推文完整正文】\n{text}")).unwrap();
-        }
-        let lib = Library::open(tmp.join("lib")).unwrap();
-        lib.import_legacy_dir(&src).unwrap();
-        let all = lib.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: vec![], scope: SearchScope::Both, seed: None, fuzzy: true, term_vectors: vec![], embed_model: None, threshold: 0.7, fields: Default::default(), filter: Default::default() }).unwrap();
-        let media = |post: &str| all.iter().find(|i| i.post_id == post).unwrap().media_id.clone();
-        lib.tag(&media("2"), "小猫咪", Origin::AI).unwrap();
-        lib.tag(&media("3"), "风景", Origin::USER).unwrap();
-        lib.db().set_vector("m", "小猫咪", &[0.95, 0.1]).unwrap();
-        lib.db().set_vector("m", "风景", &[0.0, 1.0]).unwrap();
-        // "喵" means 小猫咪 (by vectors), and is written nowhere
-        let run = |terms: &[&str], vecs: Vec<Option<Vec<f32>>>, fuzzy: bool, tags: bool, text: bool, author: bool| -> Vec<String> {
-            let mut v: Vec<String> = lib.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: terms.iter().map(|t| t.to_string()).collect(), scope: SearchScope::Both, seed: None, fuzzy,
-                term_vectors: vecs, embed_model: Some("m".into()), threshold: 0.7, fields: SearchFields { tags, text, author }, filter: Default::default() }).unwrap()
-                .into_iter().map(|i| i.post_id).collect();
-            v.sort(); v
-        };
-        let miao = || vec![Some(vec![1.0, 0.0])];
-        assert_eq!(run(&["喵"], miao(), true, true, false, false), vec!["2"], "tags alone");
-        assert_eq!(run(&["喵"], miao(), true, false, true, false), vec!["1"], "text alone");
-        assert_eq!(run(&["喵"], miao(), true, false, false, true), Vec::<String>::new(), "never authors (p1 and p3 have 小猫咪 in the author)");
-        assert_eq!(run(&["喵"], miao(), true, true, true, false), vec!["1", "2"], "tags and text together");
-        assert_eq!(run(&["喵"], miao(), true, true, false, true), vec!["2"], "with author: only the tag part is fuzzy");
-        assert_eq!(run(&["喵"], miao(), true, false, true, true), vec!["1"], "with author: only the text part is fuzzy");
-        assert_eq!(run(&["喵"], miao(), false, true, true, true), Vec::<String>::new(), "fuzzy off: literal only");
-        assert_eq!(run(&["猫咪"], vec![None], false, false, false, true), vec!["1", "3"], "authors match literally");
-        // several terms: each must hold, each fuzzy where it may be
-        assert_eq!(run(&["喵", "睡觉"], vec![Some(vec![1.0, 0.0]), None], true, false, true, false), vec!["1"]);
-        assert_eq!(run(&["喵", "睡觉"], vec![Some(vec![1.0, 0.0]), None], true, true, true, false), vec!["1"], "p2 has the tag but no 睡觉");
         fs::remove_dir_all(&tmp).unwrap();
     }
 }

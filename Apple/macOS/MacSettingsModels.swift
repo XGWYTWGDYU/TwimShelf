@@ -249,12 +249,7 @@ struct ModelsPageView: View {
                 }
             }
 
-            HStack(spacing: 12) {
-                defaultPicker(L("mac.models.tagger"), symbol: "eye.fill", color: .accentColor, ids: store.taggerIds, selected: store.activeTaggerId, name: { store.displayName($0) }) { store.activeTaggerId = $0 }
-                defaultPicker(L("mac.models.embedder"), symbol: "magnifyingglass", color: .accentColor, ids: store.embedders.map(\.id), selected: store.activeEmbedderId, name: { store.displayName($0) }) {
-                    store.activeEmbedderId = $0; Task { await AutoTagger.shared.embedMissingLabels() }
-                }
-            }
+            defaultPicker(L("mac.models.tagger"), symbol: "eye.fill", color: .accentColor, ids: store.taggerIds, selected: store.activeTaggerId, name: { store.displayName($0) }) { store.activeTaggerId = $0 }
 
             if let e = AutoTagger.shared.lastError { Banner(text: e, symbol: "exclamationmark.octagon.fill", color: .accentColor) }
             if !failures.isEmpty {
@@ -353,14 +348,12 @@ struct ModelsPageView: View {
             } else {
                 VStack(spacing: 12) {
                     ForEach(store.installed, id: \.id) { mi in
-                        modelCard(id: mi.id, symbol: mi.vision ? "eye.fill" : "magnifyingglass", color: .accentColor, title: store.displayName(mi.id),
-                                  isDefault: mi.vision ? store.activeTaggerId == mi.id : store.activeEmbedderId == mi.id,
-                                  setDefault: {
-                                      if mi.vision { store.activeTaggerId = mi.id } else { store.activeEmbedderId = mi.id; Task { await AutoTagger.shared.embedMissingLabels() } }
-                                  },
-                                  canOpen: mi.vision,
+                        modelCard(id: mi.id, symbol: "eye.fill", color: .accentColor, title: store.displayName(mi.id),
+                                  isDefault: store.activeTaggerId == mi.id,
+                                  setDefault: { store.activeTaggerId = mi.id },
+                                  canOpen: true,
                                   pills: {
-                                      Pill(text: mi.vision ? L("mac.models.role.tagger") : L("models.semanticSearch"), color: .accentColor)
+                                      Pill(text: L("mac.models.role.tagger"), color: .accentColor)
                                       Pill(text: ActivityCenter.bytes(mi.bytes), color: .secondary)
                                   },
                                   menu: {

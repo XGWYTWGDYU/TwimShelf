@@ -4,7 +4,7 @@ import Foundation
 /// Flutter app reads the same list). Taggers are vision-language models used only to emit tags;
 /// the embedder is used only for semantic tag matching.
 struct CatalogModel: Hashable, Decodable {
-    enum Role: String, Decodable { case tagger, embedder }
+    enum Role: String, Decodable { case tagger }
     let repo: String
     let role: Role
     let nameKey: String
@@ -67,6 +67,8 @@ final class ModelStore {
             if (try? fm.contentsOfDirectory(atPath: old.path))?.isEmpty == true { try? fm.removeItem(at: old) }
         }
         Core.setModelsDirectory(dst)
+        UserDefaults.standard.removeObject(forKey: "ai.embedder.id")
+        UserDefaults.standard.removeObject(forKey: "search.fuzzy")
         Self.excludeFromBackup(dst)
         Self.excludeFromBackup(Core.libraryDirectory)
         reload()
@@ -99,15 +101,10 @@ final class ModelStore {
     /// Every model that can tag: built-in vision models, then external ones (no difference in
     /// use: each can be the default and appears in every re-tag menu).
     var taggerIds: [String] { taggers.map(\.id) + ExternalModels.all.map(\.id) }
-    var embedders: [Core.ModelInfo] { installed.filter { !$0.vision } }
 
     var activeTaggerId: String? {
         get { UserDefaults.standard.string(forKey: "ai.tagger.id") }
         set { UserDefaults.standard.set(newValue, forKey: "ai.tagger.id"); notify() }
-    }
-    var activeEmbedderId: String? {
-        get { UserDefaults.standard.string(forKey: "ai.embedder.id") }
-        set { UserDefaults.standard.set(newValue, forKey: "ai.embedder.id"); notify() }
     }
     var autoTag: Bool {
         get { UserDefaults.standard.object(forKey: "ai.autotag") as? Bool ?? true }
@@ -115,7 +112,6 @@ final class ModelStore {
     }
 
     func info(_ id: String?) -> Core.ModelInfo? { id.flatMap { i in installed.first { $0.id == i } } }
-    var activeEmbedder: Core.ModelInfo? { info(activeEmbedderId) }
 
     /// Friendly name for a model id (catalog name when known, else the folder name).
     func displayName(_ id: String) -> String {
@@ -134,14 +130,11 @@ final class ModelStore {
         if activeTaggerId.map({ id in !taggerIds.contains(id) }) ?? true {
             UserDefaults.standard.set(taggers.first(where: { $0.repo == ModelCatalog.recommendedTagger.repo })?.id ?? taggers.first?.id, forKey: "ai.tagger.id")
         }
-        if activeEmbedderId.map({ id in !embedders.contains { $0.id == id } }) ?? true {
-            UserDefaults.standard.set(embedders.first?.id, forKey: "ai.embedder.id")
-        }
         notify()
     }
 
     func wipe() {
-        ["ai.tagger.id", "ai.embedder.id", "ai.autotag"].forEach { UserDefaults.standard.removeObject(forKey: $0) }
+        ["ai.tagger.id", "ai.autotag"].forEach { UserDefaults.standard.removeObject(forKey: $0) }
         installed = []
         Task { await AIEngine.shared.unloadAll() }
     }

@@ -1,6 +1,5 @@
 //! The models every app offers to download, in one place: MLX folders for Apple devices, GGUF
-//! files for llama.cpp (Android, Windows, Linux: vision models only — search by meaning, with an
-//! embedding model, is the Apple apps' alone). Names and notes are catalog keys the front ends
+//! files for llama.cpp (Android, Windows, Linux). Names and notes are catalog keys the front ends
 //! translate; sizes are what a download takes.
 use serde::Serialize;
 
@@ -9,7 +8,7 @@ pub struct CatalogModel {
     pub repo: &'static str,
     /// `mlx` or `gguf`.
     pub format: &'static str,
-    /// `tagger` (a vision model) or `embedder`.
+    /// `tagger` (a vision model).
     pub role: &'static str,
     pub name_key: &'static str,
     pub note_key: &'static str,
@@ -35,7 +34,6 @@ pub const ALL: &[CatalogModel] = &[
     mlx("mlx-community/Qwen2.5-VL-3B-Instruct-abliterated-4bit", "tagger", "catalog.qwen25vl3b", "catalog.note.iphonePro", 2_330_000_000, true, 100),
     mlx("EZCon/Huihui-Qwen3-VL-4B-Instruct-abliterated-4bit-mlx", "tagger", "catalog.qwen3vl4b", "catalog.note.ipad", 3_110_000_000, true, 7),
     mlx("alexgusevski/Huihui-Qwen3-VL-8B-Instruct-abliterated-q4-mlx", "tagger", "catalog.qwen3vl8b", "catalog.note.mac", 5_770_000_000, true, 15),
-    mlx("mlx-community/Qwen3-Embedding-0.6B-4bit-DWQ", "embedder", "catalog.qwen3embedding", "catalog.note.embedder", 350_000_000, false, 0),
     gguf("ggml-org/Qwen2.5-VL-3B-Instruct-GGUF", "tagger", "catalog.gguf.qwen25vl3b", "catalog.note.gguf.small", 2_860_000_000, 0,
          "Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf", Some("mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf")),
     gguf("ggml-org/Qwen2.5-VL-7B-Instruct-GGUF", "tagger", "catalog.gguf.qwen25vl7b", "catalog.note.gguf.large", 5_500_000_000, 15,

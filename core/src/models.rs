@@ -30,7 +30,7 @@ pub struct ModelInfo {
     /// Hugging Face repo, when known (downloaded models: folder `org--name`).
     pub repo: Option<String>,
     pub model_type: Option<String>,
-    /// Has a vision tower (usable as a tagger); otherwise treated as a text embedder.
+    /// Has a vision tower (usable as a tagger).
     pub vision: bool,
     pub bytes: u64,
     pub path: String,
@@ -469,10 +469,31 @@ pub fn interrupted(models_dir: &Path) -> Vec<Interrupted> {
     v
 }
 
-/// Installed models: every complete standard model folder under `models_dir`.
+/// Removes deprecated non-vision embedding models (and interrupted downloads of them)
+/// left over from earlier versions when semantic search existed.
+pub fn prune_embedders(models_dir: &Path) {
+    let Ok(rd) = fs::read_dir(models_dir) else { return };
+    for entry in rd.filter_map(|e| e.ok()) {
+        let p = entry.path();
+        if !p.is_dir() { continue; }
+        if let Some(info) = dir_info(&p) {
+            if !info.vision {
+                let _ = fs::remove_dir_all(&p);
+            }
+        } else if p.join(MARKER).is_file() {
+            if let Ok(repo) = fs::read_to_string(p.join(MARKER)) {
+                if repo.to_ascii_lowercase().contains("embedding") {
+                    let _ = fs::remove_dir_all(&p);
+                }
+            }
+        }
+    }
+}
+
+/// Installed models: every complete vision model folder under `models_dir`.
 pub fn installed(models_dir: &Path) -> Vec<ModelInfo> {
     let Ok(rd) = fs::read_dir(models_dir) else { return vec![] };
-    let mut v: Vec<ModelInfo> = rd.filter_map(|e| e.ok()).filter(|e| e.path().is_dir()).filter_map(|e| dir_info(&e.path())).collect();
+    let mut v: Vec<ModelInfo> = rd.filter_map(|e| e.ok()).filter(|e| e.path().is_dir()).filter_map(|e| dir_info(&e.path())).filter(|m| m.vision).collect();
     v.sort_by(|a, b| a.id.cmp(&b.id));
     v
 }

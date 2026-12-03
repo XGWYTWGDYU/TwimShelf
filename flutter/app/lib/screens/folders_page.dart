@@ -64,7 +64,7 @@ class FoldersPage extends StatelessWidget {
               children: [
                 // no folders: no section for them (the button at the top makes one), except where it is all the page has
                 if (folders.isNotEmpty || foldersOnly)
-                  SettingsSection(title: L('folders.mine'), footer: folders.isEmpty ? L('folders.empty.hint') : null, children: [
+                  SettingsSection(footer: folders.isEmpty ? L('folders.empty.hint') : null, children: [
                     if (folders.isEmpty)
                       ListTile(
                         leading: const SettingsIcon(Icons.create_new_folder_outlined),
@@ -144,7 +144,6 @@ class _FolderRow extends StatelessWidget {
           ),
         ),
         title: Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(L('grid.countSuffix', [f.count]).trim()),
         trailing: Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
         onTap: onOpen,
       ),

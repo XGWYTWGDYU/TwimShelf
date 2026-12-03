@@ -562,7 +562,7 @@ pub extern "C" fn tl_model_import(path: *const c_char) -> *mut c_char {
     with(|l| crate::models::import(&l.models_dir(), Path::new(&s(path))))
 }
 
-// ---------- AI tagging & semantic vectors ----------
+// ---------- AI tagging ----------
 
 /// Media no model has analysed yet (the default model can change without re-tagging).
 #[no_mangle]
@@ -626,17 +626,6 @@ struct AiApply { epoch: u64, media_id: String, model: String, labels: Vec<String
 #[no_mangle]
 pub extern "C" fn tl_ai_apply(json: *const c_char) -> *mut c_char {
     with(|l| { let a: AiApply = serde_json::from_str(&s(json))?; l.apply_ai_tags_at(a.epoch, &a.media_id, &a.model, &a.labels, a.replace_old) })
-}
-
-#[no_mangle]
-pub extern "C" fn tl_labels_missing_vectors(model: *const c_char) -> *mut c_char { with(|l| Ok(l.db().labels_missing_vectors(&s(model))?)) }
-
-#[derive(Deserialize)]
-struct SetVectors { epoch: u64, model: String, items: Vec<(String, Vec<f32>)> }
-
-#[no_mangle]
-pub extern "C" fn tl_set_vectors(json: *const c_char) -> *mut c_char {
-    with(|l| { let a: SetVectors = serde_json::from_str(&s(json))?; l.set_vectors_at(a.epoch, &a.model, &a.items) })
 }
 
 /// Capture before starting asynchronous work; writes must supply this generation.

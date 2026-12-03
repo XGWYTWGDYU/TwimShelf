@@ -43,8 +43,6 @@ char *tl_update_check(const char *query_json);
 char *tl_update_download(const char *info_json, const char *dir);
 char *tl_wipe(bool include_models);
 void tl_string_free(char *s);
-char *tl_labels_missing_vectors(const char *model);
-char *tl_set_vectors(const char *json);
 char *tl_sync_new_account(void);
 char *tl_sync_start(const char *account_key_hex, const char *device_name);
 char *tl_sync_status(void);

@@ -13,7 +13,7 @@ namespace TwimShelf.Pages;
 
 public sealed partial class FoldersPage : UserControl, IShellPage
 {
-    const double Margin_ = 20, Gap = 16, MinTile = 170, Caption = 44;
+    const double Margin_ = 20, Gap = 16, MinTile = 170, Caption = 0;
     readonly LibraryModel _library;
     readonly Action<string> _open;
     readonly GridView _grid;
@@ -119,19 +119,18 @@ public sealed partial class FoldersPage : UserControl, IShellPage
     static Grid? CoverOf(DependencyObject? container)
     {
         if (container == null) return null;
-        try { return (WinRT.CastExtensions.As<Microsoft.UI.Xaml.Controls.Primitives.SelectorItem>(container).ContentTemplateRoot as StackPanel)?.Children[0] as Grid; }
+        try { return WinRT.CastExtensions.As<Microsoft.UI.Xaml.Controls.Primitives.SelectorItem>(container).ContentTemplateRoot as Grid; }
         catch { return null; }
     }
 
     void OnContainer(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
-        if (args.ItemContainer.ContentTemplateRoot is not StackPanel panel || args.Item is not Folder f) return;
-        var cover = (Grid)panel.Children[0];
+        if (args.ItemContainer.ContentTemplateRoot is not Grid cover || args.Item is not Folder f) return;
         cover.Width = cover.Height = _side;
         var image = (Image)cover.Children[0];
         var glyph = (FontIcon)cover.Children[1];
-        ((TextBlock)panel.Children[1]).Text = f.Name;
-        ((TextBlock)panel.Children[2]).Text = L("search.row.mediaCount", f.Count) + (f.Videos > 0 ? L("folders.videosSuffix", f.Videos) : "");
+        var label = (TextBlock)((Border)cover.Children[2]).Child;
+        label.Text = f.Name;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(args.ItemContainer, f.Name);
         image.Source = null;
         if (_loads.Remove(image, out var old)) old.Cancel();

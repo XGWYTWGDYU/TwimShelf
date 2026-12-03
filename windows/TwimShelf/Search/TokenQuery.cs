@@ -250,8 +250,6 @@ public sealed partial class TokenQuery
         Terms = [.. _terms],
         Scope = Scope,
         NewestFirst = newestFirst,
-        // no fuzzy or semantic matching here: a term matches its tag exactly (as in the Flutter app)
-        Fuzzy = false,
         Fields = Fields,
         Filter = Filter(),
         WholePosts = wholePosts,

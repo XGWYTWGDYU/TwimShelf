@@ -226,18 +226,12 @@ export class TokenQuery {
     seed?: number | null;
     newestFirst?: boolean;
     wholePosts?: boolean;
-    fuzzy?: boolean;
-    termVectors?: number[][];
-    embedModel?: string | null;
   } = {}): FeedQuery {
     return {
       terms: this.terms,
       scope: this.scope,
       seed: o.seed ?? null,
       newest_first: o.newestFirst ?? false,
-      fuzzy: o.fuzzy ?? false,
-      term_vectors: o.termVectors ?? [],
-      embed_model: o.embedModel ?? null,
       fields: this.searchFields,
       filter: this.filter(o.over),
       whole_posts: o.wholePosts ?? false,

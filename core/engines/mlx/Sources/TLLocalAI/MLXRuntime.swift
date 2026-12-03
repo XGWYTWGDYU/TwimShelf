@@ -1,14 +1,13 @@
 import CoreImage
 import Foundation
 import MLX
-import MLXEmbedders
 import MLXLMCommon
 import MLXVLM
 
-/// Runs MLX vision-language models (tags) and embedders (vectors) from local model folders.
+/// Runs MLX vision-language models (tags) from local model folders.
 ///
 /// One GPU job at a time: an actor is re-entrant, so while one inference awaits, another call (a
-/// search embedding, a single re-tag, unloading on a memory warning) could enter and drive MLX /
+/// single re-tag, unloading on a memory warning) could enter and drive MLX /
 /// Metal from a second thread at the same time — that crashed in Metal's command-buffer code.
 /// Every MLX operation, unloading included, runs through a first-come-first-served gate. Weights
 /// stay loaded between images of a batch and go 30 s after the last job.
@@ -30,7 +29,6 @@ public actor MLXRuntime {
     public enum RuntimeError: Error { case simulator, notInstalled(URL) }
 
     private var tagger: (dir: URL, container: ModelContainer)?
-    private var embedder: (dir: URL, container: EmbedderModelContainer)?
     private var idleUnload: Task<Void, Never>?
     private var busy = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
@@ -45,7 +43,7 @@ public actor MLXRuntime {
     private func release() {
         if waiters.isEmpty {
             busy = false
-            guard tagger != nil || embedder != nil else { return }
+            guard tagger != nil else { return }
             idleUnload = Task { [weak self] in
                 do { try await Task.sleep(nanoseconds: 30_000_000_000) } catch { return }
                 await self?.unloadIfIdle()
@@ -62,7 +60,6 @@ public actor MLXRuntime {
     private func releaseModels() {
         let before = MLX.Memory.snapshot()
         tagger = nil
-        embedder = nil
         MLX.GPU.clearCache()
         let after = MLX.Memory.snapshot()
         Self.log("AI unloaded: active \(before.activeMemory) -> \(after.activeMemory), cache \(before.cacheMemory) -> \(after.cacheMemory) bytes")
@@ -78,9 +75,9 @@ public actor MLXRuntime {
     public func unloadAll() async { await exclusive { releaseModels() } }
 
     /// For diagnostics: whether weights are loaded, and MLX's memory.
-    public func state() -> (tagger: Bool, embedder: Bool, active: Int, cache: Int) {
+    public func state() -> (tagger: Bool, active: Int, cache: Int) {
         let s = MLX.Memory.snapshot()
-        return (tagger != nil, embedder != nil, s.activeMemory, s.cacheMemory)
+        return (tagger != nil, s.activeMemory, s.cacheMemory)
     }
 
     private static func check(_ dir: URL) throws {
@@ -126,17 +123,6 @@ public actor MLXRuntime {
         return shadow
     }
 
-    private func loadEmbedder(_ dir: URL) async throws -> EmbedderModelContainer {
-        if let e = embedder, e.dir == dir { return e.container }
-        embedder = nil
-        MLX.GPU.clearCache()
-        try Self.check(dir)
-        MLX.GPU.set(cacheLimit: 128 * 1024 * 1024)
-        let c = try await EmbedderModelFactory.shared.loadContainer(from: dir, using: LocalTokenizerLoader())
-        embedder = (dir, c)
-        return c
-    }
-
     /// The model's answer about one picture (the caller parses it).
     public func respond(modelDir: URL, system: String, question: String, image: CIImage, maxTokens: Int = 160) async throws -> String {
         try await exclusive {
@@ -148,25 +134,6 @@ public actor MLXRuntime {
                 // tags are all that is asked for: no reasoning first, in the models that can skip it
                 additionalContext: ["enable_thinking": false])
             return try await session.respond(to: question, image: .ciImage(image), video: nil)
-        }
-    }
-
-    /// L2-normalized embeddings, one per text (texts are embedded individually: labels are short
-    /// and this avoids padding effects with last-token pooling).
-    public func embed(modelDir: URL, texts: [String]) async throws -> [[Float]] {
-        try await exclusive {
-            let container = try await loadEmbedder(modelDir)
-            return await container.perform { ctx in
-                texts.map { t in
-                    let ids = ctx.tokenizer.encode(text: t, addSpecialTokens: true)
-                    let input = MLXArray(ids.map { Int32($0) }).expandedDimensions(axis: 0)
-                    let mask = MLXArray.ones(input.shape, dtype: .int32)
-                    let out = ctx.model(input, positionIds: nil, tokenTypeIds: nil, attentionMask: mask)
-                    let pooled = ctx.pooling(out, mask: mask, normalize: true)
-                    pooled.eval()
-                    return pooled.asArray(Float.self)
-                }
-            }
         }
     }
 }

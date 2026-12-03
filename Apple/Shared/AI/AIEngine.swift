@@ -75,7 +75,7 @@ actor AIEngine {
         var lines: [String] = []
         func record(_ label: String) async {
             let s = await runtime.state()
-            lines.append("\(label): active=\(s.active) cache=\(s.cache) tagger=\(s.tagger) embedder=\(s.embedder)")
+            lines.append("\(label): active=\(s.active) cache=\(s.cache) tagger=\(s.tagger)")
             try? lines.joined(separator: "\n").write(to: output, atomically: true, encoding: .utf8)
         }
         await record("baseline")
@@ -92,7 +92,7 @@ actor AIEngine {
                 try await Task.sleep(nanoseconds: 35_000_000_000)
                 await record("round \(round) after idle")
                 let st = await runtime.state()
-                guard !st.tagger, !st.embedder else { await record("FAIL: idle models retained"); return }
+                guard !st.tagger else { await record("FAIL: idle models retained"); return }
             }
             await record("PASS")
         } catch {
@@ -175,26 +175,6 @@ actor AIEngine {
         } onCancel: {
             Core.aiCancel(job)
         }
-    }
-
-    // MARK: Embeddings
-
-    /// L2-normalized embeddings, one per text (texts are embedded individually: labels are short
-    /// and this avoids padding effects with last-token pooling).
-    func embed(_ texts: [String], repo: String) async throws -> [[Float]] {
-        do { return try await runtime.embed(modelDir: try modelDir(repo), texts: texts) } catch { throw Self.mapped(error, repo) }
-    }
-
-    /// Qwen3-Embedding is trained with an instruction prefix on queries (documents are embedded plain).
-    nonisolated static func queryText(_ term: String) -> String {
-        "Instruct: Given a search keyword, retrieve image tags with the same or closely related meaning\nQuery: \(term)"
-    }
-
-    /// Vectors for search terms if an embedder is installed; nil otherwise (substring matching still applies).
-    func queryVectors(_ terms: [String]) async -> (model: String, vectors: [[Float]?])? {
-        guard Self.isSupported, let repo = ModelStore.shared.activeEmbedderId, !terms.isEmpty else { return nil }
-        guard let v = try? await embed(terms.map(Self.queryText), repo: repo) else { return nil }
-        return (repo, v.map { Optional($0) })
     }
 
     // MARK: Image preparation

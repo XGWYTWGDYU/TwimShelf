@@ -128,10 +128,6 @@ public sealed class FeedRequest
     public bool NewestFirst { get; set; }
     /// The photo grids' order (instead of Seed and NewestFirst).
     public FeedSort Sort { get; set; } = FeedSort.None;
-    public bool Fuzzy { get; set; } = true;
-    public List<List<double>?> TermVectors { get; set; } = [];
-    public string? EmbedModel { get; set; }
-    public double Threshold { get; set; } = 0.55;
     public SearchFields Fields { get; set; } = new();
     public FeedFilter Filter { get; set; } = new();
     /// Post cards: a post found through any of its media comes with all of them.
@@ -240,7 +236,6 @@ public sealed class CatalogEntry
     public bool Uncensored { get; init; }
     public string? Weights { get; init; }
     public string? Projector { get; init; }
-    public bool Embedder => Role == "embedder";
 }
 
 public sealed class HubDevice

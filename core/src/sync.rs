@@ -1792,7 +1792,7 @@ mod tests {
         std::fs::remove_dir_all(l.dir.join("src")).unwrap();
     }
     fn feed(l: &Library, terms: &[&str]) -> Vec<crate::library::FeedItem> {
-        l.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: terms.iter().map(|s| s.to_string()).collect(), scope: SearchScope::Both, seed: Some(0), fuzzy: false, term_vectors: vec![], embed_model: None, threshold: 0.7, fields: Default::default(), filter: Default::default() }).unwrap()
+        l.feed(&FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: terms.iter().map(|s| s.to_string()).collect(), scope: SearchScope::Both, seed: Some(0), fields: Default::default(), filter: Default::default() }).unwrap()
     }
 
     #[tokio::test(flavor = "multi_thread")]

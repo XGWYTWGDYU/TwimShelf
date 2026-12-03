@@ -3,8 +3,8 @@ use std::time::Instant;
 use tl_core::library::{FeedRequest, Library};
 use tl_core::model::{MediaKind, Origin, PostMeta, SearchScope};
 
-fn req(terms: &[&str], fuzzy: bool) -> FeedRequest {
-    FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: terms.iter().map(|s| s.to_string()).collect(), scope: SearchScope::Both, seed: Some(7), fuzzy, term_vectors: vec![], embed_model: None, threshold: 0.72, fields: Default::default(), filter: Default::default() }
+fn req(terms: &[&str]) -> FeedRequest {
+    FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: terms.iter().map(|s| s.to_string()).collect(), scope: SearchScope::Both, seed: Some(7), fields: Default::default(), filter: Default::default() }
 }
 
 #[test]
@@ -32,7 +32,7 @@ fn feed_and_search_at_100k_media() {
     println!("built {media} media / {} tag rows in {:?}", lib.db().conn().query_row("SELECT count(*) FROM tag_media", [], |r| r.get::<_, i64>(0)).unwrap(), t.elapsed());
 
     let mut report = vec![];
-    for (name, r) in [("full feed (shuffled)", req(&[], true)), ("fuzzy 墙", req(&["墙"], true)), ("exact 墙", req(&["墙"], false)), ("fuzzy 墙+猫", req(&["墙", "猫"], true))] {
+    for (name, r) in [("full feed (shuffled)", req(&[])), ("search 墙", req(&["墙"])), ("search 墙+猫", req(&["墙", "猫"]))] {
         let _ = lib.feed(&r).unwrap();
         let t = Instant::now();
         let n = lib.feed(&r).unwrap().len();
@@ -40,7 +40,7 @@ fn feed_and_search_at_100k_media() {
     }
     for l in &report { println!("{l}"); }
     let t = Instant::now();
-    let n = lib.feed(&req(&[], true)).unwrap().len();
+    let n = lib.feed(&req(&[])).unwrap().len();
     assert!(t.elapsed().as_millis() < 2000, "full feed of {n} items took {:?}", t.elapsed());
     std::fs::remove_dir_all(&dir).unwrap();
 }

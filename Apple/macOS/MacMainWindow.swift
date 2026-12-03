@@ -523,7 +523,7 @@ final class MacFoldersOverview: NSView, NSCollectionViewDataSource, NSCollection
     private(set) var subtitle = ""
     private var isActive = true
     private var needsReload = false
-    private static let margin: CGFloat = 20, gap: CGFloat = 16, minTile: CGFloat = 170, caption: CGFloat = 40
+    private static let margin: CGFloat = 20, gap: CGFloat = 16, minTile: CGFloat = 170, caption: CGFloat = 0
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -615,12 +615,13 @@ final class MacFoldersOverview: NSView, NSCollectionViewDataSource, NSCollection
     }
 }
 
-/// One folder: its cover (rounded, filled), the name and the count beneath.
+/// One folder: its cover (rounded, filled) with the name overlaid at the bottom-left.
 private final class FolderCoverItem: NSCollectionViewItem {
     static let id = NSUserInterfaceItemIdentifier("folderCover")
     private let cover = NSView()
+    private let scrim = NSView()
+    private let scrimGrad = CAGradientLayer()
     private let name = NSTextField(labelWithString: "")
-    private let detail = NSTextField(labelWithString: "")
     private var path: String?
     var onMenu: (() -> NSMenu)?
 
@@ -628,28 +629,42 @@ private final class FolderCoverItem: NSCollectionViewItem {
         let v = CoverItemView()
         v.item = self
         cover.wantsLayer = true
-        cover.layer?.cornerRadius = 8
+        cover.layer?.cornerRadius = 10
         cover.layer?.cornerCurve = .continuous
         cover.layer?.masksToBounds = true
         cover.layer?.contentsGravity = .resizeAspectFill
-        name.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+        scrim.wantsLayer = true
+        scrimGrad.colors = [NSColor.clear.cgColor, NSColor.black.withAlphaComponent(0.55).cgColor]
+        scrim.layer?.addSublayer(scrimGrad)
+        name.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+        name.textColor = .white
         name.lineBreakMode = .byTruncatingTail
-        detail.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        detail.textColor = .secondaryLabelColor
-        for s in [cover, name, detail] { s.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(s) }
+        name.shadow = { let s = NSShadow(); s.shadowColor = NSColor.black.withAlphaComponent(0.45); s.shadowBlurRadius = 3; s.shadowOffset = NSSize(width: 0, height: -1); return s }()
+        cover.translatesAutoresizingMaskIntoConstraints = false
+        scrim.translatesAutoresizingMaskIntoConstraints = false
+        name.translatesAutoresizingMaskIntoConstraints = false
+        v.addSubview(cover)
+        cover.addSubview(scrim)
+        cover.addSubview(name)
         NSLayoutConstraint.activate([
             cover.topAnchor.constraint(equalTo: v.topAnchor), cover.leadingAnchor.constraint(equalTo: v.leadingAnchor),
-            cover.trailingAnchor.constraint(equalTo: v.trailingAnchor), cover.heightAnchor.constraint(equalTo: cover.widthAnchor),
-            name.topAnchor.constraint(equalTo: cover.bottomAnchor, constant: 6), name.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 2),
-            name.trailingAnchor.constraint(lessThanOrEqualTo: v.trailingAnchor),
-            detail.topAnchor.constraint(equalTo: name.bottomAnchor, constant: 1), detail.leadingAnchor.constraint(equalTo: name.leadingAnchor),
+            cover.trailingAnchor.constraint(equalTo: v.trailingAnchor), cover.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+            scrim.leadingAnchor.constraint(equalTo: cover.leadingAnchor), scrim.trailingAnchor.constraint(equalTo: cover.trailingAnchor),
+            scrim.bottomAnchor.constraint(equalTo: cover.bottomAnchor), scrim.heightAnchor.constraint(equalToConstant: 48),
+            name.leadingAnchor.constraint(equalTo: cover.leadingAnchor, constant: 10),
+            name.trailingAnchor.constraint(lessThanOrEqualTo: cover.trailingAnchor, constant: -10),
+            name.bottomAnchor.constraint(equalTo: cover.bottomAnchor, constant: -8),
         ])
         view = v
     }
 
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        scrimGrad.frame = scrim.bounds
+    }
+
     func set(_ f: FolderOverview.Folder) {
         name.stringValue = f.name
-        detail.stringValue = L("search.row.mediaCount", f.count) + (f.videos > 0 ? L("folders.videosSuffix", f.videos) : "")
         view.setAccessibilityLabel(f.name)
         view.setAccessibilityIdentifier("folder-\(f.name)")
         cover.layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
