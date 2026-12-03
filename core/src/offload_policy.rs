@@ -246,6 +246,29 @@ mod tests {
         }
     }
 
+    /// A media in use is not a candidate: the next least recently used goes in its place (were it
+    /// picked, its removal would be refused and nothing freed).
+    #[test]
+    fn a_leased_media_is_passed_over_for_the_next_one() {
+        let (_d, lib) = library();
+        let now = now_ms();
+        lib.db().copy_peer_seen("srv", DeviceKind::Server, now).unwrap();
+        lib.db().set_peer_full("srv", true).unwrap();
+        assert_eq!(switch(&lib, true).unwrap(), Ok(()));
+        // seeds of their own: leases are global to the process
+        let (old, newer) = (photo(&lib, 101, 100), photo(&lib, 102, 100));
+        for id in [&old, &newer] { confirm(&lib, id, now); crate::previews::make_photo_preview(&lib, id).unwrap(); }
+        lib.db().conn().execute("UPDATE post_added SET at=0", []).unwrap();
+        lib.db().note_used(&old, 1).unwrap();
+        lib.db().note_used(&newer, 2).unwrap();
+        let target = size(&lib, &old) + size(&lib, &newer) - size(&lib, &newer).min(size(&lib, &old));
+        set_policy(&lib, Policy::Target { bytes: target }).unwrap();
+        let _in_use = crate::offloader::lease(&old);
+        let r = run_pass_at(&lib, now).unwrap();
+        assert_eq!(r.removed, 1);
+        assert_eq!(lib.db().media_in(Residency::Offloaded).unwrap(), vec![newer.clone()]);
+    }
+
     #[test]
     fn switching_on_needs_full_devices_and_off_needs_room() {
         let (_d, lib) = library();

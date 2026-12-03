@@ -65,6 +65,11 @@ pub struct Peer {
     /// What it is (`mac`, `iphone`, `ipad`, `android-phone`, `android-tablet`, `windows`,
     /// `linux`); none from an app that does not say.
     pub kind: Option<String>,
+    /// Optimize storage: `full` (keeps every original) or `offloading`, as it announces it; none
+    /// from an app that does not say. For display only: anyone on the network can write a TXT
+    /// record, so what counts for confirmations is the authenticated Hello (`sync::PeerInfo`).
+    #[serde(default)]
+    pub role: Option<String>,
     pub host: Option<String>,
     pub port: Option<u16>,
     /// Every IPv4 address announced for it, best first (`host` is the first).
@@ -171,7 +176,14 @@ impl Discovery {
         let mut props: Vec<(&str, String)> = vec![("dev", dev.clone()), ("name", self.device_name.clone()), ("rev", format!("{:x}", rand::random::<u64>()))];
         if let Some(a) = &st.account_id { props.push(("acct", a.clone())); }
         if !self.device_kind.is_empty() { props.push(("kind", self.device_kind.clone())); }
+        props.push(("role", if self.node.keeps_originals() { "full" } else { "offloading" }.to_string()));
         self.mdns.register(&instance, &dev, port, &props)
+    }
+
+    /// Publishes this device again (its role changed). The others show the new one at their next
+    /// look-up (every minute); their sync status has it at the next session (the Hello).
+    pub fn readvertise(&self) {
+        if self.advertise().is_err() { *self.error.lock().unwrap() = Some("sync.err.paused".into()); }
     }
 
     fn resolved(&self, key: String, port: u16, txt: &HashMap<String, String>, v4: Vec<Ipv4Addr>) {
@@ -195,6 +207,7 @@ impl Discovery {
             name: txt.get("name").filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| key.clone()),
             account: txt.get("acct").filter(|a| !a.is_empty()).cloned(),
             kind: txt.get("kind").filter(|k| !k.is_empty()).cloned(),
+            role: txt.get("role").filter(|r| matches!(r.as_str(), "full" | "offloading")).cloned(),
             host: Some(host),
             port: Some(port),
             addrs,

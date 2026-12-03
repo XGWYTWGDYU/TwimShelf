@@ -53,6 +53,18 @@ fn two_devices_find_each_other_and_sync() {
         }
         if post_count(&b) == 1 && b.dir.join(&rel).exists() {
             println!("synced after {:?}; A sees {:?}", t.elapsed(), da.status().peers.iter().map(|p| (&p.name, &p.host, p.port)).collect::<Vec<_>>());
+            // optimize storage: B announces its role, and a change of it (for display only; the
+            // others see it at their next look-up, at most a minute later)
+            let role_of_b = |d: &Discovery| d.status().peers.iter().find(|p| p.name == "Device B").and_then(|p| p.role.clone());
+            assert_eq!(role_of_b(&da).as_deref(), Some("full"));
+            assert!(tl_core::offloader::switch_role(&b, tl_core::offload::Role::Offloading, 0, true).unwrap());
+            db.readvertise();
+            let t2 = Instant::now();
+            while role_of_b(&da).as_deref() != Some("offloading") {
+                assert!(t2.elapsed() < Duration::from_secs(80), "A never saw B's new role: {:?}", da.status().peers);
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            println!("A saw B's new role after {:?}", t2.elapsed());
             da.stop();
             db.stop();
             let _ = std::fs::remove_dir_all(&base);

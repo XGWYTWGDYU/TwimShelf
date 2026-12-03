@@ -133,6 +133,8 @@ pub struct SyncNode {
     /// Addresses of the last successful sessions this node started, most recent first: where an
     /// original is fetched from on demand.
     recent_addrs: Mutex<Vec<(String, u16)>>,
+    /// A space-policy pass is running (sessions with several peers end close together: one pass).
+    passing: std::sync::atomic::AtomicBool,
     /// Originals being fetched on demand, by media id.
     ensures: Mutex<BTreeMap<String, Arc<Ensure>>>,
 }
@@ -343,8 +345,13 @@ impl SyncNode {
             account_revision: tokio::sync::watch::channel(0).0,
             lib, account: Mutex::new(None), device_name: Mutex::new(tr!("sync.defaultName").into()), port: Mutex::new(None),
             pairing: Mutex::new(None), peers: Mutex::new(BTreeMap::new()), active: Mutex::new(HashSet::new()), peer_sessions: Mutex::new(HashSet::new()), claimed: Mutex::new(HashSet::new()), failed: Mutex::new(BTreeMap::new()), transfer: Mutex::new(None),
-            join: Mutex::new(JoinState::default()), changes: AtomicU64::new(0), shutdown: Mutex::new(None), kind: Mutex::new(None), recent_addrs: Mutex::new(Vec::new()), ensures: Mutex::new(BTreeMap::new()),
+            join: Mutex::new(JoinState::default()), changes: AtomicU64::new(0), shutdown: Mutex::new(None), kind: Mutex::new(None), recent_addrs: Mutex::new(Vec::new()), passing: std::sync::atomic::AtomicBool::new(false), ensures: Mutex::new(BTreeMap::new()),
         })
+    }
+
+    /// Whether this device keeps every original (its role; `Full` when the store cannot say).
+    pub fn keeps_originals(&self) -> bool {
+        self.lib.db().offload_role().map_or(true, |(r, _)| r == crate::offload::Role::Full)
     }
 
     /// This node's kind (`set_device_kind` for the whole process, unless set here).
@@ -837,19 +844,42 @@ impl SyncNode {
         if changed { self.changes.fetch_add(1, Ordering::SeqCst); }
         // the other device was already in a session with this one: nothing went wrong
         let busy = matches!(&result, Err(e) if is_busy(e));
-        let mut peers = self.peers.lock().unwrap();
-        let p = peers.entry(peer.clone()).or_default();
-        p.device = peer; p.name = peer_name; p.addr = addr;
-        p.keeps_originals = their_offload.map(|o| o.full);
-        p.server = their_offload.is_some_and(|o| o.server);
-        if let Some(skew) = measured_skew_ms {
-            p.clock_skew_ms = Some(skew);
-            p.clock_warning = crate::rules::skew_ms_warning(skew);
+        {
+            // (a block, not drop(): the lock must visibly end before the await below)
+            let mut peers = self.peers.lock().unwrap();
+            let p = peers.entry(peer.clone()).or_default();
+            p.device = peer; p.name = peer_name; p.addr = addr;
+            p.keeps_originals = their_offload.map(|o| o.full);
+            p.server = their_offload.is_some_and(|o| o.server);
+            if let Some(skew) = measured_skew_ms {
+                p.clock_skew_ms = Some(skew);
+                p.clock_warning = crate::rules::skew_ms_warning(skew);
+            }
+            match &result { Ok(_) => { p.last_sync = now_s(); p.last_error = None; } Err(_) if busy => {} Err(e) => p.last_error = Some(format!("{e:#}")) }
         }
-        match &result { Ok(_) => { p.last_sync = now_s(); p.last_error = None; } Err(_) if busy => {} Err(e) => p.last_error = Some(format!("{e:#}")) }
-        drop(peers);
         if let (Err(e), false) = (&result, busy) { self.lib.diag("sync_error", serde_json::json!({ "error": crate::diagnostics::scrub(&format!("{e:#}")) })); }
+        // new confirmations or new media may let the space policy act (optimize storage)
+        if result.is_ok() { self.offload_pass().await; }
         result
+    }
+
+    /// One pass of the space policy after a session, off the async threads, on a device that
+    /// removes originals (`offload_policy::run_pass`; every removal still checks every rule).
+    async fn offload_pass(&self) {
+        if self.keeps_originals() { return; }
+        if self.passing.swap(true, Ordering::SeqCst) { return; }
+        let lib = self.lib.clone();
+        let r = tokio::task::spawn_blocking(move || crate::offload_policy::run_pass(&lib)).await;
+        self.passing.store(false, Ordering::SeqCst);
+        match r {
+            Ok(Ok(rep)) if rep.removed > 0 || rep.previews_made > 0 => {
+                if rep.removed > 0 { self.changes.fetch_add(1, Ordering::SeqCst); }
+                self.lib.diag("offload_pass", serde_json::json!({ "previews": rep.previews_made, "removed": rep.removed, "freed_bytes": rep.freed_bytes, "still_needed": rep.still_needed }));
+            }
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => self.lib.diag("offload_pass_failed", serde_json::json!({ "error": crate::diagnostics::scrub(&format!("{e:#}")) })),
+            Err(_) => {}
+        }
     }
 
     async fn send_ops(&self, ch: &mut Channel, their_vv: &VersionVector) -> anyhow::Result<()> {
@@ -2022,6 +2052,8 @@ mod offload_sync_tests {
         // the phone learned what the server is
         assert_eq!(lb.db().full_peers(now_ms()).unwrap(), (0, true));
         assert!(crate::offloader::switch_role_now(&lb, Role::Offloading).unwrap(), "a full server in the account: allowed");
+        // nothing to free: the pass after each session leaves the removal to this test
+        crate::offload_policy::set_policy(&lb, crate::offload_policy::Policy::Target { bytes: u64::MAX }).unwrap();
         crate::previews::make_photo_preview(&lb, &id).unwrap();
         assert!(!crate::offloader::offload_one(&lb, &id).unwrap(), "not confirmed yet");
         b.sync_with("127.0.0.1", pa).await.unwrap();
@@ -2056,6 +2088,7 @@ mod offload_sync_tests {
         b.sync_with("127.0.0.1", pa).await.unwrap();
         // b offloads (its confirmations are put in place directly)
         crate::offloader::switch_role(&lb, Role::Offloading, 0, true).unwrap();
+        crate::offload_policy::set_policy(&lb, crate::offload_policy::Policy::Target { bytes: u64::MAX }).unwrap();
         crate::previews::make_photo_preview(&lb, &id).unwrap();
         { let db = lb.db(); db.record_copy(&id, "srv", 1, 0, now_ms()).unwrap(); db.copy_peer_seen("srv", DeviceKind::Server, now_ms()).unwrap(); }
         assert!(crate::offloader::offload_one(&lb, &id).unwrap());
@@ -2071,6 +2104,28 @@ mod offload_sync_tests {
         // cancelled before it starts
         progress.cancel.store(true, Ordering::SeqCst);
         assert!(b.fetch_original(&id, &[("127.0.0.1".into(), pa)], &progress).await.is_err());
+    }
+
+    /// After a session the space policy runs by itself: the server's confirmation arrives and the
+    /// original goes, with no call from the app.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_space_policy_runs_after_a_session() {
+        let (la, lb) = (lib("auto-a"), lib("auto-b"));
+        let (a, b) = (SyncNode::new(la.clone()), SyncNode::new(lb.clone()));
+        a.set_kind(DeviceKind::Server);
+        let acct = Account::generate();
+        let pa = a.start(Some(acct.clone()), "Server".into()).await.unwrap();
+        b.start(Some(acct), "Phone".into()).await.unwrap();
+        let id = photo(&la, 5);
+        b.sync_with("127.0.0.1", pa).await.unwrap();
+        assert!(crate::offloader::switch_role_now(&lb, Role::Offloading).unwrap());
+        crate::offload_policy::set_policy(&lb, crate::offload_policy::Policy::Target { bytes: 0 }).unwrap();
+        // this session brings the confirmation; the pass after it makes the preview and removes
+        b.sync_with("127.0.0.1", pa).await.unwrap();
+        assert_eq!(lb.db().residency(&id).unwrap(), Some(Residency::Offloaded));
+        assert!(!file(&lb, &id).exists());
+        // the server keeps everything: no pass there
+        assert_eq!(la.db().residency(&id).unwrap(), Some(Residency::Present));
     }
 
     /// Three apps that all switch to removing originals (S4): none of them confirms any other,
@@ -2089,6 +2144,8 @@ mod offload_sync_tests {
             assert!(l.dir.join(blob_rel(&id, "jpg")).exists());
             assert_eq!(l.db().full_peers(now_ms()).unwrap(), (2, false), "two other full apps: switching is allowed");
             assert!(crate::offloader::switch_role_now(l, Role::Offloading).unwrap());
+            // wants everything gone: still nothing may go, nobody confirms
+            crate::offload_policy::set_policy(l, crate::offload_policy::Policy::Target { bytes: 0 }).unwrap();
             crate::previews::make_photo_preview(l, &id).unwrap();
         }
         for _ in 0..2 { for a in 0..3 { for b in 0..3 { if a != b { nodes[a].sync_with("127.0.0.1", ports[b]).await.unwrap(); } } } }

@@ -738,7 +738,11 @@ pub extern "C" fn tl_offload_status() -> *mut c_char { with(|l| crate::offload_p
 #[no_mangle]
 pub extern "C" fn tl_offload_switch(on: bool) -> *mut c_char {
     with(|l| Ok(match crate::offload_policy::switch(&l, on)? {
-        Ok(()) => serde_json::json!({ "switched": true }),
+        Ok(()) => {
+            // the others' device lists show the new role
+            if let Some(d) = DISCOVERY.lock().unwrap().as_ref() { d.readvertise(); }
+            serde_json::json!({ "switched": true })
+        }
         Err(r) => serde_json::to_value(r)?,
     }))
 }

@@ -29,9 +29,11 @@ fn offload_functions_answer_what_the_front_ends_read() {
     let root = std::env::temp_dir().join(format!("tl-offload-ffi-{}", rand::random::<u64>()));
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
     // a library where one original is offloaded (a server confirmed it) and one is not
-    let (kept, gone) = {
+    let (kept, gone, video) = {
         let lib = Library::open(&root).unwrap();
         let (kept, gone) = (photo(&lib, 1), photo(&lib, 2));
+        let (video, rel) = lib.put_blob(b"\0\0\0\x18ftypmp42not really a movie", "mp4").unwrap();
+        lib.db().add_media(&video, "p", 9, &MediaKind::Video, &rel, false).unwrap();
         assert!(tl_core::offloader::switch_role(&lib, Role::Offloading, 0, true).unwrap());
         tl_core::previews::make_photo_preview(&lib, &gone).unwrap();
         let db = lib.db();
@@ -40,7 +42,7 @@ fn offload_functions_answer_what_the_front_ends_read() {
         db.set_peer_full("srv", true).unwrap();
         drop(db);
         assert!(tl_core::offloader::offload_one(&lib, &gone).unwrap());
-        (kept, gone)
+        (kept, gone, video)
     };
     assert!(tl_open(text(root.to_str().unwrap()).as_ptr()));
 
@@ -85,7 +87,7 @@ fn offload_functions_answer_what_the_front_ends_read() {
     ok(tl_media_used(text(&kept).as_ptr()));
     let r = ok(tl_offload_run());
     assert_eq!(r["removed"], 0);
-    assert_eq!(r["previews_made"], 1, "the kept one got its preview first");
+    assert_eq!(r["previews_made"], 1, "the kept photo got its preview first (a video's poster comes from the app)");
     assert!(r["still_needed"].as_u64().unwrap() > 0);
 
     // fetching on demand: no device was synced with, so nothing can be fetched
@@ -99,6 +101,16 @@ fn offload_functions_answer_what_the_front_ends_read() {
     }
     assert_eq!(status["state"], "unavailable", "{status}");
     tl_media_ensure_cancel(text(&gone).as_ptr());
+
+    // a video's poster from the front end: kept as its preview
+    let img = image::RgbImage::from_fn(64, 36, |x, _| image::Rgb([x as u8, 0, 0]));
+    let poster = root.join("poster.jpg");
+    img.save(&poster).unwrap();
+    let missing: serde_json::Value = serde_json::from_str(&take(tl_store_poster(text(&"0".repeat(64)).as_ptr(), text(poster.to_str().unwrap()).as_ptr()))).unwrap();
+    assert!(missing.get("error").is_some(), "no such media: refused");
+    ok(tl_store_poster(text(&video).as_ptr(), text(poster.to_str().unwrap()).as_ptr()));
+    assert!(root.join(tl_core::previews::preview_rel(&video, tl_core::previews::Kind::Poster).unwrap()).is_file());
+    assert_eq!(ok(tl_media_view_path(text(&video).as_ptr()))["original"], true, "the video itself is still here");
 
     // switching back: the offloaded original is asked for again
     assert_eq!(ok(tl_offload_switch(false)), serde_json::json!({"switched": true}));
