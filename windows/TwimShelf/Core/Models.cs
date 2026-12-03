@@ -61,6 +61,7 @@ public sealed class FeedItem
     public bool Recent { get; init; }
     public bool Album { get; init; }
     public bool Favorite { get; init; }
+    public bool Offloaded { get; init; }
     /// Size as displayed, 0 until read from the file.
     public int Width { get; init; }
     public int Height { get; init; }
@@ -519,6 +520,8 @@ public sealed class PeerInfo
     public string Addr { get; init; } = "";
     public long? ClockSkewMs { get; init; }
     public bool ClockWarning { get; init; }
+    public bool? KeepsOriginals { get; init; }
+    public bool Server { get; init; }
 }
 
 public sealed class JoinState
@@ -640,6 +643,63 @@ public sealed class CookieAccount
     public long CreatedAt { get; init; }
 }
 
+public sealed class OffloadPolicy
+{
+    public string Mode { get; init; } = "low_disk";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ulong? MinFree { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ulong? Bytes { get; init; }
+    public bool IsTarget => Mode == "target";
+    public ulong Value => IsTarget ? (Bytes ?? 0) : (MinFree ?? (5UL << 30));
+    public static OffloadPolicy LowDisk(ulong minFree) => new() { Mode = "low_disk", MinFree = minFree };
+    public static OffloadPolicy Target(ulong bytes) => new() { Mode = "target", Bytes = bytes };
+}
+
+public sealed class OffloadStatus
+{
+    public bool Offloading { get; init; }
+    public OffloadPolicy Policy { get; init; } = new();
+    public long Offloaded { get; init; }
+    public ulong OffloadedBytes { get; init; }
+    public long FullApps { get; init; }
+    public bool FullServer { get; init; }
+    public bool CanSwitchOn { get; init; }
+}
+
+public sealed class OffloadSwitchResult
+{
+    public bool? Switched { get; init; }
+    public string? Reason { get; init; }
+    public long? FullApps { get; init; }
+    public bool? FullServer { get; init; }
+    public ulong? Needed { get; init; }
+    public ulong? Free { get; init; }
+    public bool DidSwitch => Switched == true;
+}
+
+public sealed class OffloadRunResult
+{
+    public long PreviewsMade { get; init; }
+    public long Removed { get; init; }
+    public ulong FreedBytes { get; init; }
+    public ulong StillNeeded { get; init; }
+}
+
+public sealed class MediaEnsureStatus
+{
+    public string State { get; init; } = "";
+    public ulong Size { get; init; }
+    public ulong Done { get; init; }
+    public string? Error { get; init; }
+}
+
+public sealed class MediaViewPath
+{
+    public string Path { get; init; } = "";
+    public bool Original { get; init; }
+}
+
 /// The source-generated serializers (Native AOT: no reflection).
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower,
@@ -685,6 +745,12 @@ public sealed class CookieAccount
 [JsonSerializable(typeof(ExtensionUpdateCheck))]
 [JsonSerializable(typeof(CookieAccount))]
 [JsonSerializable(typeof(List<CookieAccount>))]
+[JsonSerializable(typeof(OffloadPolicy))]
+[JsonSerializable(typeof(OffloadStatus))]
+[JsonSerializable(typeof(OffloadSwitchResult))]
+[JsonSerializable(typeof(OffloadRunResult))]
+[JsonSerializable(typeof(MediaEnsureStatus))]
+[JsonSerializable(typeof(MediaViewPath))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(List<long>))]
 [JsonSerializable(typeof(Dictionary<string, JsonElement>))]

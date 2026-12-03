@@ -44,6 +44,8 @@ class _BrowsePageState extends State<BrowsePage> with SingleTickerProviderStateM
   late final TabController _tabs = TabController(length: 2, vsync: this, initialIndex: Prefs.instance.feedByAdded ? 1 : 0);
   final _pages = [GlobalKey<FeedCardsState>(), GlobalKey<FeedCardsState>()];
   final _downloadButton = GlobalKey();
+  bool _tabsHidden = false;
+  double _scrollAccum = 0;
 
   @override
   void initState() {
@@ -79,6 +81,29 @@ class _BrowsePageState extends State<BrowsePage> with SingleTickerProviderStateM
     if (_tabs.indexIsChanging) return;
     final byAdded = _tabs.index == 1;
     if (Prefs.instance.feedByAdded != byAdded) Prefs.instance.feedByAdded = byAdded;
+    if (_tabsHidden) setState(() { _tabsHidden = false; _scrollAccum = 0; });
+  }
+
+  bool _onFeedScroll(ScrollNotification n) {
+    if (n.metrics.axis != Axis.vertical) return false;
+    if (n is ScrollUpdateNotification) {
+      final delta = n.scrollDelta ?? 0;
+      if (n.metrics.pixels <= 12) {
+        _scrollAccum = 0;
+        if (_tabsHidden) setState(() => _tabsHidden = false);
+        return false;
+      }
+      if ((delta > 0 && _scrollAccum < 0) || (delta < 0 && _scrollAccum > 0)) {
+        _scrollAccum = 0;
+      }
+      _scrollAccum += delta;
+      if (_scrollAccum > 24 && !_tabsHidden) {
+        setState(() => _tabsHidden = true);
+      } else if (_scrollAccum < -16 && _tabsHidden) {
+        setState(() => _tabsHidden = false);
+      }
+    }
+    return false;
   }
 
   /// 浏览 tapped twice on the bar: the random page deals again, the time page goes to its top.
@@ -139,27 +164,39 @@ class _BrowsePageState extends State<BrowsePage> with SingleTickerProviderStateM
         titleSpacing: 0,
         // the cards' list (inside the pages) colours the bar once scrolled under it
         notificationPredicate: (n) => n.depth == 1,
-        title: TabBar(
-          key: const ValueKey('homeTabs'),
-          controller: _tabs,
-          isScrollable: true,
-          tabAlignment: TabAlignment.center,
-          dividerHeight: 0,
-          indicatorSize: TabBarIndicatorSize.label,
-          indicatorWeight: 3,
-          labelPadding: const EdgeInsets.symmetric(horizontal: 22),
-          labelStyle: label?.copyWith(fontWeight: FontWeight.w700),
-          unselectedLabelStyle: label?.copyWith(fontWeight: FontWeight.w500),
-          labelColor: scheme.onSurface,
-          unselectedLabelColor: scheme.onSurfaceVariant,
-          // the tab shown, tapped again: back to the top of its cards
-          onTap: (i) {
-            if (!_tabs.indexIsChanging) _pages[i].currentState?.scrollToTop();
-          },
-          tabs: [
-            Tab(key: const ValueKey('homeTabRandom'), text: L('home.tab.random')),
-            Tab(key: const ValueKey('homeTabByTime'), text: L('home.tab.byTime')),
-          ],
+        title: IgnorePointer(
+          ignoring: _tabsHidden,
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 200),
+            opacity: _tabsHidden ? 0 : 1,
+            child: AnimatedSlide(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeInOut,
+              offset: _tabsHidden ? const Offset(0, -0.35) : Offset.zero,
+              child: TabBar(
+                key: const ValueKey('homeTabs'),
+                controller: _tabs,
+                isScrollable: true,
+                tabAlignment: TabAlignment.center,
+                dividerHeight: 0,
+                indicatorSize: TabBarIndicatorSize.label,
+                indicatorWeight: 3,
+                labelPadding: const EdgeInsets.symmetric(horizontal: 22),
+                labelStyle: label?.copyWith(fontWeight: FontWeight.w700),
+                unselectedLabelStyle: label?.copyWith(fontWeight: FontWeight.w500),
+                labelColor: scheme.onSurface,
+                unselectedLabelColor: scheme.onSurfaceVariant,
+                // the tab shown, tapped again: back to the top of its cards
+                onTap: (i) {
+                  if (!_tabs.indexIsChanging) _pages[i].currentState?.scrollToTop();
+                },
+                tabs: [
+                  Tab(key: const ValueKey('homeTabRandom'), text: L('home.tab.random')),
+                  Tab(key: const ValueKey('homeTabByTime'), text: L('home.tab.byTime')),
+                ],
+              ),
+            ),
+          ),
         ),
         actions: [
           KeyedSubtree(
@@ -174,13 +211,16 @@ class _BrowsePageState extends State<BrowsePage> with SingleTickerProviderStateM
           const SizedBox(width: 6),
         ],
       ),
-      body: TabBarView(
-        key: const ValueKey('homePages'),
-        controller: _tabs,
-        children: [
-          FeedCards(key: _pages[0], library: widget.library, newestFirst: false, menuHost: _menuHost),
-          FeedCards(key: _pages[1], library: widget.library, newestFirst: true, menuHost: _menuHost),
-        ],
+      body: NotificationListener<ScrollNotification>(
+        onNotification: _onFeedScroll,
+        child: TabBarView(
+          key: const ValueKey('homePages'),
+          controller: _tabs,
+          children: [
+            FeedCards(key: _pages[0], library: widget.library, newestFirst: false, menuHost: _menuHost),
+            FeedCards(key: _pages[1], library: widget.library, newestFirst: true, menuHost: _menuHost),
+          ],
+        ),
       ),
     );
   }

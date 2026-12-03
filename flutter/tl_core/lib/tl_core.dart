@@ -129,8 +129,10 @@ class Core {
                   models: (f[2] as List).cast<String>());
             }).toList(growable: false))
         .toList(growable: false);
-    return (packed['media'] as List).map((m) {
-      final f = m as List;
+    final off = (packed['offloaded'] as List?)?.map((e) => (e as num).toInt()).toSet() ?? const <int>{};
+    final media = packed['media'] as List;
+    return List<FeedItem>.generate(media.length, (idx) {
+      final f = media[idx] as List;
       final p = posts[(f[1] as num).toInt()] as Map<String, dynamic>;
       final path = f[4] as String;
       final bad = f[6] as String;
@@ -150,10 +152,11 @@ class Core {
         recent: p['recent'] as bool? ?? false,
         album: p['album'] as bool? ?? false,
         favorite: f.length > 9 ? (f[9] as bool? ?? false) : false,
+        offloaded: off.contains(idx),
         width: (f[7] as num).toInt(),
         height: (f[8] as num).toInt(),
       );
-    }).toList();
+    });
   }
   static ImportReport importLegacyDirectory(String dir) => _call((arena) {
         final value =
@@ -908,10 +911,61 @@ class Core {
                   _string(mediaId, arena), side, _string(cacheDir, arena)))
               as Map<String, dynamic>);
         } on CoreError catch (error) {
-          if (error.message == 'not_decodable')
+          if (error.message == 'not_decodable') {
             throw const ThumbnailNotDecodable();
+          }
+          if (error.message == 'no_preview') {
+            throw const ThumbnailNoPreview();
+          }
           rethrow;
         }
+      });
+
+  // Optimize storage (offloading)
+
+  static OffloadStatus offloadStatus() =>
+      OffloadStatus.fromJson(_read(_bindings.tl_offload_status()) as Map<String, dynamic>);
+
+  static OffloadSwitchResult offloadSwitch(bool on) =>
+      OffloadSwitchResult.fromJson(_read(_bindings.tl_offload_switch(on)) as Map<String, dynamic>);
+
+  static void offloadSetPolicy(OffloadPolicy policy) => _call((arena) {
+        _read(_bindings.tl_offload_set_policy(_string(jsonEncode(policy.toJson()), arena)));
+      });
+
+  static OffloadRunResult offloadRun() =>
+      OffloadRunResult.fromJson(_read(_bindings.tl_offload_run()) as Map<String, dynamic>);
+
+  static Future<OffloadRunResult> offloadRunAsync() => runAsync(offloadRun);
+
+  static void mediaEnsure(String mediaId) => _call((arena) {
+        _read(_bindings.tl_media_ensure(_string(mediaId, arena)));
+      });
+
+  static MediaEnsureStatus? mediaEnsureStatus(String mediaId) => _call((arena) {
+        final v = _read(_bindings.tl_media_ensure_status(_string(mediaId, arena)));
+        return v == null ? null : MediaEnsureStatus.fromJson(v as Map<String, dynamic>);
+      });
+
+  static void mediaEnsureCancel(String mediaId) => _call((arena) {
+        _bindings.tl_media_ensure_cancel(_string(mediaId, arena));
+      });
+
+  static void mediaHold(String mediaId, bool held) => _call((arena) {
+        _bindings.tl_media_hold(_string(mediaId, arena), held);
+      });
+
+  static void mediaUsed(String mediaId) => _call((arena) {
+        _read(_bindings.tl_media_used(_string(mediaId, arena)));
+      });
+
+  static MediaViewPath? mediaViewPath(String mediaId) => _call((arena) {
+        final v = _read(_bindings.tl_media_view_path(_string(mediaId, arena)));
+        return v == null ? null : MediaViewPath.fromJson(v as Map<String, dynamic>);
+      });
+
+  static void storePoster(String mediaId, String picturePath) => _call((arena) {
+        _read(_bindings.tl_store_poster(_string(mediaId, arena), _string(picturePath, arena)));
       });
 
   /// A HEIC or AVIF file as a JPEG Flutter can show, at most [maxSide] on its long edge: the

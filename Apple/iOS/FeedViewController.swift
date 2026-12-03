@@ -1195,10 +1195,25 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     /// above them changes (the search bar folds or comes back, the tab bar's row changes).
     private var restingAtTop = true
 
+    /// Reported to `HomeViewController` when scrolling vertically (deltaY > 0 = scrolling up / down the feed).
+    var onVerticalScroll: ((CGFloat, CGFloat) -> Void)?
+    private var lastScrollY: CGFloat?
+
     func scrollViewDidScroll(_ sv: UIScrollView) {
         guard sv === collectionView else { return }
         if !updatingInsets {
             restingAtTop = sv.contentOffset.y <= -sv.adjustedContentInset.top + 1
+            let offsetFromTop = sv.contentOffset.y + sv.adjustedContentInset.top
+            if sv.isDragging || sv.isDecelerating {
+                if let prev = lastScrollY {
+                    let delta = offsetFromTop - prev
+                    if abs(delta) > 0.5 { onVerticalScroll?(delta, offsetFromTop) }
+                }
+                lastScrollY = offsetFromTop
+            } else {
+                lastScrollY = offsetFromTop
+                if offsetFromTop <= 4 { onVerticalScroll?(-1, offsetFromTop) }
+            }
         }
         scheduleInlineUpdate()
     }
@@ -1206,6 +1221,8 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     func scrollViewDidScrollToTop(_ sv: UIScrollView) {
         guard sv === collectionView else { return }
         restingAtTop = true
+        lastScrollY = 0
+        onVerticalScroll?(-1, 0)
     }
 
     func feedCellPageDidChange(_ cell: FeedCell) {
@@ -1762,7 +1779,18 @@ final class ToastView: UIView {
         label.font = .systemFont(ofSize: 15, weight: .medium)
         label.textColor = .white
         label.numberOfLines = 2
-        button.titleLabel?.font = .systemFont(ofSize: 15, weight: .bold)
+        var cfg = UIButton.Configuration.tinted()
+        cfg.cornerStyle = .medium
+        cfg.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
+        cfg.baseForegroundColor = .tintColor
+        cfg.baseBackgroundColor = .tintColor
+        cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = .systemFont(ofSize: 14, weight: .semibold)
+            return out
+        }
+        button.configuration = cfg
+        button.setContentCompressionResistancePriority(.required, for: .horizontal)
         button.addAction(UIAction { [weak self] _ in self?.action?(); self?.hide() }, for: .touchUpInside)
         button.accessibilityIdentifier = "toastAction"
         let st = UIStackView(arrangedSubviews: [label, button])
@@ -1784,7 +1812,11 @@ final class ToastView: UIView {
 
     func show(_ text: String, action title: String? = nil, _ action: (() -> Void)? = nil) {
         label.text = text
-        button.setTitle(title, for: .normal)
+        var cfg = button.configuration ?? UIButton.Configuration.tinted()
+        cfg.title = title
+        cfg.baseForegroundColor = tintColor
+        cfg.baseBackgroundColor = tintColor
+        button.configuration = cfg
         button.isHidden = title == nil
         self.action = action
         hideWork?.cancel()

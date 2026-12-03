@@ -58,6 +58,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             ActivityCenter.shared.start()
             GridThumbnails.keepLibraryWarm { UIScreen.main.scale }   // grid thumbnails made ahead of time
             SyncService.shared.start()
+            OffloadSupport.startObserving()
             // Recycle bin: delete what stayed longer than the retention period.
             DispatchQueue.global(qos: .utility).async { if Core.expireTrash() > 0 { DispatchQueue.main.async { NotificationCenter.default.post(name: .libraryChanged, object: nil) } } }
             AutoTagger.shared.startIfEnabled()

@@ -28,6 +28,7 @@ final class FeedCard: NSCollectionViewItem {
     private var resumeImage: NSImage?
     private let playBadge = NSImageView()
     private let badBadge = NSTextField(labelWithString: L("card.badge.damaged"))
+    private let cloudBadge = NSImageView()
     private let counter = NSTextField(labelWithString: "")
     private let prevButton = NSButton()
     private let nextButton = NSButton()
@@ -98,10 +99,24 @@ final class FeedCard: NSCollectionViewItem {
         badBadge.layer?.cornerRadius = 8
         badBadge.isHidden = true
         badBadge.setAccessibilityIdentifier("badBadge")
-        [mediaImage, playBadge, counter, prevButton, nextButton, badBadge].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; mediaView.addSubview($0) }
+        cloudBadge.image = NSImage(systemSymbolName: "icloud.and.arrow.down", accessibilityDescription: nil)
+        cloudBadge.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
+        cloudBadge.contentTintColor = .white
+        cloudBadge.wantsLayer = true
+        cloudBadge.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.5).cgColor
+        cloudBadge.layer?.cornerRadius = 11
+        cloudBadge.isHidden = true
+        cloudBadge.setAccessibilityIdentifier("offloadedBadge")
+        [mediaImage, playBadge, counter, prevButton, nextButton, badBadge, cloudBadge].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; mediaView.addSubview($0) }
         // back to front: the still picture, the playing video over it, the card's controls on top
         playerLayer.zPosition = 1
-        for v in [playBadge, counter, prevButton, nextButton, badBadge] as [NSView] { v.wantsLayer = true; v.layer?.zPosition = 2 }
+        for v in [playBadge, counter, prevButton, nextButton, badBadge, cloudBadge] as [NSView] { v.wantsLayer = true; v.layer?.zPosition = 2 }
+        NSLayoutConstraint.activate([
+            cloudBadge.topAnchor.constraint(equalTo: mediaView.topAnchor, constant: 10),
+            cloudBadge.trailingAnchor.constraint(equalTo: mediaView.trailingAnchor, constant: -10),
+            cloudBadge.widthAnchor.constraint(equalToConstant: 22),
+            cloudBadge.heightAnchor.constraint(equalToConstant: 22),
+        ])
 
         author.font = .systemFont(ofSize: 13, weight: .semibold)
         author.lineBreakMode = .byTruncatingTail
@@ -228,7 +243,7 @@ final class FeedCard: NSCollectionViewItem {
         self.items = items
         base = nil
         view.needsLayout = true
-        if let it = current { badBadge.isHidden = it.bad == nil; badBadge.stringValue = " \(it.badText ?? "") " }
+        if let it = current { badBadge.isHidden = it.bad == nil; badBadge.stringValue = " \(it.badText ?? "") "; cloudBadge.isHidden = !it.isOffloaded }
         showCaption()
     }
 
@@ -277,6 +292,7 @@ final class FeedCard: NSCollectionViewItem {
         let id = it.mediaId
         badBadge.isHidden = it.bad == nil
         badBadge.stringValue = " \(it.badText ?? "") "
+        cloudBadge.isHidden = !it.isOffloaded
         // a decoded picture is shown in the same frame; one decoded later fades in, instead of
         // popping onto an empty card
         let cached = MacMediaLoader.shared.isCached(it, maxPixel: Self.decodePixels)
@@ -1948,7 +1964,11 @@ final class MacToast: NSVisualEffectView {
         layer?.cornerRadius = 14
         label.font = .systemFont(ofSize: 13, weight: .medium)
         label.textColor = .white
+        button.bezelStyle = .inline
         button.isBordered = false
+        button.wantsLayer = true
+        button.layer?.cornerRadius = 7
+        button.layer?.cornerCurve = .continuous
         button.target = self
         button.action = #selector(fire)
         button.setAccessibilityIdentifier("toastAction")
@@ -1968,7 +1988,8 @@ final class MacToast: NSVisualEffectView {
     func show(_ text: String, action title: String? = nil, _ action: (() -> Void)? = nil) {
         label.stringValue = text
         button.isHidden = title == nil
-        button.attributedTitle = NSAttributedString(string: title ?? "", attributes: [.foregroundColor: NSColor.controlAccentColor, .font: NSFont.systemFont(ofSize: 13, weight: .bold)])
+        button.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.18).cgColor
+        button.attributedTitle = NSAttributedString(string: title.map { "  \($0)  " } ?? "", attributes: [.foregroundColor: NSColor.controlAccentColor, .font: NSFont.systemFont(ofSize: 13, weight: .semibold)])
         self.action = action
         hideWork?.cancel()
         isHidden = false

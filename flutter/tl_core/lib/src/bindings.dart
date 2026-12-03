@@ -116,6 +116,39 @@ class CoreBindings {
       Pointer<Utf8> Function(Pointer<Utf8>, int)>('tl_sync_with');
   late final tl_sync_reset =
       library.lookupFunction<Void Function(), void Function()>('tl_sync_reset');
+  late final tl_offload_status =
+      library.lookupFunction<Pointer<Utf8> Function(), Pointer<Utf8> Function()>(
+          'tl_offload_status');
+  late final tl_offload_switch =
+      library.lookupFunction<Pointer<Utf8> Function(Bool), Pointer<Utf8> Function(bool)>(
+          'tl_offload_switch');
+  late final tl_offload_set_policy = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_offload_set_policy');
+  late final tl_offload_run =
+      library.lookupFunction<Pointer<Utf8> Function(), Pointer<Utf8> Function()>(
+          'tl_offload_run');
+  late final tl_media_ensure = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_media_ensure');
+  late final tl_media_ensure_status = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_media_ensure_status');
+  late final tl_media_ensure_cancel = library.lookupFunction<
+      Void Function(Pointer<Utf8>),
+      void Function(Pointer<Utf8>)>('tl_media_ensure_cancel');
+  late final tl_media_hold = library.lookupFunction<
+      Void Function(Pointer<Utf8>, Bool),
+      void Function(Pointer<Utf8>, bool)>('tl_media_hold');
+  late final tl_media_used = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_media_used');
+  late final tl_media_view_path = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_media_view_path');
+  late final tl_store_poster = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)>('tl_store_poster');
   late final tl_set_models_dir = library.lookupFunction<
       Pointer<Utf8> Function(Pointer<Utf8>),
       Pointer<Utf8> Function(Pointer<Utf8>)>('tl_set_models_dir');

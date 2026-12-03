@@ -1,0 +1,102 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:tl_core/tl_core.dart';
+
+import '../l10n/l10n.dart';
+
+enum EnsureOutcomeKind { done, unavailable, cancelled, failed }
+
+class EnsureOutcome {
+  const EnsureOutcome(this.kind, {this.path, this.error});
+  final EnsureOutcomeKind kind;
+  final String? path;
+  final String? error;
+}
+
+class OffloadSupport {
+  static const lowDiskPresets = [2 << 30, 5 << 30, 10 << 30, 20 << 30, 50 << 30];
+  static const targetPresets = [1 << 30, 5 << 30, 10 << 30, 20 << 30, 50 << 30, 100 << 30];
+
+  static String formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    const units = ['KB', 'MB', 'GB', 'TB'];
+    var v = bytes / 1024;
+    var i = 0;
+    while (v >= 1024 && i < units.length - 1) {
+      v /= 1024;
+      i++;
+    }
+    return '${v >= 10 ? v.toStringAsFixed(0) : v.toStringAsFixed(1)} ${units[i]}';
+  }
+
+  static String roleText(PeerInfo p) {
+    if (p.server) return L('offload.role.server');
+    if (p.keeps_originals == true) return L('offload.role.full');
+    if (p.keeps_originals == false) return L('offload.role.offloading');
+    return L('offload.role.old');
+  }
+
+  static ({String title, String message})? refusalMessage(OffloadSwitchResult res) {
+    if (res.didSwitch) return null;
+    switch (res.reason) {
+      case 'not_enough_full_devices':
+        return (title: L('offload.cannotEnable.title'), message: L('offload.cannotEnable.devices', [res.fullApps ?? 0]));
+      case 'would_not_fit':
+        return (
+          title: L('offload.cannotDisable.title'),
+          message: L('offload.cannotDisable.space', [formatBytes(res.needed ?? 0), formatBytes(res.free ?? 0)])
+        );
+      default:
+        return null;
+    }
+  }
+
+  /// Resolves the best path to display a media (original if present, else preview).
+  static MediaViewPath? viewPath(String mediaId) {
+    try {
+      return Core.mediaViewPath(mediaId);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Fetches a single original on demand with polling and cancellation.
+  static Future<EnsureOutcome> ensureOriginal(
+    String mediaId, {
+    ValueNotifier<bool>? cancelled,
+    void Function(MediaEnsureStatus)? onProgress,
+  }) async {
+    final existing = viewPath(mediaId);
+    if (existing != null && existing.original && File(existing.path).existsSync()) {
+      return EnsureOutcome(EnsureOutcomeKind.done, path: existing.path);
+    }
+    try {
+      Core.mediaEnsure(mediaId);
+    } catch (e) {
+      return EnsureOutcome(EnsureOutcomeKind.failed, error: '$e');
+    }
+    while (cancelled?.value != true) {
+      final vp = viewPath(mediaId);
+      if (vp != null && vp.original && File(vp.path).existsSync()) {
+        return EnsureOutcome(EnsureOutcomeKind.done, path: vp.path);
+      }
+      final st = Core.mediaEnsureStatus(mediaId);
+      if (st != null) {
+        onProgress?.call(st);
+        if (st.state == 'done') {
+          final doneVp = viewPath(mediaId);
+          if (doneVp != null && doneVp.original) return EnsureOutcome(EnsureOutcomeKind.done, path: doneVp.path);
+          return const EnsureOutcome(EnsureOutcomeKind.failed);
+        }
+        if (st.state == 'unavailable') return const EnsureOutcome(EnsureOutcomeKind.unavailable);
+        if (st.state == 'cancelled') return const EnsureOutcome(EnsureOutcomeKind.cancelled);
+        if (st.state == 'failed') return EnsureOutcome(EnsureOutcomeKind.failed, error: st.error);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    }
+    Core.mediaEnsureCancel(mediaId);
+    return const EnsureOutcome(EnsureOutcomeKind.cancelled);
+  }
+}

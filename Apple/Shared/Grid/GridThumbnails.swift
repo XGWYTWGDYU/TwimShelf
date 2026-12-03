@@ -285,7 +285,7 @@ final class GridThumbnails {
                     self.running.remove(key)
                     if version == self.generation, side == (job.large ? self.largeSide : self.smallSide) {
                         if let tex { self.store(tex, id: job.item.mediaId, large: job.large); self.onLoaded?() }
-                        else if !job.large, self.failed.insert(job.item.mediaId).inserted { self.onFailed?(job.item) }
+                        else if !job.large, self.failed.insert(job.item.mediaId).inserted, !job.item.isOffloaded { self.onFailed?(job.item) }
                     }
                     self.pump()
                 }
@@ -362,8 +362,14 @@ final class GridThumbnails {
 
     /// The picture (a video's first frame) with its short side at least `minSide` pixels.
     private static func decodeOriginal(_ item: FeedItem, minSide side: Int) -> CGImage? {
-        let url = item.fileURL
-        if item.kind == .video {
+        var url = item.fileURL
+        var isVideo = item.kind == .video
+        if item.isOffloaded || !FileManager.default.fileExists(atPath: url.path) {
+            guard let vp = Core.mediaViewPath(item.mediaId) else { return nil }
+            url = vp.url
+            if !vp.original { isVideo = false }
+        }
+        if isVideo {
             let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
             gen.appliesPreferredTrackTransform = true
             gen.maximumSize = CGSize(width: side * 2, height: side * 2)

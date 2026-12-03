@@ -67,6 +67,13 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
         emptyLabel.isHidden = true
         view.addSubview(emptyLabel)
         NSLayoutConstraint.activate([emptyLabel.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor), emptyLabel.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor)])
+        toast.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(toast)
+        NSLayoutConstraint.activate([
+            toast.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
+            toast.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
+            toast.widthAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.widthAnchor, constant: -32),
+        ])
         observers = [
             NotificationCenter.default.addObserver(forName: .libraryChanged, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.reload() } },
             NotificationCenter.default.addObserver(forName: LibraryPrefs.changed, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.rebuild() } },
@@ -277,20 +284,30 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
             acts.append(UIAction(title: L("common.removeFromFolder"), image: UIImage(systemName: "folder.badge.minus")) { [weak self] _ in
                 // the grid closes the gap once the menu has flown back to the tile
                 self?.grid.afterMenuCloses {
-                    _ = try? Core.removeFromFolder(folder, media: ids)
+                    guard let self, let receipt = try? Core.action(.folderRemove, media: ids, folder: folder), receipt.count > 0 else { return }
                     NotificationCenter.default.post(name: .libraryChanged, object: nil)
+                    self.notice(L("folder.removed", receipt.count, folder), undo: receipt)
                 }
             })
         }
         // "the whole post" goes by post id, so media this grid does not show (a video while only
         // photos are listed, say) go to the bin too
-        let done = { UINotificationFeedbackGenerator().notificationOccurred(.success); NotificationCenter.default.post(name: .libraryChanged, object: nil) }
         acts.append(UIAction(title: L("grid.trashMedia"), image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in
-            self?.grid.afterMenuCloses { _ = try? Core.trash(media: ids); done() }
+            self?.grid.afterMenuCloses {
+                guard let self, let receipt = try? Core.action(.trash, media: ids), receipt.count > 0 else { return }
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                NotificationCenter.default.post(name: .libraryChanged, object: nil)
+                self.notice(L("trash.moved", receipt.count), undo: receipt)
+            }
         })
         if let first = entry.first, !first.isLoose, case let post = first.postId {
             acts.append(UIAction(title: L("grid.trashPost"), subtitle: L("grid.trashPost.detail"), image: UIImage(systemName: "trash.square"), attributes: .destructive) { [weak self] _ in
-                self?.grid.afterMenuCloses { _ = try? Core.trash(post: post); done() }
+                self?.grid.afterMenuCloses {
+                    guard let self, let receipt = try? Core.action(.trash, posts: [post]), receipt.count > 0 else { return }
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    NotificationCenter.default.post(name: .libraryChanged, object: nil)
+                    self.notice(L("trash.moved", receipt.count), undo: receipt)
+                }
             })
         }
         return UIMenu(children: acts)
@@ -310,11 +327,52 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
     private func restore(_ ids: [String]? = nil) {
         do {
             let snapshot = try Core.binSnapshot(media: ids)
-            let result = try Core.action(.restore, snapshot: snapshot)
-            NotificationCenter.default.post(name: .libraryChanged, object: nil)
-            ActivityCenter.shared.refreshStats()
-            if grid.selecting { setSelecting(false) }
-            notice(L("trash.restored", result.count))
+            let offloadedIds = snapshot.entries.map(\.id).filter { Core.mediaViewPath($0)?.original != true }
+            if offloadedIds.isEmpty {
+                let result = try Core.action(.restore, snapshot: snapshot)
+                NotificationCenter.default.post(name: .libraryChanged, object: nil)
+                ActivityCenter.shared.refreshStats()
+                if grid.selecting { setSelecting(false) }
+                notice(L("trash.restored", result.count), undo: result)
+                return
+            }
+            let alert = UIAlertController(title: L("offload.restore.fetching"), message: "0 / \(offloadedIds.count)", preferredStyle: .alert)
+            var task: Task<Void, Never>?
+            alert.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel) { _ in task?.cancel() })
+            present(alert, animated: true)
+            task = Task { [weak self] in
+                var unavailable = 0
+                var doneCount = 0
+                for mediaId in offloadedIds {
+                    if Task.isCancelled { break }
+                    let outcome = await OffloadSupport.ensureOriginal(mediaId) { _ in }
+                    if case .done = outcome { doneCount += 1 }
+                    else if case .cancelled = outcome { break }
+                    else { unavailable += 1 }
+                    await MainActor.run { alert.message = "\(doneCount + unavailable) / \(offloadedIds.count)" }
+                }
+                await MainActor.run {
+                    alert.dismiss(animated: true) {
+                        guard let self, !Task.isCancelled else { return }
+                        do {
+                            let fresh = try Core.binSnapshot(media: ids)
+                            let result = try Core.action(.restore, snapshot: fresh)
+                            NotificationCenter.default.post(name: .libraryChanged, object: nil)
+                            ActivityCenter.shared.refreshStats()
+                            if self.grid.selecting { self.setSelecting(false) }
+                            if unavailable > 0 {
+                                let a = UIAlertController(title: L("common.restore"), message: L("offload.restore.unavailable", unavailable), preferredStyle: .alert)
+                                a.addAction(UIAlertAction(title: L("common.ok"), style: .default))
+                                self.present(a, animated: true)
+                            } else {
+                                self.notice(L("trash.restored", result.count), undo: result)
+                            }
+                        } catch {
+                            self.notice(L("trash.restoreFailed", error.localizedDescription))
+                        }
+                    }
+                }
+            }
         } catch { notice(L("trash.restoreFailed", error.localizedDescription)) }
     }
 
@@ -466,11 +524,61 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
     }
 
     private func shareSelected() {
-        let urls = selectedMedia.map(\.fileURL).filter { FileManager.default.fileExists(atPath: $0.path) }
-        guard !urls.isEmpty else { return }
-        let sheet = UIActivityViewController(activityItems: urls, applicationActivities: nil)
-        sheet.popoverPresentationController?.barButtonItem = toolbarItems?.first
-        present(sheet, animated: true)
+        let items = selectedMedia
+        guard !items.isEmpty else { return }
+        var ready: [URL] = []
+        var toFetch: [FeedItem] = []
+        for it in items {
+            if let vp = Core.mediaViewPath(it.mediaId), vp.original {
+                ready.append(vp.url)
+            } else {
+                toFetch.append(it)
+            }
+        }
+        if toFetch.isEmpty {
+            guard !ready.isEmpty else { return }
+            let sheet = UIActivityViewController(activityItems: ready, applicationActivities: nil)
+            sheet.popoverPresentationController?.barButtonItem = toolbarItems?.first
+            present(sheet, animated: true)
+            return
+        }
+        let alert = UIAlertController(title: L("offload.share.fetching"), message: "0 / \(toFetch.count)", preferredStyle: .alert)
+        var task: Task<Void, Never>?
+        alert.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel) { _ in task?.cancel() })
+        present(alert, animated: true)
+        task = Task { [weak self] in
+            var fetched: [URL] = []
+            var unavailable = 0
+            for it in toFetch {
+                if Task.isCancelled { break }
+                let outcome = await OffloadSupport.ensureOriginal(it.mediaId) { _ in }
+                switch outcome {
+                case .done(let url): fetched.append(url)
+                case .cancelled: break
+                case .unavailable, .failed: unavailable += 1
+                }
+                await MainActor.run { alert.message = "\(fetched.count + unavailable) / \(toFetch.count)" }
+            }
+            await MainActor.run {
+                alert.dismiss(animated: true) {
+                    guard let self, !Task.isCancelled else { return }
+                    let all = ready + fetched
+                    if !fetched.isEmpty { NotificationCenter.default.post(name: .libraryChanged, object: nil) }
+                    if all.isEmpty {
+                        let err = UIAlertController(title: L("common.notDone"), message: L("offload.share.unavailable"), preferredStyle: .alert)
+                        err.addAction(UIAlertAction(title: L("common.ok"), style: .default))
+                        self.present(err, animated: true)
+                        return
+                    }
+                    if unavailable > 0 {
+                        self.notice(L("offload.share.someUnavailable", unavailable))
+                    }
+                    let sheet = UIActivityViewController(activityItems: all, applicationActivities: nil)
+                    sheet.popoverPresentationController?.barButtonItem = self.toolbarItems?.first
+                    self.present(sheet, animated: true)
+                }
+            }
+        }
     }
 
     /// The folders to add `media` to (the selection when nil), and a new one.
@@ -509,29 +617,35 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
         present(host, animated: true)
     }
 
+    private let toast = ToastView()
+
     private func add(_ ids: [String], to name: String) {
         do {
-            let n = try Core.addToFolder(name, media: ids)
+            let receipt = try Core.action(.folderAdd, media: ids, folder: name)
             NotificationCenter.default.post(name: .libraryChanged, object: nil)
             setSelecting(false)
-            notice(n == 0 ? L("folder.allAlready", name) : L("folder.added", n, name))
+            if receipt.count == 0 {
+                notice(L("folder.allAlready", name))
+            } else {
+                notice(L("folder.added", receipt.count, name), undo: receipt)
+            }
         } catch { notice(L("folder.addFailed", error.localizedDescription)) }
     }
 
     private func removeSelectedFromFolder() {
         guard let folder else { return }
         let ids = selectedMedia.map(\.mediaId)
-        _ = try? Core.removeFromFolder(folder, media: ids)
+        guard let receipt = try? Core.action(.folderRemove, media: ids, folder: folder), receipt.count > 0 else { return }
         NotificationCenter.default.post(name: .libraryChanged, object: nil)
         setSelecting(false)
-        notice(L("folder.removed", ids.count, folder))
+        notice(L("folder.removed", receipt.count, folder), undo: receipt)
     }
 
     private func setFavorite(_ on: Bool, media ids: [String]) {
         guard let receipt = try? Core.action(on ? .favorite : .unfavorite, media: ids), receipt.count > 0 else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         NotificationCenter.default.post(name: .libraryChanged, object: nil)
-        notice(L(on ? "favorite.added" : "favorite.removed", receipt.count))
+        notice(L(on ? "favorite.added" : "favorite.removed", receipt.count), undo: receipt)
     }
 
     private func unfavoriteSelected() {
@@ -546,20 +660,32 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
         guard !ids.isEmpty else { return }
         let a = UIAlertController(title: nil, message: L("grid.trashConfirm", ids.count), preferredStyle: .actionSheet)
         a.addAction(UIAlertAction(title: L("grid.moveToTrash"), style: .destructive) { [weak self] _ in
-            _ = try? Core.trash(media: ids)
+            guard let self, let receipt = try? Core.action(.trash, media: ids), receipt.count > 0 else { return }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             NotificationCenter.default.post(name: .libraryChanged, object: nil)
-            self?.setSelecting(false)
+            self.setSelecting(false)
+            self.notice(L("trash.moved", receipt.count), undo: receipt)
         })
         a.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel))
         a.popoverPresentationController?.barButtonItem = toolbarItems?.last
         present(a, animated: true)
     }
 
-    private func notice(_ text: String) {
-        let a = UIAlertController(title: nil, message: text, preferredStyle: .alert)
-        present(a, animated: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { a.dismiss(animated: true) }
+    private func notice(_ text: String, undo receipt: Core.ActionReceipt? = nil) {
+        if let receipt {
+            toast.show(text, action: L("common.undo")) { [weak self] in
+                do {
+                    let msg = try Core.undo(receipt)
+                    NotificationCenter.default.post(name: .libraryChanged, object: nil)
+                    ActivityCenter.shared.refreshStats()
+                    self?.toast.show(msg)
+                } catch {
+                    self?.toast.show(error.localizedDescription)
+                }
+            }
+        } else {
+            toast.show(text)
+        }
     }
 
     // MARK: Menu

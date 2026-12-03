@@ -5,6 +5,7 @@ import { Button, Empty, Page, Row, Section } from '../components/ui';
 import { CardGrid, change, Confirm, LoadState, MediaCard, Select, useTask } from '../components/libraryControls';
 import { toast } from '../components/toast';
 import { core } from '../lib/core';
+import { ensureOriginal, mediaViewPath } from '../lib/offload';
 import { useAsync, useStore } from '../lib/hooks';
 import { libraryVersion } from '../lib/library';
 
@@ -39,7 +40,21 @@ export default function BinPage() {
   const ids = data?.items.map((item) => item.media_id) ?? [];
 
   const restore = (media: string[]) => void task.run(async () => {
+    const toFetch: string[] = [];
+    for (const id of media) {
+      const vp = await mediaViewPath(id);
+      if (!vp?.original) toFetch.push(id);
+    }
+    let unavailable = 0;
+    if (toFetch.length) {
+      toast(L('offload.restore.fetching'));
+      for (const id of toFetch) {
+        const res = await ensureOriginal(id);
+        if (res.kind !== 'done') unavailable++;
+      }
+    }
     const receipt = await change(readStamped<WireReceipt>(core.b.tl_action(JSON.stringify({ kind: 'restore', media }))));
+    if (unavailable > 0) toast(L('offload.restore.unavailable', unavailable));
     if (!receipt.changes.length) return;
     toast(L('trash.restored', receipt.changes.length), { label: L('common.undo'), run: () => {
       void task.run(() => change(core.read(core.b.tl_action_undo(stampJson(receipt)))));

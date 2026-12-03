@@ -21,6 +21,8 @@ final class HomeViewController: UIViewController, UIScrollViewDelegate {
     private var downloadItems: [ObjectIdentifier: UIBarButtonItem] = [:]
     private weak var shownDownloadItem: UIBarButtonItem?
     private var lastWidth: CGFloat = 0
+    private var tabsHidden = false
+    private var scrollAccum: CGFloat = 0
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -37,11 +39,15 @@ final class HomeViewController: UIViewController, UIScrollViewDelegate {
         pager.frame = view.bounds
         pager.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(pager)
-        for page in pages {
+        for (i, page) in pages.enumerated() {
             addChild(page)
             pager.addSubview(page.view)
             page.didMove(toParent: self)
             page.onQuickDownloadAnchor = { [weak self] in self?.shownDownloadItem }
+            page.onVerticalScroll = { [weak self] delta, offsetFromTop in
+                guard let self, self.current == i else { return }
+                self.handleVerticalScroll(delta: delta, offsetFromTop: offsetFromTop)
+            }
         }
         tabs.titles = [L("home.tab.random"), L("home.tab.byTime")]
         tabs.onSelect = { [weak self] i in self?.tabTapped(i) }
@@ -83,6 +89,33 @@ final class HomeViewController: UIViewController, UIScrollViewDelegate {
         tabs.invalidateIntrinsicContentSize()
     }
 
+    private func handleVerticalScroll(delta: CGFloat, offsetFromTop: CGFloat) {
+        if offsetFromTop <= 12 {
+            scrollAccum = 0
+            setTabsHidden(false)
+            return
+        }
+        if (delta > 0 && scrollAccum < 0) || (delta < 0 && scrollAccum > 0) {
+            scrollAccum = 0
+        }
+        scrollAccum += delta
+        if scrollAccum > 24 && !tabsHidden {
+            setTabsHidden(true)
+        } else if scrollAccum < -16 && tabsHidden {
+            setTabsHidden(false)
+        }
+    }
+
+    private func setTabsHidden(_ hidden: Bool) {
+        guard tabsHidden != hidden else { return }
+        tabsHidden = hidden
+        tabs.isUserInteractionEnabled = !hidden
+        UIView.animate(withDuration: 0.22, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut]) {
+            self.tabs.alpha = hidden ? 0 : 1
+            self.tabs.transform = hidden ? CGAffineTransform(translationX: 0, y: -12) : .identity
+        }
+    }
+
     private func showQuickDownload() {
         random.showQuickDownload(from: shownDownloadItem)
     }
@@ -113,6 +146,7 @@ final class HomeViewController: UIViewController, UIScrollViewDelegate {
             LibraryPrefs.feedByAdded = i == 1
             UIAccessibility.post(notification: .layoutChanged, argument: nil)
         }
+        setTabsHidden(false)
         updateActivePage()
     }
 

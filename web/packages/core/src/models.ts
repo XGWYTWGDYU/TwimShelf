@@ -39,6 +39,7 @@ export interface FeedItem {
   recent: boolean;
   album: boolean;
   favorite: boolean;
+  offloaded?: boolean;
   /** [width, height] as displayed; absent until read from the file. */
   size?: [number, number] | null;
 }
@@ -451,6 +452,50 @@ export interface PeerInfo {
   addr: string;
   clock_skew_ms?: number | null;
   clock_warning: boolean;
+  keeps_originals?: boolean | null;
+  server?: boolean;
+}
+
+export type OffloadPolicy =
+  | { mode: 'low_disk'; min_free: number }
+  | { mode: 'target'; bytes: number };
+
+export interface OffloadStatus {
+  offloading: boolean;
+  policy: OffloadPolicy;
+  offloaded: number;
+  offloaded_bytes: number;
+  full_apps: number;
+  full_server: boolean;
+  can_switch_on: boolean;
+}
+
+export interface OffloadSwitchResult {
+  switched?: boolean;
+  reason?: string;
+  full_apps?: number;
+  full_server?: boolean;
+  needed?: number;
+  free?: number;
+}
+
+export interface OffloadRunResult {
+  previews_made: number;
+  removed: number;
+  freed_bytes: number;
+  still_needed: number;
+}
+
+export interface MediaEnsureStatus {
+  state: 'running' | 'done' | 'unavailable' | 'cancelled' | 'failed';
+  size: number;
+  done: number;
+  error?: string | null;
+}
+
+export interface MediaViewPath {
+  path: string;
+  original: boolean;
 }
 
 export interface JoinState {

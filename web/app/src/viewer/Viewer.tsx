@@ -16,6 +16,8 @@ import { libraryChanged } from '../lib/library';
 import { saveFile } from '../lib/saveFile';
 import { openMenuBelow, type MenuEntry } from '../components/Menu';
 import { toast } from '../components/toast';
+import { core } from '../lib/core';
+import { ensureOriginal, mediaViewPath } from '../lib/offload';
 import { PhotoPage, previewOf, type PhotoHandle } from './PhotoPage';
 import { Player, type PlayerHandle } from './Player';
 import { Caption, captionShows } from './Caption';
@@ -292,9 +294,20 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
       toast(L('viewer.copyFailed'));
     }
   }, [items]);
-  const saveAs = useCallback(() => {
+  const saveAs = useCallback(async () => {
     const it = items[st.current.index];
-    void saveFile(it.path, it.path.split(/[\\/]/).pop() ?? 'media').catch(() => toast(L('common.notDone')));
+    const vp = await mediaViewPath(it.media_id);
+    if (vp?.original) {
+      void saveFile(vp.path, vp.path.split(/[\\/]/).pop() ?? 'media').catch(() => toast(L('common.notDone')));
+      return;
+    }
+    toast(L('offload.share.fetching'));
+    const res = await ensureOriginal(it.media_id);
+    if (res.kind === 'done') {
+      void saveFile(res.path, res.path.split(/[\\/]/).pop() ?? 'media').catch(() => toast(L('common.notDone')));
+    } else if (res.kind !== 'cancelled') {
+      toast(L('offload.share.unavailable'));
+    }
   }, [items]);
   const share = useCallback((el: Element) => {
     const it = items[st.current.index];
@@ -377,6 +390,53 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
   };
 
   if (!item) return null;
+  const [ensuredPaths, setEnsuredPaths] = useState<Record<string, string>>({});
+  const [ensureState, setEnsureState] = useState<{ running: boolean; progress: number; error: string | null }>({ running: false, progress: 0, error: null });
+  const [retryTick, setRetryTick] = useState(0);
+
+  // Lease + LRU mark + on-demand original fetch for the active media item
+  useEffect(() => {
+    const id = items[index]?.media_id;
+    if (!id) return;
+    void core.b.tl_media_hold(id, true);
+    void core.b.tl_media_used(id);
+    const ac = new AbortController();
+    let active = true;
+    setEnsureState({ running: false, progress: 0, error: null });
+    void (async () => {
+      const vp = await mediaViewPath(id);
+      if (!active || ac.signal.aborted) return;
+      if (vp?.original) {
+        setEnsuredPaths((m) => (m[id] === vp.path ? m : { ...m, [id]: vp.path }));
+        return;
+      }
+      setEnsureState({ running: true, progress: 0.05, error: null });
+      const res = await ensureOriginal(id, {
+        signal: ac.signal,
+        onProgress: (st) => {
+          if (!active || ac.signal.aborted) return;
+          if (st.size > 0) setEnsureState({ running: true, progress: Math.max(0.05, st.done / st.size), error: null });
+        },
+      });
+      if (!active || ac.signal.aborted) return;
+      if (res.kind === 'done') {
+        setEnsuredPaths((m) => ({ ...m, [id]: res.path }));
+        setEnsureState({ running: false, progress: 1, error: null });
+      } else if (res.kind === 'unavailable') {
+        setEnsureState({ running: false, progress: 0, error: L('offload.unavailable') });
+      } else if (res.kind === 'failed') {
+        setEnsureState({ running: false, progress: 0, error: L('offload.failed') });
+      } else {
+        setEnsureState({ running: false, progress: 0, error: null });
+      }
+    })();
+    return () => {
+      active = false;
+      ac.abort();
+      void core.b.tl_media_hold(id, false);
+    };
+  }, [items, index, retryTick]);
+
   const multi = items.length > 1;
   // the position within the current post
   let lo = index, hi = index;
@@ -398,19 +458,38 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
     <div ref={box} className={`viewer${idle && video ? ' idle' : ''}`} data-index={index} role="dialog" aria-modal="true" tabIndex={-1} onMouseDown={click}>
       <div ref={surface} className="viewer-surface">
         <div className="viewer-strip">
-          {pages.map((i) => (
-            <div key={items[i].media_id} ref={i === index ? currentPage : undefined} className="viewer-page" style={{ transform: `translateX(${(i - index) * stride + offset}px)`, width: size.w }}>
-              {items[i].kind === 'photo'
-                ? <PhotoPage ref={(h) => { if (h) photos.current.set(i, h); else photos.current.delete(i); }} item={items[i]} width={size.w} height={size.h} squarePreview={i === start ? squarePreview : undefined} />
-                : i === index
-                  ? <Player ref={player} item={items[i]} poster={previewOf(items[i])}
-                      squarePreview={initialVideoPreview && squarePreview ? { url: squarePreview, side: Math.min(initialVideoPreview.width, initialVideoPreview.height) } : undefined}
-                      favorited={isFav(items[i])} resume={i === start && !leftStart.current} onToggleFavorite={() => void toggleFavorite()}
-                      onClose={close} onShare={share} onIdle={setIdle} />
-                  : <Poster item={items[i]} />}
-            </div>
-          ))}
+          {pages.map((i) => {
+            const pItem = items[i];
+            const readyPath = ensuredPaths[pItem.media_id];
+            const resolvedItem = readyPath ? { ...pItem, path: readyPath, offloaded: false } : pItem;
+            const waitingVideo = pItem.kind === 'video' && pItem.offloaded && !readyPath;
+            return (
+              <div key={pItem.media_id} ref={i === index ? currentPage : undefined} className="viewer-page" style={{ transform: `translateX(${(i - index) * stride + offset}px)`, width: size.w }}>
+                {pItem.kind === 'photo'
+                  ? <PhotoPage ref={(h) => { if (h) photos.current.set(i, h); else photos.current.delete(i); }} item={resolvedItem} width={size.w} height={size.h} squarePreview={i === start ? squarePreview : undefined} />
+                  : i === index
+                    ? (waitingVideo
+                      ? <Poster item={pItem} />
+                      : <Player ref={player} item={resolvedItem} poster={previewOf(resolvedItem)}
+                          squarePreview={initialVideoPreview && squarePreview ? { url: squarePreview, side: Math.min(initialVideoPreview.width, initialVideoPreview.height) } : undefined}
+                          favorited={isFav(pItem)} resume={i === start && !leftStart.current} onToggleFavorite={() => void toggleFavorite()}
+                          onClose={close} onShare={share} onIdle={setIdle} />)
+                    : <Poster item={pItem} />}
+              </div>
+            );
+          })}
         </div>
+        {ensureState.running && (
+          <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 3, background: 'rgba(255,255,255,0.2)', zIndex: 10 }}>
+            <div style={{ height: '100%', width: `${Math.round(ensureState.progress * 100)}%`, background: '#fff', transition: 'width 0.15s' }} />
+          </div>
+        )}
+        {ensureState.error && (
+          <div onMouseDown={(e) => e.stopPropagation()} style={{ position: 'absolute', top: 14, left: '50%', transform: 'translateX(-50%)', zIndex: 10, display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px', borderRadius: 16, background: 'rgba(20,20,22,0.82)', color: '#fff', fontSize: 13 }}>
+            <span>{ensureState.error}</span>
+            <button onClick={() => setRetryTick((n) => n + 1)} style={{ border: 0, borderRadius: 7, padding: '4px 10px', background: 'rgba(96,165,250,0.22)', color: '#60a5fa', fontWeight: 600, cursor: 'pointer' }}>{L('offload.retry')}</button>
+          </div>
+        )}
         {counter && !chromeHidden && !(video && idle) && (video || !portrait) && <div className="viewer-counter">{counter}</div>}
         {multi && index > 0 && !chromeHidden && !(video && idle) && (
           <button className="viewer-round viewer-prev" aria-label={L('viewer.previous.mac')} title={L('viewer.previous.mac')} onMouseDown={(e) => e.stopPropagation()} onClick={() => step(-1)}><ChevronLeft size={20} strokeWidth={2.4} /></button>

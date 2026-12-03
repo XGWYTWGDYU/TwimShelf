@@ -231,7 +231,7 @@ private struct StorageRing: View {
     let parts: [Core.StorageGroup]
 
     /// One colour per group that nothing else comes close to, the same as the Flutter app's.
-    private static let colors: [Color] = [.indigo, .orange, .red, .brown, .blue, .teal, .purple, .green, .gray]
+    private static let colors: [Color] = [.indigo, .orange, .red, .brown, .blue, .teal, .purple, .green, .gray, .cyan]
     static func color(_ key: String) -> Color { colors[(StorageReport.palette[key] ?? 0) % colors.count] }
     private static let inner: CGFloat = 50
     private static let outer: CGFloat = 100

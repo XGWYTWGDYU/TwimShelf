@@ -65,7 +65,7 @@ final class InlineVideos<Host: AnyObject> {
     func frame(for url: URL) -> CGImage? { frames.object(forKey: url as NSURL) }
 
     func prefetchFrame(for item: FeedItem) {
-        guard item.kind == .video, frameRequests.count < 2 else { return }
+        guard item.kind == .video, !item.isOffloaded, frameRequests.count < 2 else { return }
         let url = item.fileURL
         let time = position(for: item.mediaId)
         guard time > .zero, frame(for: url) == nil,
@@ -97,7 +97,7 @@ final class InlineVideos<Host: AnyObject> {
         if let r = returned, let host = r.host, let card = visible[ObjectIdentifier(host)], r.matches(card.item) {
             start(card)
         }
-        for card in wanted where slots[ObjectIdentifier(card.host)] == nil {
+        for card in wanted where !card.item.isOffloaded && slots[ObjectIdentifier(card.host)] == nil {
             if card.playing || position(for: card.item.mediaId) > .zero { start(card) }
         }
     }

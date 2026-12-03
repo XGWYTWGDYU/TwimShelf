@@ -52,7 +52,7 @@ final class LiveTick: ObservableObject {
 
     func start(every interval: TimeInterval? = nil) {
         guard observers.isEmpty else { return }
-        let names: [Notification.Name] = [ActivityCenter.changed, ModelStore.changed, SyncService.changed, AutoTagger.progressChanged, LibraryPrefs.changed, .libraryChanged]
+        let names: [Notification.Name] = [ActivityCenter.changed, ModelStore.changed, SyncService.changed, AutoTagger.progressChanged, LibraryPrefs.changed, OffloadSupport.changed, .libraryChanged]
         observers = names.map { n in
             NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.poke() }

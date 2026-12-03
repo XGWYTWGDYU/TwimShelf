@@ -752,9 +752,24 @@ final class MacPhotoView: NSView, MacViewerChrome {
         window?.makeFirstResponder(self)
     }
 
+    private var heldMediaId: String?
+    private func holdMedia(_ id: String?) {
+        guard heldMediaId != id else { return }
+        if let prev = heldMediaId { Core.mediaHold(prev, held: false) }
+        heldMediaId = id
+        if let id {
+            Core.mediaHold(id, held: true)
+            Core.mediaUsed(id)
+        }
+    }
+    deinit {
+        if let prev = heldMediaId { Core.mediaHold(prev, held: false) }
+    }
+
     /// Counter, arrows, buttons and caption for the current page.
     private func updateChrome() {
         let it = current
+        holdMedia(it.mediaId)
         let isVideo = it.kind == .video
         let hidden = isVideo ? !videoControlsVisible : chromeHidden
         let portrait = isPortraitLayout
@@ -973,6 +988,7 @@ final class MacPhotoView: NSView, MacViewerChrome {
 
     /// Stops the video on screen (the viewer is closing).
     func teardown() {
+        holdMedia(nil)
         finishMotion()
         stopLink()
         rememberCurrentVideo()
@@ -1016,7 +1032,27 @@ final class MacPhotoView: NSView, MacViewerChrome {
     }
     @objc private func shareTapped() {
         let anchor = isPortraitLayout ? dockShare : share
-        NSSharingServicePicker(items: [current.fileURL]).show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+        let item = current
+        if let vp = Core.mediaViewPath(item.mediaId), vp.original {
+            NSSharingServicePicker(items: [vp.url]).show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+            return
+        }
+        Task { [weak self] in
+            let outcome = await OffloadSupport.ensureOriginal(item.mediaId) { _ in }
+            await MainActor.run {
+                guard let self else { return }
+                switch outcome {
+                case .done(let url):
+                    self.items[self.index].offloaded = false
+                    NotificationCenter.default.post(name: .libraryChanged, object: nil)
+                    NSSharingServicePicker(items: [url]).show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+                case .unavailable, .failed:
+                    macAlert(self.window, L("common.notDone"), L("offload.share.unavailable"))
+                case .cancelled:
+                    break
+                }
+            }
+        }
     }
     /// ⌘C: the file (and, for a photo, the image) on the clipboard.
     @objc func copy(_ sender: Any?) {
@@ -1082,6 +1118,119 @@ final class MacViewerPage: NSView {
     var onMediaGeometryChanged: (() -> Void)?
     var onSwipe: ((NSEvent) -> Bool)? { didSet { scroll.onSwipe = onSwipe } }
     private var imageToken: MacMediaLoader.Token?
+    private var ensureTask: Task<Void, Never>?
+    private let offloadCard = NSVisualEffectView()
+    private let offloadLabel = NSTextField(labelWithString: "")
+    private let offloadProgress = NSProgressIndicator()
+    private let offloadRetry = NSButton(title: L("offload.retry"), target: nil, action: nil)
+    private var offloadInstalled = false
+
+    private func installOffloadOverlay() {
+        guard !offloadInstalled else { return }
+        offloadInstalled = true
+        offloadCard.material = .hudWindow
+        offloadCard.blendingMode = .withinWindow
+        offloadCard.state = .active
+        offloadCard.wantsLayer = true
+        offloadCard.layer?.cornerRadius = 14
+        offloadCard.layer?.masksToBounds = true
+        offloadCard.isHidden = true
+        offloadCard.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(offloadCard)
+
+        offloadLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        offloadLabel.textColor = .white
+        offloadLabel.alignment = .center
+        offloadLabel.maximumNumberOfLines = 2
+
+        offloadProgress.style = .bar
+        offloadProgress.isIndeterminate = false
+        offloadProgress.minValue = 0
+        offloadProgress.maxValue = 1
+        offloadProgress.translatesAutoresizingMaskIntoConstraints = false
+
+        offloadRetry.bezelStyle = .rounded
+        offloadRetry.target = self
+        offloadRetry.action = #selector(retryEnsure)
+        offloadRetry.isHidden = true
+
+        let stack = NSStackView(views: [offloadLabel, offloadProgress, offloadRetry])
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        offloadCard.addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            offloadCard.centerXAnchor.constraint(equalTo: centerXAnchor),
+            offloadCard.topAnchor.constraint(equalTo: topAnchor, constant: 18),
+            offloadCard.widthAnchor.constraint(lessThanOrEqualToConstant: 320),
+            stack.topAnchor.constraint(equalTo: offloadCard.topAnchor, constant: 12),
+            stack.bottomAnchor.constraint(equalTo: offloadCard.bottomAnchor, constant: -12),
+            stack.leadingAnchor.constraint(equalTo: offloadCard.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: offloadCard.trailingAnchor, constant: -16),
+            offloadProgress.widthAnchor.constraint(equalToConstant: 180),
+        ])
+    }
+
+    private var pendingActivate: (() -> Void)?
+
+    @objc private func retryEnsure() {
+        if item.kind == .video {
+            pendingActivate?()
+        } else {
+            ensurePhotoIfOffloaded()
+        }
+    }
+
+    private func ensurePhotoIfOffloaded() {
+        guard item.kind == .photo else { return }
+        installOffloadOverlay()
+        if let vp = Core.mediaViewPath(item.mediaId), vp.original {
+            offloadCard.isHidden = true
+            return
+        }
+        ensureTask?.cancel()
+        offloadRetry.isHidden = true
+        offloadProgress.isHidden = false
+        offloadProgress.doubleValue = 0.05
+        offloadLabel.stringValue = L("offload.fetching")
+        offloadCard.isHidden = false
+        let mediaId = item.mediaId
+        ensureTask = Task { [weak self] in
+            let outcome = await OffloadSupport.ensureOriginal(mediaId) { [weak self] st in
+                if let p = st.progress {
+                    self?.offloadProgress.doubleValue = max(0.05, p)
+                    self?.offloadLabel.stringValue = L("offload.fetchingProgress", "\(Int((p * 100).rounded()))%")
+                }
+            }
+            await MainActor.run {
+                guard let self else { return }
+                switch outcome {
+                case .done(let url):
+                    self.offloadCard.isHidden = true
+                    NotificationCenter.default.post(name: .libraryChanged, object: nil)
+                    self.loadedPixels = 0
+                    MacMediaLoader.shared.cancel(self.imageToken)
+                    self.imageToken = MacMediaLoader.shared.load(path: url.path, isVideo: false, maxPixel: 2048) { [weak self] img in
+                        guard let self, let img else { return }
+                        self.image.image = img
+                        self.onMediaGeometryChanged?()
+                    }
+                case .unavailable:
+                    self.offloadProgress.isHidden = true
+                    self.offloadLabel.stringValue = L("offload.unavailable")
+                    self.offloadRetry.isHidden = false
+                case .failed:
+                    self.offloadProgress.isHidden = true
+                    self.offloadLabel.stringValue = L("offload.failed")
+                    self.offloadRetry.isHidden = false
+                case .cancelled:
+                    self.offloadCard.isHidden = true
+                }
+            }
+        }
+    }
     private var loadedPixels: CGFloat = 0
 
     init(item: FeedItem) {
@@ -1130,23 +1279,74 @@ final class MacViewerPage: NSView {
                   onPiPRestore: (() -> Void)? = nil, onPiPEnd: (() -> Void)? = nil,
                   onPiPFailed: (() -> Void)? = nil,
                   player lent: AVPlayer? = nil) {
-        guard item.kind == .video, player == nil else { return }
-        let p = MacPlayerView(url: item.fileURL, startAt: videoStart, player: lent)
-        p.embedded = true
-        p.isFavorited = isFavorited
-        p.onMediaGeometryChanged = { [weak self] in self?.onMediaGeometryChanged?() }
-        p.onClose = onClose
-        p.onToggleFavorite = onToggleFavorite
-        p.onControlsVisible = onControlsVisible
-        p.onPiPWillStart = onPiPWillStart
-        p.onPiPStart = onPiPStart
-        p.onPiPRestore = onPiPRestore
-        p.onPiPEnd = onPiPEnd
-        p.onPiPFailed = onPiPFailed
-        p.frame = bounds
-        p.autoresizingMask = [.width, .height]
-        addSubview(p)
-        player = p
+        if item.kind == .photo {
+            ensurePhotoIfOffloaded()
+            return
+        }
+        guard player == nil else { return }
+        let startPlayer: (URL) -> Void = { [weak self] url in
+            guard let self, self.player == nil else { return }
+            self.offloadCard.isHidden = true
+            let p = MacPlayerView(url: url, startAt: videoStart, player: lent)
+            p.embedded = true
+            p.isFavorited = isFavorited
+            p.onMediaGeometryChanged = { [weak self] in self?.onMediaGeometryChanged?() }
+            p.onClose = onClose
+            p.onToggleFavorite = onToggleFavorite
+            p.onControlsVisible = onControlsVisible
+            p.onPiPWillStart = onPiPWillStart
+            p.onPiPStart = onPiPStart
+            p.onPiPRestore = onPiPRestore
+            p.onPiPEnd = onPiPEnd
+            p.onPiPFailed = onPiPFailed
+            p.frame = self.bounds
+            p.autoresizingMask = [.width, .height]
+            self.addSubview(p)
+            self.player = p
+        }
+        if let vp = Core.mediaViewPath(item.mediaId), vp.original {
+            startPlayer(vp.url)
+            return
+        }
+        installOffloadOverlay()
+        let beginFetch: () -> Void = { [weak self] in
+            guard let self else { return }
+            self.ensureTask?.cancel()
+            self.offloadRetry.isHidden = true
+            self.offloadProgress.isHidden = false
+            self.offloadProgress.doubleValue = 0.05
+            self.offloadLabel.stringValue = L("offload.fetching")
+            self.offloadCard.isHidden = false
+            let mediaId = self.item.mediaId
+            self.ensureTask = Task { [weak self] in
+                let outcome = await OffloadSupport.ensureOriginal(mediaId) { [weak self] st in
+                    if let p = st.progress {
+                        self?.offloadProgress.doubleValue = max(0.05, p)
+                        self?.offloadLabel.stringValue = L("offload.fetchingProgress", "\(Int((p * 100).rounded()))%")
+                    }
+                }
+                await MainActor.run {
+                    guard let self else { return }
+                    switch outcome {
+                    case .done(let url):
+                        NotificationCenter.default.post(name: .libraryChanged, object: nil)
+                        startPlayer(url)
+                    case .unavailable:
+                        self.offloadProgress.isHidden = true
+                        self.offloadLabel.stringValue = L("offload.unavailable")
+                        self.offloadRetry.isHidden = false
+                    case .failed:
+                        self.offloadProgress.isHidden = true
+                        self.offloadLabel.stringValue = L("offload.failed")
+                        self.offloadRetry.isHidden = false
+                    case .cancelled:
+                        self.offloadCard.isHidden = true
+                    }
+                }
+            }
+        }
+        pendingActivate = beginFetch
+        beginFetch()
     }
 
     func closePiPImmediately() -> AVPlayer? {
@@ -1164,6 +1364,8 @@ final class MacViewerPage: NSView {
 
     /// Another page is current now: a video stops (its poster shows again), a zoom resets.
     func deactivate() {
+        ensureTask?.cancel(); ensureTask = nil
+        offloadCard.isHidden = true
         player?.teardown()
         player?.removeFromSuperview()
         player = nil
@@ -1253,7 +1455,7 @@ final class MacTopEdgeScrubBar: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let trackH: CGFloat = (hovering || dragging) ? 4 : 2.5
+        let trackH: CGFloat = dragging ? 6.0 : (hovering ? 4.5 : 2.5)
         let y = (bounds.height - trackH) / 2
         let w = bounds.width
         NSColor.white.withAlphaComponent(0.28).setFill()
@@ -1261,11 +1463,6 @@ final class MacTopEdgeScrubBar: NSView {
         let fillW = max(0, min(w, w * CGFloat(progress)))
         NSColor.white.setFill()
         NSBezierPath(rect: NSRect(x: 0, y: y, width: fillW, height: trackH)).fill()
-        if hovering || dragging {
-            let d: CGFloat = dragging ? 12 : 10
-            let cx = max(d / 2, min(w - d / 2, fillW))
-            NSBezierPath(ovalIn: NSRect(x: cx - d / 2, y: (bounds.height - d) / 2, width: d, height: d)).fill()
-        }
     }
 }
 

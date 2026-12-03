@@ -34,6 +34,8 @@ final class SyncService: NSObject, NetServiceDelegate {
         /// What it is (mac, iphone, ipad, android-phone, android-tablet, windows, linux), as the
         /// device announced it; nil from an app that does not say.
         var kind: String? = nil
+        /// Display-only offload role from Bonjour TXT ("full" or "offloading").
+        var role: String? = nil
         var host: String?
         var port: UInt16?
 
@@ -75,6 +77,8 @@ final class SyncService: NSObject, NetServiceDelegate {
         struct PeerInfo: Decodable, Equatable { let device: String; let name: String; let lastSync: UInt64; let lastError: String?; let addr: String
             /// Peer clock minus ours (ms) at the last session, and whether that is enough to matter.
             var clockSkewMs: Int64? = nil; var clockWarning: Bool? = false
+            /// Whether this peer keeps all originals (nil = older version), and whether it is a Linux server.
+            var keepsOriginals: Bool? = nil; var server: Bool? = nil
             var skewText: String? {
                 guard clockWarning == true, let ms = clockSkewMs else { return nil }
                 let m = Double(abs(ms)) / 60_000
@@ -503,12 +507,20 @@ final class SyncService: NSObject, NetServiceDelegate {
         service?.stop()
         let dev = status?.deviceId ?? UUID().uuidString
         let svc = NetService(domain: "local.", type: Self.serviceType + ".", name: "\(Self.deviceName)·\(dev.prefix(4))", port: Int32(port))
-        var txt: [String: Data] = ["dev": Data(dev.utf8), "name": Data(Self.deviceName.utf8), "kind": Data(Self.deviceKind.utf8), "rev": Data(UUID().uuidString.utf8)]
+        let role = Core.offloadStatus()?.offloading == true ? "offloading" : "full"
+        var txt: [String: Data] = ["dev": Data(dev.utf8), "name": Data(Self.deviceName.utf8), "kind": Data(Self.deviceKind.utf8), "role": Data(role.utf8), "rev": Data(UUID().uuidString.utf8)]
         if let a = status?.accountId { txt["acct"] = Data(a.utf8) }
         svc.setTXTRecord(NetService.data(fromTXTRecord: txt))
         svc.delegate = self
         svc.publish()
         service = svc
+    }
+
+    /// Re-publishes Bonjour TXT after switching between Full and Offloading roles.
+    func reannounceRole() {
+        guard let port = status?.port else { return }
+        advertise(port: port)
+        post()
     }
 
     func netServiceDidPublish(_ sender: NetService) {
@@ -625,7 +637,7 @@ final class SyncService: NSObject, NetServiceDelegate {
             let old = peers[dev]
             // a re-published service (the other app restarted) may have a new port: look it up again
             let same = old?.serviceName == name && endpoints[dev] == r.endpoint && advertisementRevisions[dev] == txt["rev"]
-            let peer = Peer(serviceName: name, name: txt["name"] ?? name, account: txt["acct"], device: dev, kind: txt["kind"],
+            let peer = Peer(serviceName: name, name: txt["name"] ?? name, account: txt["acct"], device: dev, kind: txt["kind"], role: txt["role"],
                             host: same ? old?.host : nil, port: same ? old?.port : nil)
             if !same { cancelResolver(dev) }
             peers[dev] = peer

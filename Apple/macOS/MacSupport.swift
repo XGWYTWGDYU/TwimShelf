@@ -25,12 +25,27 @@ final class MacMediaLoader {
     func forget() { generation &+= 1; cache.removeAllObjects(); reported.removeAll(); prefetchJobs = [] }
     deinit { if let pressureObserver { NotificationCenter.default.removeObserver(pressureObserver) } }
 
+    private func resolvedSource(_ item: FeedItem) -> (path: String, isVideo: Bool)? {
+        if !item.isOffloaded, FileManager.default.fileExists(atPath: item.path) {
+            return (item.path, item.kind == .video)
+        }
+        guard let vp = Core.mediaViewPath(item.mediaId) else { return nil }
+        return (vp.path, vp.original && item.kind == .video)
+    }
+
     /// Whether a picture is already decoded (shown at once, no fade).
-    func isCached(_ item: FeedItem, maxPixel: CGFloat) -> Bool { cache.object(forKey: "\(item.path)@\(Int(maxPixel))" as NSString) != nil }
+    func isCached(_ item: FeedItem, maxPixel: CGFloat) -> Bool {
+        if cache.object(forKey: "\(item.path)@\(Int(maxPixel))" as NSString) != nil { return true }
+        if item.isOffloaded, let vp = Core.mediaViewPath(item.mediaId) {
+            return cache.object(forKey: "\(vp.path)@\(Int(maxPixel))" as NSString) != nil
+        }
+        return false
+    }
 
     func anyCached(_ item: FeedItem, near maxPixel: CGFloat) -> NSImage? {
+        let p = resolvedSource(item)?.path ?? item.path
         for size in [maxPixel, 600, 1200, 1280, 1600, 2048].sorted(by: { abs($0 - maxPixel) < abs($1 - maxPixel) }) {
-            if let img = cache.object(forKey: "\(item.path)@\(Int(size))" as NSString) { return img }
+            if let img = cache.object(forKey: "\(p)@\(Int(size))" as NSString) { return img }
         }
         return nil
     }
@@ -38,9 +53,10 @@ final class MacMediaLoader {
     /// Synchronous cache-backed decode for immediate full-aspect-ratio transition posters
     /// (avoids morphing a low-res square-cropped Metal grid thumbnail).
     func loadSync(_ item: FeedItem, maxPixel: CGFloat) -> NSImage? {
-        let key = "\(item.path)@\(Int(maxPixel))"
+        guard let src = resolvedSource(item) else { return nil }
+        let key = "\(src.path)@\(Int(maxPixel))"
         if let img = cache.object(forKey: key as NSString) { return img }
-        let job = Job(key: key, path: item.path, isVideo: item.kind == .video, maxPixel: maxPixel)
+        let job = Job(key: key, path: src.path, isVideo: src.isVideo, maxPixel: maxPixel)
         let img = autoreleasepool { Self.decode(job) }
         if let img, let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) {
             cache.setObject(img, forKey: key as NSString, cost: cg.width * cg.height * 4)
@@ -52,7 +68,7 @@ final class MacMediaLoader {
     /// file and records the damage (the card then shows a badge and offers a re-download).
     private var reported = Set<String>()
     func reportIfBroken(_ item: FeedItem) {
-        guard !reported.contains(item.mediaId) else { return }
+        guard !item.isOffloaded, !reported.contains(item.mediaId) else { return }
         reported.insert(item.mediaId)
         // async all the way (a thread blocked on a semaphore while Swift concurrency loads the
         // asset could starve the shared thread pool)
@@ -69,7 +85,8 @@ final class MacMediaLoader {
 
     @discardableResult
     func load(_ item: FeedItem, maxPixel: CGFloat, completion: @escaping (NSImage?) -> Void) -> Token? {
-        load(path: item.path, isVideo: item.kind == .video, maxPixel: maxPixel, completion: completion)
+        guard let src = resolvedSource(item) else { completion(nil); return nil }
+        return load(path: src.path, isVideo: src.isVideo, maxPixel: maxPixel, completion: completion)
     }
 
     /// Cached pictures come back at once (no flash); others are decoded by a few workers, the
@@ -110,9 +127,10 @@ final class MacMediaLoader {
     func prefetch(_ items: [FeedItem], maxPixel: CGFloat) {
         var fresh: [Job] = []
         for it in items {
-            let key = "\(it.path)@\(Int(maxPixel))"
+            guard let src = resolvedSource(it) else { continue }
+            let key = "\(src.path)@\(Int(maxPixel))"
             guard cache.object(forKey: key as NSString) == nil, !running.contains(key), !jobs.contains(where: { $0.key == key }) else { continue }
-            fresh.append(Job(key: key, path: it.path, isVideo: it.kind == .video, maxPixel: maxPixel))
+            fresh.append(Job(key: key, path: src.path, isVideo: src.isVideo, maxPixel: maxPixel))
         }
         prefetchJobs = Array((prefetchJobs.filter { j in !fresh.contains { $0.key == j.key } } + fresh).suffix(24))
         pump()

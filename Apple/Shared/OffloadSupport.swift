@@ -1,0 +1,182 @@
+import AVFoundation
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+
+/// Shared helpers for Optimize Storage across iOS and macOS:
+/// - generating video posters (`tl_store_poster`) so local videos can be offloaded
+/// - waiting on `tl_media_ensure` with progress and cancellation
+/// - formatting policy presets and switch-refusal messages
+enum OffloadSupport {
+    static let changed = Notification.Name("OffloadSupportChanged")
+
+    static let lowDiskPresets: [UInt64] = [2, 5, 10, 20, 50].map { $0 << 30 }
+    static let targetPresets: [UInt64] = [1, 5, 10, 20, 50, 100].map { $0 << 30 }
+
+    static func formatBytes(_ bytes: UInt64) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+
+    /// Human-readable alert (title, message) for a refused `tl_offload_switch` result, or nil if switched / unchanged.
+    static func refusalMessage(for result: Core.OffloadSwitchResult) -> (title: String, message: String)? {
+        guard !result.didSwitch else { return nil }
+        switch result.reason {
+        case "not_enough_full_devices":
+            return (L("offload.cannotEnable.title"), L("offload.cannotEnable.devices", result.fullApps ?? 0))
+        case "would_not_fit":
+            let needed = formatBytes(result.needed ?? 0)
+            let free = formatBytes(result.free ?? 0)
+            return (L("offload.cannotDisable.title"), L("offload.cannotDisable.space", needed, free))
+        default:
+            return nil
+        }
+    }
+
+    static func roleText(keepsOriginals: Bool?, server: Bool?) -> String {
+        if server == true { return L("offload.role.server") }
+        switch keepsOriginals {
+        case true?: return L("offload.role.full")
+        case false?: return L("offload.role.offloading")
+        case nil: return L("offload.role.old")
+        }
+    }
+
+    /// Generates posters for on-device videos that do not yet have one in `previews/ab/<id>.poster.jpg`.
+    /// Runs on a background utility queue; safe to call repeatedly.
+    private static let posterQueue = DispatchQueue(label: "offload.posters", qos: .utility)
+    private static let posterLock = NSLock()
+    private static var posterRunning = false
+
+    static func ensureVideoPosters(thenRunPolicy: Bool = false, completion: (@Sendable (Int) -> Void)? = nil) {
+        posterLock.lock()
+        if posterRunning {
+            posterLock.unlock()
+            completion?(0)
+            return
+        }
+        posterRunning = true
+        posterLock.unlock()
+
+        posterQueue.async {
+            defer {
+                posterLock.lock()
+                posterRunning = false
+                posterLock.unlock()
+            }
+            guard Core.offloadStatus()?.offloading == true else {
+                completion?(0)
+                return
+            }
+            let fm = FileManager.default
+            let libDir = Core.libraryDirectory
+            let items = Core.thumbnailItems()
+            var made = 0
+            for it in items where it.kind == .video {
+                guard it.mediaId.count >= 2 else { continue }
+                guard fm.fileExists(atPath: it.path) else { continue }
+                let prefix = String(it.mediaId.prefix(2))
+                let posterFile = libDir.appendingPathComponent("previews/\(prefix)/\(it.mediaId).poster.jpg")
+                if let attrs = try? fm.attributesOfItem(atPath: posterFile.path),
+                   let size = attrs[.size] as? NSNumber, size.intValue > 0 {
+                    continue
+                }
+                if storePosterForVideo(mediaId: it.mediaId, videoURL: it.fileURL) {
+                    made += 1
+                }
+            }
+            if thenRunPolicy {
+                _ = try? Core.offloadRun()
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(name: changed, object: nil)
+                    NotificationCenter.default.post(name: .libraryChanged, object: nil)
+                }
+            }
+            completion?(made)
+        }
+    }
+
+    @discardableResult
+    static func storePosterForVideo(mediaId: String, videoURL: URL) -> Bool {
+        let gen = AVAssetImageGenerator(asset: AVURLAsset(url: videoURL))
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: 1280, height: 1280)
+        gen.requestedTimeToleranceBefore = .zero
+        gen.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 2)
+        guard let cg = try? gen.copyCGImage(at: .zero, actualTime: nil) else { return false }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("tl-poster-\(UUID().uuidString).jpg")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        guard let dst = CGImageDestinationCreateWithURL(tmp as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return false }
+        CGImageDestinationAddImage(dst, cg, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+        guard CGImageDestinationFinalize(dst) else { return false }
+        do {
+            try Core.storePoster(mediaId: mediaId, picturePath: tmp.path)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Starts observing library changes so newly synced/downloaded videos get posters while offloading is on.
+    private static var started = false
+    static func startObserving() {
+        guard !started else { return }
+        started = true
+        NotificationCenter.default.addObserver(forName: .libraryChanged, object: nil, queue: .main) { _ in
+            if Core.offloadStatus()?.offloading == true {
+                ensureVideoPosters(thenRunPolicy: false)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+            if Core.offloadStatus()?.offloading == true {
+                ensureVideoPosters(thenRunPolicy: false)
+            }
+        }
+    }
+
+    enum EnsureOutcome: Equatable {
+        case done(URL)
+        case unavailable
+        case cancelled
+        case failed(String?)
+    }
+
+    /// Fetches a single media's original on demand, reporting status updates on the main actor.
+    static func ensureOriginal(_ mediaId: String, onProgress: @escaping @MainActor (Core.MediaEnsureStatus) -> Void) async -> EnsureOutcome {
+        if let vp = Core.mediaViewPath(mediaId), vp.original {
+            return .done(vp.url)
+        }
+        do {
+            try Core.mediaEnsure(mediaId)
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+        return await withTaskCancellationHandler {
+            while !Task.isCancelled {
+                if let vp = Core.mediaViewPath(mediaId), vp.original {
+                    return .done(vp.url)
+                }
+                if let st = Core.mediaEnsureStatus(mediaId) {
+                    await onProgress(st)
+                    switch st.state {
+                    case "done":
+                        if let vp = Core.mediaViewPath(mediaId), vp.original { return .done(vp.url) }
+                        return .failed(nil)
+                    case "unavailable":
+                        return .unavailable
+                    case "cancelled":
+                        return .cancelled
+                    case "failed":
+                        return .failed(st.error)
+                    default:
+                        break
+                    }
+                }
+                try? await Task.sleep(nanoseconds: 150_000_000)
+            }
+            Core.mediaEnsureCancel(mediaId)
+            return .cancelled
+        } onCancel: {
+            Core.mediaEnsureCancel(mediaId)
+        }
+    }
+}

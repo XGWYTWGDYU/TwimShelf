@@ -43,7 +43,7 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
         navigationItem.largeTitleDisplayMode = .always
         linksView.accessibilityIdentifier = "linksView"
         let nc = NotificationCenter.default
-        observers = [ActivityCenter.changed, ModelStore.changed, SyncService.changed, LibraryPrefs.changed].map {
+        observers = [ActivityCenter.changed, ModelStore.changed, SyncService.changed, LibraryPrefs.changed, OffloadSupport.changed].map {
             nc.addObserver(forName: $0, object: nil, queue: .main) { [weak self] _ in self?.build() }
         }
         ActivityCenter.shared.refreshStats()
@@ -171,11 +171,17 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
                     UpdateCheck.run(manual: true) { r in UpdatePrompt.show(r, on: self, manual: true) } },
             ]))
         }
+        let offloadDetail: String = {
+            guard let st = Core.offloadStatus(), st.offloading else { return L("offload.status.off") }
+            return st.offloaded > 0 ? OffloadSupport.formatBytes(st.offloadedBytes) : L("offload.status.on")
+        }()
         s += [
             // last: what the app takes on this device, the app itself, and clearing everything
             Section(id: "storage", rows: [
                 .navigation(L("storage.title"), icon: .init("internaldrive.fill", .systemGray), id: "n:storage") { [weak self] in
                     self?.navigationController?.pushViewController(StorageViewController(), animated: true) },
+                .navigation(L("offload.title"), detail: offloadDetail, icon: .init("icloud.and.arrow.down", .systemBlue), id: "n:offload") { [weak self] in
+                    self?.navigationController?.pushViewController(OptimizeStorageViewController(), animated: true) },
                 .navigation(L("settings.about"), icon: .init("info.circle.fill", .systemGray), id: "n:about") { [weak self] in
                     guard let self else { return }
                     self.navigationController?.pushViewController(AboutViewController(settings: self), animated: true)

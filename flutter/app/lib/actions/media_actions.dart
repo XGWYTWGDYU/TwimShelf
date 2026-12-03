@@ -5,6 +5,7 @@ import '../app/library.dart';
 import '../app/places.dart';
 import '../app/jobs.dart';
 import '../l10n/l10n.dart';
+import '../services/offload_support.dart';
 import 'tag_picker.dart';
 import '../widgets/text_menu.dart';
 
@@ -77,6 +78,47 @@ Future<void> showMediaMenu(
 Future<void> runMediaAction(BuildContext context, LibraryModel library, ActionKind kind,
     {List<String> media = const [], List<String> posts = const [], String? folder, required String Function(int n) done}) async {
   final messenger = ScaffoldMessenger.of(context);
+  if (kind == ActionKind.restore && media.isNotEmpty) {
+    final offloaded = [
+      for (final id in media)
+        if (OffloadSupport.viewPath(id)?.original != true) id,
+    ];
+    if (offloaded.isNotEmpty) {
+      final cancelled = ValueNotifier(false);
+      var unavailable = 0;
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (c) => AlertDialog(
+          title: Text(L('offload.restore.fetching')),
+          content: const LinearProgressIndicator(),
+          actions: [
+            TextButton(
+              onPressed: () {
+                cancelled.value = true;
+                Navigator.pop(c);
+              },
+              child: Text(L('common.cancel')),
+            ),
+          ],
+        ),
+      );
+      for (final id in offloaded) {
+        if (cancelled.value) break;
+        final res = await OffloadSupport.ensureOriginal(id, cancelled: cancelled);
+        if (res.kind != EnsureOutcomeKind.done && res.kind != EnsureOutcomeKind.cancelled) {
+          unavailable++;
+        }
+      }
+      if (!cancelled.value && context.mounted) {
+        Navigator.of(context, rootNavigator: false).pop();
+      }
+      if (cancelled.value) return;
+      if (unavailable > 0 && context.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(L('offload.restore.unavailable', [unavailable]))));
+      }
+    }
+  }
   final ActionReceipt receipt;
   try {
     // a large selection takes a while: never on the thread that draws
@@ -86,11 +128,12 @@ Future<void> runMediaAction(BuildContext context, LibraryModel library, ActionKi
     return;
   }
   library.refresh();
+  if (receipt.changes.isEmpty) return;
   messenger.showSnackBar(SnackBar(
     content: Text(done(receipt.changes.length)),
     // with an action a SnackBar otherwise stays until the action is used
-      persist: false,
-      action: SnackBarAction(
+    persist: false,
+    action: SnackBarAction(
       label: L('common.undo'),
       onPressed: () {
         final n = Core.undo(receipt);

@@ -297,13 +297,42 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
     }
 
     private func restore(_ ids: [String]? = nil) {
-        guard let snapshot = try? Core.binSnapshot(media: ids), let receipt = try? Core.action(.restore, snapshot: snapshot), receipt.count > 0 else { return }
-        let n = receipt.count
-        setSelecting(false)
-        binChanged()
-        toast.show(L("trash.restored", n), action: L("common.undo")) { [weak self] in
-            do { self?.toast.show(try Core.undo(receipt)) } catch { self?.toast.show(error.localizedDescription) }
-            self?.binChanged()
+        guard let snapshot = try? Core.binSnapshot(media: ids) else { return }
+        let offloadedIds = snapshot.entries.map(\.id).filter { Core.mediaViewPath($0)?.original != true }
+        if offloadedIds.isEmpty {
+            guard let receipt = try? Core.action(.restore, snapshot: snapshot), receipt.count > 0 else { return }
+            let n = receipt.count
+            setSelecting(false)
+            binChanged()
+            toast.show(L("trash.restored", n), action: L("common.undo")) { [weak self] in
+                do { self?.toast.show(try Core.undo(receipt)) } catch { self?.toast.show(error.localizedDescription) }
+                self?.binChanged()
+            }
+            return
+        }
+        toast.show(L("offload.restore.fetching"))
+        Task { [weak self] in
+            var unavailable = 0
+            for mediaId in offloadedIds {
+                let outcome = await OffloadSupport.ensureOriginal(mediaId) { _ in }
+                if case .done = outcome { continue }
+                unavailable += 1
+            }
+            await MainActor.run {
+                guard let self else { return }
+                let fresh = (try? Core.binSnapshot(media: ids)) ?? snapshot
+                let receipt = try? Core.action(.restore, snapshot: fresh)
+                self.setSelecting(false)
+                self.binChanged()
+                if unavailable > 0 {
+                    macAlert(self.window, L("common.restore"), L("offload.restore.unavailable", unavailable))
+                } else if let receipt, receipt.count > 0 {
+                    self.toast.show(L("trash.restored", receipt.count), action: L("common.undo")) { [weak self] in
+                        do { self?.toast.show(try Core.undo(receipt)) } catch { self?.toast.show(error.localizedDescription) }
+                        self?.binChanged()
+                    }
+                }
+            }
         }
     }
 

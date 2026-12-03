@@ -79,7 +79,7 @@ class _ShellState extends State<Shell> {
     return _navigators.putIfAbsent(id, GlobalKey<NavigatorState>.new);
   }
 
-  static const _barPlaces = [Place.browse, Place.allFolders, Place.settings];
+  static const _barPlaces = [Place.browse, Place.search, Place.allFolders, Place.settings];
 
   @override
   void initState() {
@@ -153,7 +153,7 @@ class _ShellState extends State<Shell> {
     if (mounted) setState(() {});
   }
 
-  List<Place> _primary(ShellLayout l) => l == ShellLayout.bar ? const [..._barPlaces, Place.search] : Place.primary;
+  List<Place> _primary(ShellLayout l) => l == ShellLayout.bar ? _barPlaces : Place.primary;
 
   /// The main place a place belongs to in the bar.
   Place _primaryOf(Place p, ShellLayout l) => _primary(l).contains(p) ? p : Place.allFolders;
@@ -260,7 +260,7 @@ class _ShellState extends State<Shell> {
       // the pages run under the floating bar; their padding keeps what is last above it
       extendBody: true,
       body: _primaryStacks(current, ShellLayout.bar),
-      bottomNavigationBar: FloatingNavBar(places: _barPlaces, trailing: Place.search, current: current, onTap: _barTapped),
+      bottomNavigationBar: FloatingNavBar(places: _barPlaces, current: current, onTap: _barTapped),
     );
   }
 

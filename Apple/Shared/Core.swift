@@ -41,17 +41,19 @@ struct PackedFeed: Decodable {
     let posts: [Post]
     let tagLists: [[Tag]]
     let media: [Media]
+    let offloaded: [Int]?
     // Keys spelled out, and read without the decoder's snake-case conversion (see `Core.feed`).
-    enum CodingKeys: String, CodingKey { case root, posts, tagLists = "tag_lists", media }
+    enum CodingKeys: String, CodingKey { case root, posts, tagLists = "tag_lists", media, offloaded }
 
     var items: [FeedItem] {
         let lists = tagLists.map { $0.map(\.view) }
-        return media.map { m in
+        let off = Set(offloaded ?? [])
+        return media.enumerated().map { idx, m in
             let p = posts[m.post]
             return FeedItem(mediaId: m.id, postId: p.id, ordinal: m.ordinal, kind: m.kind == "v" ? .video : .photo,
                             path: m.path.hasPrefix("/") ? m.path : root + m.path,
                             text: p.text, authorName: p.authorName, screenName: p.screenName, url: p.url,
-                            tags: lists[m.tags], createdAt: p.createdAt, bad: m.bad.isEmpty ? nil : m.bad, recent: p.recent, album: p.album, favorite: m.favorite, width: m.width, height: m.height)
+                            tags: lists[m.tags], createdAt: p.createdAt, bad: m.bad.isEmpty ? nil : m.bad, recent: p.recent, album: p.album, favorite: m.favorite, offloaded: off.contains(idx) ? true : nil, width: m.width, height: m.height)
         }
     }
 }
@@ -89,6 +91,9 @@ struct FeedItem: Codable, Hashable {
     /// Marked as a favorite.
     var favorite: Bool? = nil
     var isFavorite: Bool { favorite ?? false }
+    /// Original is stored on other devices (optimize storage); only the preview is on this device.
+    var offloaded: Bool? = nil
+    var isOffloaded: Bool { offloaded ?? false }
     /// Size as displayed, 0 until read from the file.
     var width = 0
     var height = 0
@@ -970,4 +975,90 @@ enum Core {
         defer { tl_string_free(p) }
         return URL(string: String(cString: p))
     }
+
+    // MARK: Optimize storage (offloading)
+
+    enum OffloadPolicy: Codable, Equatable {
+        case lowDisk(minFree: UInt64)
+        case target(bytes: UInt64)
+
+        enum CodingKeys: String, CodingKey { case mode, minFree, bytes }
+        init(from d: Decoder) throws {
+            let c = try d.container(keyedBy: CodingKeys.self)
+            let mode = try c.decode(String.self, forKey: .mode)
+            if mode == "target" {
+                self = .target(bytes: try c.decode(UInt64.self, forKey: .bytes))
+            } else {
+                self = .lowDisk(minFree: try c.decode(UInt64.self, forKey: .minFree))
+            }
+        }
+        func encode(to e: Encoder) throws {
+            var c = e.container(keyedBy: CodingKeys.self)
+            switch self {
+            case .lowDisk(let minFree):
+                try c.encode("low_disk", forKey: .mode)
+                try c.encode(minFree, forKey: .minFree)
+            case .target(let bytes):
+                try c.encode("target", forKey: .mode)
+                try c.encode(bytes, forKey: .bytes)
+            }
+        }
+    }
+
+    struct OffloadStatus: Decodable, Equatable {
+        let offloading: Bool
+        let policy: OffloadPolicy
+        let offloaded: Int
+        let offloadedBytes: UInt64
+        let fullApps: Int
+        let fullServer: Bool
+        let canSwitchOn: Bool
+    }
+
+    struct OffloadSwitchResult: Decodable, Equatable {
+        let switched: Bool?
+        let reason: String?
+        let fullApps: Int?
+        let fullServer: Bool?
+        let needed: UInt64?
+        let free: UInt64?
+        var didSwitch: Bool { switched == true }
+    }
+
+    struct OffloadRunResult: Decodable, Equatable {
+        let previewsMade: Int
+        let removed: Int
+        let freedBytes: UInt64
+        let stillNeeded: UInt64
+    }
+
+    struct MediaEnsureStatus: Decodable, Equatable {
+        let state: String
+        let size: UInt64
+        let done: UInt64
+        let error: String?
+        var isRunning: Bool { state == "running" }
+        var isDone: Bool { state == "done" }
+        var isUnavailable: Bool { state == "unavailable" }
+        var progress: Double? { size > 0 ? min(1, max(0, Double(done) / Double(size))) : nil }
+    }
+
+    struct MediaViewPath: Decodable, Equatable {
+        let path: String
+        let original: Bool
+        var url: URL { URL(fileURLWithPath: path) }
+    }
+
+    static func offloadStatus() -> OffloadStatus? { try? call(tl_offload_status(), as: OffloadStatus.self) }
+    static func offloadSwitch(_ on: Bool) throws -> OffloadSwitchResult { try call(tl_offload_switch(on), as: OffloadSwitchResult.self) }
+    static func offloadSetPolicy(_ policy: OffloadPolicy) throws { try callUnit(tl_offload_set_policy(json(policy))) }
+    /// Runs one pass of the space policy (makes previews, then evicts LRU). Blocking: call off the main thread.
+    static func offloadRun() throws -> OffloadRunResult { try call(tl_offload_run(), as: OffloadRunResult.self) }
+    static func mediaEnsure(_ mediaId: String) throws { try callUnit(tl_media_ensure(mediaId)) }
+    static func mediaEnsureStatus(_ mediaId: String) -> MediaEnsureStatus? { (try? decodeOk(tl_media_ensure_status(mediaId), as: MediaEnsureStatus?.self)) ?? nil }
+    static func mediaEnsureCancel(_ mediaId: String) { tl_media_ensure_cancel(mediaId) }
+    static func mediaHold(_ mediaId: String, held: Bool) { tl_media_hold(mediaId, held) }
+    static func mediaUsed(_ mediaId: String) { _ = try? callUnit(tl_media_used(mediaId)) }
+    static func mediaViewPath(_ mediaId: String) -> MediaViewPath? { (try? decodeOk(tl_media_view_path(mediaId), as: MediaViewPath?.self)) ?? nil }
+    static func storePoster(mediaId: String, picturePath: String) throws { try callUnit(tl_store_poster(mediaId, picturePath)) }
 }

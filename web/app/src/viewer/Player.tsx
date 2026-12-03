@@ -207,7 +207,6 @@ export const Player = forwardRef<PlayerHandle, { item: FeedItem; poster?: string
         <div className={`player-dock${shown ? '' : ' hidden'}`} onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
           <div className={`player-top-bar${isScrubbing ? ' scrubbing' : ''}`} ref={bar} onPointerDown={scrub} role="slider" aria-valuemin={0} aria-valuemax={d} aria-valuenow={t}>
             <div className="player-top-track"><div className="player-top-fill" style={{ width: `${frac * 100}%` }} /></div>
-            <div className="player-top-knob" style={{ left: `${frac * 100}%` }} />
           </div>
           <div className="player-dock-row">
             <button className="player-btn" aria-label={paused ? L('viewer.play') : L('viewer.pause')} onClick={togglePlay}>

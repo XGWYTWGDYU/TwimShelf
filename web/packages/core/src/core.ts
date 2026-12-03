@@ -67,11 +67,13 @@ export interface PackedFeed {
   tag_lists: Array<Array<[string, number, string[]]>>;
   /** [media_id, post index, ordinal, 'p' | 'v', path, tag list index, bad, width, height, favorite?] */
   media: Array<[string, number, number, string, string, number, string, number, number, boolean?]>;
+  offloaded?: number[];
 }
 
 export function unpackFeed(packed: PackedFeed): FeedItem[] {
   const lists: TagView[][] = packed.tag_lists.map((l) => l.map(([label, origin, models]) => ({ label, origin, models })));
-  return packed.media.map(([media_id, post, ordinal, kind, path, tags, bad, w, h, fav]) => {
+  const off = new Set(packed.offloaded ?? []);
+  return packed.media.map(([media_id, post, ordinal, kind, path, tags, bad, w, h, fav], idx) => {
     const p = packed.posts[post];
     return {
       media_id, post_id: p.id, ordinal, kind: kind === 'v' ? 'video' : 'photo',
@@ -80,6 +82,7 @@ export function unpackFeed(packed: PackedFeed): FeedItem[] {
       url: p.url ?? null, created_at: p.created_at ?? null, tags: lists[tags],
       bad: bad === '' ? null : bad, recent: p.recent ?? false, album: p.album ?? false,
       favorite: fav ?? false,
+      offloaded: off.has(idx),
       size: w > 0 && h > 0 ? [w, h] : null,
     };
   });

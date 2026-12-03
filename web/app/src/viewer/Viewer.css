@@ -70,12 +70,11 @@ html .viewer.idle, html .viewer.idle * { cursor: none !important; }
 .player-video::-webkit-media-controls { display: none !important; }
 .player-dock { position: absolute; left: 0; right: 0; bottom: 0; height: 52px; background: #000; color: #fff; transition: opacity 0.25s; z-index: 3; }
 .player-dock.hidden { opacity: 0; pointer-events: none; }
-.player-top-bar { position: absolute; left: 0; right: 0; top: -9px; height: 18px; display: flex; align-items: center; touch-action: none; cursor: pointer; }
+.player-top-bar { position: absolute; left: 0; right: 0; top: -18px; height: 36px; display: flex; align-items: center; touch-action: none; cursor: pointer; }
 .player-top-track { position: relative; width: 100%; height: 2.5px; background: rgba(255, 255, 255, 0.28); overflow: hidden; transition: height 0.12s; }
-.player-top-bar:hover .player-top-track, .player-top-bar.scrubbing .player-top-track { height: 4px; }
+.player-top-bar:hover .player-top-track { height: 4.5px; }
+.player-top-bar.scrubbing .player-top-track { height: 6px; }
 .player-top-fill { position: absolute; left: 0; top: 0; bottom: 0; background: #fff; }
-.player-top-knob { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #fff; opacity: 0; transform: scale(0.7); transition: opacity 0.12s, transform 0.12s; pointer-events: none; }
-.player-top-bar:hover .player-top-knob, .player-top-bar.scrubbing .player-top-knob { opacity: 1; transform: scale(1); }
 .player-dock-row { height: 100%; padding: 0 18px; display: flex; align-items: center; gap: 12px; }
 .player-dock-spacer { flex: 1; }
 .player-btn { flex: none; min-width: 28px; height: 28px; padding: 0; border: 0; background: none; color: #fff; display: grid; place-items: center; }

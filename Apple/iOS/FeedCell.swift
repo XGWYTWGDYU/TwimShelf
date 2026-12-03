@@ -8,6 +8,7 @@ final class MediaPageView: UIView {
     let playBadge = UIImageView(image: UIImage(systemName: "play.fill"))
     let playerLayer = AVPlayerLayer()
     private let badBadge = PaddedLabel()
+    private let cloudBadge = UIImageView(image: UIImage(systemName: "icloud.and.arrow.down"))
     private(set) var item: FeedItem?
     private var imageToken: MediaLoader.Token?
     func cancelImage() { MediaLoader.shared.cancel(imageToken); imageToken = nil }
@@ -42,6 +43,15 @@ final class MediaPageView: UIView {
         badBadge.isHidden = true
         badBadge.accessibilityIdentifier = "badBadge"
         addSubview(badBadge)
+        cloudBadge.tintColor = .white
+        cloudBadge.contentMode = .center
+        cloudBadge.backgroundColor = UIColor.black.withAlphaComponent(0.48)
+        cloudBadge.layer.cornerRadius = 12
+        cloudBadge.clipsToBounds = true
+        cloudBadge.preferredSymbolConfiguration = .init(pointSize: 12, weight: .semibold)
+        cloudBadge.isHidden = true
+        cloudBadge.accessibilityIdentifier = "offloadedBadge"
+        addSubview(cloudBadge)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -56,6 +66,7 @@ final class MediaPageView: UIView {
         playBadge.frame = CGRect(x: bounds.midX - 22, y: bounds.midY - 22, width: 44, height: 44)
         let s = badBadge.intrinsicContentSize
         badBadge.frame = CGRect(x: 12, y: 12, width: s.width, height: s.height)
+        cloudBadge.frame = CGRect(x: bounds.width - 36, y: 12, width: 24, height: 24)
     }
 
     /// One decode size for every card (≈ card width in pixels), so prefetch and display share cache entries.
@@ -84,6 +95,7 @@ final class MediaPageView: UIView {
         self.item = item
         badBadge.isHidden = item.bad == nil
         badBadge.text = item.badText
+        cloudBadge.isHidden = !item.isOffloaded
     }
 
     func configure(_ item: FeedItem) {
@@ -92,6 +104,7 @@ final class MediaPageView: UIView {
         playBadge.isHidden = item.kind != .video
         badBadge.isHidden = item.bad == nil
         badBadge.text = item.badText
+        cloudBadge.isHidden = !item.isOffloaded
         setNeedsLayout()
         isAccessibilityElement = true
         accessibilityIdentifier = item.kind == .video ? "media-video" : "media-photo"

@@ -14,8 +14,20 @@ final class MediaLoader {
     }
     deinit { if let pressureObserver { NotificationCenter.default.removeObserver(pressureObserver) } }
 
+    private func resolvedSource(_ item: FeedItem) -> (path: String, isVideo: Bool)? {
+        if !item.isOffloaded, FileManager.default.fileExists(atPath: item.path) {
+            return (item.path, item.kind == .video)
+        }
+        guard let vp = Core.mediaViewPath(item.mediaId) else { return nil }
+        return (vp.path, vp.original && item.kind == .video)
+    }
+
     func cached(_ item: FeedItem, maxPixel: CGFloat) -> UIImage? {
-        cache.object(forKey: key(item, maxPixel))
+        if let img = cache.object(forKey: key(item, maxPixel)) { return img }
+        if item.isOffloaded, let vp = Core.mediaViewPath(item.mediaId) {
+            return cache.object(forKey: "\(vp.path)@\(Int(maxPixel))" as NSString)
+        }
+        return nil
     }
 
     typealias Token = UInt64
@@ -40,11 +52,12 @@ final class MediaLoader {
     /// Synchronous cache-backed decode for immediate full-aspect-ratio transition posters
     /// (avoids morphing a low-res square-cropped Metal grid thumbnail).
     func loadSync(_ item: FeedItem, maxPixel: CGFloat) -> UIImage? {
-        let k = key(item, maxPixel)
+        guard let src = resolvedSource(item) else { return nil }
+        let k = "\(src.path)@\(Int(maxPixel))" as NSString
         if let img = cache.object(forKey: k) { return img }
-        let url = item.fileURL
+        let url = URL(fileURLWithPath: src.path)
         let img: UIImage? = autoreleasepool {
-            item.kind == .video ? Self.poster(url, maxPixel) : Self.thumbnail(url, maxPixel)
+            src.isVideo ? Self.poster(url, maxPixel) : Self.thumbnail(url, maxPixel)
         }
         if let img, let cg = img.cgImage {
             cache.setObject(img, forKey: k, cost: cg.bytesPerRow * cg.height)
@@ -54,7 +67,8 @@ final class MediaLoader {
 
     @discardableResult
     func load(_ item: FeedItem, maxPixel: CGFloat, completion: @escaping (UIImage?) -> Void) -> Token? {
-        load(path: item.path, isVideo: item.kind == .video, maxPixel: maxPixel, completion: completion)
+        guard let src = resolvedSource(item) else { completion(nil); return nil }
+        return load(path: src.path, isVideo: src.isVideo, maxPixel: maxPixel, completion: completion)
     }
 
     @discardableResult
@@ -83,10 +97,11 @@ final class MediaLoader {
 
     func prefetch(_ items: [FeedItem], maxPixel: CGFloat) {
         for it in items {
-            let k = key(it, maxPixel) as String
+            guard let src = resolvedSource(it) else { continue }
+            let k = "\(src.path)@\(Int(maxPixel))"
             guard cache.object(forKey: k as NSString) == nil, !running.contains(k), waiting[k] == nil else { continue }
             ahead.removeAll { $0.key == k }
-            ahead.append(Job(key: k, path: it.path, video: it.kind == .video, pixels: maxPixel))
+            ahead.append(Job(key: k, path: src.path, video: src.isVideo, pixels: maxPixel))
         }
         ahead = Array(ahead.suffix(12))
         pump()
@@ -133,7 +148,7 @@ final class MediaLoader {
     /// file and records the damage (the card then shows a badge and offers a re-download).
     private var reported = Set<String>()
     func reportIfBroken(_ item: FeedItem) {
-        guard !reported.contains(item.mediaId) else { return }
+        guard !item.isOffloaded, !reported.contains(item.mediaId) else { return }
         reported.insert(item.mediaId)
         // async all the way (a thread blocked on a semaphore while Swift concurrency loads the
         // asset could starve the shared thread pool)

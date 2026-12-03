@@ -315,6 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             try? feed.debugSwipeTest().write(toFile: out, atomically: true, encoding: .utf8); NSApp.terminate(nil) } }
         #endif
         SyncService.shared.start()
+        OffloadSupport.startObserving()
         // the browser extension sends links here while the app is open
         ExtensionReceiver.shared.start()
         NotificationCenter.default.addObserver(forName: ExtensionReceiver.openSettingsRequested, object: nil, queue: .main) { [weak self] _ in

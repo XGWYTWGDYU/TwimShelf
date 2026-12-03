@@ -20,14 +20,14 @@ public sealed partial class StorageSettings(LibraryModel library) : SettingsSubp
     static readonly (string Title, string[] Keys)[] Sections =
     [
         ("storage.section.aiAndApp", ["models", "app"]),
-        ("storage.section.library", ["database", "photos", "videos", "libraryOther"]),
+        ("storage.section.library", ["database", "photos", "videos", "previews", "libraryOther"]),
         ("storage.section.free", ["bin", "thumbnails", "cache"]),
     ];
     static readonly HashSet<string> Clearable = ["thumbnails", "cache", "bin"];
     static readonly Dictionary<string, (uint Argb, string Glyph)> Looks = new()
     {
         ["models"] = (0xFF7E57C2, ""), ["app"] = (0xFF5C6BC0, ""), ["database"] = (0xFF42A5F5, ""),
-        ["photos"] = (0xFFFFA726, ""), ["videos"] = (0xFFEF5350, ""), ["libraryOther"] = (0xFF26A69A, ""),
+        ["photos"] = (0xFFFFA726, ""), ["videos"] = (0xFFEF5350, ""), ["previews"] = (0xFF00ACC1, ""), ["libraryOther"] = (0xFF26A69A, ""),
         ["bin"] = (0xFF8D6E63, ""), ["thumbnails"] = (0xFF66BB6A, ""), ["cache"] = (0xFF78909C, ""),
     };
     StorageUsage? _usage;

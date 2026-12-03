@@ -813,7 +813,7 @@ class VideoPageState extends State<VideoPage> {
                             const SizedBox(width: 6),
                             Expanded(
                               child: SizedBox(
-                                height: 28,
+                                height: 36,
                                 child: _TopEdgeScrubBar(
                                   value: total.inMilliseconds == 0 ? 0 : (at.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0),
                                   enabled: total != Duration.zero,
@@ -921,8 +921,8 @@ class VideoPageState extends State<VideoPage> {
                           Positioned(
                             left: 0,
                             right: 0,
-                            top: -12,
-                            height: 24,
+                            top: -20,
+                            height: 40,
                             child: _TopEdgeScrubBar(
                               value: total.inMilliseconds == 0 ? 0 : (at.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0),
                               enabled: total != Duration.zero,
@@ -1069,14 +1069,11 @@ class _TopEdgeScrubPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final trackH = dragging ? 4.5 : 2.5;
+    final trackH = dragging ? 6.0 : 2.5;
     final top = (size.height - trackH) / 2;
     final fillW = (size.width * value).clamp(0.0, size.width);
     canvas.drawRect(Rect.fromLTWH(0, top, size.width, trackH), Paint()..color = Colors.white.withValues(alpha: 0.28));
     canvas.drawRect(Rect.fromLTWH(0, top, fillW, trackH), Paint()..color = Colors.white);
-    final radius = dragging ? 7.0 : 4.0;
-    final cx = fillW.clamp(radius, (size.width - radius).clamp(radius, double.infinity));
-    canvas.drawCircle(Offset(cx, size.height / 2), radius, Paint()..color = Colors.white);
   }
 
   @override

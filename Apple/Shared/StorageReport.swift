@@ -4,7 +4,7 @@ import Foundation
 /// every group is shown (iOS, iPadOS and the Mac share this).
 enum StorageReport {
     /// Groups in the order the core reports them; the colour is a palette index.
-    static let palette = ["app": 0, "photos": 1, "videos": 2, "bin": 3, "database": 4, "libraryOther": 5, "models": 6, "thumbnails": 7, "cache": 8]
+    static let palette = ["app": 0, "photos": 1, "videos": 2, "previews": 9, "bin": 3, "database": 4, "libraryOther": 5, "models": 6, "thumbnails": 7, "cache": 8]
 
     static var extraPlaces: [(key: String, url: URL)] {
         let fm = FileManager.default

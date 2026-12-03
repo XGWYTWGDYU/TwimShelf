@@ -1032,11 +1032,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
             scrubBar.leadingAnchor.constraint(equalTo: controls.leadingAnchor),
             scrubBar.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             scrubBar.centerYAnchor.constraint(equalTo: dockView.topAnchor),
-            scrubBar.heightAnchor.constraint(equalToConstant: 24),
+            scrubBar.heightAnchor.constraint(equalToConstant: 40),
             captionContainer.bottomAnchor.constraint(equalTo: dockView.topAnchor, constant: -4),
         ]
         landscapeConstraints = [
-            scrubBar.heightAnchor.constraint(equalToConstant: 28),
+            scrubBar.heightAnchor.constraint(equalToConstant: 36),
             captionContainer.bottomAnchor.constraint(equalTo: landscapeBottomRow.topAnchor, constant: -6),
         ]
         lockAtSlot = [lockButton.centerXAnchor.constraint(equalTo: lockSlot.centerXAnchor), lockButton.centerYAnchor.constraint(equalTo: lockSlot.centerYAnchor)]
@@ -1444,9 +1444,13 @@ final class IOSTopEdgeScrubBar: UIControl {
         onScrubEnded?()
     }
 
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.insetBy(dx: 0, dy: -12).contains(point)
+    }
+
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
-        let trackH: CGFloat = dragging ? 4.5 : 2.5
+        let trackH: CGFloat = dragging ? 6.0 : 2.5
         let y = (bounds.height - trackH) / 2
         let w = bounds.width
         ctx.setFillColor(UIColor.white.withAlphaComponent(0.28).cgColor)
@@ -1454,9 +1458,6 @@ final class IOSTopEdgeScrubBar: UIControl {
         let fillW = max(0, min(w, w * CGFloat(progress)))
         ctx.setFillColor(UIColor.white.cgColor)
         ctx.fill(CGRect(x: 0, y: y, width: fillW, height: trackH))
-        let d: CGFloat = dragging ? 14 : 8
-        let cx = max(d / 2, min(w - d / 2, fillW))
-        ctx.fillEllipse(in: CGRect(x: cx - d / 2, y: (bounds.height - d) / 2, width: d, height: d))
     }
 }
 
@@ -2141,6 +2142,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     }
 
     private func finishDismissal() {
+        holdMedia(nil)
         if Self.inPiP === self { Self.inPiP = nil }
         if let p = lentPlayer {
             lentPlayer = nil
@@ -2150,6 +2152,30 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         let done = onDismissed
         onDismissed = nil
         done?()
+    }
+    deinit {
+        if let prev = heldMediaId { Core.mediaHold(prev, held: false) }
+    }
+    private var heldMediaId: String?
+    private func holdMedia(_ id: String?) {
+        guard heldMediaId != id else { return }
+        if let prev = heldMediaId { Core.mediaHold(prev, held: false) }
+        heldMediaId = id
+        if let id {
+            Core.mediaHold(id, held: true)
+            Core.mediaUsed(id)
+        }
+    }
+    private func markOriginalArrived(at i: Int) {
+        guard items.indices.contains(i) else { return }
+        items[i].offloaded = false
+        NotificationCenter.default.post(name: .libraryChanged, object: nil)
+    }
+    private func replaceOffloadedVideoPage(at i: Int, url: URL) {
+        markOriginalArrived(at: i)
+        guard index == i else { return }
+        pages.setViewControllers([page(i)], direction: .forward, animated: false)
+        pageChanged()
     }
     required init?(coder: NSCoder) { fatalError() }
     override var prefersStatusBarHidden: Bool { true }
@@ -2300,15 +2326,24 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
             let p = ZoomPage(item: items[i], index: i)
             p.onClose = { [weak self] in self?.close() }
             p.onShown = { [weak self] in self?.shown(i) }
+            p.onOriginalArrived = { [weak self] in self?.markOriginalArrived(at: i) }
             return p
         }
         if i == lentIndex, let lentPage { return lentPage }
         let item = items[i]
+        let vp = Core.mediaViewPath(item.mediaId)
+        if item.isOffloaded || vp?.original == false {
+            let p = OffloadedVideoPage(item: item, index: i, previewPath: vp?.path)
+            p.onClose = { [weak self] in self?.close() }
+            p.onShown = { [weak self] in self?.shown(i) }
+            p.onOriginalArrived = { [weak self] url in self?.replaceOffloadedVideoPage(at: i, url: url) }
+            return p
+        }
         // Only the media the viewer opened on goes on from where its card was; one turned to
         // starts from its beginning (seeking a new player shows its first frame before the place).
         let start = i == lentIndex && !pagesShown ? (videoPosition?(item) ?? .zero) : .zero
         let lent = i == lentIndex ? lentPlayer : nil
-        let p = PlayerViewController(url: item.fileURL, startAt: start, player: lent)
+        let p = PlayerViewController(url: vp?.url ?? item.fileURL, startAt: start, player: lent)
         p.isFavorited = item.isFavorite
         p.captionItem = item
         if lent != nil { lentPage = p }
@@ -2424,6 +2459,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     /// A video turned on its own fills the screen alone: no caption, no paging (a swipe would
     /// cross the turned picture) until it is turned back or left with its arrows.
     private func pageChanged() {
+        if items.indices.contains(index) { holdMedia(items[index].mediaId) }
         let video = currentPlayer
         let turned = (video?.quarterTurns ?? 0) != 0
         let landscape = isLandscapePhoto
@@ -2585,7 +2621,42 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
 
     /// Share the current file (other apps, Files, AirDrop, Copy, Save Image).
     @objc private func share() {
-        let vc = UIActivityViewController(activityItems: [items[index].fileURL], applicationActivities: nil)
+        let item = items[index]
+        if let vp = Core.mediaViewPath(item.mediaId), vp.original {
+            presentShareSheet(for: vp.url)
+            return
+        }
+        let alert = UIAlertController(title: L("offload.share.fetching"), message: nil, preferredStyle: .alert)
+        var task: Task<Void, Never>?
+        alert.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel) { _ in task?.cancel() })
+        present(alert, animated: true)
+        task = Task { [weak self] in
+            let outcome = await OffloadSupport.ensureOriginal(item.mediaId) { st in
+                if let p = st.progress {
+                    alert.message = "\(Int((p * 100).rounded()))%"
+                }
+            }
+            await MainActor.run {
+                alert.dismiss(animated: true) {
+                    guard let self else { return }
+                    switch outcome {
+                    case .done(let url):
+                        self.markOriginalArrived(at: self.index)
+                        self.presentShareSheet(for: url)
+                    case .unavailable, .failed:
+                        let err = UIAlertController(title: L("common.notDone"), message: L("offload.share.unavailable"), preferredStyle: .alert)
+                        err.addAction(UIAlertAction(title: L("common.ok"), style: .default))
+                        self.present(err, animated: true)
+                    case .cancelled:
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    private func presentShareSheet(for url: URL) {
+        let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         vc.popoverPresentationController?.sourceView = isLandscapePhoto ? glassShareButton : shareButton
         present(vc, animated: true)
     }
@@ -2661,11 +2732,19 @@ final class ZoomPage: UIViewController, UIScrollViewDelegate, ViewerPage {
     var onClose: (() -> Void)?
     /// It became the page on screen.
     var onShown: (() -> Void)?
+    var onOriginalArrived: (() -> Void)?
+
+    private let progressBar = UIProgressView(progressViewStyle: .bar)
+    private let offlineBanner = UIStackView()
+    private let offlineLabel = UILabel()
+    private let retryButton = UIButton(type: .system)
+    private var ensureTask: Task<Void, Never>?
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         onShown?()
         loadPhoto(pixels: 2048)
+        startEnsureIfOffloaded()
     }
     private let scroll = UIScrollView()
     private let imageView = UIImageView()
@@ -2712,6 +2791,43 @@ final class ZoomPage: UIViewController, UIScrollViewDelegate, ViewerPage {
         imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         scroll.addSubview(imageView)
         view.addSubview(scroll)
+        progressBar.trackTintColor = UIColor.white.withAlphaComponent(0.2)
+        progressBar.progressTintColor = .white
+        progressBar.isHidden = true
+        progressBar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(progressBar)
+
+        offlineBanner.axis = .horizontal
+        offlineBanner.spacing = 10
+        offlineBanner.alignment = .center
+        offlineBanner.isLayoutMarginsRelativeArrangement = true
+        offlineBanner.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14)
+        offlineBanner.backgroundColor = UIColor.black.withAlphaComponent(0.72)
+        offlineBanner.layer.cornerRadius = 16
+        offlineBanner.isHidden = true
+        offlineBanner.translatesAutoresizingMaskIntoConstraints = false
+        offlineLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        offlineLabel.textColor = .white
+        offlineLabel.numberOfLines = 2
+        retryButton.setTitle(L("offload.retry"), for: .normal)
+        retryButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
+        retryButton.tintColor = .systemBlue
+        retryButton.addAction(UIAction { [weak self] _ in self?.startEnsureIfOffloaded() }, for: .touchUpInside)
+        offlineBanner.addArrangedSubview(offlineLabel)
+        offlineBanner.addArrangedSubview(retryButton)
+        view.addSubview(offlineBanner)
+
+        NSLayoutConstraint.activate([
+            progressBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            progressBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            progressBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            progressBar.heightAnchor.constraint(equalToConstant: 2),
+            offlineBanner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            offlineBanner.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            offlineBanner.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 16),
+            offlineBanner.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -16),
+        ])
+
         loadPhoto(pixels: 2048)
         let dbl = UITapGestureRecognizer(target: self, action: #selector(zoom(_:)))
         dbl.numberOfTapsRequired = 2
@@ -2736,9 +2852,53 @@ final class ZoomPage: UIViewController, UIScrollViewDelegate, ViewerPage {
     }
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        ensureTask?.cancel(); ensureTask = nil
         MediaLoader.shared.cancel(imageToken); imageToken = nil
         loadedPixels = 0
         imageView.image = nil
+    }
+
+    private func startEnsureIfOffloaded() {
+        ensureTask?.cancel()
+        ensureTask = nil
+        if let vp = Core.mediaViewPath(item.mediaId), vp.original {
+            progressBar.isHidden = true
+            offlineBanner.isHidden = true
+            return
+        }
+        offlineBanner.isHidden = true
+        progressBar.progress = 0.05
+        progressBar.isHidden = false
+        let mediaId = item.mediaId
+        ensureTask = Task { [weak self] in
+            let outcome = await OffloadSupport.ensureOriginal(mediaId) { [weak self] st in
+                if let p = st.progress { self?.progressBar.setProgress(Float(max(0.05, p)), animated: true) }
+            }
+            await MainActor.run {
+                guard let self else { return }
+                self.progressBar.isHidden = true
+                switch outcome {
+                case .done(let url):
+                    self.offlineBanner.isHidden = true
+                    self.onOriginalArrived?()
+                    self.loadedPixels = 0
+                    MediaLoader.shared.cancel(self.imageToken)
+                    self.imageToken = MediaLoader.shared.load(path: url.path, isVideo: false, maxPixel: 2048) { [weak self] img in
+                        guard let self, let img else { return }
+                        self.imageView.image = img
+                        self.onMediaGeometryChanged?()
+                    }
+                case .unavailable:
+                    self.offlineLabel.text = L("offload.unavailable")
+                    self.offlineBanner.isHidden = false
+                case .failed:
+                    self.offlineLabel.text = L("offload.failed")
+                    self.offlineBanner.isHidden = false
+                case .cancelled:
+                    break
+                }
+            }
+        }
     }
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
         if scale > 1.2, item.kind == .photo { loadPhoto(pixels: 4096) }
@@ -2751,5 +2911,152 @@ final class ZoomPage: UIViewController, UIScrollViewDelegate, ViewerPage {
         let p = g.location(in: imageView)
         scroll.zoom(to: CGRect(x: p.x - 80, y: p.y - 80, width: 160, height: 160), animated: true)
     }
+    @objc private func tapClose() { onClose?() }
+}
+
+/// Waiting page for an offloaded video: shows its poster and fetches the original before handing off to `PlayerViewController`.
+final class OffloadedVideoPage: UIViewController, ViewerPage {
+    let item: FeedItem
+    let index: Int
+    private let previewPath: String?
+    var viewerIndex: Int { index }
+    var onClose: (() -> Void)?
+    var onShown: (() -> Void)?
+    var onOriginalArrived: ((URL) -> Void)?
+
+    private let posterView = UIImageView()
+    private let card = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
+    private let statusLabel = UILabel()
+    private let progressBar = UIProgressView(progressViewStyle: .default)
+    private let retryButton = UIButton(type: .system)
+    private var ensureTask: Task<Void, Never>?
+
+    init(item: FeedItem, index: Int, previewPath: String?) {
+        self.item = item
+        self.index = index
+        self.previewPath = previewPath
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func setTransitionMediaHidden(_ hidden: Bool) {
+        loadViewIfNeeded()
+        posterView.isHidden = hidden
+    }
+    func insertTransitionMorph(_ morph: UIView) {
+        loadViewIfNeeded()
+        view.addSubview(morph)
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = PlayerViewController.viewerBackdrop
+        posterView.contentMode = .scaleAspectFit
+        posterView.frame = view.bounds
+        posterView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(posterView)
+        if let previewPath {
+            MediaLoader.shared.load(path: previewPath, isVideo: false, maxPixel: 2048) { [weak self] img in
+                self?.posterView.image = img
+            }
+        }
+
+        card.layer.cornerRadius = 18
+        card.clipsToBounds = true
+        card.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(card)
+
+        let stack = UIStackView()
+        stack.axis = .vertical
+        stack.spacing = 10
+        stack.alignment = .center
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        card.contentView.addSubview(stack)
+
+        let icon = UIImageView(image: UIImage(systemName: "icloud.and.arrow.down"))
+        icon.tintColor = .white
+        icon.preferredSymbolConfiguration = .init(pointSize: 28, weight: .medium)
+        stack.addArrangedSubview(icon)
+
+        statusLabel.font = .systemFont(ofSize: 15, weight: .medium)
+        statusLabel.textColor = .white
+        statusLabel.textAlignment = .center
+        statusLabel.numberOfLines = 0
+        statusLabel.text = L("offload.fetching")
+        stack.addArrangedSubview(statusLabel)
+
+        progressBar.tintColor = .white
+        progressBar.trackTintColor = UIColor.white.withAlphaComponent(0.25)
+        progressBar.translatesAutoresizingMaskIntoConstraints = false
+        stack.addArrangedSubview(progressBar)
+
+        retryButton.setTitle(L("offload.retry"), for: .normal)
+        retryButton.tintColor = .systemBlue
+        retryButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+        retryButton.isHidden = true
+        retryButton.addAction(UIAction { [weak self] _ in self?.startFetch() }, for: .touchUpInside)
+        stack.addArrangedSubview(retryButton)
+
+        NSLayoutConstraint.activate([
+            card.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            card.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            card.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -48),
+            card.widthAnchor.constraint(greaterThanOrEqualToConstant: 240),
+            stack.topAnchor.constraint(equalTo: card.contentView.topAnchor, constant: 20),
+            stack.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -20),
+            stack.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor, constant: -20),
+            progressBar.widthAnchor.constraint(equalToConstant: 200),
+        ])
+
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapClose))
+        view.addGestureRecognizer(tap)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        onShown?()
+        startFetch()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        ensureTask?.cancel(); ensureTask = nil
+    }
+
+    private func startFetch() {
+        ensureTask?.cancel()
+        retryButton.isHidden = true
+        progressBar.isHidden = false
+        progressBar.progress = 0.05
+        statusLabel.text = L("offload.fetching")
+        let mediaId = item.mediaId
+        ensureTask = Task { [weak self] in
+            let outcome = await OffloadSupport.ensureOriginal(mediaId) { [weak self] st in
+                if let p = st.progress {
+                    self?.progressBar.setProgress(Float(max(0.05, p)), animated: true)
+                    self?.statusLabel.text = L("offload.fetchingProgress", "\(Int((p * 100).rounded()))%")
+                }
+            }
+            await MainActor.run {
+                guard let self else { return }
+                switch outcome {
+                case .done(let url):
+                    self.onOriginalArrived?(url)
+                case .unavailable:
+                    self.progressBar.isHidden = true
+                    self.statusLabel.text = L("offload.unavailable")
+                    self.retryButton.isHidden = false
+                case .failed:
+                    self.progressBar.isHidden = true
+                    self.statusLabel.text = L("offload.failed")
+                    self.retryButton.isHidden = false
+                case .cancelled:
+                    break
+                }
+            }
+        }
+    }
+
     @objc private func tapClose() { onClose?() }
 }

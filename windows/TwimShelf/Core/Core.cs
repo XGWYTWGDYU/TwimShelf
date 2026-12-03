@@ -125,8 +125,12 @@ public static unsafe class TlCore
             lists.Add(tags);
         }
         var postList = posts.EnumerateArray().ToArray();
+        var offloadedSet = new HashSet<int>();
+        if (packed.TryGetProperty("offloaded", out var offArr) && offArr.ValueKind == JsonValueKind.Array)
+            foreach (var o in offArr.EnumerateArray()) offloadedSet.Add(o.GetInt32());
         var media = packed.GetProperty("media");
         var items = new List<FeedItem>(media.GetArrayLength());
+        var idx = 0;
         foreach (var f in media.EnumerateArray())
         {
             var p = postList[f[1].GetInt32()];
@@ -149,9 +153,11 @@ public static unsafe class TlCore
                 Recent = Bool(p, "recent"),
                 Album = Bool(p, "album"),
                 Favorite = f.GetArrayLength() > 9 && f[9].ValueKind == JsonValueKind.True,
+                Offloaded = offloadedSet.Contains(idx),
                 Width = f[7].GetInt32(),
                 Height = f[8].GetInt32(),
             });
+            idx++;
         }
         return items;
 
@@ -160,6 +166,17 @@ public static unsafe class TlCore
     }
 
     public static LibraryStats Stats() => Ok(Native.tl_stats(), J.LibraryStats);
+    public static OffloadStatus OffloadStatus() => Ok(Native.tl_offload_status(), J.OffloadStatus);
+    public static OffloadSwitchResult OffloadSwitch(bool on) => Ok(Native.tl_offload_switch(on), J.OffloadSwitchResult);
+    public static void OffloadSetPolicy(OffloadPolicy policy) => Done(Native.tl_offload_set_policy(Json(policy, J.OffloadPolicy)));
+    public static OffloadRunResult OffloadRun() => Ok(Native.tl_offload_run(), J.OffloadRunResult);
+    public static void MediaEnsure(string mediaId) => Done(Native.tl_media_ensure(mediaId));
+    public static MediaEnsureStatus? MediaEnsureStatus(string mediaId) => OkOrNull(Native.tl_media_ensure_status(mediaId), J.MediaEnsureStatus);
+    public static void MediaEnsureCancel(string mediaId) => Native.tl_media_ensure_cancel(mediaId);
+    public static void MediaHold(string mediaId, bool held) => Native.tl_media_hold(mediaId, held);
+    public static void MediaUsed(string mediaId) => Done(Native.tl_media_used(mediaId));
+    public static MediaViewPath? MediaViewPath(string mediaId) => OkOrNull(Native.tl_media_view_path(mediaId), J.MediaViewPath);
+    public static void StorePoster(string mediaId, string picturePath) => Done(Native.tl_store_poster(mediaId, picturePath));
     public static long Epoch() => OkLong(Native.tl_epoch());
     public static string? Setting(string key) => OkStringOrNull(Native.tl_setting(key));
     public static void SetSetting(string key, string? value) => Done(Native.tl_set_setting(key, value));

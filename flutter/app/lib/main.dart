@@ -49,8 +49,18 @@ ThemeData appTheme(Brightness b, {ColorScheme? system}) {
       useMaterial3: true,
       fontFamilyFallback: AppLocale.fontFallback,
       colorScheme: scheme,
-      // messages float above the content (a bar along the bottom would cover 整理's buttons)
-      snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating, width: 420),
+      // MD3E floating pill toast: our own SnackBar on every platform (never Android system toast),
+      // with a theme-colored tonal Undo button.
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        width: 420,
+        elevation: 4,
+        backgroundColor: scheme.inverseSurface,
+        contentTextStyle: TextStyle(color: scheme.onInverseSurface, fontWeight: FontWeight.w500),
+        actionTextColor: scheme.inversePrimary,
+        actionBackgroundColor: scheme.inversePrimary.withValues(alpha: 0.16),
+        shape: const StadiumBorder(),
+      ),
       // Material 3 Expressive's shape scale: rounder menus (16), cards (20), sheets and
       // dialogs (28); menus open quickly and all at once
       popupMenuTheme: PopupMenuThemeData(

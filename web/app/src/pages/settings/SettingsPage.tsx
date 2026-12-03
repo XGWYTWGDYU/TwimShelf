@@ -28,6 +28,7 @@ import DownloadsPage from './DownloadsPage';
 import ExtensionPage from './ExtensionPage';
 import ImportRecordsPage from './ImportRecordsPage';
 import { AboutPage, ProblemsPage, StoragePage, WipePage } from './MaintenancePages';
+import OptimizeStoragePage from './OptimizeStoragePage';
 import ModelHubPage from './ModelHubPage';
 import { info as serverInfo, size } from './serverFiles';
 import {
@@ -49,6 +50,7 @@ const pages = {
   problems: ProblemsPage,
   'import-records': ImportRecordsPage,
   'model-hub': ModelHubPage,
+  'optimize-storage': OptimizeStoragePage,
   'clear-all-data': WipePage,
 };
 
@@ -408,6 +410,14 @@ function SettingsOverview({ active }: { active: boolean }) {
             color="gray"
             title={L('storage.title')}
             onClick={() => settings('storage')}
+          />
+          <RowDivider inset={42} />
+          <NavRow
+            id="nav-offload"
+            icon={<HardDrive size={15} strokeWidth={2} />}
+            color="blue"
+            title={L('offload.title')}
+            onClick={() => settings('optimize-storage')}
           />
           <RowDivider inset={42} />
           <NavRow

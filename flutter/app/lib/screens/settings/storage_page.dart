@@ -105,7 +105,7 @@ class _StoragePageState extends State<StoragePage> {
   /// The parts by what a person does with them, each with its colour and symbol.
   static const _sections = [
     ('storage.section.aiAndApp', ['models', 'app']),
-    ('storage.section.library', ['database', 'photos', 'videos', 'libraryOther']),
+    ('storage.section.library', ['database', 'photos', 'videos', 'previews', 'libraryOther']),
     ('storage.section.free', ['bin', 'thumbnails', 'cache']),
   ];
   static const _looks = {
@@ -114,6 +114,7 @@ class _StoragePageState extends State<StoragePage> {
     'database': (Color(0xFF42A5F5), Icons.storage_rounded),
     'photos': (Color(0xFFFFA726), Icons.image_outlined),
     'videos': (Color(0xFFEF5350), Icons.videocam_outlined),
+    'previews': (Color(0xFF00ACC1), Icons.photo_size_select_large_outlined),
     'libraryOther': (Color(0xFF26A69A), Icons.sync_alt_rounded),
     'bin': (Color(0xFF8D6E63), Icons.delete_outline_rounded),
     'thumbnails': (Color(0xFF66BB6A), Icons.grid_view_rounded),

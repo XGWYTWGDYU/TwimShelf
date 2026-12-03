@@ -17,6 +17,7 @@ enum MacSettingsPages {
     static func problems() -> SettingsHost { SettingsHost { ProblemsPageView() } }
     static func about() -> SettingsHost { SettingsHost { AboutPageView() } }
     static func storage() -> SettingsHost { SettingsHost { StoragePageView() } }
+    static func optimizeStorage() -> SettingsHost { SettingsHost { OptimizeStoragePageView() } }
 }
 
 // MARK: - Root
@@ -80,6 +81,14 @@ struct SettingsRootView: View {
                 RowDivider(inset: 42)
                 NavRow(symbol: "internaldrive.fill", color: .gray, title: L("storage.title"), id: "nav-storage") {
                     env.open(L("storage.title"), MacSettingsPages.storage())
+                }
+                RowDivider(inset: 42)
+                NavRow(symbol: "icloud.and.arrow.down", color: .blue, title: L("offload.title"),
+                       detail: {
+                           guard let st = Core.offloadStatus(), st.offloading else { return L("offload.status.off") }
+                           return st.offloaded > 0 ? OffloadSupport.formatBytes(st.offloadedBytes) : L("offload.status.on")
+                       }(), id: "nav-offload") {
+                    env.open(L("offload.title"), MacSettingsPages.optimizeStorage())
                 }
                 RowDivider(inset: 42)
                 NavRow(symbol: "info.circle.fill", color: .gray, title: L("settings.about"), id: "settingsAbout") {
@@ -738,6 +747,169 @@ struct StoragePageView: View {
     @EnvironmentObject private var env: PaneEnv
     var body: some View {
         SettingsCanvas { StorageUsageView(showsTitle: false) { env.open(L("common.aiModels"), MacSettingsPages.models()) } }
+    }
+}
+
+/// Optimize Storage settings page for macOS.
+struct OptimizeStoragePageView: View {
+    @EnvironmentObject private var env: PaneEnv
+    @StateObject private var live = LiveTick()
+    @State private var runningPolicy = false
+    @State private var lastRunNote: String?
+
+    var body: some View {
+        let _ = live.count
+        let status = Core.offloadStatus()
+        let isOn = status?.offloading == true
+        SettingsCanvas {
+            Card(spacing: 12) {
+                CardRow(symbol: "icloud.and.arrow.down", color: .blue, title: L("offload.toggle")) {
+                    Toggle("", isOn: Binding(get: { isOn }, set: { switchRole($0) }))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                }
+                if let status, isOn || status.offloaded > 0 {
+                    RowDivider(inset: 42)
+                    CardRow(symbol: "internaldrive", color: .teal, title: status.offloaded > 0
+                        ? L("offload.summary.saved", status.offloaded, OffloadSupport.formatBytes(status.offloadedBytes))
+                        : L("offload.summary.none")) {
+                        EmptyView()
+                    }
+                }
+            }
+            Text(L("offload.footer"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+
+            if let status, isOn {
+                let isTarget: Bool = {
+                    if case .target = status.policy { return true }
+                    return false
+                }()
+                let currentBytes: UInt64 = {
+                    switch status.policy {
+                    case .lowDisk(let n): return n
+                    case .target(let n): return n
+                    }
+                }()
+                let presets = isTarget ? OffloadSupport.targetPresets : OffloadSupport.lowDiskPresets
+
+                SectionHeading(L("offload.section.policy"))
+                Card(spacing: 12) {
+                    CardRow(symbol: "slider.horizontal.3", color: .indigo, title: L("offload.policy.mode")) {
+                        Picker("", selection: Binding(
+                            get: { isTarget ? 1 : 0 },
+                            set: { v in applyPolicy(v == 1 ? .target(bytes: OffloadSupport.targetPresets[2]) : .lowDisk(minFree: OffloadSupport.lowDiskPresets[1])) }
+                        )) {
+                            Text(L("offload.policy.lowDisk")).tag(0)
+                            Text(L("offload.policy.target")).tag(1)
+                        }
+                        .labelsHidden().pickerStyle(.menu).fixedSize()
+                    }
+                    RowDivider(inset: 42)
+                    CardRow(symbol: "externaldrive", color: .orange, title: isTarget ? L("offload.policy.maxBytes") : L("offload.policy.minFree")) {
+                        Picker("", selection: Binding(
+                            get: { currentBytes },
+                            set: { bytes in applyPolicy(isTarget ? .target(bytes: bytes) : .lowDisk(minFree: bytes)) }
+                        )) {
+                            ForEach(presets, id: \.self) { bytes in
+                                Text(OffloadSupport.formatBytes(bytes)).tag(bytes)
+                            }
+                        }
+                        .labelsHidden().pickerStyle(.menu).fixedSize()
+                    }
+                    RowDivider(inset: 42)
+                    CardRow(symbol: "play.circle", color: .green, title: runningPolicy ? L("offload.policy.running") : L("offload.policy.runNow")) {
+                        Button(L("offload.policy.runNow")) { runPolicyNow() }
+                            .disabled(runningPolicy)
+                    }
+                    if let note = lastRunNote {
+                        RowDivider(inset: 42)
+                        Text(note).font(.caption).foregroundStyle(.secondary).padding(.leading, 42)
+                    }
+                }
+            }
+
+            SectionHeading(L("offload.section.devices"))
+            Card(spacing: 12) {
+                CardRow(symbol: "laptopcomputer", color: isOn ? .blue : .green, title: SyncService.shared.status?.deviceName ?? L("offload.thisDevice")) {
+                    Text(isOn ? L("offload.role.offloading") : L("offload.role.full"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                let peers = SyncService.shared.status?.peers ?? []
+                ForEach(peers, id: \.device) { p in
+                    RowDivider(inset: 42)
+                    let kind = SyncService.shared.kinds[p.device]
+                    let sym = p.server == true ? "server.rack" : SyncService.Peer.symbol(for: kind)
+                    let keeps = p.keepsOriginals == true || p.server == true
+                    CardRow(symbol: sym, color: keeps ? .green : .gray, title: p.name) {
+                        Text(OffloadSupport.roleText(keepsOriginals: p.keepsOriginals, server: p.server))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Text(L("offload.devices.footer"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+        }
+        .onAppear { live.start() }
+        .onDisappear { live.stop() }
+    }
+
+    private func switchRole(_ on: Bool) {
+        do {
+            let res = try Core.offloadSwitch(on)
+            if let refusal = OffloadSupport.refusalMessage(for: res) {
+                macAlert(env.window, refusal.title, refusal.message)
+                return
+            }
+            if res.didSwitch {
+                SyncService.shared.reannounceRole()
+                NotificationCenter.default.post(name: OffloadSupport.changed, object: nil)
+                NotificationCenter.default.post(name: .libraryChanged, object: nil)
+                if on { runPolicyNow() }
+            }
+        } catch {
+            macAlert(env.window, L("common.notDone"), error.localizedDescription)
+        }
+    }
+
+    private func applyPolicy(_ policy: Core.OffloadPolicy) {
+        do {
+            try Core.offloadSetPolicy(policy)
+            NotificationCenter.default.post(name: OffloadSupport.changed, object: nil)
+            runPolicyNow()
+        } catch {
+            macAlert(env.window, L("common.notDone"), error.localizedDescription)
+        }
+    }
+
+    private func runPolicyNow() {
+        guard !runningPolicy else { return }
+        runningPolicy = true
+        lastRunNote = nil
+        OffloadSupport.ensureVideoPosters(thenRunPolicy: false) { _ in
+            DispatchQueue.global(qos: .utility).async {
+                let result = Result { try Core.offloadRun() }
+                DispatchQueue.main.async {
+                    runningPolicy = false
+                    switch result {
+                    case .success(let r):
+                        lastRunNote = r.removed > 0
+                            ? L("offload.policy.done", r.removed, OffloadSupport.formatBytes(r.freedBytes))
+                            : L("offload.policy.doneNone")
+                    case .failure(let e):
+                        lastRunNote = e.localizedDescription
+                    }
+                    NotificationCenter.default.post(name: OffloadSupport.changed, object: nil)
+                    NotificationCenter.default.post(name: .libraryChanged, object: nil)
+                }
+            }
+        }
     }
 }
 

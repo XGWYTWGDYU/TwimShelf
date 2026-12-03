@@ -17,6 +17,7 @@ import 'settings/about_page.dart';
 import 'settings/ai_page.dart';
 import 'settings/downloads_page.dart';
 import 'settings/storage_page.dart';
+import 'settings/optimize_storage_page.dart';
 import 'settings/sync_page.dart';
 import 'settings/tags_page.dart';
 import 'settings/transfer_page.dart';
@@ -251,6 +252,7 @@ class _SettingsPageState extends State<SettingsPage> {
               // last: what the app takes on this device, the app itself, and clearing everything
               _Section(children: [
                 nav(const ValueKey('settings-storage'), Icons.storage, L('storage.title'), null, () => StoragePage(library: library)),
+                nav(const ValueKey('settings-offload'), Icons.cloud_download_outlined, L('offload.title'), null, () => OptimizeStoragePage(library: library)),
                 nav(const ValueKey('settings-about'), Icons.info_outline, L('settings.about'), null, () => AboutPage(onExportDiagnostics: _exportDiagnostics, logFile: '${library.directory}${OS.pathSeparator}logs${OS.pathSeparator}diagnostics.log')),
               ]),
               _Section(footer: L('settings.wipe.footer'), children: [

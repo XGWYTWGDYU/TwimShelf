@@ -13,6 +13,7 @@ import '../app/library.dart';
 import '../app/prefs.dart';
 import '../l10n/l10n.dart';
 import '../platform/video.dart';
+import '../services/offload_support.dart';
 import 'video_page.dart';
 import '../widgets/media_image.dart';
 import '../widgets/text_menu.dart';
@@ -239,10 +240,79 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
   /// A video on screen turned on its own (its rotate button, auto-landscape): no paging while it
   /// is (a swipe would cross the turned picture). The app's orientation is never changed.
   bool _turned = false;
+  String? _heldMediaId;
+  final _ensuredPaths = <String, String>{};
+  ValueNotifier<bool>? _ensureCancel;
+  double? _ensureProgress;
+  String? _ensureError;
+  bool _ensureRunning = false;
+
+  void _holdMedia(String? id) {
+    if (_heldMediaId == id) return;
+    final prev = _heldMediaId;
+    if (prev != null) {
+      try { Core.mediaHold(prev, false); } catch (_) {}
+    }
+    _heldMediaId = id;
+    if (id != null) {
+      try {
+        Core.mediaHold(id, true);
+        Core.mediaUsed(id);
+      } catch (_) {}
+    }
+  }
+
+  void _startEnsureForCurrent() {
+    _ensureCancel?.value = true;
+    _ensureCancel = null;
+    if (widget.items.isEmpty) return;
+    final item = _item;
+    if (_ensuredPaths.containsKey(item.media_id)) {
+      if (mounted) setState(() { _ensureRunning = false; _ensureError = null; _ensureProgress = null; });
+      return;
+    }
+    final vp = OffloadSupport.viewPath(item.media_id);
+    if (vp != null && vp.original) {
+      _ensuredPaths[item.media_id] = vp.path;
+      if (mounted) setState(() { _ensureRunning = false; _ensureError = null; _ensureProgress = null; });
+      return;
+    }
+    final cancel = ValueNotifier(false);
+    _ensureCancel = cancel;
+    setState(() { _ensureRunning = true; _ensureError = null; _ensureProgress = 0.05; });
+    OffloadSupport.ensureOriginal(
+      item.media_id,
+      cancelled: cancel,
+      onProgress: (st) {
+        if (!mounted || cancel.value) return;
+        setState(() => _ensureProgress = st.progress ?? _ensureProgress);
+      },
+    ).then((outcome) {
+      if (!mounted || cancel.value) return;
+      switch (outcome.kind) {
+        case EnsureOutcomeKind.done:
+          if (outcome.path != null) _ensuredPaths[item.media_id] = outcome.path!;
+          widget.library.refresh();
+          setState(() { _ensureRunning = false; _ensureError = null; _ensureProgress = null; });
+        case EnsureOutcomeKind.unavailable:
+          setState(() { _ensureRunning = false; _ensureError = L('offload.unavailable'); _ensureProgress = null; });
+        case EnsureOutcomeKind.failed:
+          setState(() { _ensureRunning = false; _ensureError = L('offload.failed'); _ensureProgress = null; });
+        case EnsureOutcomeKind.cancelled:
+          setState(() { _ensureRunning = false; _ensureProgress = null; });
+      }
+    });
+  }
 
   @override
   void initState() {
     super.initState();
+    if (widget.items.isNotEmpty) {
+      _holdMedia(_item.media_id);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _startEnsureForCurrent();
+      });
+    }
     _springBack.addListener(_onSpringBack);
     widget.routeAnimation?.addListener(_onRouteAnimation);
     // the progress panel steps aside (after this frame: listeners may not rebuild during a build)
@@ -442,6 +512,8 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
 
   @override
   void dispose() {
+    _ensureCancel?.value = true;
+    _holdMedia(null);
     widget.routeAnimation?.removeListener(_onRouteAnimation);
     scheduleMicrotask(() {
       immersivePages.value--;
@@ -483,7 +555,37 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
   Future<void> _share([Rect? at]) async {
     final box = (_shareAnchor.currentContext?.findRenderObject() as RenderBox?);
     final origin = at ?? (box == null ? null : box.localToGlobal(Offset.zero) & box.size);
-    await shareMedia(context, _item.path, anchor: origin);
+    final item = _item;
+    final vp = OffloadSupport.viewPath(item.media_id);
+    if (vp != null && vp.original) {
+      await shareMedia(context, vp.path, anchor: origin);
+      return;
+    }
+    final cancelled = ValueNotifier(false);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (c) => AlertDialog(
+        title: Text(L('offload.share.fetching')),
+        content: const LinearProgressIndicator(),
+        actions: [
+          TextButton(
+            onPressed: () { cancelled.value = true; Navigator.pop(c); },
+            child: Text(L('common.cancel')),
+          ),
+        ],
+      ),
+    );
+    final outcome = await OffloadSupport.ensureOriginal(item.media_id, cancelled: cancelled);
+    if (!cancelled.value && mounted) Navigator.of(context).pop();
+    if (cancelled.value || !mounted) return;
+    if (outcome.kind == EnsureOutcomeKind.done && outcome.path != null) {
+      _ensuredPaths[item.media_id] = outcome.path!;
+      widget.library.refresh();
+      await shareMedia(context, outcome.path!, anchor: origin);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(L('offload.share.unavailable'))));
+    }
   }
 
   /// A mouse: its back and forward buttons turn the page.
@@ -519,6 +621,8 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
               _turned = false;
             });
             _claim(widget.items[i].media_id);
+            _holdMedia(widget.items[i].media_id);
+            _startEnsureForCurrent();
             _prepareNeighbours();
           },
           itemBuilder: (context, i) {
@@ -532,10 +636,55 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                     cropSquare: widget.cropSource,
                   );
             if (item.kind == MediaKind.video) {
+              final resolvedPath = _ensuredPaths[item.media_id];
+              final vp = resolvedPath == null ? OffloadSupport.viewPath(item.media_id) : null;
+              final readyPath = resolvedPath ?? (vp?.original == true ? vp!.path : null);
+              if (readyPath == null) {
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (vp != null)
+                      Image(image: mediaImage(vp.path, cacheWidth: 1280, maxSide: 1280), fit: BoxFit.contain)
+                    else
+                      ?thumbWidget,
+                    Center(
+                      child: Card(
+                        color: Colors.black87,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.cloud_download_outlined, color: Colors.white, size: 32),
+                              const SizedBox(height: 10),
+                              Text(
+                                _ensureError ?? L('offload.fetching'),
+                                style: const TextStyle(color: Colors.white),
+                                textAlign: TextAlign.center,
+                              ),
+                              if (_ensureRunning) ...[
+                                const SizedBox(height: 12),
+                                SizedBox(width: 180, child: LinearProgressIndicator(value: _ensureProgress)),
+                              ],
+                              if (_ensureError != null) ...[
+                                const SizedBox(height: 10),
+                                FilledButton.tonal(
+                                  onPressed: _startEnsureForCurrent,
+                                  child: Text(L('offload.retry')),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              }
               VideoSession.forItem(item, cacheDir: widget.library.thumbsIfReady?.cacheDir);
               return VideoPage(
                 key: _videoKey(item),
-                path: item.path,
+                path: readyPath,
                 active: i == _index,
                 caption: _hasCaption(item)
                     ? _Caption(key: ValueKey('cap-${item.post_id}'), item: item, onExpandedChanged: _setExpandedCaption)
@@ -554,17 +703,52 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                 dismissProgress: _dismissProgress,
               );
             }
-            return _PhotoPage(
-              key: ValueKey('photo-${item.media_id}'),
-              item: item,
-              previewCacheWidth: widget.previewCacheWidth?.call(item.media_id),
-              thumbFallback: thumb,
-              cropSource: widget.cropSource,
-              onZoomed: (z) {
-                if (i == _index && z != _zoomed) setState(() => _zoomed = z);
-              },
-              onClose: _close,
-              closeOnTap: true,
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                _PhotoPage(
+                  key: ValueKey('photo-${item.media_id}-${_ensuredPaths[item.media_id] ?? "p"}'),
+                  item: item,
+                  previewCacheWidth: widget.previewCacheWidth?.call(item.media_id),
+                  thumbFallback: thumb,
+                  cropSource: widget.cropSource,
+                  onZoomed: (z) {
+                    if (i == _index && z != _zoomed) setState(() => _zoomed = z);
+                  },
+                  onClose: _close,
+                  closeOnTap: true,
+                ),
+                if (i == _index && _ensureRunning)
+                  Positioned(
+                    top: pad.top,
+                    left: 0,
+                    right: 0,
+                    child: LinearProgressIndicator(value: _ensureProgress, minHeight: 2),
+                  ),
+                if (i == _index && _ensureError != null)
+                  Positioned(
+                    top: pad.top + 12,
+                    left: 16,
+                    right: 16,
+                    child: Center(
+                      child: Material(
+                        color: Colors.black87,
+                        shape: const StadiumBorder(),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(child: Text(_ensureError!, style: const TextStyle(color: Colors.white, fontSize: 13))),
+                              const SizedBox(width: 8),
+                              TextButton(onPressed: _startEnsureForCurrent, child: Text(L('offload.retry'))),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             );
           },
         ),
@@ -1024,7 +1208,10 @@ class _PhotoPageState extends State<_PhotoPage> with SingleTickerProviderStateMi
   bool get _zoomed => _transform.value.getMaxScaleOnAxis() > 1.01;
 
   static int pixels(BuildContext context) => (MediaQuery.sizeOf(context).longestSide * MediaQuery.devicePixelRatioOf(context)).ceil();
-  static ImageProvider image(FeedItem item, int px) => mediaImage(item.path, cacheWidth: px.clamp(512, 4096), maxSide: 4096);
+  static ImageProvider image(FeedItem item, int px) {
+    final vp = item.offloaded ? OffloadSupport.viewPath(item.media_id) : null;
+    return mediaImage(vp?.path ?? item.path, cacheWidth: px.clamp(512, 4096), maxSide: 4096);
+  }
 
   void _doubleTap() {
     final end = _zoomed

@@ -70,6 +70,8 @@ class _CoreThumbnailState extends State<CoreThumbnail> {
           _none = poster == null;
         });
       }
+    } on ThumbnailNoPreview {
+      if (mounted) setState(() => _none = true);
     } catch (e) {
       debugPrint('CoreThumbnail $id: $e');
       if (mounted) setState(() => _none = true);

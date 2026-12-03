@@ -171,7 +171,7 @@ final class TabletRootController: UITabBarController, UITabBarControllerDelegate
     private let home: HomeViewController
     /// The search tab's page (shared by both layouts).
     let searchFeed: FeedViewController
-    private var searchTab: UISearchTab?
+    private var searchTab: UITab?
     private let folderGroup: UITabGroup
     private let otherGroup: UITabGroup
     private weak var settingsController: SettingsViewController?
@@ -226,17 +226,18 @@ final class TabletRootController: UITabBarController, UITabBarControllerDelegate
             self?.settingsController = m
             return NavContainer(root: m)
         }
-        // the search is a tab of its own: at the trailing end of the tab bar, at the top of the
-        // sidebar (UISearchTab's own places), its page a second feed
-        // (held in a NavContainer, as 设置: the tab bar controller wraps a tab's root in a
-        // navigation stack of its own when the sidebar folds, and stacks may not nest)
-        let search = UISearchTab { [searchFeed] _ in NavContainer(root: FeedHost(feed: searchFeed)) }
-        if #available(iOS 26.0, *) { search.automaticallyActivatesSearch = false }
-        searchTab = search
         if railOnly {
-            // the tabs are a bar or a rail with no sidebar beside it, and every tab there is a
-            // button. Three: the media kinds and the other collections are on the folders page.
-            let folders = UITab(title: L("place.folders"), image: UIImage(systemName: "folder"), identifier: LibraryPlace.allFolders.id) { [weak self] _ in
+            // Compact / iPhone bar: icon-only (no text labels), order: browse, search, folders, settings.
+            browse.title = ""
+            browse.accessibilityLabel = LibraryPlace.browse.title
+            settings.title = ""
+            settings.accessibilityLabel = LibraryPlace.settings.title
+            let compactSearch = UITab(title: "", image: UIImage(systemName: "magnifyingglass"), identifier: "place.search") { [searchFeed] _ in
+                NavContainer(root: FeedHost(feed: searchFeed))
+            }
+            compactSearch.accessibilityLabel = L("common.search")
+            searchTab = compactSearch
+            let folders = UITab(title: "", image: UIImage(systemName: "folder"), identifier: LibraryPlace.allFolders.id) { [weak self] _ in
                 let v = FoldersViewController()
                 v.onShowInBrowse = { [weak self] f in self?.showInBrowse(f) }
                 v.onRevealPost = { [weak self] it in self?.reveal(it) }
@@ -244,10 +245,13 @@ final class TabletRootController: UITabBarController, UITabBarControllerDelegate
                 c.nav.navigationBar.prefersLargeTitles = true
                 return c
             }
-            tabs = [browse, folders, settings, search]
+            folders.accessibilityLabel = L("place.folders")
+            tabs = [browse, compactSearch, folders, settings]
         } else {
-            // 浏览, 文件夹, 设置 in the bar (the media kinds and the others are sidebar sections,
-            // listed in the sidebar in this order too)
+            // iPad sidebar-adaptable tab bar: untouched.
+            let search = UISearchTab { [searchFeed] _ in NavContainer(root: FeedHost(feed: searchFeed)) }
+            if #available(iOS 26.0, *) { search.automaticallyActivatesSearch = false }
+            searchTab = search
             tabs = [browse, media, folderGroup, otherGroup, settings, search]
         }
         Self.lock(tabs)

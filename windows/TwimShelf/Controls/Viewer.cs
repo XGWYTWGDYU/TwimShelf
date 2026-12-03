@@ -110,10 +110,9 @@ public sealed partial class Viewer : UserControl
     readonly Grid _bottom;
     readonly ViewerCaption _caption = new() { VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Left };
     readonly Grid _videoDock = new() { VerticalAlignment = VerticalAlignment.Bottom, RequestedTheme = ElementTheme.Dark };
-    readonly Grid _scrubHit = new() { Height = 18, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -9, 0, 0), Background = new SolidColorBrush(Colors.Transparent) };
+    readonly Grid _scrubHit = new() { Height = 36, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -18, 0, 0), Background = new SolidColorBrush(Colors.Transparent) };
     readonly Border _scrubTrack = new() { Height = 2.5, VerticalAlignment = VerticalAlignment.Center, Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x47, 255, 255, 255)) };
     readonly Border _scrubFill = new() { Height = 2.5, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Background = new SolidColorBrush(Colors.White), Width = 0 };
-    readonly Border _scrubKnob = new() { Width = 10, Height = 10, CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(Colors.White), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Opacity = 0, IsHitTestVisible = false };
     readonly Grid _videoRow = new() { ColumnSpacing = 8, Padding = new Thickness(18, 0, 18, 0), Height = 52 };
     readonly Button _play, _speed, _mute, _videoFavorite, _videoShare, _videoClose;
     readonly TextBlock _timeText = TimeText();
@@ -293,7 +292,6 @@ public sealed partial class Viewer : UserControl
 
         _scrubHit.Children.Add(_scrubTrack);
         _scrubHit.Children.Add(_scrubFill);
-        _scrubHit.Children.Add(_scrubKnob);
         _scrubHit.PointerEntered += (_, _) => { _scrubHover = true; UpdateScrubVisuals(); };
         _scrubHit.PointerExited += (_, _) => { _scrubHover = false; UpdateScrubVisuals(); };
         _scrubHit.PointerPressed += OnScrubPointerPressed;
@@ -525,6 +523,7 @@ public sealed partial class Viewer : UserControl
 
     void CloseWithVelocity(bool immediate, DismissState? fromDismiss, double velX, double velY)
     {
+        HoldMedia(null);
         if (_host == null) return;
         if (immediate)
         {
@@ -1005,20 +1004,29 @@ public sealed partial class Viewer : UserControl
     void UpdateScrubVisuals()
     {
         var w = _scrubHit.ActualWidth;
-        var active = _scrubHover || _scrubbing;
-        var trackH = active ? 4.0 : 2.5;
+        var trackH = _scrubbing ? 6.0 : (_scrubHover ? 4.5 : 2.5);
         _scrubTrack.Height = trackH;
         _scrubFill.Height = trackH;
         var fillW = Math.Max(0, Math.Min(w, w * _scrubFraction));
         _scrubFill.Width = fillW;
-        _scrubKnob.Opacity = active ? 1 : 0;
-        var kx = Math.Clamp(fillW - 5, 0, Math.Max(0, w - 10));
-        _scrubKnob.Margin = new Thickness(kx, 0, 0, 0);
+    }
+
+    string? _heldMediaId;
+    void HoldMedia(string? id)
+    {
+        if (_heldMediaId == id) return;
+        if (_heldMediaId != null) { try { TlCore.MediaHold(_heldMediaId, false); } catch { } }
+        _heldMediaId = id;
+        if (id != null)
+        {
+            try { TlCore.MediaHold(id, true); TlCore.MediaUsed(id); } catch { }
+        }
     }
 
     void UpdateChrome()
     {
         var item = Current;
+        HoldMedia(item.MediaId);
         var multi = _items.Count > 1;
         var portrait = IsPortraitLayout;
         var counterText = multi ? $"{_index + 1} / {_items.Count}" : "";

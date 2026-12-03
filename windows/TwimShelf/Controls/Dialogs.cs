@@ -130,36 +130,14 @@ public static class Dialogs
 
     static (Panel Root, Border Toast, DispatcherQueueTimer Timer)? _activeToast;
 
-    /// A short message that goes by itself: plain messages use a compact self-sizing toast with
-    /// centered text at the bottom of the window; messages with an action (e.g. Undo) use TeachingTip.
+    /// A Fluent-style rounded-rectangle toast at the bottom of the window, with an optional blue Undo button.
     public static void Toast(Window w, string message, string? action = null, Action? onAction = null)
     {
         if (w.Content is not Panel root) return;
-        if (action == null && onAction == null)
-        {
-            ShowCompactToast(w, root, message);
-            return;
-        }
-        var tip = new TeachingTip
-        {
-            Subtitle = message,
-            PreferredPlacement = TeachingTipPlacementMode.Bottom,
-            IsLightDismissEnabled = true,
-            ActionButtonContent = action,
-            PlacementMargin = new Thickness(24),
-        };
-        if (onAction != null) tip.ActionButtonClick += (_, _) => { tip.IsOpen = false; onAction(); };
-        tip.Closed += (_, _) => root.Children.Remove(tip);
-        root.Children.Add(tip);
-        tip.IsOpen = true;
-        var t = w.DispatcherQueue.CreateTimer();
-        t.Interval = TimeSpan.FromSeconds(onAction != null ? 6 : 3.5);
-        t.IsRepeating = false;
-        t.Tick += (_, _) => tip.IsOpen = false;
-        t.Start();
+        ShowCompactToast(w, root, message, action, onAction);
     }
 
-    static void ShowCompactToast(Window w, Panel root, string message)
+    static void ShowCompactToast(Window w, Panel root, string message, string? action = null, Action? onAction = null)
     {
         if (_activeToast is { } prev)
         {
@@ -167,32 +145,72 @@ public static class Dialogs
             prev.Root.Children.Remove(prev.Toast);
             _activeToast = null;
         }
+        var hasAction = !string.IsNullOrEmpty(action) && onAction != null;
+        var text = new TextBlock
+        {
+            Text = message,
+            TextAlignment = hasAction ? TextAlignment.Left : TextAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = hasAction ? 300 : 388,
+            Foreground = (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"],
+        };
+        UIElement content = text;
+        Border? toastRef = null;
+        DispatcherQueueTimer? timerRef = null;
+        void DismissNow()
+        {
+            timerRef?.Stop();
+            if (toastRef != null)
+            {
+                root.Children.Remove(toastRef);
+                if (_activeToast?.Toast == toastRef) _activeToast = null;
+            }
+        }
+        if (hasAction)
+        {
+            var blue = Windows.UI.Color.FromArgb(0xFF, 0x00, 0x78, 0xD4);
+            var btn = new Button
+            {
+                Content = action,
+                Foreground = new SolidColorBrush(blue),
+                Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x22, 0x00, 0x78, 0xD4)),
+                BorderThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(10, 4, 10, 4),
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            btn.Click += (_, _) => { DismissNow(); onAction!(); };
+            var row = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            row.Children.Add(text);
+            row.Children.Add(btn);
+            content = row;
+        }
         var toast = new Border
         {
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness(24),
-            MaxWidth = 420,
-            Padding = new Thickness(16, 10, 16, 10),
+            MaxWidth = 460,
+            Padding = new Thickness(16, 10, hasAction ? 12 : 16, 10),
             CornerRadius = new CornerRadius(8),
             Background = (Brush)Application.Current.Resources["AcrylicInAppFillColorDefaultBrush"],
             BorderBrush = (Brush)Application.Current.Resources["SurfaceStrokeColorFlyoutBrush"],
             BorderThickness = new Thickness(1),
             Shadow = new ThemeShadow(),
             Translation = new Vector3(0, 0, 32),
-            IsHitTestVisible = false,
+            IsHitTestVisible = hasAction,
             Opacity = 0,
             OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(160) },
-            Child = new TextBlock
-            {
-                Text = message,
-                TextAlignment = TextAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextWrapping = TextWrapping.Wrap,
-                Foreground = (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"],
-            },
+            Child = content,
         };
+        toastRef = toast;
         if (root is Grid grid)
         {
             if (grid.RowDefinitions.Count > 1) Grid.SetRowSpan(toast, grid.RowDefinitions.Count);
@@ -203,7 +221,8 @@ public static class Dialogs
         root.Children.Add(toast);
 
         var t = w.DispatcherQueue.CreateTimer();
-        t.Interval = TimeSpan.FromSeconds(3.5);
+        timerRef = t;
+        t.Interval = TimeSpan.FromSeconds(hasAction ? 5.5 : 3.5);
         t.IsRepeating = false;
         t.Tick += (_, _) =>
         {

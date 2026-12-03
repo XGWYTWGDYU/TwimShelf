@@ -57,6 +57,32 @@ public static class MediaActions
         ActionReceipt receipt;
         var m = media?.ToList() ?? [];
         var p = posts?.ToList() ?? [];
+        if (kind == ActionKind.Restore && m.Count > 0)
+        {
+            var toFetch = await TlCore.Run(() => m.Where(id => TlCore.MediaViewPath(id)?.Original != true).ToList());
+            if (toFetch.Count > 0)
+            {
+                Dialogs.Toast(W, L("offload.restore.fetching"));
+                var unavailable = 0;
+                foreach (var id in toFetch)
+                {
+                    try { await TlCore.Run(() => TlCore.MediaEnsure(id)); } catch { unavailable++; continue; }
+                    for (var i = 0; i < 400; i++)
+                    {
+                        var vp = await TlCore.Run(() => TlCore.MediaViewPath(id));
+                        if (vp?.Original == true) break;
+                        var st = await TlCore.Run(() => TlCore.MediaEnsureStatus(id));
+                        if (st != null && st.State != "running")
+                        {
+                            if (st.State != "done") unavailable++;
+                            break;
+                        }
+                        await Task.Delay(150);
+                    }
+                }
+                if (unavailable > 0) Dialogs.Toast(W, L("offload.restore.unavailable", unavailable));
+            }
+        }
         try { receipt = await TlCore.Run(() => TlCore.Action(kind, m, p, folder, null, snapshot)); }
         catch (Exception e) { Dialogs.Toast(W, e.Message); return null; }
         _ = lib.Refresh();

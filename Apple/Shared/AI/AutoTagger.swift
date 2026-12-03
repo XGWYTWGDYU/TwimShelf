@@ -233,8 +233,13 @@ final class AutoTagger {
             }
             for m in batch {
                 if Task.isCancelled { break }
-                currentPath = m.path
-                currentKind = m.kind
+                Core.mediaHold(m.mediaId, held: true)
+                defer { Core.mediaHold(m.mediaId, held: false) }
+                let viewPath = await Task.detached { Core.mediaViewPath(m.mediaId) }.value
+                let tagPath = viewPath?.path ?? m.path
+                let tagKind = (viewPath?.original == false) ? "photo" : m.kind
+                currentPath = tagPath
+                currentKind = tagKind
                 post()
                 var labels: [String] = []
                 if sinceVocab >= 10 {
@@ -247,7 +252,7 @@ final class AutoTagger {
                 if counted { await Task.detached { Core.aiAttempt(.begin, mediaId: m.mediaId, model: job.model) }.value }
                 let failure: String?
                 var unreadable = false
-                do { labels = try await AIEngine.tags(path: m.path, kind: m.kind, repo: job.model, postText: m.text, existing: existing, vocabulary: vocabulary); failure = nil }
+                do { labels = try await AIEngine.tags(path: tagPath, kind: tagKind, repo: job.model, postText: m.text, existing: existing, vocabulary: vocabulary); failure = nil }
                 catch is CancellationError {
                     if counted { await Task.detached { Core.aiAttempt(.undo, mediaId: m.mediaId, model: job.model) }.value }
                     return

@@ -316,6 +316,7 @@ public sealed partial class SettingsRoot(LibraryModel library) : SettingsSubpage
         });
         if (LaunchAtLogin.IsOn) Action(L("menu.quit"), null, "\uE8BB", App.Quit).IsActionIconVisible = false;
         Nav(L("storage.title"), null, "", () => new StorageSettings(library), "settings-storage");
+        Nav(L("offload.title"), null, "\uE753", () => new OptimizeStorageSettings(library), "settings-offload");
         Nav(L("settings.about"), null, "", () => new AboutSettings(library), "settings-about");
 
         // set apart (no heading of its own, as the other apps)

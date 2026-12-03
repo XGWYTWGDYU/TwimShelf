@@ -126,6 +126,7 @@ class FeedItem implements JsonModel {
       this.recent = false,
       this.album = false,
       this.favorite = false,
+      this.offloaded = false,
       this.width = 0,
       this.height = 0})
       : tags = List<TagView>.unmodifiable(tags.map((v) => v));
@@ -155,6 +156,7 @@ class FeedItem implements JsonModel {
   final bool recent;
   final bool album;
   final bool favorite;
+  final bool offloaded;
   factory FeedItem.fromJson(Map<String, dynamic> json) => FeedItem(
         media_id: json['media_id'] as String,
         post_id: json['post_id'] as String,
@@ -178,6 +180,7 @@ class FeedItem implements JsonModel {
         recent: json['recent'] == null ? false : json['recent'] as bool,
         album: json['album'] == null ? false : json['album'] as bool,
         favorite: json['favorite'] == null ? false : json['favorite'] as bool,
+        offloaded: json['offloaded'] == null ? false : json['offloaded'] as bool,
         width: (json['size'] as List?)?.first as int? ?? 0,
         height: (json['size'] as List?)?.last as int? ?? 0,
       );
@@ -1619,7 +1622,9 @@ class PeerInfo implements JsonModel {
       this.last_error,
       required this.addr,
       this.clock_skew_ms,
-      required this.clock_warning});
+      required this.clock_warning,
+      this.keeps_originals,
+      this.server = false});
   final String device;
   final String name;
   final int last_sync;
@@ -1627,6 +1632,8 @@ class PeerInfo implements JsonModel {
   final String addr;
   final int? clock_skew_ms;
   final bool clock_warning;
+  final bool? keeps_originals;
+  final bool server;
   factory PeerInfo.fromJson(Map<String, dynamic> json) => PeerInfo(
         device: json['device'] as String,
         name: json['name'] as String,
@@ -1638,6 +1645,8 @@ class PeerInfo implements JsonModel {
             ? null
             : (json['clock_skew_ms'] as num).toInt(),
         clock_warning: json['clock_warning'] as bool,
+        keeps_originals: json['keeps_originals'] as bool?,
+        server: json['server'] as bool? ?? false,
       );
   @override
   Map<String, dynamic> toJson() => {
@@ -1648,6 +1657,8 @@ class PeerInfo implements JsonModel {
         'addr': addr,
         'clock_skew_ms': clock_skew_ms == null ? null : clock_skew_ms!,
         'clock_warning': clock_warning,
+        'keeps_originals': keeps_originals,
+        'server': server,
       };
 }
 
@@ -1872,4 +1883,151 @@ class ShareStaged {
   const ShareStaged({required this.items, required this.failed});
   final List<FeedItem> items;
   final List<({String link, String reason})> failed;
+}
+
+class ThumbnailNoPreview implements Exception {
+  const ThumbnailNoPreview();
+}
+
+class OffloadPolicy implements JsonModel {
+  const OffloadPolicy.lowDisk(int minFree)
+      : mode = 'low_disk',
+        minFree = minFree,
+        bytes = null;
+  const OffloadPolicy.target(int bytes)
+      : mode = 'target',
+        bytes = bytes,
+        minFree = null;
+
+  final String mode;
+  final int? minFree;
+  final int? bytes;
+  bool get isTarget => mode == 'target';
+  int get value => isTarget ? (bytes ?? 0) : (minFree ?? (5 << 30));
+
+  factory OffloadPolicy.fromJson(Map<String, dynamic> j) {
+    final mode = j['mode'] as String? ?? 'low_disk';
+    if (mode == 'target') {
+      return OffloadPolicy.target((j['bytes'] as num?)?.toInt() ?? 0);
+    }
+    return OffloadPolicy.lowDisk((j['min_free'] as num?)?.toInt() ?? (5 << 30));
+  }
+
+  @override
+  Map<String, dynamic> toJson() => isTarget
+      ? {'mode': 'target', 'bytes': bytes ?? 0}
+      : {'mode': 'low_disk', 'min_free': minFree ?? (5 << 30)};
+}
+
+class OffloadStatus {
+  const OffloadStatus({
+    required this.offloading,
+    required this.policy,
+    required this.offloaded,
+    required this.offloadedBytes,
+    required this.fullApps,
+    required this.fullServer,
+    required this.canSwitchOn,
+  });
+  final bool offloading;
+  final OffloadPolicy policy;
+  final int offloaded;
+  final int offloadedBytes;
+  final int fullApps;
+  final bool fullServer;
+  final bool canSwitchOn;
+
+  factory OffloadStatus.fromJson(Map<String, dynamic> j) => OffloadStatus(
+        offloading: j['offloading'] as bool? ?? false,
+        policy: OffloadPolicy.fromJson(j['policy'] as Map<String, dynamic>),
+        offloaded: (j['offloaded'] as num?)?.toInt() ?? 0,
+        offloadedBytes: (j['offloaded_bytes'] as num?)?.toInt() ?? 0,
+        fullApps: (j['full_apps'] as num?)?.toInt() ?? 0,
+        fullServer: j['full_server'] as bool? ?? false,
+        canSwitchOn: j['can_switch_on'] as bool? ?? false,
+      );
+}
+
+class OffloadSwitchResult {
+  const OffloadSwitchResult({
+    this.switched,
+    this.reason,
+    this.fullApps,
+    this.fullServer,
+    this.needed,
+    this.free,
+  });
+  final bool? switched;
+  final String? reason;
+  final int? fullApps;
+  final bool? fullServer;
+  final int? needed;
+  final int? free;
+  bool get didSwitch => switched == true;
+
+  factory OffloadSwitchResult.fromJson(Map<String, dynamic> j) =>
+      OffloadSwitchResult(
+        switched: j['switched'] as bool?,
+        reason: j['reason'] as String?,
+        fullApps: (j['full_apps'] as num?)?.toInt(),
+        fullServer: j['full_server'] as bool?,
+        needed: (j['needed'] as num?)?.toInt(),
+        free: (j['free'] as num?)?.toInt(),
+      );
+}
+
+class OffloadRunResult {
+  const OffloadRunResult({
+    required this.previewsMade,
+    required this.removed,
+    required this.freedBytes,
+    required this.stillNeeded,
+  });
+  final int previewsMade;
+  final int removed;
+  final int freedBytes;
+  final int stillNeeded;
+
+  factory OffloadRunResult.fromJson(Map<String, dynamic> j) => OffloadRunResult(
+        previewsMade: (j['previews_made'] as num?)?.toInt() ?? 0,
+        removed: (j['removed'] as num?)?.toInt() ?? 0,
+        freedBytes: (j['freed_bytes'] as num?)?.toInt() ?? 0,
+        stillNeeded: (j['still_needed'] as num?)?.toInt() ?? 0,
+      );
+}
+
+class MediaEnsureStatus {
+  const MediaEnsureStatus({
+    required this.state,
+    required this.size,
+    required this.done,
+    this.error,
+  });
+  final String state;
+  final int size;
+  final int done;
+  final String? error;
+  bool get isRunning => state == 'running';
+  bool get isDone => state == 'done';
+  bool get isUnavailable => state == 'unavailable';
+  double? get progress => size > 0 ? (done / size).clamp(0.0, 1.0) : null;
+
+  factory MediaEnsureStatus.fromJson(Map<String, dynamic> j) =>
+      MediaEnsureStatus(
+        state: j['state'] as String? ?? 'failed',
+        size: (j['size'] as num?)?.toInt() ?? 0,
+        done: (j['done'] as num?)?.toInt() ?? 0,
+        error: j['error'] as String?,
+      );
+}
+
+class MediaViewPath {
+  const MediaViewPath({required this.path, required this.original});
+  final String path;
+  final bool original;
+
+  factory MediaViewPath.fromJson(Map<String, dynamic> j) => MediaViewPath(
+        path: j['path'] as String,
+        original: j['original'] as bool? ?? false,
+      );
 }
