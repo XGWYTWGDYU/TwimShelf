@@ -884,7 +884,11 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         card.startPage = cardPages.page(of: entryKey(e), count: e.count)
         card.refresh(e)
         card.onOpen = { [weak self, weak card] it in self?.open(it, from: card) }
-        card.onTag = { [weak self] l in self?.addTerm(l) }
+        card.onTag = { [weak self] l in
+            guard let self else { return }
+            var f = FeedFilter(); f.labels = [l]
+            self.search(f)
+        }
         card.onFavorite = { [weak self] in guard let self, !self.query.favorite else { return }; self.toggleFavoriteOnly() }
         card.onRecent = { [weak self] in guard let self, !self.query.recent else { return }; self.toggleRecentOnly() }
         card.onAddTag = { [weak self] card, anchor, rect in self?.showTagPicker(card, anchor: anchor, rect: rect) }

@@ -412,6 +412,11 @@ public sealed partial class PostCard : UserControl
             BorderThickness = new Thickness(1),
         };
         TagStyle.Box(b, dark);
+        b.Tapped += (_, e) =>
+        {
+            e.Handled = true;
+            LibraryModel.Current.ShowInBrowse(new FeedFilter { Labels = [t.Label] });
+        };
         return b;
     }
 

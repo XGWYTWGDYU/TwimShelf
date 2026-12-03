@@ -657,7 +657,12 @@ class _PostCardState extends State<PostCard> {
                                 media: [current.media_id], done: (n) => L('favorite.removed', [n])),
                           );
                         }
-                        return _TagChip(tag: tags[i - (current.favorite ? 1 : 0)], marks: widget.marks?.tags ?? const []);
+                        final tag = tags[i - (current.favorite ? 1 : 0)];
+                        return _TagChip(
+                          tag: tag,
+                          marks: widget.marks?.tags ?? const [],
+                          onTap: () => widget.menuHost?.onlyLabel(tag.label),
+                        );
                       },
                     ),
                   ),
@@ -988,9 +993,10 @@ class _FavoriteChip extends StatelessWidget {
 /// A tag as the native cards show it: a neutral box, a dot in the colour of where it comes from
 /// (blue mine, purple an AI's, green an AI's I approved), the name in the text colour.
 class _TagChip extends StatelessWidget {
-  const _TagChip({required this.tag, this.marks = const []});
+  const _TagChip({required this.tag, this.marks = const [], this.onTap});
   final TagView tag;
   final List<String> marks;
+  final VoidCallback? onTap;
 
   static Color dotColor(TagView tag) {
     final ai = tag.origin & 2 != 0, user = tag.origin & 1 != 0;
@@ -1007,15 +1013,18 @@ class _TagChip extends StatelessWidget {
       label: tag.label,
       value: ai && user ? L('tag.source.both') : (ai ? 'AI' : L('tag.source.me')),
       excludeSemantics: true,
-      child: Container(
-        height: h,
-        decoration: _tagBox(scheme, h),
-        padding: EdgeInsets.only(left: font * 0.7, right: font * 0.78),
-        child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
-          Container(width: font * 0.54, height: font * 0.54, decoration: BoxDecoration(color: dotColor(tag), shape: BoxShape.circle)),
-          SizedBox(width: font * 0.46),
-          Text.rich(markedSpan(tag.label, marks, TextStyle(color: scheme.onSurface, fontSize: 13, fontWeight: FontWeight.w500), scheme)),
-        ]),
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          height: h,
+          decoration: _tagBox(scheme, h),
+          padding: EdgeInsets.only(left: font * 0.7, right: font * 0.78),
+          child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
+            Container(width: font * 0.54, height: font * 0.54, decoration: BoxDecoration(color: dotColor(tag), shape: BoxShape.circle)),
+            SizedBox(width: font * 0.46),
+            Text.rich(markedSpan(tag.label, marks, TextStyle(color: scheme.onSurface, fontSize: 13, fontWeight: FontWeight.w500), scheme)),
+          ]),
+        ),
       ),
     );
   }

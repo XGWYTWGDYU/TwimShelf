@@ -1240,7 +1240,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         if grown != 0, ip.section > 0 { collectionView.contentOffset.y += grown * CGFloat(ip.section) }
     }
 
-    func feedCell(_ cell: FeedCell, didTapTag label: String) { addTerm(label) }
+    func feedCell(_ cell: FeedCell, didTapTag label: String) { onlyLabel(label) }
     func feedCellDidTapFavorite(_ cell: FeedCell) {
         guard !query.favorite else { return }
         var f = FeedFilter(); f.favoriteOnly = true

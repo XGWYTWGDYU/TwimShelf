@@ -143,6 +143,15 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
     const point = { clientX: e.clientX, clientY: e.clientY };
     openMenu(point, await cardMenu(p.media[media], p.media, host));
   }, [host]);
+  const onTag = useCallback((label: string) => {
+    const quoted = quoteSearchWord(label);
+    const k = KEYWORDS.find((x) => x.id === 'tags');
+    const tagWord = k ? keywordWord(k) : '';
+    const parts = (route.q ?? '').trim().split(/\s+/).filter(Boolean);
+    if (!parts.includes(quoted)) parts.push(quoted);
+    if (tagWord && !parts.includes(tagWord)) parts.push(tagWord);
+    search(parts.join(' '));
+  }, [route.q, search]);
   const onTagMenu = useCallback((item: FeedItem, label: string, e: React.MouseEvent) => {
     const t = item.tags.find((x) => x.label === label);
     if (t) openMenu({ clientX: e.clientX, clientY: e.clientY }, tagMenu(item, t, host));
@@ -223,7 +232,7 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
         : posts.length === 0 ? <div className="browse-empty">{L(route.q ? 'feed.empty.noMatch' : 'feed.empty.library')}</div>
         : <Masonry ref={masonry} items={posts} active={active} density={density} keyOf={(p) => p.id} estimate={estimateCard} top={52 + 12} footer={end} onScrollTop={onScrollTop}
           render={(p, w) => <PostCard post={p} width={w} onOpen={openPost} onContext={(post, m, e) => void context(post, m, e)}
-            onTag={addTerm} onTagMenu={onTagMenu} onFavorite={onFavorite} onFavoriteMenu={onFavoriteMenu} onAddTag={(it) => onAddTag(it, p.media)}
+            onTag={onTag} onTagMenu={onTagMenu} onFavorite={onFavorite} onFavoriteMenu={onFavoriteMenu} onAddTag={(it) => onAddTag(it, p.media)}
             marks={marks} highlight={flash?.id === p.id ? flash.page : undefined} />} />}
       {toolbar}
     </div>
