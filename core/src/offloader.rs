@@ -24,6 +24,7 @@ static LEASES: Mutex<Option<HashMap<String, usize>>> = Mutex::new(None);
 /// Keeps a media's original while it lives (counted: several holders may lease one media).
 #[must_use = "the lease ends when this is dropped"]
 pub struct Lease(String);
+impl Lease { pub fn media_id(&self) -> &str { &self.0 } }
 impl Drop for Lease {
     fn drop(&mut self) {
         let mut l = LEASES.lock().unwrap_or_else(|e| e.into_inner());
@@ -76,10 +77,13 @@ fn removal_allowed(lib: &Library, db: &crate::store::Store, media_id: &str, as_i
 /// Removes the original of one media if every rule allows it now. Returns whether it was removed.
 pub fn offload_one(lib: &Library, media_id: &str) -> anyhow::Result<bool> { offload_one_at(lib, media_id, now_ms()) }
 
-pub(crate) fn offload_one_at(lib: &Library, media_id: &str, now: u64) -> anyhow::Result<bool> {
+/// `offload_one` at a given time (for tests and the space policy, which decide with one clock).
+pub fn offload_one_at(lib: &Library, media_id: &str, now: u64) -> anyhow::Result<bool> {
     let db = lib.db();
     let Some(res) = db.residency(media_id)? else { return Ok(false) };
     if db.trash_reg(media_id)?.state != crate::rules::LIVE { return Ok(false); }
+    // a file known to be damaged is no good original to rely on elsewhere: it is repaired first
+    if db.bad_reason(media_id)?.as_deref() == Some("hash") { return Ok(false); }
     if !removal_allowed(lib, &db, media_id, res, now)? { return Ok(false); }
     let Some((_, _, _, rel)) = db.media_row(media_id)? else { return Ok(false) };
     db.set_residency(media_id, offload::residency_next(res, offload::ResEvent::Mark).expect("allowed only when present"), now)?;

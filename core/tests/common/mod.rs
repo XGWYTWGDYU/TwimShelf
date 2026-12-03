@@ -40,9 +40,24 @@ pub fn check(dir: &std::path::Path, round: usize) {
     // every stored media has its file with the right content
     let rows: Vec<(String, String)> = { let mut st = db.conn().prepare("SELECT id, path FROM media").unwrap(); let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(|r| r.unwrap()).collect(); v };
     drop(db);
+    // optimize storage: the library opened, so every interrupted removal was finished or cancelled
+    assert!(lib.db().media_in(tl_core::offload::Residency::Marked).unwrap().is_empty(), "round {round}: a removal left marked after opening");
+    let offloaded: std::collections::HashSet<String> = lib.db().media_in(tl_core::offload::Residency::Offloaded).unwrap().into_iter().collect();
+    if lib.db().offload_role().unwrap().0 == tl_core::offload::Role::Full {
+        assert!(offloaded.is_empty(), "round {round}: a full device has offloaded media");
+    }
     for (id, path) in &rows {
         let purged = lib.db().trash_reg(id).unwrap().state == tl_core::rules::PURGED;
         if purged { continue; }   // deleted permanently: its file is gone on purpose
+        if offloaded.contains(id) {
+            // removed on purpose: no file, and what stays of it is on disk (S6, S10)
+            assert!(!dir.join(path).exists(), "round {round}: offloaded media {id} still has its file");
+            let preview = dir.join(tl_core::previews::preview_rel(id, tl_core::previews::Kind::Display).unwrap());
+            assert!(preview.is_file(), "round {round}: offloaded media {id} has no preview");
+            continue;
+        }
+        // asked for again (a device back to keeping every original): fetched by sync
+        if lib.db().residency(id).unwrap() == Some(tl_core::offload::Residency::Wanted) { continue; }
         assert_eq!(lib.check_file(id, path), None, "round {round}: media {id} has no intact file");
     }
     // no unreferenced files are left (startup sweeps them)

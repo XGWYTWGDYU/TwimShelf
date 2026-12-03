@@ -9,6 +9,10 @@
 //!  * replaying the library's own logs into an empty store gives the same state: every change
 //!    and the record that syncs it were written together, so nothing changed here can be missing
 //!    from what other devices receive.
+//!
+//! A second workload removes originals (optimize storage) and fetches them back, so kills land
+//! in the middle of a removal too: after opening, nothing is left marked, an offloaded media has
+//! no file and keeps its preview, a full device has nothing offloaded (S10).
 mod common;
 use common::check;
 use std::process::{Command, Stdio};
@@ -115,5 +119,105 @@ fn killed_at_any_moment_the_library_stays_consistent() {
     eprintln!("{rounds} kills, {n} records survived and replay identically");
     assert!(n > 0, "the workload ran");
     drop(lib);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+const OFFLOAD_CHILD: &str = "TL_CRASH_OFFLOAD_CHILD_DIR";
+
+/// A small picture that decodes (previews are made from it), one of 24.
+fn picture(k: u64) -> Vec<u8> {
+    let img = image::RgbImage::from_fn(24 + k as u32, 16, |x, y| image::Rgb([(x as u8).wrapping_mul(k as u8 + 1), y as u8, k as u8]));
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90).encode_image(&img).unwrap();
+    out.into_inner()
+}
+
+fn offload_workload(dir: &std::path::Path, seed: u64) {
+    use tl_core::offload::{DeviceKind, Residency, Role};
+    use tl_core::offloader;
+    let lib = Library::open(dir).unwrap();
+    let mut x = seed | 1;
+    let mut rnd = move |n: u64| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x % n };
+    let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    let id_of = |k: u64| { use sha2::Digest; hex::encode(sha2::Sha256::digest(picture(k))) };
+    loop {
+        let k = rnd(24);
+        let id = id_of(k);
+        match rnd(10) {
+            0 | 1 => {
+                if lib.db().residency(&id).unwrap().is_none() {
+                    let (sha, rel) = lib.put_blob(&picture(k), "jpg").unwrap();
+                    let db = lib.db();
+                    let tx = db.conn().unchecked_transaction().unwrap();
+                    db.upsert_post(&PostMeta { id: format!("p{}", k % 5), ..Default::default() }).unwrap();
+                    db.add_media(&sha, &format!("p{}", k % 5), k as i64, &MediaKind::Photo, &rel, false).unwrap();
+                    tx.commit().unwrap();
+                }
+            }
+            2 | 3 => {
+                // ready to go: a preview and a fresh "yes" from the server
+                if lib.db().residency(&id).unwrap() == Some(Residency::Present) {
+                    tl_core::previews::make_photo_preview(&lib, &id).unwrap();
+                    let db = lib.db();
+                    let (_, epoch) = db.offload_role().unwrap();
+                    let inc = db.trash_reg(&id).unwrap().inc;
+                    db.record_copy(&id, "server", epoch, inc, now()).unwrap();
+                    db.copy_peer_seen("server", DeviceKind::Server, now()).unwrap();
+                    drop(db);
+                    if rnd(2) == 0 { offloader::switch_role(&lib, Role::Offloading, 0, true).unwrap(); }
+                }
+            }
+            // the space policy's pass: every media in turn
+            4 | 5 => { for k in 0..24 { offloader::offload_one(&lib, &id_of(k)).unwrap(); } }
+            6 => {
+                // an offloaded or wanted original fetched back from another device
+                if matches!(lib.db().residency(&id).unwrap(), Some(Residency::Offloaded | Residency::Wanted)) {
+                    let (_, rel) = lib.put_blob(&picture(k), "jpg").unwrap();
+                    lib.db().blob_arrived(&id, &rel).unwrap();
+                }
+            }
+            7 => {
+                let a = [TrashAction::Trash, TrashAction::Restore, TrashAction::Purge][rnd(3) as usize];
+                if lib.db().residency(&id).unwrap().is_some() { lib.trash_apply(&[id], a).unwrap(); }
+            }
+            8 => {
+                let role = if rnd(4) == 0 { Role::Full } else { Role::Offloading };
+                offloader::switch_role(&lib, role, 0, true).unwrap();
+            }
+            _ => { let _lease = offloader::lease(&id); offloader::offload_one(&lib, &id).unwrap(); }
+        }
+    }
+}
+
+#[test]
+fn killed_while_offloading_the_library_stays_consistent() {
+    if let Ok(d) = std::env::var(OFFLOAD_CHILD) {
+        let seed: u64 = std::env::var("TL_CRASH_SEED").unwrap().parse().unwrap();
+        offload_workload(std::path::Path::new(&d), seed);
+        return;
+    }
+    let rounds: usize = std::env::var("TL_CRASH_ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(40);
+    let dir = std::env::temp_dir().join(format!("tl-crash-offload-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let exe = std::env::current_exe().unwrap();
+    let mut x: u64 = 0xD1B54A32D192ED03;
+    let (mut offloaded_seen, mut previews_seen) = (0, 0);
+    for round in 0..rounds {
+        x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+        let mut child = Command::new(&exe)
+            .args(["killed_while_offloading_the_library_stays_consistent", "--exact", "--nocapture", "--test-threads=1"])
+            .env(OFFLOAD_CHILD, &dir).env("TL_CRASH_SEED", (x % 1_000_000).to_string())
+            .stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(30 + x % 400));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        check(&dir, round);
+        let lib = Library::open(&dir).unwrap();
+        offloaded_seen += lib.db().media_in(tl_core::offload::Residency::Offloaded).unwrap().len();
+        previews_seen += std::fs::read_dir(dir.join(tl_core::previews::DIR)).map_or(0, |d| d.count());
+    }
+    eprintln!("{rounds} kills while offloading; offloaded media seen after them: {offloaded_seen}");
+    assert!(offloaded_seen > 0 && previews_seen > 0, "the workload removed originals");
     let _ = std::fs::remove_dir_all(&dir);
 }
