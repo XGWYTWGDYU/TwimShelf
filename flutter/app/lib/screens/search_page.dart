@@ -34,6 +34,7 @@ class _SearchPageState extends State<SearchPage> {
   final _setKeys = ValueNotifier<List<String>?>(null);
   final _field = GlobalKey<CapsuleSearchState>();
   List<FeedItem> _items = const [];
+  bool _editing = false;
 
   @override
   void initState() {
@@ -87,51 +88,42 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final searched = _query.keys.isNotEmpty;
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
-            child: Row(children: [
-              Expanded(
-                child: CapsuleSearch(
-                  key: _field,
-                  initialKeys: _query.keys,
-                  addKey: _addKeys,
-                  setKeys: _setKeys,
-                  folders: () => [for (final f in widget.library.folders?.folders ?? const <Folder>[]) (name: f.name, count: f.count)],
-                  onChanged: (q) => setState(() => _query = q),
-                ),
-              ),
-              if (searched)
-                SearchRoundButton(
-                  key: const ValueKey('searchExport'),
-                  tooltip: L('export.search.title'),
-                  icon: Icons.ios_share,
-                  dense: true,
-                  onPressed: () => exportSearchResult(context, _items, terms: _query.terms),
-                ),
-            ]),
-          ),
-          Expanded(
-            child: searched
-                ? FeedCards(key: const ValueKey('searchResults'), library: widget.library, query: _query, menuHost: _menuHost, onItems: (items) => _items = items)
-                : Center(
-                    key: const ValueKey('searchEmpty'),
-                    child: Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(Icons.search, size: 48, color: scheme.onSurfaceVariant.withValues(alpha: 0.5)),
-                        const SizedBox(height: 12),
-                        Text(L('search.page.empty'), textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant)),
-                      ]),
-                    ),
-                  ),
-          ),
-        ]),
+        child: CapsuleSearch(
+          key: _field,
+          inline: true,
+          initialKeys: _query.keys,
+          addKey: _addKeys,
+          setKeys: _setKeys,
+          folders: () => [for (final f in widget.library.folders?.folders ?? const <Folder>[]) (name: f.name, count: f.count)],
+          onChanged: (q) => setState(() => _query = q),
+          onEditingChanged: (e) => setState(() => _editing = e),
+          trailing: (keys) {
+            if (_editing && keys.isNotEmpty) {
+              return TextButton(
+                key: const ValueKey('searchDone'),
+                onPressed: () => _field.currentState?.submit(),
+                child: Text(L('common.done')),
+              );
+            }
+            if (searched && !_editing) {
+              return SearchRoundButton(
+                key: const ValueKey('searchExport'),
+                tooltip: L('export.search.title'),
+                icon: Icons.ios_share,
+                dense: true,
+                onPressed: () => exportSearchResult(context, _items, terms: _query.terms),
+              );
+            }
+            return const SizedBox.shrink();
+          },
+          results: searched
+              ? FeedCards(key: const ValueKey('searchResults'), library: widget.library, query: _query, menuHost: _menuHost, onItems: (items) => _items = items)
+              : null,
+        ),
       ),
     );
   }

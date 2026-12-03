@@ -27,6 +27,8 @@ class CapsuleSearch extends StatefulWidget {
     this.initialKeys = const [],
     this.fullScreen = false,
     this.inline = false,
+    this.popOnSubmit = false,
+    this.results,
     this.autofocus = false,
     this.trailing,
     this.addKey,
@@ -48,9 +50,14 @@ class CapsuleSearch extends StatefulWidget {
   /// A phone's way (the native iPhone app's): the field only shows the query; a tap opens
   /// searching full screen, and the query chosen there comes back.
   final bool fullScreen;
-  /// The suggestions as a list under the field filling the space (the full-screen page), rather
-  /// than a panel floating over the page.
+  /// The suggestions as a list under the field filling the space (the search tab / full-screen page),
+  /// rather than a panel floating over the page.
   final bool inline;
+  /// When [inline] is a modal route ([SearchScreen]), submitting pops with the chosen keys.
+  final bool popOnSubmit;
+  /// When [inline] is a standalone search page, the results widget shown under the field once
+  /// a query is active and the user is not actively editing filters.
+  final Widget? results;
   final bool autofocus;
   /// The folders to suggest (name and media count).
   final List<SearchFolder> Function() folders;
@@ -68,6 +75,7 @@ class CapsuleSearchState extends State<CapsuleSearch> {
   late List<String> _keys = widget.initialKeys;
   List<TagCount> _tags = const [];
   SearchHistory? _history;
+  bool _editing = false;
 
   @override
   void initState() {
@@ -78,7 +86,16 @@ class CapsuleSearchState extends State<CapsuleSearch> {
     widget.addKey?.addListener(_external);
     widget.setKeys?.addListener(_replaced);
     _focus.addListener(() {
-      if (widget.inline) return;
+      if (widget.inline) {
+        if (_focus.hasFocus) {
+          unawaited(_loadTags());
+          if (!_editing) {
+            setState(() => _editing = true);
+            widget.onEditingChanged?.call(true);
+          }
+        }
+        return;
+      }
       if (_focus.hasFocus) {
         if (widget.fullScreen) return;
         unawaited(_loadTags());
@@ -114,7 +131,14 @@ class CapsuleSearchState extends State<CapsuleSearch> {
     final k = widget.setKeys?.value;
     if (k == null) return;
     widget.setKeys!.value = null;
-    setState(() => _keys = List.of(k));
+    setState(() {
+      _keys = List.of(k);
+      if (widget.inline && _keys.isNotEmpty) {
+        _editing = false;
+        _focus.unfocus();
+      }
+    });
+    if (widget.inline && _keys.isNotEmpty) widget.onEditingChanged?.call(false);
     _setText(_typedText);
     widget.onChanged(query);
   }
@@ -123,7 +147,14 @@ class CapsuleSearchState extends State<CapsuleSearch> {
     final k = widget.addKey?.value;
     if (k == null) return;
     widget.addKey!.value = null;
-    setState(() => _keys = _appendKey(_keys, k));
+    setState(() {
+      _keys = _appendKey(_keys, k);
+      if (widget.inline) {
+        _editing = false;
+        _focus.unfocus();
+      }
+    });
+    if (widget.inline) widget.onEditingChanged?.call(false);
     _setText(_typedText);
     widget.onChanged(query);
   }
@@ -247,6 +278,8 @@ class CapsuleSearchState extends State<CapsuleSearch> {
     widget.onChanged(query);
   }
 
+  void submit() => _submit();
+
   void _submit() {
     final q = query;
     if (q.keys.isNotEmpty) {
@@ -254,7 +287,11 @@ class CapsuleSearchState extends State<CapsuleSearch> {
       _history?.add(words).catchError((_) {});
     }
     _focus.unfocus();
-    if (widget.inline) Navigator.of(context).pop(q.keys);
+    if (widget.inline && _editing) {
+      setState(() => _editing = false);
+      widget.onEditingChanged?.call(false);
+    }
+    if (widget.popOnSubmit) Navigator.of(context).pop(q.keys);
   }
 
   /// A key written back as the user would type it (for the history).
@@ -342,17 +379,81 @@ class CapsuleSearchState extends State<CapsuleSearch> {
     );
   }
 
+  /// Grouped M3 cards for the full-page inline filter/suggestion list (matching iOS insetGrouped style).
+  List<Widget> _groupedSections(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final sections = suggestionSections(_typedText, _keys, _tags, widget.folders(), history: _history?.items ?? const [], offerDamaged: Prefs.instance.aboutExtras);
+    final out = <Widget>[];
+    for (final s in sections) {
+      if (s.rows.isEmpty) continue;
+      out.add(Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+        child: Text(s.title, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600)),
+      ));
+      out.add(Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Card(
+          margin: EdgeInsets.zero,
+          elevation: 0,
+          color: scheme.surfaceContainerLow,
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              for (var i = 0; i < s.rows.length; i++) ...[
+                if (i > 0) Divider(height: 1, indent: 56, color: scheme.outlineVariant.withValues(alpha: 0.45)),
+                _rowTile(context, s.rows[i]),
+              ],
+            ],
+          ),
+        ),
+      ));
+    }
+    return out;
+  }
+
+  Widget _rowTile(BuildContext context, SearchSuggestion r) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = switch (r.tint) {
+      SuggestionTint.exclude => scheme.error,
+      SuggestionTint.folder => scheme.tertiary,
+      SuggestionTint.secondary => scheme.onSurfaceVariant,
+      SuggestionTint.accent => scheme.primary,
+    };
+    return ListTile(
+      key: ValueKey('suggest-${r.id}'),
+      dense: true,
+      enabled: r.kind != SuggestionKind.empty,
+      leading: Icon(_icon(r.symbol), color: r.destructive ? scheme.error : color),
+      title: Text(r.label, style: r.destructive ? TextStyle(color: scheme.error) : null),
+      subtitle: r.detail == null ? null : Text(r.detail!),
+      onTap: () => _pick(r),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (widget.inline) {
+      final showFilters = widget.results == null || _editing;
       return LayoutBuilder(builder: (context, c) {
         final width = c.maxWidth.isFinite ? c.maxWidth : 480.0;
         return Column(children: [
-          Row(children: [
-            Expanded(child: _field(context, width)),
-            if (widget.trailing != null) widget.trailing!(query.keys),
-          ]),
-          Expanded(child: ListView(padding: const EdgeInsets.only(top: 8, bottom: 24), children: _rows(context))),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
+            child: Row(children: [
+              Expanded(child: _field(context, width)),
+              if (widget.trailing != null) widget.trailing!(query.keys),
+            ]),
+          ),
+          Expanded(
+            child: showFilters
+                ? ListView(
+                    key: const ValueKey('searchSuggestions'),
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.only(top: 4, bottom: 100),
+                    children: _groupedSections(context),
+                  )
+                : widget.results!,
+          ),
         ]);
       });
     }
@@ -460,6 +561,7 @@ class SearchScreen extends StatelessWidget {
                   child: CapsuleSearch(
                     key: const ValueKey('searchScreen'),
                     inline: true,
+                    popOnSubmit: true,
                     autofocus: true,
                     initialKeys: initialKeys,
                     folders: folders,
