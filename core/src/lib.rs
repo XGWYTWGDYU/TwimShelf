@@ -5,6 +5,7 @@ pub mod i18n;
 pub mod model;
 pub mod crdt;
 pub mod rules;
+pub mod offload;
 pub mod oplog;
 pub mod sync;
 pub mod bookmarks;

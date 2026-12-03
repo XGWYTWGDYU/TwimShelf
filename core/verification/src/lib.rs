@@ -6,3 +6,5 @@ pub mod crdt;
 pub mod rules;
 #[path = "../../src/tagmodel.rs"]
 pub mod tagmodel;
+#[path = "../../src/offload.rs"]
+pub mod offload;

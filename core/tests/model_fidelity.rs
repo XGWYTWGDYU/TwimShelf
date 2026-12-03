@@ -189,3 +189,71 @@ fn deleting_records_never_follows_links_out_of_owned_folders() {
     drop(lib);
     let _ = std::fs::remove_dir_all(&base);
 }
+
+// ---------- offloading (core/src/offload.rs) ----------
+// The Kani harnesses use device ids from 0..4, lists of at most 3, times below 4, sizes below 8
+// and targets below 32. Here: real string ids, long lists, full integer ranges, compared with
+// reference implementations written differently (sets, sorting).
+mod offload_fidelity {
+    use proptest::prelude::*;
+    use std::collections::BTreeSet;
+    use tl_core::offload::*;
+
+    fn device() -> impl Strategy<Value = String> { prop_oneof!["[a-f0-9]{16}", Just(String::new()), "[设备]{1,3}"] }
+    fn kind() -> impl Strategy<Value = DeviceKind> { prop_oneof![Just(DeviceKind::App), Just(DeviceKind::Server)] }
+
+    /// Reference: the first kind each distinct device appears with, counted by sets.
+    fn copies_reference(v: &[(String, DeviceKind)]) -> bool {
+        let mut seen = BTreeSet::new();
+        let (mut apps, mut servers) = (BTreeSet::new(), BTreeSet::new());
+        for (d, k) in v {
+            if !seen.insert(d.clone()) { continue; }
+            if *k == DeviceKind::App { apps.insert(d.clone()); } else { servers.insert(d.clone()); }
+        }
+        apps.len() >= FULL_COPIES_REQUIRED || servers.len() >= SERVER_COPIES_REQUIRED
+    }
+
+    /// Reference: sort the eligible by (time, position), take a prefix until enough is freed.
+    fn evictions_reference(c: &[Candidate], to_free: u64) -> Vec<usize> {
+        let mut e: Vec<usize> = (0..c.len()).filter(|&i| c[i].eligible).collect();
+        e.sort_by_key(|&i| (c[i].last_used_ms, i));
+        let (mut out, mut freed) = (Vec::new(), 0u64);
+        for i in e { if freed >= to_free { break; } out.push(i); freed = freed.saturating_add(c[i].bytes); }
+        out
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(3000))]
+
+        #[test]
+        fn copies_rule_matches_sets(v in proptest::collection::vec((device(), kind()), 0..12)) {
+            prop_assert_eq!(enough_copies(&v), copies_reference(&v));
+            // monotone and independent of order
+            let mut more = v.clone();
+            more.push(("extra".into(), DeviceKind::App));
+            prop_assert!(!enough_copies(&v) || enough_copies(&more));
+            let mut rev = v.clone();
+            rev.reverse();
+            // reversing changes which kind a repeated id is first seen with; with consistent kinds it is the same
+            let consistent = v.iter().all(|(d, k)| v.iter().all(|(e, l)| d != e || k == l));
+            if consistent { prop_assert_eq!(enough_copies(&rev), enough_copies(&v)); }
+        }
+
+        #[test]
+        fn evictions_match_sorting(c in proptest::collection::vec((any::<bool>(), any::<u64>(), any::<u64>()), 0..40), small_times in any::<bool>(), to_free in any::<u64>()) {
+            let c: Vec<Candidate> = c.into_iter().map(|(eligible, t, b)| Candidate { eligible, last_used_ms: if small_times { t % 3 } else { t }, bytes: b >> 8 }).collect();
+            prop_assert_eq!(choose_evictions(&c, to_free), evictions_reference(&c, to_free));
+            prop_assert_eq!(choose_evictions(&c, to_free % 4096), evictions_reference(&c, to_free % 4096));
+        }
+
+        #[test]
+        fn confirmations_at_real_ranges(asked in any::<u32>(), epoch in any::<u32>(), inc in any::<u32>(), my_inc in any::<u32>(), seen in any::<u64>(), now in any::<u64>(), full in any::<bool>()) {
+            let role = if full { Role::Full } else { Role::Offloading };
+            let c = Confirmation { asked_in_epoch: asked, incarnation: inc, confirmer_last_seen_ms: seen };
+            let expected = !full && asked == epoch && inc == my_inc && (now <= seen || now - seen <= UNSEEN_LIMIT_MS);
+            prop_assert_eq!(confirmation_valid(&c, epoch, role, my_inc, now), expected);
+            let same = Confirmation { asked_in_epoch: epoch, incarnation: my_inc, ..c };
+            prop_assert_eq!(confirmation_valid(&same, epoch, role, my_inc, now), !full && (now <= seen || now - seen <= UNSEEN_LIMIT_MS));
+        }
+    }
+}
