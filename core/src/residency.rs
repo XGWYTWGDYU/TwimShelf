@@ -96,8 +96,46 @@ impl Store {
 
     /// A confirming device was seen in an authenticated session, as the kind its Hello said.
     pub fn copy_peer_seen(&self, device: &str, kind: DeviceKind, at_ms: u64) -> rusqlite::Result<()> {
-        self.conn().execute("INSERT INTO copy_peer VALUES(?1,?2,?3) ON CONFLICT(device) DO UPDATE SET kind=excluded.kind, seen_at=max(seen_at, excluded.seen_at)",
+        self.conn().execute("INSERT INTO copy_peer(device, kind, seen_at) VALUES(?1,?2,?3) ON CONFLICT(device) DO UPDATE SET kind=excluded.kind, seen_at=max(seen_at, excluded.seen_at)",
             params![device, kind_code(kind), at_ms as i64]).map(|_| ())
+    }
+
+    /// A device's role as its last Hello said (whether it keeps every original).
+    pub fn set_peer_full(&self, device: &str, full: bool) -> rusqlite::Result<()> {
+        self.conn().execute("UPDATE copy_peer SET full=?2 WHERE device=?1", params![device, full as i64]).map(|_| ())
+    }
+
+    /// The other devices that keep every original and were seen within `offload::UNSEEN_LIMIT_MS`:
+    /// (apps, whether a server is among them), for `offload::role_switch`.
+    pub fn full_peers(&self, now_ms: u64) -> rusqlite::Result<(usize, bool)> {
+        let since = now_ms.saturating_sub(offload::UNSEEN_LIMIT_MS) as i64;
+        let apps: i64 = self.conn().query_row("SELECT count(*) FROM copy_peer WHERE full=1 AND kind=0 AND seen_at>=?1", [since], |r| r.get(0))?;
+        let servers: i64 = self.conn().query_row("SELECT count(*) FROM copy_peer WHERE full=1 AND kind=1 AND seen_at>=?1", [since], |r| r.get(0))?;
+        Ok((apps as usize, servers > 0))
+    }
+
+    /// Media this device could remove that `device` has not confirmed for the current epoch and
+    /// incarnation: live, original present and not known to be damaged (what a `Have` asks).
+    pub fn have_candidates(&self, device: &str, limit: usize) -> rusqlite::Result<Vec<String>> {
+        let (_, epoch) = self.offload_role()?;
+        let mut st = self.conn().prepare(&format!("SELECT m.id FROM media m WHERE {} AND NOT EXISTS(SELECT 1 FROM offload o WHERE o.media_id=m.id) \
+            AND NOT EXISTS(SELECT 1 FROM bad_media b WHERE b.media_id=m.id AND b.reason IN ('missing','hash')) \
+            AND NOT EXISTS(SELECT 1 FROM remote_copy r WHERE r.media_id=m.id AND r.device=?1 AND r.epoch=?2 AND r.inc=coalesce((SELECT t.inc FROM trash t WHERE t.media_id=m.id), 0)) \
+            ORDER BY m.rowid LIMIT ?3", crate::store::LIVE_SQL))?;
+        let v = st.query_map(params![device, epoch as i64, limit as i64], |r| r.get(0))?.collect();
+        v
+    }
+
+    /// The answer to one id of a peer's `Have` (`offload::answer_have`): this device keeps every
+    /// original, the media is present here, its file is on disk and not known to be damaged.
+    /// Returns the incarnation the answer is for.
+    pub fn have_answer(&self, media_id: &str, file_there: impl Fn(&str) -> bool) -> rusqlite::Result<Option<u32>> {
+        let (role, _) = self.offload_role()?;
+        let Some(res) = self.residency(media_id)? else { return Ok(None) };
+        let Some((_, _, _, rel)) = self.media_row(media_id)? else { return Ok(None) };
+        let verified = file_there(&rel) && !matches!(self.bad_reason(media_id)?.as_deref(), Some("missing" | "hash"));
+        if !offload::answer_have(role, res, verified) { return Ok(None); }
+        Ok(Some(self.trash_reg(media_id)?.inc))
     }
 
     /// The confirmations held for a media. One whose device was never seen in a session counts

@@ -110,6 +110,9 @@ async fn main() -> anyhow::Result<()> {
     // with this one, see `call`)
     tl_core::ffi::tl_set_app_name(c(Path::new("TwimShelf")).as_ptr());
     if !tl_core::ffi::tl_open(c(&config.dir("library")).as_ptr()) { anyhow::bail!("cannot open the library in {}", config.dir("library").display()); }
+    // the account's always-on device: its Hello says so, and one confirmation from it is enough
+    // for another device to remove an original (optimize storage)
+    tl_core::sync::set_device_kind(tl_core::offload::DeviceKind::Server);
     wire::take(tl_core::ffi::tl_set_models_dir(c(&config.dir("models")).as_ptr()));
     // (the core runs its own async runtime: called from a plain thread)
     { let cfg = config.clone(); tokio::task::spawn_blocking(move || { apply_cookies(&cfg); start_sync(&cfg); gate::refresh_extension_options(&cfg); }).await?; }

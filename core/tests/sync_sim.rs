@@ -4,6 +4,13 @@
 //! quits). Every run is fixed by its inputs, so a failure replays exactly (proptest shrinks it).
 //! After every session both libraries must pass the consistency checks; at the end, sessions
 //! without faults must bring all three to the same state, every live media file included.
+//!
+//! Optimize storage takes part (plan C5): library 2 is the account's server (in half the runs; in
+//! the others three apps, where two confirmations are needed), any library may
+//! switch roles (at the same time as others, too) and remove originals it has confirmations for;
+//! the confirmations travel in the sessions (`Have`), which faults cut like everything else. After
+//! every step, a media live by the recycle-bin registers of all three merged has its original on
+//! at least one of them (S1).
 mod common;
 use common::{check, synced_state};
 use proptest::prelude::*;
@@ -39,6 +46,11 @@ enum Step {
     Tag { n: usize, pick: u8, label: u8, ai: bool },
     Untag { n: usize, pick: u8, label: u8 },
     Bin { n: usize, pick: u8, action: u8 },
+    /// Switch role (the "enough other full devices" check is the app's: not applied here).
+    Switch { n: usize, offloading: bool },
+    /// Remove every original the rules allow (a stand-in preview is made first: these files do
+    /// not decode).
+    Offload { n: usize },
     /// A session from `a` to `b`; `cut` = (side, bytes): that side's writes fail after so many bytes.
     Session { a: usize, b: usize, cut: Option<(bool, u32)> },
 }
@@ -49,7 +61,10 @@ fn step() -> impl Strategy<Value = Step> {
         2 => (0..3usize, any::<u8>(), 0..4u8, any::<bool>()).prop_map(|(n, pick, label, ai)| Step::Tag { n, pick, label, ai }),
         1 => (0..3usize, any::<u8>(), 0..4u8).prop_map(|(n, pick, label)| Step::Untag { n, pick, label }),
         2 => (0..3usize, any::<u8>(), 0..3u8).prop_map(|(n, pick, action)| Step::Bin { n, pick, action }),
-        4 => (0..3usize, 0..3usize, proptest::option::of((any::<bool>(), prop_oneof![3 => 0u32..3_000, 1 => 0u32..60_000]))).prop_map(|(a, b, cut)| Step::Session { a, b, cut }),
+        // apps switch more often than the server (whose confirmations count alone)
+        2 => (prop_oneof![3 => 0..2usize, 1 => Just(2usize)], prop::bool::weighted(0.75)).prop_map(|(n, offloading)| Step::Switch { n, offloading }),
+        3 => (0..3usize).prop_map(|n| Step::Offload { n }),
+        6 => (0..3usize, 0..3usize, proptest::option::of((any::<bool>(), prop_oneof![3 => 0u32..3_000, 1 => 0u32..60_000]))).prop_map(|(a, b, cut)| Step::Session { a, b, cut }),
     ]
 }
 
@@ -74,12 +89,13 @@ async fn session(nodes: &[Arc<SyncNode>], a: usize, b: usize, cut: Option<(bool,
     if cut.is_some() { STATS[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed); if cut_short { STATS[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed); } }
 }
 
-fn run(steps: &[Step]) -> Result<(), TestCaseError> {
+fn run(steps: &[Step], server: bool) -> Result<(), TestCaseError> {
     let base = std::env::temp_dir().join(format!("tl-sim-{}-{}", std::process::id(), next_id()));
     let _ = std::fs::remove_dir_all(&base);
     let dirs: Vec<std::path::PathBuf> = (0..3).map(|i| base.join(format!("lib{i}"))).collect();
     let libs: Vec<Arc<Library>> = dirs.iter().map(|d| Arc::new(Library::open(d).unwrap())).collect();
     let nodes: Vec<Arc<SyncNode>> = libs.iter().map(|l| SyncNode::new(l.clone())).collect();
+    if server { nodes[2].set_kind(tl_core::offload::DeviceKind::Server); }
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     for (i, st) in steps.iter().enumerate() {
         match st {
@@ -100,6 +116,22 @@ fn run(steps: &[Step]) -> Result<(), TestCaseError> {
             Step::Bin { n, pick, action } => if let Some(m) = media(&libs[*n], *pick) {
                 libs[*n].trash_apply(&[m], [TrashAction::Trash, TrashAction::Restore, TrashAction::Purge][*action as usize]).unwrap();
             },
+            Step::Switch { n, offloading } => {
+                let role = if *offloading { tl_core::offload::Role::Offloading } else { tl_core::offload::Role::Full };
+                tl_core::offloader::switch_role(&libs[*n], role, 0, true).unwrap();
+            }
+            Step::Offload { n } => {
+                let lib = &libs[*n];
+                let ids: Vec<String> = { let db = lib.db(); let mut st = db.conn().prepare("SELECT id FROM media ORDER BY id").unwrap(); let v = st.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect(); v };
+                for id in ids {
+                    let rel = tl_core::previews::preview_rel(&id, tl_core::previews::Kind::Display).unwrap();
+                    let p = lib.dir.join(&rel);
+                    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                    std::fs::write(&p, b"stand-in preview").unwrap();
+                    { let db = lib.db(); db.set_preview(&id, "display", 8, &rel).unwrap(); db.set_media_sizes(&[(&id, 8, 8)]).unwrap(); }
+                    if tl_core::offloader::offload_one(lib, &id).unwrap() { STATS[2].fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
+                }
+            }
             Step::Session { a, b, cut } => {
                 if a == b { continue; }
                 rt.block_on(session(&nodes, *a, *b, *cut));
@@ -109,6 +141,8 @@ fn run(steps: &[Step]) -> Result<(), TestCaseError> {
                 }
             }
         }
+        let lost = no_last_copy_lost(&libs);
+        prop_assert!(lost.is_none(), "step {i} {st:?}: S1: live media {:?} has no original anywhere", lost);
     }
     // without faults, everyone converges (files included)
     for _ in 0..4 { for a in 0..3 { for b in 0..3 { if a != b { rt.block_on(session(&nodes, a, b, None)); } } } }
@@ -130,16 +164,31 @@ fn run(steps: &[Step]) -> Result<(), TestCaseError> {
     Ok(())
 }
 
-static STATS: [std::sync::atomic::AtomicUsize; 2] = [std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0)];
+/// S1 across the three libraries: a media whose merged recycle-bin register says live has its
+/// file on at least one of them. Returns one that has not.
+fn no_last_copy_lost(libs: &[Arc<Library>]) -> Option<String> {
+    let mut ids = std::collections::BTreeSet::new();
+    for l in libs {
+        let db = l.db();
+        let mut st = db.conn().prepare("SELECT id FROM media UNION SELECT media_id FROM want_blob").unwrap();
+        ids.extend(st.query_map([], |r| r.get::<_, String>(0)).unwrap().map(|r| r.unwrap()));
+    }
+    ids.into_iter().find(|id| {
+        let merged = libs.iter().fold(tl_core::rules::TrashReg::default(), |a, l| tl_core::rules::merge_trash(a, l.db().trash_reg(id).unwrap()));
+        merged.state != tl_core::rules::PURGED && !libs.iter().any(|l| l.dir.join(tl_core::oplog::blob_rel(id, "jpg")).exists())
+    })
+}
+
+static STATS: [std::sync::atomic::AtomicUsize; 3] = [std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0)];
 
 fn next_id() -> u64 { use std::sync::atomic::{AtomicU64, Ordering}; static N: AtomicU64 = AtomicU64::new(0); N.fetch_add(1, Ordering::Relaxed) }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 48, max_shrink_iters: 300, ..ProptestConfig::default() })]
+    #![proptest_config(ProptestConfig { cases: 64, max_shrink_iters: 300, ..ProptestConfig::default() })]
 
     #[test]
-    fn sessions_with_faults_keep_libraries_consistent_and_converging(steps in proptest::collection::vec(step(), 1..30)) {
-        run(&steps)?;
+    fn sessions_with_faults_keep_libraries_consistent_and_converging(server in any::<bool>(), steps in proptest::collection::vec(step(), 1..40)) {
+        run(&steps, server)?;
     }
 }
 
@@ -147,5 +196,5 @@ proptest! {
 #[test]
 fn zz_report_how_often_faults_cut_sessions() {
     let (faulty, cut) = (STATS[0].load(std::sync::atomic::Ordering::Relaxed), STATS[1].load(std::sync::atomic::Ordering::Relaxed));
-    eprintln!("sessions with a fault: {faulty}, of which ended early: {cut}");
+    eprintln!("sessions with a fault: {faulty}, of which ended early: {cut}; originals removed: {}", STATS[2].load(std::sync::atomic::Ordering::Relaxed));
 }

@@ -115,6 +115,13 @@ pub fn reconcile_at_startup(lib: &Library) -> anyhow::Result<usize> {
     Ok(changed)
 }
 
+/// Switches this device's role with what it knows of the account: the other devices that keep
+/// every original and were seen within `offload::UNSEEN_LIMIT_MS` (their authenticated Hello).
+pub fn switch_role_now(lib: &Library, wanted: Role) -> anyhow::Result<bool> {
+    let (apps, server) = lib.db().full_peers(now_ms())?;
+    switch_role(lib, wanted, apps, server)
+}
+
 /// Switches this device's role (`offload::role_switch`); `other_full_apps` and `full_server`
 /// are what this device knows of the account. Every confirmation held is dropped (the epoch moved
 /// on); switching back to `Full` cancels marked removals and asks for every offloaded original

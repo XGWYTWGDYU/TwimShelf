@@ -111,8 +111,9 @@ CREATE TABLE IF NOT EXISTS offload(media_id TEXT PRIMARY KEY, state INTEGER NOT 
 -- media's recycle-bin incarnation on the answering device, when it arrived (ms).
 CREATE TABLE IF NOT EXISTS remote_copy(media_id TEXT NOT NULL, device TEXT NOT NULL, epoch INTEGER NOT NULL, inc INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(media_id, device));
 CREATE INDEX IF NOT EXISTS remote_copy_device ON remote_copy(device);
--- Devices that answered, as their authenticated Hello said (kind: 0 app, 1 server), last seen (ms).
-CREATE TABLE IF NOT EXISTS copy_peer(device TEXT PRIMARY KEY, kind INTEGER NOT NULL, seen_at INTEGER NOT NULL);
+-- Other devices of the account, as their authenticated Hello said (kind: 0 app, 1 server; full: 1
+-- if it keeps every original), last seen (ms).
+CREATE TABLE IF NOT EXISTS copy_peer(device TEXT PRIMARY KEY, kind INTEGER NOT NULL, seen_at INTEGER NOT NULL, full INTEGER NOT NULL DEFAULT 0);
 -- Stored previews of a media, kept when its original is removed (path relative to the library).
 CREATE TABLE IF NOT EXISTS preview(media_id TEXT NOT NULL, kind TEXT NOT NULL, side INTEGER NOT NULL, path TEXT NOT NULL, PRIMARY KEY(media_id, kind, side));
 ";

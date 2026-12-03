@@ -124,6 +124,8 @@ pub struct SyncNode {
     join: Mutex<JoinState>,
     changes: AtomicU64,
     shutdown: Mutex<Option<tokio::sync::watch::Sender<bool>>>,
+    /// This node's kind when it differs from the process's (tests run several nodes in one process).
+    kind: Mutex<Option<crate::offload::DeviceKind>>,
 }
 
 const ALREADY_SYNCING: &str = "already syncing with this device";
@@ -235,7 +237,10 @@ impl Channel {
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(tag = "m", rename_all = "snake_case")]
 enum Msg {
-    Hello { device: String, name: String, vv: VersionVector, #[serde(default)] now_ms: u64 },
+    Hello { device: String, name: String, vv: VersionVector, #[serde(default)] now_ms: u64,
+        /// Optimize storage: this device's role and kind. Absent from older versions, which then
+        /// neither ask nor answer `Have` and never count as a copy (S5).
+        #[serde(default, skip_serializing_if = "Option::is_none")] offload: Option<OffloadHello> },
     Ops { ops: Vec<LoggedOp> },
     OpsEnd,
     Want { blobs: Vec<(String, String)> },
@@ -248,6 +253,14 @@ enum Msg {
     /// "A session with your device is already running": the side that finds the duplicate says
     /// so instead of hanging up, and neither side takes it for a failure.
     Busy,
+    // ---- optimize storage: "do you keep the original of these?" (both sides sent `offload`) ----
+    /// The media the sender could remove and wants confirmed (at most `MAX_HAVE`).
+    Have { ids: Vec<String> },
+    /// The ids of a `Have` this device keeps the verified original of, each with the media's
+    /// recycle-bin incarnation here (`offload::Confirmation::incarnation`).
+    HaveReply { yes: Vec<(String, u32)> },
+    // ---- one original on demand (mode "fetch") ----
+    FetchBlob { id: String, ext: String },
     // ---- on-demand model sharing (mode "models") ----
     ListModels,
     Models { list: Vec<crate::models::ModelInfo> },
@@ -256,6 +269,25 @@ enum Msg {
     ModelEnd,
     ModelError { message: String },
 }
+
+/// What a `Hello` says about optimize storage.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+struct OffloadHello { full: bool, server: bool }
+
+/// Ids per `Have` (the reply fits a frame many times over).
+const MAX_HAVE: usize = 5000;
+
+static IS_SERVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Says what this process is: the server (an always-on device the account trusts with every
+/// original; one confirmation from it is enough) or an app. The server sets it at startup.
+pub fn set_device_kind(kind: crate::offload::DeviceKind) { IS_SERVER.store(kind == crate::offload::DeviceKind::Server, Ordering::SeqCst); }
+fn process_kind() -> crate::offload::DeviceKind {
+    if IS_SERVER.load(Ordering::SeqCst) { crate::offload::DeviceKind::Server } else { crate::offload::DeviceKind::App }
+}
+
+/// Progress of one original fetched on demand, and a way to stop it.
+#[derive(Debug, Default)]
+pub struct FetchProgress { pub size: AtomicU64, pub done: AtomicU64, pub cancel: std::sync::atomic::AtomicBool }
 
 #[derive(Serialize, Deserialize)]
 struct Hello1 { v: u32, mode: String, account: Option<String>, device: String, nonce: Option<String>, spake: Option<String> }
@@ -281,9 +313,13 @@ impl SyncNode {
             account_revision: tokio::sync::watch::channel(0).0,
             lib, account: Mutex::new(None), device_name: Mutex::new(tr!("sync.defaultName").into()), port: Mutex::new(None),
             pairing: Mutex::new(None), peers: Mutex::new(BTreeMap::new()), active: Mutex::new(HashSet::new()), peer_sessions: Mutex::new(HashSet::new()), claimed: Mutex::new(HashSet::new()), failed: Mutex::new(BTreeMap::new()), transfer: Mutex::new(None),
-            join: Mutex::new(JoinState::default()), changes: AtomicU64::new(0), shutdown: Mutex::new(None),
+            join: Mutex::new(JoinState::default()), changes: AtomicU64::new(0), shutdown: Mutex::new(None), kind: Mutex::new(None),
         })
     }
+
+    /// This node's kind (`set_device_kind` for the whole process, unless set here).
+    pub fn set_kind(&self, kind: crate::offload::DeviceKind) { *self.kind.lock().unwrap() = Some(kind); }
+    fn device_kind(&self) -> crate::offload::DeviceKind { self.kind.lock().unwrap().unwrap_or_else(process_kind) }
 
     fn device_id(&self) -> String { self.lib.db().device_id().unwrap_or_default() }
     fn account(&self) -> Option<Account> { self.account.lock().unwrap().clone() }
@@ -419,6 +455,10 @@ impl SyncNode {
             "models" => {
                 let ch = tokio::time::timeout(HANDSHAKE_TIMEOUT, self.accept_auth(s, h)).await.map_err(hs)??;
                 self.serve_models(ch).await
+            }
+            "fetch" => {
+                let ch = tokio::time::timeout(HANDSHAKE_TIMEOUT, self.accept_auth(s, h)).await.map_err(hs)??;
+                self.serve_fetch(ch).await
             }
             _ => bail!("unknown mode"),
         }
@@ -708,8 +748,9 @@ impl SyncNode {
         self.lib.settle()?;
         let me = self.device_id();
         let name = self.device_name.lock().unwrap().clone();
-        ch.send(&Msg::Hello { device: me.clone(), name, vv: my_vv, now_ms: now_ms() }).await?;
-        let Msg::Hello { device: peer, name: peer_name, vv: their_vv, now_ms: their_now } = ch.recv().await? else { bail!("protocol: hello") };
+        let my_offload = OffloadHello { full: self.lib.db().offload_role()?.0 == crate::offload::Role::Full, server: self.device_kind() == crate::offload::DeviceKind::Server };
+        ch.send(&Msg::Hello { device: me.clone(), name, vv: my_vv, now_ms: now_ms(), offload: Some(my_offload) }).await?;
+        let Msg::Hello { device: peer, name: peer_name, vv: their_vv, now_ms: their_now, offload: their_offload } = ch.recv().await? else { bail!("protocol: hello") };
         let my_now = now_ms();
         // Prefer the causally RTT-bounded reading from the HMAC handshake (immune to DB scans and
         // iOS background suspension between handshake and Hello). Fall back to Msg::Hello for older
@@ -728,6 +769,15 @@ impl SyncNode {
         struct Release<'a>(&'a Mutex<HashSet<String>>, String);
         impl Drop for Release<'_> { fn drop(&mut self) { self.0.lock().unwrap().remove(&self.1); } }
         let _release = Release(&self.peer_sessions, peer.clone());
+        // what this authenticated peer is (its kind and role count for confirmations and switches)
+        if let Some(o) = their_offload {
+            let _account = self.account.lock().unwrap();
+            ch.check()?;
+            let db = self.lib.db_at(ch.epoch)?;
+            db.copy_peer_seen(&peer, if o.server { crate::offload::DeviceKind::Server } else { crate::offload::DeviceKind::App }, now_ms())?;
+            db.set_peer_full(&peer, o.full)?;
+        }
+        let have = their_offload.is_some();
         let mut changed = false;
         let result: anyhow::Result<()> = async {
             if initiator {
@@ -735,6 +785,7 @@ impl SyncNode {
                 changed |= self.recv_ops(&mut ch).await?;
                 changed |= self.request_blobs(&mut ch).await?;
                 self.serve_blobs(&mut ch).await?;
+                if have { self.ask_have(&mut ch, &peer).await?; self.answer_have(&mut ch).await?; }
                 // Wait until the responder has stored everything before reporting success.
                 match ch.recv().await? { Msg::Bye => {} Msg::Busy => bail!(ALREADY_SYNCING), _ => bail!("protocol: bye") }
             } else {
@@ -742,6 +793,7 @@ impl SyncNode {
                 self.send_ops(&mut ch, &their_vv).await?;
                 self.serve_blobs(&mut ch).await?;
                 changed |= self.request_blobs(&mut ch).await?;
+                if have { self.answer_have(&mut ch).await?; self.ask_have(&mut ch, &peer).await?; }
                 ch.send(&Msg::Bye).await?;
             }
             Ok(())
@@ -967,23 +1019,162 @@ impl SyncNode {
         ch.send(&Msg::Plan { files, bytes }).await?;
         for (id, ext) in blobs {
             if !valid(&id, &ext) { continue; }
-            let path = self.served_blob_path(&id, &ext);
-            // Never serve a file known to be damaged (the receiver would reject it anyway).
-            let damaged = self.lib.db().bad_reason(&id).ok().flatten().map_or(false, |r| r == "missing" || r == "hash");
-            let opened = if damaged { None } else { tokio::fs::File::open(&path).await.ok() };
-            let Some(mut f) = opened else { ch.send(&Msg::NoBlob { id }).await?; continue };
-            let size = f.metadata().await?.len();
-            ch.send(&Msg::Blob { id, ext, size }).await?;
-            let mut buf = vec![0u8; CHUNK];
-            let mut left = size;
-            while left > 0 {
-                let n = f.read(&mut buf[..(CHUNK as u64).min(left) as usize]).await?;
-                if n == 0 { bail!("blob truncated"); }
-                ch.send_raw(&buf[..n]).await?;
-                left -= n as u64;
-            }
+            self.send_blob(ch, id, ext).await?;
         }
         ch.send(&Msg::BlobsEnd).await
+    }
+
+    /// Sends one file as `Blob` and its chunks, or `NoBlob` when it is not here (never one known
+    /// to be damaged; an offloaded original is not here either).
+    async fn send_blob(&self, ch: &mut Channel, id: String, ext: String) -> anyhow::Result<()> {
+        let path = self.served_blob_path(&id, &ext);
+        // Never serve a file known to be damaged (the receiver would reject it anyway).
+        let damaged = self.lib.db().bad_reason(&id).ok().flatten().map_or(false, |r| r == "missing" || r == "hash");
+        let opened = if damaged { None } else { tokio::fs::File::open(&path).await.ok() };
+        let Some(mut f) = opened else { return ch.send(&Msg::NoBlob { id }).await };
+        let size = f.metadata().await?.len();
+        ch.send(&Msg::Blob { id, ext, size }).await?;
+        let mut buf = vec![0u8; CHUNK];
+        let mut left = size;
+        while left > 0 {
+            let n = f.read(&mut buf[..(CHUNK as u64).min(left) as usize]).await?;
+            if n == 0 { bail!("blob truncated"); }
+            ch.send_raw(&buf[..n]).await?;
+            left -= n as u64;
+        }
+        Ok(())
+    }
+
+    // ---------- optimize storage ----------
+
+    /// Asks the peer which of the originals this device could remove it keeps, and records each
+    /// "yes" with the role epoch this device has now (an answer to a question asked before a
+    /// switch never counts, S2). A device keeping every original asks nothing (an empty `Have`).
+    async fn ask_have(&self, ch: &mut Channel, peer: &str) -> anyhow::Result<()> {
+        let (ids, epoch) = {
+            let db = self.lib.db_at(ch.epoch)?;
+            let (role, epoch) = db.offload_role()?;
+            (if role == crate::offload::Role::Offloading { db.have_candidates(peer, MAX_HAVE)? } else { vec![] }, epoch)
+        };
+        ch.send(&Msg::Have { ids: ids.clone() }).await?;
+        let yes = match ch.recv().await? { Msg::HaveReply { yes } => yes, Msg::Busy => bail!(ALREADY_SYNCING), _ => bail!("protocol: have reply") };
+        let asked: HashSet<String> = ids.into_iter().collect();
+        let now = now_ms();
+        let _account = self.account.lock().unwrap();
+        ch.check()?;
+        let db = self.lib.db_at(ch.epoch)?;
+        let tx = db.conn().unchecked_transaction()?;
+        // only what was asked: a peer cannot make this device count media it did not ask about
+        for (id, inc) in yes.into_iter().filter(|(id, _)| asked.contains(id)) { db.record_copy(&id, peer, epoch, inc, now)?; }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Answers the peer's `Have` (`offload::answer_have`, S4).
+    async fn answer_have(&self, ch: &mut Channel) -> anyhow::Result<()> {
+        let ids = match ch.recv().await? { Msg::Have { ids } => ids, Msg::Busy => bail!(ALREADY_SYNCING), _ => bail!("protocol: have") };
+        if ids.len() > MAX_HAVE { bail!("protocol: have too large"); }
+        let yes = {
+            let db = self.lib.db_at(ch.epoch)?;
+            let mut yes = vec![];
+            for id in ids.into_iter().filter(|id| crate::rules::valid_blob_id(id.as_bytes())) {
+                let there = |rel: &str| crate::rules::is_blob_path(rel.as_bytes()) && self.lib.dir.join(rel).is_file();
+                if let Some(inc) = db.have_answer(&id, there)? { yes.push((id, inc)); }
+            }
+            yes
+        };
+        ch.send(&Msg::HaveReply { yes }).await
+    }
+
+    /// Serves originals one at a time to a device that opened a `"fetch"` connection.
+    async fn serve_fetch(&self, mut ch: Channel) -> anyhow::Result<()> {
+        loop {
+            match ch.recv().await {
+                Ok(Msg::FetchBlob { id, ext }) => {
+                    if !crate::rules::valid_blob_id(id.as_bytes()) || !crate::rules::valid_ext(ext.as_bytes()) { ch.send(&Msg::NoBlob { id }).await?; continue; }
+                    self.send_blob(&mut ch, id, ext).await?;
+                }
+                Ok(Msg::Bye) | Err(_) => return Ok(()),
+                Ok(_) => bail!("protocol: fetch"),
+            }
+        }
+    }
+
+    /// Fetches the original of an offloaded (or awaited) media from the first of `peers` that
+    /// has it, on a connection of its own (not the background session). Checked like every file
+    /// received: its hash is its id and its content is a picture or video of its kind. Returns
+    /// whether the original is here now; `progress` reports bytes and stops it when cancelled.
+    pub async fn fetch_original(self: &Arc<Self>, media_id: &str, peers: &[(String, u16)], progress: &FetchProgress) -> anyhow::Result<bool> {
+        if !crate::rules::valid_blob_id(media_id.as_bytes()) { bail!("invalid media id"); }
+        let ext = {
+            let db = self.lib.db();
+            match db.residency(media_id)? {
+                Some(crate::offload::Residency::Present | crate::offload::Residency::Marked) => return Ok(true),
+                Some(crate::offload::Residency::Offloaded | crate::offload::Residency::Wanted) => {}
+                _ => bail!(tr!("repair.notFound")),
+            }
+            db.wanted_extension(media_id)?.or(db.media_row(media_id)?.map(|r| r.3.rsplit('.').next().unwrap_or("bin").to_string())).unwrap_or_else(|| "bin".into())
+        };
+        let mut last_error = None;
+        for (host, port) in peers {
+            if progress.cancel.load(Ordering::SeqCst) { bail!(tr!("common.cancelled")); }
+            match self.fetch_from(media_id, &ext, host, *port, progress).await {
+                Ok(true) => return Ok(true),
+                Ok(false) => {}
+                Err(e) if progress.cancel.load(Ordering::SeqCst) => return Err(e),
+                Err(e) => last_error = Some(e),
+            }
+        }
+        match last_error { Some(e) => Err(e), None => Ok(false) }
+    }
+
+    async fn fetch_from(&self, id: &str, ext: &str, host: &str, port: u16, progress: &FetchProgress) -> anyhow::Result<bool> {
+        let mut ch = self.connect_auth(host, port, "fetch").await?;
+        ch.send(&Msg::FetchBlob { id: id.into(), ext: ext.into() }).await?;
+        let size = match ch.recv().await? {
+            Msg::Blob { id: got, size, .. } if got == id => size,
+            Msg::NoBlob { .. } => { let _ = ch.send(&Msg::Bye).await; return Ok(false); }
+            _ => bail!("protocol: fetch"),
+        };
+        progress.size.store(size, Ordering::SeqCst);
+        progress.done.store(0, Ordering::SeqCst);
+        let tmp = self.lib.tmp_path();
+        let _cleanup = crate::library::TempFile(tmp.clone());
+        let mut f = tokio::fs::File::create(&tmp).await?;
+        let mut h = Sha256::new();
+        let mut head: Vec<u8> = Vec::with_capacity(16);
+        let mut left = size;
+        while left > 0 {
+            if progress.cancel.load(Ordering::SeqCst) { bail!(tr!("common.cancelled")); }
+            let c = ch.recv_raw().await?;
+            if c.is_empty() || c.len() as u64 > left { bail!("protocol: invalid blob chunk"); }
+            if head.len() < 16 { head.extend_from_slice(&c[..c.len().min(16 - head.len())]); }
+            h.update(&c);
+            f.write_all(&c).await?;
+            left -= c.len() as u64;
+            progress.done.fetch_add(c.len() as u64, Ordering::SeqCst);
+        }
+        f.sync_all().await?;
+        drop(f);
+        let _ = ch.send(&Msg::Bye).await;
+        if hex::encode(h.finalize()) != id {
+            self.lib.diag("sync_peer_file_rejected", serde_json::json!({ "reason": "hash_mismatch", "bytes": size }));
+            return Ok(false);
+        }
+        let photo = self.lib.db().wanted_is_photo(id)?.unwrap_or(true);
+        if !crate::rules::sniff_ok(crate::rules::sniff(&head), photo) {
+            self.lib.diag("sync_peer_file_rejected", serde_json::json!({ "reason": "not_media", "bytes": size }));
+            return Ok(false);
+        }
+        let _account = self.account.lock().unwrap();
+        ch.check()?;
+        let db = self.lib.db_at(ch.epoch)?;
+        if db.trash_reg(id)?.state == crate::rules::PURGED { return Ok(false); }
+        let stored = self.lib.commit_tmp_locked(&db, &tmp, id, ext)?;
+        db.blob_arrived(id, &stored)?;
+        drop(db);
+        self.changes.fetch_add(1, Ordering::SeqCst);
+        Ok(true)
     }
 }
 
@@ -1577,7 +1768,7 @@ mod chatgpt_fault_tests {
   let (i2r,r2i)=session_keys(&[7;32],&[1;32],&[2;32]);
   let mut peer=Channel{s:Box::new(a),tx:i2r,rx:r2i,tx_n:0,rx_n:0,epoch:0,revoked:node.account_revision.subscribe(),handshake_skew_ms:None,handshake_done_ms:0};
   let n=node.clone();let task=tokio::spawn(async move {n.simulated_session(b,false).await});
-  peer.send(&Msg::Hello{device:"peer".into(),name:"peer".into(),vv:Default::default(),now_ms:now_ms()}).await.unwrap();
+  peer.send(&Msg::Hello{device:"peer".into(),name:"peer".into(),vv:Default::default(),now_ms:now_ms(),offload:None}).await.unwrap();
   let _=peer.recv().await.unwrap();
   peer.send(&Msg::Ops{ops:vec![LoggedOp{device:"peer".into(),seq:1,op:crate::oplog::Op::Setting{key:"x".into(),value:Some("new".into()),hlc:now_ms()<<16}}]}).await.unwrap();
   drop(peer);assert!(task.await.unwrap().is_err());
@@ -1663,7 +1854,7 @@ mod chatgpt_fault_tests {
   let local_ch = Channel { s: Box::new(b), tx: session_keys(&[7; 32], &[1; 32], &[2; 32]).0, rx: session_keys(&[7; 32], &[1; 32], &[2; 32]).1,
       tx_n: 0, rx_n: 0, epoch: lib.epoch(), revoked: node.account_revision.subscribe(), handshake_skew_ms: None, handshake_done_ms: now - eight_min };
   let peer_task = tokio::spawn(async move {
-      peer_ch.send(&Msg::Hello { device: "mac-peer".into(), name: "Mac".into(), vv: Default::default(), now_ms: now - eight_min }).await.unwrap();
+      peer_ch.send(&Msg::Hello { device: "mac-peer".into(), name: "Mac".into(), vv: Default::default(), now_ms: now - eight_min, offload: None }).await.unwrap();
       let _ = peer_ch.recv().await.unwrap(); // Hello
       let _ = peer_ch.recv().await.unwrap(); // OpsEnd
       peer_ch.send(&Msg::OpsEnd).await.unwrap();
@@ -1697,7 +1888,7 @@ mod chatgpt_fault_tests {
   let local_ch = Channel { s: Box::new(b), tx: session_keys(&[7; 32], &[1; 32], &[2; 32]).0, rx: session_keys(&[7; 32], &[1; 32], &[2; 32]).1,
       tx_n: 0, rx_n: 0, epoch: lib.epoch(), revoked: node.account_revision.subscribe(), handshake_skew_ms: None, handshake_done_ms: now };
   let peer_task = tokio::spawn(async move {
-      peer_ch.send(&Msg::Hello { device: "mac-peer".into(), name: "Mac".into(), vv: Default::default(), now_ms: now - eight_min }).await.unwrap();
+      peer_ch.send(&Msg::Hello { device: "mac-peer".into(), name: "Mac".into(), vv: Default::default(), now_ms: now - eight_min, offload: None }).await.unwrap();
       let _ = peer_ch.recv().await.unwrap(); // Hello
       let _ = peer_ch.recv().await.unwrap(); // OpsEnd
       peer_ch.send(&Msg::OpsEnd).await.unwrap();
@@ -1716,4 +1907,189 @@ mod chatgpt_fault_tests {
   std::fs::remove_dir_all(dir).unwrap();
  }
 
+}
+
+/// Optimize storage over the wire (plan C5): confirmations by `Have`, an original fetched back on
+/// demand, and peers that are old, lie or send a wrong file.
+#[cfg(test)]
+mod offload_sync_tests {
+    use super::*;
+    use crate::model::{MediaKind, PostMeta};
+    use crate::offload::{DeviceKind, Residency, Role};
+
+    fn lib(name: &str) -> Arc<Library> {
+        let d = std::env::temp_dir().join(format!("tl-offsync-{name}-{:016x}", rand::random::<u64>()));
+        Arc::new(Library::open(&d).unwrap())
+    }
+    fn photo(lib: &Library, seed: u8) -> String {
+        let img = image::RgbImage::from_fn(48, 32, |x, y| image::Rgb([x as u8 ^ seed, y as u8, seed]));
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90).encode_image(&img).unwrap();
+        let (id, rel) = lib.put_blob(&out.into_inner(), "jpg").unwrap();
+        let db = lib.db();
+        db.upsert_post(&PostMeta { id: format!("p{seed}"), ..Default::default() }).unwrap();
+        db.add_media(&id, &format!("p{seed}"), 0, &MediaKind::Photo, &rel, false).unwrap();
+        id
+    }
+    fn file(lib: &Library, id: &str) -> std::path::PathBuf { lib.dir.join(blob_rel(id, "jpg")) }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_server_confirms_and_the_original_comes_back_on_demand() {
+        let (la, lb) = (lib("a"), lib("b"));
+        let (a, b) = (SyncNode::new(la.clone()), SyncNode::new(lb.clone()));
+        a.set_kind(DeviceKind::Server);
+        let acct = Account::generate();
+        let pa = a.start(Some(acct.clone()), "Server".into()).await.unwrap();
+        b.start(Some(acct), "Phone".into()).await.unwrap();
+        let id = photo(&la, 1);
+        b.sync_with("127.0.0.1", pa).await.unwrap();
+        assert!(file(&lb, &id).exists(), "the phone received the original");
+        // the phone learned what the server is
+        assert_eq!(lb.db().full_peers(now_ms()).unwrap(), (0, true));
+        assert!(crate::offloader::switch_role_now(&lb, Role::Offloading).unwrap(), "a full server in the account: allowed");
+        crate::previews::make_photo_preview(&lb, &id).unwrap();
+        assert!(!crate::offloader::offload_one(&lb, &id).unwrap(), "not confirmed yet");
+        b.sync_with("127.0.0.1", pa).await.unwrap();
+        let copies = lb.db().copies(&id).unwrap();
+        assert_eq!(copies.len(), 1, "the server said yes");
+        assert_eq!((copies[0].kind, copies[0].confirmation.asked_in_epoch), (DeviceKind::Server, 1));
+        assert!(crate::offloader::offload_one(&lb, &id).unwrap());
+        assert!(!file(&lb, &id).exists());
+        // the server knows the phone no longer keeps everything; the phone never confirms
+        assert_eq!(la.db().full_peers(now_ms()).unwrap(), (0, false));
+        assert!(la.db().copies(&id).unwrap().is_empty(), "a full server asks nothing");
+        // background sync does not fetch it again
+        b.sync_with("127.0.0.1", pa).await.unwrap();
+        assert!(!file(&lb, &id).exists() && lb.db().residency(&id).unwrap() == Some(Residency::Offloaded));
+        // on demand: from a peer that lacks it (the phone itself has no original), then the server
+        let progress = FetchProgress::default();
+        let pb = b.status().port.unwrap();
+        assert!(a.fetch_original(&id, &[], &progress).await.unwrap(), "already here: nothing to fetch");
+        assert!(b.fetch_original(&id, &[("127.0.0.1".into(), pb), ("127.0.0.1".into(), pa)], &progress).await.unwrap());
+        assert_eq!(progress.done.load(Ordering::SeqCst), progress.size.load(Ordering::SeqCst));
+        assert!(file(&lb, &id).exists() && lb.db().residency(&id).unwrap() == Some(Residency::Present));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_offloading_device_serves_no_original_and_a_wrong_file_is_refused() {
+        let (la, lb) = (lib("a2"), lib("b2"));
+        let (a, b) = (SyncNode::new(la.clone()), SyncNode::new(lb.clone()));
+        let acct = Account::generate();
+        let pa = a.start(Some(acct.clone()), "A".into()).await.unwrap();
+        let pb = b.start(Some(acct), "B".into()).await.unwrap();
+        let id = photo(&la, 2);
+        b.sync_with("127.0.0.1", pa).await.unwrap();
+        // b offloads (its confirmations are put in place directly)
+        crate::offloader::switch_role(&lb, Role::Offloading, 0, true).unwrap();
+        crate::previews::make_photo_preview(&lb, &id).unwrap();
+        { let db = lb.db(); db.record_copy(&id, "srv", 1, 0, now_ms()).unwrap(); db.copy_peer_seen("srv", DeviceKind::Server, now_ms()).unwrap(); }
+        assert!(crate::offloader::offload_one(&lb, &id).unwrap());
+        // a's original is damaged on disk (unknown to a): b refuses what a sends
+        std::fs::write(file(&la, &id), b"\xFF\xD8\xFF\xE0 not the original").unwrap();
+        let progress = FetchProgress::default();
+        assert!(!b.fetch_original(&id, &[("127.0.0.1".into(), pa)], &progress).await.unwrap(), "hash mismatch: refused");
+        assert_eq!(lb.db().residency(&id).unwrap(), Some(Residency::Offloaded));
+        // a lost its copy and asks b: b has no original to give
+        std::fs::remove_file(file(&la, &id)).unwrap();
+        la.db().note_missing_files(|p| la.dir.join(p).exists()).unwrap();
+        assert!(!a.fetch_original(&id, &[("127.0.0.1".into(), pb)], &progress).await.unwrap());
+        // cancelled before it starts
+        progress.cancel.store(true, Ordering::SeqCst);
+        assert!(b.fetch_original(&id, &[("127.0.0.1".into(), pa)], &progress).await.is_err());
+    }
+
+    /// Three apps that all switch to removing originals (S4): none of them confirms any other,
+    /// so nobody removes anything, whatever sessions run. (If devices that remove originals
+    /// confirmed each other, all three would delete the only copies.)
+    #[tokio::test(flavor = "multi_thread")]
+    async fn devices_that_remove_originals_never_confirm_each_other() {
+        let libs: Vec<Arc<Library>> = (0..3).map(|i| lib(&format!("trio{i}"))).collect();
+        let nodes: Vec<Arc<SyncNode>> = libs.iter().map(|l| SyncNode::new(l.clone())).collect();
+        let acct = Account::generate();
+        let mut ports = vec![];
+        for (i, n) in nodes.iter().enumerate() { ports.push(n.start(Some(acct.clone()), format!("App{i}")).await.unwrap()); }
+        let id = photo(&libs[0], 4);
+        for _ in 0..2 { for a in 0..3 { for b in 0..3 { if a != b { nodes[a].sync_with("127.0.0.1", ports[b]).await.unwrap(); } } } }
+        for l in &libs {
+            assert!(l.dir.join(blob_rel(&id, "jpg")).exists());
+            assert_eq!(l.db().full_peers(now_ms()).unwrap(), (2, false), "two other full apps: switching is allowed");
+            assert!(crate::offloader::switch_role_now(l, Role::Offloading).unwrap());
+            crate::previews::make_photo_preview(l, &id).unwrap();
+        }
+        for _ in 0..2 { for a in 0..3 { for b in 0..3 { if a != b { nodes[a].sync_with("127.0.0.1", ports[b]).await.unwrap(); } } } }
+        for l in &libs {
+            assert!(l.db().copies(&id).unwrap().is_empty(), "no device that removes originals says yes");
+            assert!(!crate::offloader::offload_one(l, &id).unwrap());
+            assert_eq!(l.db().full_peers(now_ms()).unwrap(), (0, false));
+            assert!(!crate::offloader::switch_role_now(l, Role::Offloading).unwrap(), "already offloading");
+        }
+        // one goes back to keeping everything: the others' next sessions get one "yes" each,
+        // which is not enough for an app (two are needed)
+        assert!(crate::offloader::switch_role_now(&libs[0], Role::Full).unwrap());
+        for _ in 0..2 { for a in 0..3 { for b in 0..3 { if a != b { nodes[a].sync_with("127.0.0.1", ports[b]).await.unwrap(); } } } }
+        for l in &libs[1..] {
+            assert_eq!(l.db().copies(&id).unwrap().len(), 1);
+            assert!(!crate::offloader::offload_one(l, &id).unwrap(), "one app's yes is not enough");
+        }
+    }
+
+    /// A peer of an older version (no `offload` in its Hello): the session runs as before, no
+    /// `Have` is exchanged, and it never counts as a copy (S5).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_old_peer_syncs_as_before_and_never_confirms() {
+        let l = lib("old");
+        let node = SyncNode::new(l.clone());
+        crate::offloader::switch_role(&l, Role::Offloading, 0, true).unwrap();
+        let (w1, w2) = tokio::io::duplex(1 << 20);
+        let (i2r, r2i) = session_keys(&[7; 32], &[1; 32], &[2; 32]);
+        let mut peer = Channel { s: Box::new(w1), tx: i2r, rx: r2i, tx_n: 0, rx_n: 0, epoch: 0, revoked: node.account_revision.subscribe(), handshake_skew_ms: None, handshake_done_ms: 0 };
+        let n = node.clone();
+        let task = tokio::spawn(async move { n.simulated_session(w2, false).await });
+        peer.send(&Msg::Hello { device: "old".into(), name: "Old".into(), vv: Default::default(), now_ms: now_ms(), offload: None }).await.unwrap();
+        let Msg::Hello { offload, .. } = peer.recv().await.unwrap() else { panic!("hello") };
+        assert_eq!(offload, Some(OffloadHello { full: false, server: false }), "a new device says what it is");
+        peer.send(&Msg::OpsEnd).await.unwrap();
+        loop { if matches!(peer.recv().await.unwrap(), Msg::OpsEnd) { break; } }
+        peer.send(&Msg::Want { blobs: vec![] }).await.unwrap();
+        loop { if matches!(peer.recv().await.unwrap(), Msg::BlobsEnd) { break; } }
+        assert!(matches!(peer.recv().await.unwrap(), Msg::Want { .. }));
+        peer.send(&Msg::BlobsEnd).await.unwrap();
+        assert!(matches!(peer.recv().await.unwrap(), Msg::Bye), "no Have to an old peer");
+        task.await.unwrap().unwrap();
+        assert_eq!(l.db().full_peers(now_ms()).unwrap(), (0, false), "an old peer is not counted");
+    }
+
+    /// A peer that answers "yes" for media it was not asked about: only what was asked counts.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn yes_for_media_not_asked_about_is_ignored() {
+        let l = lib("liar");
+        let node = SyncNode::new(l.clone());
+        let id = photo(&l, 3);
+        crate::offloader::switch_role(&l, Role::Offloading, 0, true).unwrap();
+        let (w1, w2) = tokio::io::duplex(1 << 20);
+        let (i2r, r2i) = session_keys(&[7; 32], &[1; 32], &[2; 32]);
+        let mut peer = Channel { s: Box::new(w1), tx: i2r, rx: r2i, tx_n: 0, rx_n: 0, epoch: 0, revoked: node.account_revision.subscribe(), handshake_skew_ms: None, handshake_done_ms: 0 };
+        let n = node.clone();
+        let task = tokio::spawn(async move { n.simulated_session(w2, false).await });
+        peer.send(&Msg::Hello { device: "liar".into(), name: "Liar".into(), vv: Default::default(), now_ms: now_ms(), offload: Some(OffloadHello { full: true, server: true }) }).await.unwrap();
+        peer.recv().await.unwrap();
+        peer.send(&Msg::OpsEnd).await.unwrap();
+        loop { if matches!(peer.recv().await.unwrap(), Msg::OpsEnd) { break; } }
+        peer.send(&Msg::Want { blobs: vec![] }).await.unwrap();
+        loop { if matches!(peer.recv().await.unwrap(), Msg::BlobsEnd) { break; } }
+        assert!(matches!(peer.recv().await.unwrap(), Msg::Want { .. }));
+        peer.send(&Msg::BlobsEnd).await.unwrap();
+        // the responder answers our Have, then asks its own
+        peer.send(&Msg::Have { ids: vec![id.clone()] }).await.unwrap();
+        let Msg::HaveReply { yes } = peer.recv().await.unwrap() else { panic!("reply") };
+        assert!(yes.is_empty(), "an offloading device never says yes (S4)");
+        let Msg::Have { ids } = peer.recv().await.unwrap() else { panic!("have") };
+        assert_eq!(ids, vec![id.clone()]);
+        let other = "e".repeat(64);
+        peer.send(&Msg::HaveReply { yes: vec![(id.clone(), 0), (other.clone(), 0)] }).await.unwrap();
+        assert!(matches!(peer.recv().await.unwrap(), Msg::Bye));
+        task.await.unwrap().unwrap();
+        assert_eq!(l.db().copies(&id).unwrap().len(), 1);
+        assert!(l.db().copies(&other).unwrap().is_empty(), "not asked: not recorded");
+    }
 }
