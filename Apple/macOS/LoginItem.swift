@@ -31,7 +31,7 @@ struct LoginItemRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ToggleRow(symbol: "power", color: .green, title: L("settings.launchAtLogin"),
-                      detail: waiting ? L("settings.launchAtLogin.approve") : L("settings.launchAtLogin.footer"),
+                      detail: waiting ? L("settings.launchAtLogin.approve") : nil,
                       isOn: Binding(get: { on }, set: { want in
                           do { try LoginItem.set(want) } catch { macAlert(env.window, L("common.notDone"), error.localizedDescription) }
                           refresh()

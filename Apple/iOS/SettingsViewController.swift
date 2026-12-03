@@ -7,7 +7,7 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
     var onLibraryChanged: (() -> Void)?
 
     private let stats = StatsCardView()
-    private let linksView = PlaceholderTextView(placeholder: L("settings.links.placeholder"))
+    private let linksView = PlaceholderTextView(placeholder: "")
     /// Live work (syncing, downloading, tagging…) shows on the same floating card as in the feed,
     /// not as rows of this page (which have no surface of their own here).
     private let activityPanel = ActivityPanel()
@@ -80,7 +80,7 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
     private func cardsSection() -> Section {
         guard UIDevice.current.userInterfaceIdiom == .pad else {
             let two = LibraryPrefs.phoneTwoColumns ? 1 : 0
-            return Section(id: "cards", header: L("cards.section"), footer: L("cards.footer.phone"), rows: [
+            return Section(id: "cards", header: L("cards.section"), rows: [
                 .menu(L("cards.portrait"), value: LibraryPrefs.phoneDensityNames[two], icon: .init("rectangle.portrait.split.2x1", .systemTeal), id: "m:densityPhone") {
                     UIMenu(children: LibraryPrefs.phoneDensityNames.enumerated().map { i, n in
                         UIAction(title: n, state: i == two ? .on : .off) { [weak self] _ in LibraryPrefs.phoneTwoColumns = i == 1; self?.build() } })
@@ -105,9 +105,40 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
             self?.build()
         }
         let license = Row.button(L("mascot.licenses"), icon: Icon("doc.text", .systemGray), id: "b:mascotLicense") { [weak self] in
-            self?.alert(L("mascot.licenses"), Mascot.license)
+            self?.alert(L("mascot.licenses"), "\(L("mascot.footer"))\n\n\(Mascot.license)")
         }
-        return Section(id: "mascot", header: L("mascot.title"), footer: L("mascot.footer"), rows: [toggle, license])
+        return Section(id: "mascot", rows: [toggle, license])
+    }
+
+    private func displaySections() -> [Section] {
+        [
+            Section(id: "view", rows: [
+                .toggle(L("feed.groupByPost"), LibraryPrefs.feedGrouped, icon: .init("square.stack", .systemBlue), id: "t:groupByPost") { on in LibraryPrefs.feedGrouped = on },
+                .toggle(L("settings.noGestures"), LibraryPrefs.playerGesturesOff, icon: .init("hand.raised.slash.fill", .systemIndigo), id: "t:playerGestures") { on in LibraryPrefs.playerGesturesOff = on },
+                .toggle(L("settings.autoLandscape"), LibraryPrefs.autoLandscape, icon: .init("rectangle.landscape.rotate", .systemOrange), id: "t:landscape") { on in LibraryPrefs.autoLandscape = on },
+            ]),
+            cardsSection(),
+            mascotSection(),
+        ]
+    }
+
+    private func privacySections() -> [Section] {
+        [
+            Section(id: "privacy", rows: [
+                .toggle(L("applock.toggle", AppLock.methodName), AppLock.enabled, enabled: AppLock.available || AppLock.enabled, icon: .init("lock.fill", .systemBlue), id: "t:appLock") { [weak self] on in
+                    // both ways ask first: whoever turns it off has to be able to pass it
+                    AppLock.authenticate { outcome in
+                        switch outcome {
+                        case .passed: AppLock.enabled = on
+                        case .unavailable: AppLock.enabled = false
+                        case .stayed(let reason): if let reason { self?.alert(L("applock.failed"), reason) }
+                        }
+                        self?.build()
+                    }
+                },
+                .toggle(L("settings.headphonesOnly"), AudioPolicy.headphonesOnly, icon: .init("headphones", .systemPink), id: "t:headphones") { on in AudioPolicy.headphonesOnly = on },
+            ]),
+        ]
     }
 
     private func build() {
@@ -133,25 +164,11 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
                 .navigation(L("common.tags"), detail: nil, icon: .init("tag.fill", .systemBlue), id: "n:tags") { [weak self] in
                     self?.navigationController?.pushViewController(TagListViewController(style: .insetGrouped), animated: true) },
             ]),
-            Section(id: "view", header: L("settings.section.browse"), rows: [
-                .toggle(L("feed.groupByPost"), LibraryPrefs.feedGrouped, icon: .init("square.stack", .systemBlue), id: "t:groupByPost") { on in LibraryPrefs.feedGrouped = on },
-                .toggle(L("settings.headphonesOnly"), AudioPolicy.headphonesOnly, icon: .init("headphones", .systemPink), id: "t:headphones") { on in AudioPolicy.headphonesOnly = on },
-                .toggle(L("settings.noGestures"), LibraryPrefs.playerGesturesOff, icon: .init("hand.raised.slash.fill", .systemIndigo), id: "t:playerGestures") { on in LibraryPrefs.playerGesturesOff = on },
-                .toggle(L("settings.autoLandscape"), LibraryPrefs.autoLandscape, icon: .init("rectangle.landscape.rotate", .systemOrange), id: "t:landscape") { on in LibraryPrefs.autoLandscape = on },
-            ]),
-            cardsSection(),
-            Section(id: "privacy", header: L("applock.section"), rows: [
-                .toggle(L("applock.toggle", AppLock.methodName), AppLock.enabled, enabled: AppLock.available || AppLock.enabled, icon: .init("lock.fill", .systemBlue), id: "t:appLock") { [weak self] on in
-                    // both ways ask first: whoever turns it off has to be able to pass it
-                    AppLock.authenticate { outcome in
-                        switch outcome {
-                        case .passed: AppLock.enabled = on
-                        case .unavailable: AppLock.enabled = false
-                        case .stayed(let reason): if let reason { self?.alert(L("applock.failed"), reason) }
-                        }
-                        self?.build()
-                    }
-                },
+            Section(id: "prefs", rows: [
+                .navigation(L("settings.display"), detail: nil, icon: .init("display", .systemBlue), id: "n:display") { [weak self] in
+                    self?.openSub(L("settings.display")) { self?.displaySections() ?? [] } },
+                .navigation(L("applock.section"), detail: nil, icon: .init("lock.shield.fill", .systemBlue), id: "n:privacy") { [weak self] in
+                    self?.openSub(L("applock.section")) { self?.privacySections() ?? [] } },
             ]),
             Section(id: "search", header: L("common.search"), rows: [
                 .toggle(L("settings.fuzzy"), LibraryPrefs.fuzzySearch, enabled: LibraryPrefs.semanticSearchAvailable, icon: .init("sparkle.magnifyingglass", .systemPurple), id: "t:fuzzy") { on in LibraryPrefs.fuzzySearch = on },
@@ -162,7 +179,6 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
                 .navigation(L("common.lanSync"), detail: SyncService.shared.summary, icon: .init("arrow.triangle.2.circlepath", .systemTeal)) { [weak self] in
                     self?.navigationController?.pushViewController(SyncViewController(), animated: true) },
             ]),
-            mascotSection(),
         ]
         // GitHub builds only
         if UpdateCheck.repo != nil {

@@ -215,7 +215,6 @@ public sealed partial class SettingsRoot(LibraryModel library) : SettingsSubpage
         _figures.Clear();
         if (!_watching) { library.Changed += ShowFigures; _watching = true; }
         var s = library.Stats;
-        var prefs = Prefs.Instance;
         if (library.Sync.Status is { Syncing: > 0 })
             Add(new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Informational, Title = L("activity.syncing"), Message = L("activity.syncDetail") });
         if (s != null)
@@ -268,26 +267,8 @@ public sealed partial class SettingsRoot(LibraryModel library) : SettingsSubpage
         Nav(L("common.importAndBackup"), null, "", () => new TransferSettings(library));
         Nav(L("common.tags"), null, "", () => new TagsSettings(library), "settings-tags");
 
-        Header(L("appearance.title"));
-        // one number of cards (a window has no orientation): both of the other apps' settings at once
-        (int, string)[] density = [(0, L("cards.fewer")), (1, L("cards.medium")), (2, L("cards.more"))];
-        Choice(L("cards.section"), L("cards.footer"), "", density, prefs.DensityLandscape, v => { prefs.DensityLandscape = v; prefs.DensityPortrait = v; });
-
-        Header(L("mascot.title"));
-        var mascot = new ToggleSwitch { IsOn = prefs.Mascot };
-        mascot.Toggled += (_, _) => prefs.Mascot = mascot.IsOn;
-        Add(new SettingsCard { Header = L("mascot.toggle"), HeaderIcon = Clawd.Icon("settings", 30), Content = mascot });
-        Action(L("mascot.licenses"), null, "\uE8A5", () => _ = Dialogs.Alert(W, L("mascot.licenses"), Clawd.License));
-        Footer(L("mascot.footer"));
-
-        Header(L("applock.section"));
-        var lockSwitch = Switch(L("applock.toggle", L("applock.method.hello")), null, "", prefs.AppLock, async v =>
-        {
-            if (v && !await AppLock.Available()) { prefs.AppLock = false; Build(); await Dialogs.Alert(W, L("applock.unavailable")); return; }
-            // turning it on is confirmed with Windows Hello itself, as turning it off
-            if (!await AppLock.Unlock(W)) { Build(); return; }
-            prefs.AppLock = v;
-        });
+        Nav(L("settings.display"), null, "\uE7F4", () => new DisplaySettings(), "settings-display").Margin = new Thickness(0, 16, 0, 0);
+        Nav(L("applock.section"), null, "\uE72E", () => new PrivacySettings(), "settings-privacy");
 
         Header(L("settings.section.smart"));
         var tagger = library.Ai.Models.ActiveTaggerId;
@@ -308,7 +289,7 @@ public sealed partial class SettingsRoot(LibraryModel library) : SettingsSubpage
 
         Header(L("sidebar.app"));
         // 开机自启 (this computer's): then closing the window leaves TwimShelf running, and 退出 ends it
-        Switch(L("settings.launchAtLogin"), L("settings.launchAtLogin.footer"), "\uE7E8", LaunchAtLogin.IsOn, v =>
+        Switch(L("settings.launchAtLogin"), null, "\uE7E8", LaunchAtLogin.IsOn, v =>
         {
             try { LaunchAtLogin.Set(v); }
             catch (Exception e) { Diagnostics.Log("launch at login: " + e.Message); Dialogs.Toast(W, e.Message); }
@@ -344,5 +325,41 @@ public sealed partial class SettingsRoot(LibraryModel library) : SettingsSubpage
         if (await Dialogs.ShowAsync(W, d) != ContentDialogResult.Primary) return;
         var problems = await library.WipeEverything(models.IsChecked == true);
         await Dialogs.Alert(W, L("settings.wipe.doneMessage"), problems.Count == 0 ? null : string.Join('\n', problems));
+    }
+}
+
+public sealed partial class DisplaySettings : SettingsSubpage
+{
+    public override string Title => L("settings.display");
+
+    public override void Build()
+    {
+        Clear();
+        var prefs = Prefs.Instance;
+        (int, string)[] density = [(0, L("cards.fewer")), (1, L("cards.medium")), (2, L("cards.more"))];
+        Choice(L("cards.section"), null, "", density, prefs.DensityLandscape, v => { prefs.DensityLandscape = v; prefs.DensityPortrait = v; });
+
+        var mascot = new ToggleSwitch { IsOn = prefs.Mascot };
+        mascot.Toggled += (_, _) => prefs.Mascot = mascot.IsOn;
+        Add(new SettingsCard { Header = L("mascot.toggle"), HeaderIcon = Clawd.Icon("settings", 30), Content = mascot });
+        Action(L("mascot.licenses"), null, "\uE8A5", () => _ = Dialogs.Alert(W, L("mascot.licenses"), $"{L("mascot.footer")}\n\n{Clawd.License}"));
+    }
+}
+
+public sealed partial class PrivacySettings : SettingsSubpage
+{
+    public override string Title => L("applock.section");
+
+    public override void Build()
+    {
+        Clear();
+        var prefs = Prefs.Instance;
+        Switch(L("applock.toggle", L("applock.method.hello")), null, "", prefs.AppLock, async v =>
+        {
+            if (v && !await AppLock.Available()) { prefs.AppLock = false; Build(); await Dialogs.Alert(W, L("applock.unavailable")); return; }
+            // turning it on is confirmed with Windows Hello itself, as turning it off
+            if (!await AppLock.Unlock(W)) { Build(); return; }
+            prefs.AppLock = v;
+        });
     }
 }

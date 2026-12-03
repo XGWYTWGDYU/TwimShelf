@@ -256,7 +256,6 @@ export default function TransferPage() {
               <span>{L('mac.backup.button')}</span>
             </Button>
           </div>
-          <div className="card-row-detail">{L('mac.backup.footer')}</div>
         </Card>
       </SectionGroup>
 

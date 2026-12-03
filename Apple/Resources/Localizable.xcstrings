@@ -16477,25 +16477,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "For cold backups: all media (Recently Deleted too), post text, tags and their sources, AI analysis records, folders (empty ones too), tag rename rules and “Recently Added” marks. Not AI models, sorting history, device pairing or import history."
+            "value" : "A backup package contains the entire library."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コールドバックアップ用：すべてのメディア（ゴミ箱も含む）、投稿本文、タグとその提供元、AI の分析記録、フォルダ（空のものも）、タグの名前変更ルール、「最近追加」の印。AI モデル、整理履歴、デバイスのペアリング、読み込み履歴は含みません。"
+            "value" : "バックアップパッケージはライブラリ全体のすべての内容を含むパッケージです。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用于冷备份：所有媒体（也包括回收站里的）、帖子正文、标签及其来源、AI 分析记录、文件夹（包括空文件夹）、标签改名规则和「最近添加」标记。不含 AI 模型、整理记录、设备配对和导入记录。"
+            "value" : "备份包是包含整个资料库全部内容的包。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用於冷備份：所有媒體（也包括垃圾桶裡的）、貼文內文、標籤及其來源、AI 分析記錄、資料夾（包括空資料夾）、標籤改名規則和「最近新增」標記。不含 AI 模型、整理記錄、裝置配對和匯入記錄。"
+            "value" : "備份包是包含整個資料庫全部內容的包。"
           }
         }
       }
@@ -17354,25 +17354,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Each subfolder of the root is one post; a “推文内容.txt” in it provides author, link and text"
+            "value" : "An archive where each subfolder is a post named after its text."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ルート内の各サブフォルダが 1 投稿。「推文内容.txt」があれば作者・リンク・本文を読み込みます"
+            "value" : "各サブフォルダが 1 つの投稿で、フォルダ名が投稿本文になっている圧縮ファイルです。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "根文件夹内每个子文件夹是一个帖子；有「推文内容.txt」就读取作者、链接与原文"
+            "value" : "每个子文件夹为一个帖子，文件夹名字为贴文内容的压缩包。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "根資料夾內每個子資料夾是一則貼文；有「推文内容.txt」就讀取作者、連結與原文"
+            "value" : "每個子資料夾為一則貼文，資料夾名稱為貼文內容的壓縮檔。"
           }
         }
       }
@@ -17412,25 +17412,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Just pictures and videos with no structure; each file becomes a loose item"
+            "value" : "An archive containing only photos and videos."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "構造のない写真と動画だけ。各ファイルが単体メディアになります"
+            "value" : "写真と動画のみを含む圧縮ファイルです。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "只有图片和视频、没有任何结构，每个文件成为一个「散装媒体」"
+            "value" : "只有图片和视频的压缩包。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "只有圖片和影片、沒有任何結構，每個檔案成為一個「散裝媒體」"
+            "value" : "只有圖片和影片的壓縮檔。"
           }
         }
       }
@@ -18103,25 +18103,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Applies to single links and batch JSON alike."
+            "value" : "Applies to downloads and batch downloads from this page and the quick download card."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "単一リンクにも一括 JSON にも適用されます。"
+            "value" : "このページとクイックダウンロードカードのダウンロードおよび一括ダウンロードの両方に適用されます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "对单条链接和批量 JSON 同样生效。"
+            "value" : "对本页面和快捷下载卡片的下载和批量下载都生效"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "對單則連結和批次 JSON 同樣生效。"
+            "value" : "對本頁面和快捷下載卡片的下載與批次下載都生效"
           }
         }
       }
@@ -29590,25 +29590,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A backup holds all media (Recently Deleted included), text, tags, folders and rename rules — not AI models, sorting history or device pairing. To restore, import the .tlpack on any device. To export part of the library: search in Browse, then use the export button beside the search field."
+            "value" : "A backup package contains the entire library."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "バックアップにはすべてのメディア（ゴミ箱を含む）、本文、タグ、フォルダ、名前変更ルールが含まれます（AI モデル、整理履歴、デバイスのペアリングは含まれません）。復元するには任意のデバイスで .tlpack を読み込みます。一部だけ書き出すには「ブラウズ」で検索し、検索フィールド横の書き出しボタンを使います。"
+            "value" : "バックアップパッケージはライブラリ全体のすべての内容を含むパッケージです。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "备份包含全部媒体（含回收站）、正文、标签、文件夹和改名规则，不含 AI 模型、整理记录和设备配对。恢复时在任意设备上导入 .tlpack 即可。要导出一部分内容：在「浏览」里搜索，再点搜索框旁的导出按钮。"
+            "value" : "备份包是包含整个资料库全部内容的包。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "備份包含全部媒體（含垃圾桶）、內文、標籤、資料夾和改名規則，不含 AI 模型、整理記錄和裝置配對。還原時在任意裝置上匯入 .tlpack 即可。要匯出部分內容：在「瀏覽」裡搜尋，再點搜尋框旁的匯出按鈕。"
+            "value" : "備份包是包含整個資料庫全部內容的包。"
           }
         }
       }
@@ -30240,25 +30240,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Account Cookie (for protected accounts)"
+            "value" : "Account Cookie"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アカウントの Cookie（鍵アカウントの投稿に必要）"
+            "value" : "アカウントの Cookie"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "账号 Cookie（锁定账号的帖子需要）"
+            "value" : "账号 Cookie"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "帳號 Cookie（鎖定帳號的貼文需要）"
+            "value" : "帳號 Cookie"
           }
         }
       }
@@ -30433,6 +30433,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "{app} 診斷 %@.zip"
+          }
+        }
+      }
+    },
+    "settings.display" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Display"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示"
           }
         }
       }
@@ -30675,25 +30704,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Legacy ZIP: each subfolder is one post. Loose media ZIP: only pictures and videos, each file becomes a loose item."
+            "value" : "A Legacy ZIP is an archive where each subfolder is a post named after its text. A Loose Media ZIP is an archive containing only photos and videos."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "旧形式 ZIP：各サブフォルダが 1 つの投稿です。単体メディア ZIP：写真と動画だけで、各ファイルが単体メディアになります。"
+            "value" : "旧形式 ZIP は各サブフォルダが 1 つの投稿で、フォルダ名が投稿本文になっている圧縮ファイルです。単体メディア ZIP は写真と動画のみを含む圧縮ファイルです。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "旧版 ZIP：每个子文件夹是一个帖子。散装媒体 ZIP：只有图片和视频，每个文件成为一个散装媒体。"
+            "value" : "旧版 ZIP 是每个子文件夹为一个帖子，文件夹名字为贴文内容的压缩包。散装媒体 ZIP 是只有图片和视频的压缩包。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "舊版 ZIP：每個子資料夾是一則貼文。散裝媒體 ZIP：只有圖片和影片，每個檔案成為一個散裝媒體。"
+            "value" : "舊版 ZIP 是每個子資料夾為一則貼文，資料夾名稱為貼文內容的壓縮檔。散裝媒體 ZIP 是只有圖片和影片的壓縮檔。"
           }
         }
       }
@@ -31342,25 +31371,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Applies to the links below and to batch bookmark imports. “Automatic” tries the public mirror FxTwitter first; when that fails (a protected account, say) and a cookie is set, it downloads with the account. Posts already in the library go into the chosen folder too."
+            "value" : "Applies to downloads and batch downloads from this page and the quick download card."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "下のリンクのダウンロードとブックマークの一括読み込みの両方に適用されます。「自動」はまず公開ミラーの FxTwitter を使い、取得できない場合（鍵アカウントなど）で Cookie が設定されていればアカウントでダウンロードします。ライブラリにある投稿も選んだフォルダに入ります。"
+            "value" : "このページとクイックダウンロードカードのダウンロードおよび一括ダウンロードの両方に適用されます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "对下面的链接下载和批量导入收藏夹都生效。「自动」先用公开镜像 FxTwitter，拿不到时（例如锁定账号）且已设置 Cookie，就用账号下载。已在资料库里的帖子也会放进所选文件夹。"
+            "value" : "对本页面和快捷下载卡片的下载和批量下载都生效"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "對下面的連結下載和批次匯入書籤都生效。「自動」先用公開鏡像 FxTwitter，取不到時（例如鎖定帳號）且已設定 Cookie，就用帳號下載。已在資料庫裡的貼文也會放進所選資料夾。"
+            "value" : "對本頁面和快捷下載卡片的下載與批次下載都生效"
           }
         }
       }

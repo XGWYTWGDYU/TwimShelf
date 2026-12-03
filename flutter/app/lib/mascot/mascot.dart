@@ -161,7 +161,7 @@ abstract final class MascotCredits {
         context: context,
         builder: (c) => AlertDialog(
           title: Text(L('mascot.licenses')),
-          content: const SingleChildScrollView(child: SelectableText(contextMenuBuilder: appTextMenu, _license)),
+          content: SingleChildScrollView(child: SelectableText(contextMenuBuilder: appTextMenu, '${L('mascot.footer')}\n\n$_license')),
           actions: [TextButton(onPressed: () => Navigator.pop(c), child: Text(L('common.ok')))],
         ),
       );

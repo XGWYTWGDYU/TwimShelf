@@ -25,7 +25,7 @@ public sealed partial class DownloadsSettings : SettingsSubpage
     public DownloadsSettings(LibraryModel library, string initialLinks)
     {
         _library = library;
-        _links = new TextBox { Text = initialLinks, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 96, MaxHeight = 220, PlaceholderText = L("settings.links.placeholder") };
+        _links = new TextBox { Text = initialLinks, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 96, MaxHeight = 220 };
         D.Changed += OnChanged;
     }
 

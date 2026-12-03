@@ -5,7 +5,7 @@ import {
   type ModelDownloadStatus, type SyncStatus, type VerifyStatus,
 } from '@twimshelf/core';
 import {
-  ArrowDownCircle, ChevronDown, Download, HardDrive, Info, LogOut, Package, Power, Puzzle, Scale,
+  ArrowDownCircle, ChevronDown, Download, HardDrive, Info, LogOut, Monitor, Package, Power, Puzzle, Scale,
   RefreshCw, Sparkles, Tags, Trash2, Columns3,
 } from 'lucide-react';
 import { Button, Page } from '../../components/ui';
@@ -33,7 +33,7 @@ import ModelHubPage from './ModelHubPage';
 import { info as serverInfo, size } from './serverFiles';
 import {
   ActivityRow, Card, CardRow, NavRow, NavTile, Pill, RowDivider,
-  runWipeFlow, SectionGroup, settings, StatsStrip, ToggleRow,
+  runWipeFlow, SectionGroup, settings, SettingsScreen, StatsStrip, ToggleRow,
 } from './settingsControls';
 import SyncPage from './SyncPage';
 import TransferPage from './TransferPage';
@@ -45,6 +45,7 @@ const pages = {
   ai: AIPage,
   sync: SyncPage,
   extension: ExtensionPage,
+  display: DisplayPage,
   storage: StoragePage,
   about: AboutPage,
   problems: ProblemsPage,
@@ -67,11 +68,9 @@ export default function SettingsPage({ sub, active = true }: { sub?: string; act
 
 function SettingsOverview({ active }: { active: boolean }) {
   const counts = useStore(stats);
-  const density = useStore(cardDensity);
   const version = useStore(libraryVersion);
   const selectedTagger = useStore(activeTagger);
   const tagActivity = useStore(tagging);
-  const mascot = useStore(mascotEnabled);
   const task = useTask();
   const [loginItem, setLoginItem] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -322,30 +321,15 @@ function SettingsOverview({ active }: { active: boolean }) {
           </Card>
         </SectionGroup>
 
-        <SectionGroup title={L('mascot.title')}>
-          <Card spacing={14}>
-            <ToggleRow
-              mascot="settings"
-              alwaysMascot
-              color="orange"
-              title={L('mascot.toggle')}
-              detail={L('mascot.footer')}
-              checked={mascot}
-              onChange={setMascotEnabled}
-            />
-            <RowDivider inset={42} />
-            <CardRow
-              icon={<Scale size={15} />}
-              color="gray"
-              title={L('mascot.licenses')}
-              trailing={(
-                <Button onClick={() => void alertMessage(L('mascot.licenses'), clawdLicense)}>
-                  {L('common.view')}
-                </Button>
-              )}
-            />
-          </Card>
-        </SectionGroup>
+        <Card spacing={12}>
+          <NavRow
+            id="nav-display"
+            icon={<Monitor size={15} strokeWidth={2} />}
+            color="blue"
+            title={L('settings.display')}
+            onClick={() => settings('display')}
+          />
+        </Card>
 
         {(!!updateRepo() || !!serverRepo.data) && (
           <Card spacing={12}>
@@ -366,28 +350,6 @@ function SettingsOverview({ active }: { active: boolean }) {
             />
           </Card>
         )}
-
-        <Card spacing={14}>
-          <CardRow
-            icon={<Columns3 size={15} />}
-            color="teal"
-            title={L('cards.section')}
-            trailing={(
-              <span className="browse-card-density">
-                <Select
-                  label={L('cards.section')}
-                  value={density}
-                  options={cardDensities.map((value) => ({ value, label: L(`cards.${value}`) }))}
-                  onChange={(value) => {
-                    const selected = cardDensities.find((option) => option === value);
-                    if (selected) setCardDensity(selected);
-                  }}
-                />
-                <ChevronDown className="browse-card-density-arrow" size={14} strokeWidth={1.8} aria-hidden="true" />
-              </span>
-            )}
-          />
-        </Card>
 
         <Card spacing={12}>
           {window.twimshelf?.desktop && window.twimshelf.getLoginItem && (
@@ -456,5 +418,58 @@ function SettingsOverview({ active }: { active: boolean }) {
         </Card>
       </div>
     </Page>
+  );
+}
+
+function DisplayPage() {
+  const density = useStore(cardDensity);
+  const mascot = useStore(mascotEnabled);
+
+  return (
+    <SettingsScreen title={L('settings.display')}>
+      <Card spacing={14}>
+        <CardRow
+          icon={<Columns3 size={15} />}
+          color="teal"
+          title={L('cards.section')}
+          trailing={(
+            <span className="browse-card-density">
+              <Select
+                label={L('cards.section')}
+                value={density}
+                options={cardDensities.map((value) => ({ value, label: L(`cards.${value}`) }))}
+                onChange={(value) => {
+                  const selected = cardDensities.find((option) => option === value);
+                  if (selected) setCardDensity(selected);
+                }}
+              />
+              <ChevronDown className="browse-card-density-arrow" size={14} strokeWidth={1.8} aria-hidden="true" />
+            </span>
+          )}
+        />
+      </Card>
+
+      <Card spacing={14}>
+        <ToggleRow
+          mascot="settings"
+          alwaysMascot
+          color="orange"
+          title={L('mascot.toggle')}
+          checked={mascot}
+          onChange={setMascotEnabled}
+        />
+        <RowDivider inset={42} />
+        <CardRow
+          icon={<Scale size={15} />}
+          color="gray"
+          title={L('mascot.licenses')}
+          trailing={(
+            <Button onClick={() => void alertMessage(L('mascot.licenses'), `${L('mascot.footer')}\n\n${clawdLicense}`)}>
+              {L('common.view')}
+            </Button>
+          )}
+        />
+      </Card>
+    </SettingsScreen>
   );
 }

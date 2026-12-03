@@ -240,7 +240,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
                       maxLines: 8,
                       keyboardType: TextInputType.multiline,
                       style: text.bodyMedium,
-                      decoration: InputDecoration(hintText: L('settings.links.placeholder'), border: const OutlineInputBorder()),
+                      decoration: const InputDecoration(border: OutlineInputBorder()),
                     ),
                   ),
                   ListTile(key: const ValueKey('download-start'), leading: const Icon(Icons.download), title: Text(L('common.download')), onTap: _downloadLinks),

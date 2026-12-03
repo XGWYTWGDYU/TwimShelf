@@ -18,6 +18,8 @@ enum MacSettingsPages {
     static func about() -> SettingsHost { SettingsHost { AboutPageView() } }
     static func storage() -> SettingsHost { SettingsHost { StoragePageView() } }
     static func optimizeStorage() -> SettingsHost { SettingsHost { OptimizeStoragePageView() } }
+    static func display() -> SettingsHost { SettingsHost { DisplayPageView() } }
+    static func privacy() -> SettingsHost { SettingsHost { PrivacyPageView() } }
 }
 
 // MARK: - Root
@@ -57,22 +59,21 @@ struct SettingsRootView: View {
             }
 
             preferences(stats)
-            privacyCard
-            mascotCard
+            Card(spacing: 12) {
+                NavRow(symbol: "display", color: .blue, title: L("settings.display"), id: "nav-display") {
+                    env.open(L("settings.display"), MacSettingsPages.display())
+                }
+                RowDivider(inset: 42)
+                NavRow(symbol: "lock.shield.fill", color: .blue, title: L("applock.section"), id: "nav-privacy") {
+                    env.open(L("applock.section"), MacSettingsPages.privacy())
+                }
+            }
             // GitHub builds only
             if UpdateCheck.repo != nil {
                 Card(spacing: 12) {
                     CardRow(symbol: "arrow.down.app.fill", color: .blue, title: L("update.check")) {
                         Button(L("update.check")) { UpdateCheck.run(manual: true) { r in MacUpdate.show(r, window: env.window, manual: true) } }
                     }
-                }
-            }
-            // how many cards a row of 浏览 holds
-            Card(spacing: 14) {
-                CardRow(symbol: "rectangle.split.3x1", color: .teal, title: L("cards.section")) {
-                    Picker("", selection: Binding(get: { LibraryPrefs.cardDensityLandscape }, set: { LibraryPrefs.cardDensityLandscape = $0 })) {
-                        ForEach(0..<3, id: \.self) { Text(LibraryPrefs.densityNames[$0]).tag($0) }
-                    }.labelsHidden().pickerStyle(.menu).fixedSize()
                 }
             }
             // last: starting with the Mac, what the app takes on this Mac, the app itself, and clearing everything
@@ -132,32 +133,6 @@ struct SettingsRootView: View {
                 }
                 .padding(12)
                 .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-        }
-    }
-
-    private var privacyCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeading(L("applock.section"))
-            Card(spacing: 14) { AppLockRow() }
-        }
-    }
-
-    private var mascotCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeading(L("mascot.title"))
-            Card(spacing: 14) {
-                ToggleRow(symbol: "pawprint.fill", color: .orange, mascot: "settings", alwaysMascot: true, title: L("mascot.toggle"), detail: L("mascot.footer"),
-                          isOn: Binding(get: { Mascot.isOn }, set: { Mascot.isOn = $0 }))
-                RowDivider(inset: 42)
-                CardRow(symbol: "doc.text", color: .gray, title: L("mascot.licenses")) {
-                    Button(L("common.view")) {
-                        let a = NSAlert()
-                        a.messageText = L("mascot.licenses")
-                        a.informativeText = Mascot.license
-                        a.runModal()
-                    }
-                }
             }
         }
     }
@@ -291,7 +266,7 @@ struct DownloadPageView: View {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading(L("common.downloadPosts"), note: L("mac.links.footer"))
                 Card(spacing: 12) {
-                    PlaceholderEditor(text: $m.links, placeholder: L("mac.links.placeholder"), minHeight: 120)
+                    PlaceholderEditor(text: $m.links, placeholder: "", minHeight: 120)
                         .accessibilityLabel(L("mac.links.label"))
                     HStack(spacing: 8) {
                         if parsed.good > 0 { Pill(text: L("mac.links.good", parsed.good), color: .green, symbol: "checkmark") }
@@ -594,8 +569,6 @@ struct TransferPageView: View {
                         Spacer(minLength: 8)
                         Button { backup() } label: { Label(L("mac.backup.button"), systemImage: "arrow.down.doc.fill") }.buttonStyle(.borderedProminent).controlSize(.large)
                     }
-                    Text(L("mac.backup.footer"))
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -712,6 +685,48 @@ struct ProblemsPageView: View {
         }
         .onAppear { live.start() }
         .onDisappear { live.stop() }
+    }
+}
+
+/// 显示: card density and mascot settings.
+struct DisplayPageView: View {
+    @StateObject private var live = LiveTick()
+
+    var body: some View {
+        let _ = live.count
+        SettingsCanvas {
+            Card(spacing: 14) {
+                CardRow(symbol: "rectangle.split.3x1", color: .teal, title: L("cards.section")) {
+                    Picker("", selection: Binding(get: { LibraryPrefs.cardDensityLandscape }, set: { LibraryPrefs.cardDensityLandscape = $0 })) {
+                        ForEach(0..<3, id: \.self) { Text(LibraryPrefs.densityNames[$0]).tag($0) }
+                    }.labelsHidden().pickerStyle(.menu).fixedSize()
+                }
+            }
+            Card(spacing: 14) {
+                ToggleRow(symbol: "pawprint.fill", color: .orange, mascot: "settings", alwaysMascot: true, title: L("mascot.toggle"),
+                          isOn: Binding(get: { Mascot.isOn }, set: { Mascot.isOn = $0 }))
+                RowDivider(inset: 42)
+                CardRow(symbol: "doc.text", color: .gray, title: L("mascot.licenses")) {
+                    Button(L("common.view")) {
+                        let a = NSAlert()
+                        a.messageText = L("mascot.licenses")
+                        a.informativeText = "\(L("mascot.footer"))\n\n\(Mascot.license)"
+                        a.runModal()
+                    }
+                }
+            }
+        }
+        .onAppear { live.start() }
+        .onDisappear { live.stop() }
+    }
+}
+
+/// 隐私: biometric lock settings.
+struct PrivacyPageView: View {
+    var body: some View {
+        SettingsCanvas {
+            Card(spacing: 14) { AppLockRow() }
+        }
     }
 }
 

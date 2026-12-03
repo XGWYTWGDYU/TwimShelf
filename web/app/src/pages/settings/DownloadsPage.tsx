@@ -278,7 +278,7 @@ export default function DownloadsPage() {
           <PlaceholderEditor
             value={links}
             onChange={setLinks}
-            placeholder={L('mac.links.placeholder')}
+            placeholder=""
             label={L('mac.links.label')}
             minHeight={120}
             disabled={task.busy}

@@ -166,71 +166,11 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
               ]),
-              _Section(title: L('mascot.title'), footer: L('mascot.footer'), children: [
-                SwitchListTile(
-                  key: const ValueKey('mascot-switch'),
-                  secondary: const ClawdIcon('settings', size: 30),
-                  title: Text(L('mascot.toggle')),
-                  value: prefs.mascot,
-                  onChanged: withHaptic((v) => prefs.mascot = v),
-                ),
-                ListTile(
-                  leading: const SettingsIcon(Icons.gavel),
-                  title: Text(L('mascot.licenses')),
-                  onTap: () => MascotCredits.showLicenses(context),
-                ),
+              _Section(children: [
+                nav(const ValueKey('settings-display'), Icons.display_settings_outlined, L('settings.display'), null, () => const _DisplayPage()),
+                if (AppLock.offered || OS.isIOS)
+                  nav(const ValueKey('settings-privacy'), Icons.shield_outlined, L('applock.section'), null, () => const _PrivacyPage()),
               ]),
-              _Section(title: L('settings.section.browse'), children: [
-                SwitchListTile(
-                  key: const ValueKey('settings-group-by-post'),
-                  secondary: const SettingsIcon(Icons.layers_outlined),
-                  title: Text(L('feed.groupByPost')),
-                  value: prefs.feedGrouped,
-                  onChanged: withHaptic((v) => prefs.feedGrouped = v),
-                ),
-                // iPhone and iPad only
-                if (OS.isIOS) SwitchListTile(
-                  secondary: const SettingsIcon(Icons.headphones),
-                  title: Text(L('settings.headphonesOnly')),
-                  value: prefs.headphonesOnly,
-                  onChanged: withHaptic((v) => prefs.headphonesOnly = v),
-                ),
-                SwitchListTile(
-                  secondary: const SettingsIcon(Icons.do_not_touch),
-                  title: Text(L('settings.noGestures')),
-                  value: prefs.playerGesturesOff,
-                  onChanged: withHaptic((v) => prefs.playerGesturesOff = v),
-                ),
-                SwitchListTile(
-                    secondary: const SettingsIcon(Icons.screen_rotation),
-                    title: Text(L('settings.autoLandscape')),
-                    value: prefs.autoLandscape,
-                    onChanged: withHaptic((v) => prefs.autoLandscape = v),
-                  ),
-              ]),
-              // how many cards a row of 浏览 holds, per orientation; a phone: one column or two, upright
-              if (Prefs.largeScreen(context))
-                _Section(title: L('cards.section'), footer: L('cards.footer'), children: [
-                  _DensityRow(title: L('cards.portrait'), icon: Icons.view_column_outlined, value: prefs.densityPortrait, onChanged: (v) => prefs.densityPortrait = v),
-                  _DensityRow(title: L('cards.landscape'), icon: Icons.view_week_outlined, value: prefs.densityLandscape, onChanged: (v) => prefs.densityLandscape = v),
-                ])
-              else
-                _Section(title: L('cards.section'), footer: L('cards.footer.phone'), children: [
-                  ListTile(
-                    key: const ValueKey('settings-phoneColumns'),
-                    leading: const SettingsIcon(Icons.view_column_outlined),
-                    title: Text(L('cards.portrait')),
-                    trailing: ChoiceMenu<bool>(
-                      value: prefs.phoneTwoColumns,
-                      items: [(false, L('cards.fewer')), (true, L('cards.more'))],
-                      onChanged: (v) => prefs.phoneTwoColumns = v,
-                    ),
-                  ),
-                ]),
-              if (AppLock.offered)
-                _Section(title: L('applock.section'), children: [
-                  AppLockSwitch(lock: AppLock.instance, icon: const SettingsIcon(Icons.lock)),
-                ]),
               _Section(title: L('settings.section.smart'), children: [
                 nav(const ValueKey('settings-ai'), Icons.auto_awesome, L('models.tagging'),
                     library.aiModels.activeTaggerId == null ? L('models.external') : library.aiModels.find(library.aiModels.activeTaggerId!)?.title ?? L('models.external'),
@@ -261,6 +201,113 @@ class _SettingsPageState extends State<SettingsPage> {
                   title: Text(L('settings.wipe.button'), style: TextStyle(color: scheme.error)),
                   onTap: _wipe,
                 ),
+              ]),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _DisplayPage extends StatelessWidget {
+  const _DisplayPage();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Prefs.instance,
+      builder: (context, _) {
+        final prefs = Prefs.instance;
+        return Scaffold(
+          appBar: AppBar(title: Text(L('settings.display'))),
+          body: ListView(
+            padding: EdgeInsets.only(bottom: 32 + MediaQuery.paddingOf(context).bottom),
+            children: [
+              _Section(children: [
+                SwitchListTile(
+                  key: const ValueKey('settings-group-by-post'),
+                  secondary: const SettingsIcon(Icons.layers_outlined),
+                  title: Text(L('feed.groupByPost')),
+                  value: prefs.feedGrouped,
+                  onChanged: withHaptic((v) => prefs.feedGrouped = v),
+                ),
+                SwitchListTile(
+                  secondary: const SettingsIcon(Icons.do_not_touch),
+                  title: Text(L('settings.noGestures')),
+                  value: prefs.playerGesturesOff,
+                  onChanged: withHaptic((v) => prefs.playerGesturesOff = v),
+                ),
+                SwitchListTile(
+                  secondary: const SettingsIcon(Icons.screen_rotation),
+                  title: Text(L('settings.autoLandscape')),
+                  value: prefs.autoLandscape,
+                  onChanged: withHaptic((v) => prefs.autoLandscape = v),
+                ),
+              ]),
+              if (Prefs.largeScreen(context))
+                _Section(title: L('cards.section'), children: [
+                  _DensityRow(title: L('cards.portrait'), icon: Icons.view_column_outlined, value: prefs.densityPortrait, onChanged: (v) => prefs.densityPortrait = v),
+                  _DensityRow(title: L('cards.landscape'), icon: Icons.view_week_outlined, value: prefs.densityLandscape, onChanged: (v) => prefs.densityLandscape = v),
+                ])
+              else
+                _Section(title: L('cards.section'), children: [
+                  ListTile(
+                    key: const ValueKey('settings-phoneColumns'),
+                    leading: const SettingsIcon(Icons.view_column_outlined),
+                    title: Text(L('cards.portrait')),
+                    trailing: ChoiceMenu<bool>(
+                      value: prefs.phoneTwoColumns,
+                      items: [(false, L('cards.fewer')), (true, L('cards.more'))],
+                      onChanged: (v) => prefs.phoneTwoColumns = v,
+                    ),
+                  ),
+                ]),
+              _Section(children: [
+                SwitchListTile(
+                  key: const ValueKey('mascot-switch'),
+                  secondary: const ClawdIcon('settings', size: 30),
+                  title: Text(L('mascot.toggle')),
+                  value: prefs.mascot,
+                  onChanged: withHaptic((v) => prefs.mascot = v),
+                ),
+                ListTile(
+                  leading: const SettingsIcon(Icons.gavel),
+                  title: Text(L('mascot.licenses')),
+                  onTap: () => MascotCredits.showLicenses(context),
+                ),
+              ]),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _PrivacyPage extends StatelessWidget {
+  const _PrivacyPage();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Prefs.instance,
+      builder: (context, _) {
+        final prefs = Prefs.instance;
+        return Scaffold(
+          appBar: AppBar(title: Text(L('applock.section'))),
+          body: ListView(
+            padding: EdgeInsets.only(bottom: 32 + MediaQuery.paddingOf(context).bottom),
+            children: [
+              _Section(children: [
+                if (AppLock.offered) AppLockSwitch(lock: AppLock.instance, icon: const SettingsIcon(Icons.lock)),
+                if (OS.isIOS)
+                  SwitchListTile(
+                    secondary: const SettingsIcon(Icons.headphones),
+                    title: Text(L('settings.headphonesOnly')),
+                    value: prefs.headphonesOnly,
+                    onChanged: withHaptic((v) => prefs.headphonesOnly = v),
+                  ),
               ]),
             ],
           ),
