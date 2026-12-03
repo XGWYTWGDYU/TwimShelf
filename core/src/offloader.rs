@@ -26,18 +26,26 @@ static LEASES: Mutex<Option<HashMap<String, usize>>> = Mutex::new(None);
 pub struct Lease(String);
 impl Lease { pub fn media_id(&self) -> &str { &self.0 } }
 impl Drop for Lease {
-    fn drop(&mut self) {
-        let mut l = LEASES.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(m) = l.as_mut() {
-            if let Some(n) = m.get_mut(&self.0) { *n -= 1; if *n == 0 { m.remove(&self.0); } }
-        }
-    }
+    fn drop(&mut self) { release(&self.0); }
 }
 
 /// Leases a media: its original is not removed until the lease is dropped.
 pub fn lease(media_id: &str) -> Lease {
-    *LEASES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).entry(media_id.to_string()).or_insert(0) += 1;
+    hold(media_id);
     Lease(media_id.to_string())
+}
+
+/// A lease taken across the FFI (a front end opened the media): ended by `release`.
+pub fn hold(media_id: &str) {
+    *LEASES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).entry(media_id.to_string()).or_insert(0) += 1;
+}
+
+/// Ends one `hold` (an extra release is ignored).
+pub fn release(media_id: &str) {
+    let mut l = LEASES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(m) = l.as_mut() {
+        if let Some(n) = m.get_mut(media_id) { *n -= 1; if *n == 0 { m.remove(media_id); } }
+    }
 }
 
 /// Whether a media is leased now.
@@ -86,7 +94,9 @@ pub fn offload_one_at(lib: &Library, media_id: &str, now: u64) -> anyhow::Result
     if db.bad_reason(media_id)?.as_deref() == Some("hash") { return Ok(false); }
     if !removal_allowed(lib, &db, media_id, res, now)? { return Ok(false); }
     let Some((_, _, _, rel)) = db.media_row(media_id)? else { return Ok(false) };
+    let bytes = fs::metadata(lib.dir.join(&rel)).map_or(0, |m| m.len());
     db.set_residency(media_id, offload::residency_next(res, offload::ResEvent::Mark).expect("allowed only when present"), now)?;
+    db.set_offload_bytes(media_id, bytes)?;
     remove_file(lib, &rel)?;
     db.conn().execute("DELETE FROM verified_media WHERE media_id=?1", [media_id])?;
     db.set_residency(media_id, Residency::Offloaded, now)?;

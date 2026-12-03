@@ -321,6 +321,8 @@ fn paths_allowed(cfg: &Config, name: &str, args: &[Value]) -> bool {
         "tl_update_download" => in_dir("exports", text(1), true),
         "tl_model_export_zip" => output(text(1)),
         "tl_share_stage" => in_dir("uploads", text(0), false),
+        // a poster the web front end made of a video and uploaded
+        "tl_store_poster" => in_dir("uploads", text(1), false),
         "tl_share_pack" => in_dir("uploads", text(0), false) && (output(text(1)) || in_dir("uploads", text(1), false)),
         "tl_thumbnail" | "tl_thumbnails_warm" => in_dir("cache", text(2), true),
         "tl_display_image" => read(0) && in_dir("cache", text(2), true),

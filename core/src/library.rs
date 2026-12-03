@@ -168,6 +168,9 @@ pub struct FeedItem {
     #[serde(default)] pub favorite: bool,
     /// Width and height as displayed, once read from the file (`media_size`).
     #[serde(default)] pub size: Option<(u32, u32)>,
+    /// Optimize storage: the original is not on this device (show its preview, `tl_media_view_path`;
+    /// `tl_media_ensure` fetches it).
+    #[serde(default)] pub offloaded: bool,
 }
 
 /// A feed in a compact form for the apps: a library of a hundred thousand media listed item by
@@ -185,6 +188,10 @@ pub struct PackedFeed {
     /// One per media: [media id, post (index), ordinal, kind ("p"/"v"), path below root,
     /// tag list (index), damage or "", width and height (0 when not known), favorite ].
     pub media: Vec<(String, u32, i64, String, String, u32, String, u32, u32, bool)>,
+    /// Positions in `media` of those whose original is not on this device (optimize storage).
+    /// Its own list, so decoders that do not know it read the rest unchanged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub offloaded: Vec<u32>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
@@ -206,7 +213,9 @@ impl PackedFeed {
         let mut tag_lists: Vec<Vec<(String, u8, Vec<String>)>> = Vec::new();
         let mut tag_index: HashMap<Vec<(String, u8, Vec<String>)>, u32> = HashMap::new();
         let mut media = Vec::with_capacity(items.len());
+        let mut offloaded = Vec::new();
         for it in items {
+            if it.offloaded { offloaded.push(media.len() as u32); }
             let p = *post_index.entry(it.post_id.as_str()).or_insert_with(|| {
                 posts.push(PackedPost { id: it.post_id.clone(), text: it.text.clone(), author_name: it.author_name.clone(), screen_name: it.screen_name.clone(), url: it.url.clone(), created_at: it.created_at.clone(), recent: it.recent, album: it.album });
                 posts.len() as u32 - 1
@@ -217,11 +226,12 @@ impl PackedFeed {
             let kind = if matches!(it.kind, MediaKind::Video) { "v" } else { "p" };
             media.push((it.media_id.clone(), p, it.ordinal, kind.to_string(), path, t, it.bad.clone().unwrap_or_default(), it.size.map_or(0, |s| s.0), it.size.map_or(0, |s| s.1), it.favorite));
         }
-        PackedFeed { root: root.to_string(), posts, tag_lists, media }
+        PackedFeed { root: root.to_string(), posts, tag_lists, media, offloaded }
     }
 
     pub fn unpack(&self) -> Vec<FeedItem> {
-        self.media.iter().filter_map(|(id, p, ordinal, kind, path, t, bad, w, h, fav)| {
+        let offloaded: std::collections::HashSet<u32> = self.offloaded.iter().copied().collect();
+        self.media.iter().enumerate().filter_map(|(i, (id, p, ordinal, kind, path, t, bad, w, h, fav))| {
             let post = self.posts.get(*p as usize)?;
             let tags = self.tag_lists.get(*t as usize)?;
             Some(FeedItem {
@@ -233,6 +243,7 @@ impl PackedFeed {
                 tags: tags.iter().map(|(label, origin, models)| TagView { label: label.clone(), origin: *origin, models: models.clone() }).collect(),
                 bad: (!bad.is_empty()).then(|| bad.clone()), recent: post.recent, album: post.album, favorite: *fav,
                 size: (*w > 0 && *h > 0).then_some((*w, *h)),
+                offloaded: offloaded.contains(&(i as u32)),
             })
         }).collect()
     }

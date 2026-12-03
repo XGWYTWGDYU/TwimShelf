@@ -62,7 +62,7 @@ impl Store {
     /// removes it (the other tables then say where the original is).
     pub fn set_residency(&self, media_id: &str, r: Residency, at_ms: u64) -> rusqlite::Result<()> {
         match state_code(r) {
-            Some(code) => self.conn().execute("INSERT OR REPLACE INTO offload VALUES(?1,?2,?3)", params![media_id, code, at_ms as i64])?,
+            Some(code) => self.conn().execute("INSERT INTO offload(media_id, state, at) VALUES(?1,?2,?3) ON CONFLICT(media_id) DO UPDATE SET state=excluded.state, at=excluded.at", params![media_id, code, at_ms as i64])?,
             None => self.conn().execute("DELETE FROM offload WHERE media_id=?1", [media_id])?,
         };
         Ok(())
@@ -77,6 +77,21 @@ impl Store {
             self.set_bad(media_id, Some("missing"))?;
             Ok(true)
         })
+    }
+
+    /// The size of a marked media's original, kept for when it is asked for again.
+    pub fn set_offload_bytes(&self, media_id: &str, bytes: u64) -> rusqlite::Result<()> {
+        self.conn().execute("UPDATE offload SET bytes=?2 WHERE media_id=?1", params![media_id, bytes as i64]).map(|_| ())
+    }
+
+    /// How many originals are offloaded here and their total size.
+    pub fn offloaded_totals(&self) -> rusqlite::Result<(u64, u64)> {
+        self.conn().query_row("SELECT count(*), coalesce(sum(bytes), 0) FROM offload WHERE state=3", [], |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64)))
+    }
+
+    /// A media was viewed now (for the least-recently-used order).
+    pub fn note_used(&self, media_id: &str, at_ms: u64) -> rusqlite::Result<()> {
+        self.conn().execute("INSERT INTO media_used VALUES(?1,?2) ON CONFLICT(media_id) DO UPDATE SET at=max(at, excluded.at)", params![media_id, at_ms as i64]).map(|_| ())
     }
 
     /// Media whose stored residency is `r` (Marked or Offloaded).

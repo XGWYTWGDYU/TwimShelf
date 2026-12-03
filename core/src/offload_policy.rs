@@ -1,0 +1,284 @@
+//! The space policy of a device that removes originals (优化存储, plan task D1): when to remove
+//! which, and switching the feature on and off. Every removal still goes through
+//! `offloader::offload_one_at`, which applies all the rules; the policy only picks the order.
+//!
+//! Policy (local to this device, never synced), as `meta` key `offload_policy`:
+//!  * `Target { bytes }`: keep the originals stored here under `bytes`;
+//!  * `LowDisk { min_free }`: remove originals only while the disk's free space is under `min_free`.
+//! Each pass first makes missing previews (a removal needs them), then removes the least recently
+//! used originals (`offload::choose_evictions`: last viewed here, else when the post came in) until
+//! enough is freed or nothing more may go.
+//!
+//! Switching on needs two other full apps or a full server seen recently (`offloader::switch_role_now`);
+//! switching off asks for every offloaded original again, and is refused when they would not fit
+//! on the disk (with `OFF_MARGIN` to spare).
+use crate::library::Library;
+use crate::offload::{self, Candidate, Residency, Role};
+use serde::{Deserialize, Serialize};
+use std::fs;
+
+const KEY: &str = "offload_policy";
+/// Room left free when switching off: the originals coming back must not fill the disk.
+pub const OFF_MARGIN: u64 = 1 << 30;
+/// Previews made per pass (the rest in the next ones: a pass must not hold the app for long).
+pub const PREVIEWS_PER_PASS: usize = 200;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum Policy {
+    Target { bytes: u64 },
+    LowDisk { min_free: u64 },
+}
+
+impl Default for Policy {
+    /// Remove originals while the disk has under 5 GB free.
+    fn default() -> Policy { Policy::LowDisk { min_free: 5 << 30 } }
+}
+
+/// What one pass did.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct PassReport {
+    pub previews_made: usize,
+    pub removed: usize,
+    pub freed_bytes: u64,
+    /// Bytes the policy still wants freed after the pass (0: satisfied).
+    pub still_needed: u64,
+}
+
+fn now_ms() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) }
+
+pub fn policy(lib: &Library) -> anyhow::Result<Policy> {
+    Ok(lib.db().meta_get(KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+}
+
+pub fn set_policy(lib: &Library, p: Policy) -> anyhow::Result<()> {
+    Ok(lib.db().meta_set(KEY, &serde_json::to_string(&p)?)?)
+}
+
+/// Live media whose original is here: (id, relative path, kind, last used ms).
+fn present(lib: &Library) -> anyhow::Result<Vec<(String, String, String, u64)>> {
+    let db = lib.db();
+    let mut st = db.conn().prepare(&format!(
+        "SELECT m.id, m.path, m.kind, max(coalesce(u.at, 0), coalesce(a.at, 0)) FROM media m \
+         LEFT JOIN media_used u ON u.media_id=m.id LEFT JOIN post_added a ON a.post_id=m.post_id \
+         WHERE {} AND NOT EXISTS(SELECT 1 FROM offload o WHERE o.media_id=m.id) \
+         AND NOT EXISTS(SELECT 1 FROM bad_media b WHERE b.media_id=m.id AND b.reason IN ('missing','hash')) ORDER BY m.rowid", crate::store::LIVE_SQL))?;
+    let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)?.max(0) as u64)))?.collect::<Result<_, _>>()?;
+    Ok(v)
+}
+
+/// How many bytes the policy wants freed now, given the originals stored here.
+pub fn needed(lib: &Library, p: Policy, stored_bytes: u64) -> u64 {
+    match p {
+        Policy::Target { bytes } => stored_bytes.saturating_sub(bytes),
+        Policy::LowDisk { min_free } => crate::storage::free_space(&lib.dir).map_or(0, |free| min_free.saturating_sub(free)),
+    }
+}
+
+/// One pass of the policy (nothing unless this device removes originals).
+pub fn run_pass(lib: &Library) -> anyhow::Result<PassReport> { run_pass_at(lib, now_ms()) }
+
+pub fn run_pass_at(lib: &Library, now: u64) -> anyhow::Result<PassReport> {
+    let mut report = PassReport::default();
+    if lib.db().offload_role()?.0 != Role::Offloading { return Ok(report); }
+    let list = present(lib)?;
+    // previews first: without them nothing may go
+    for (id, _, kind, _) in &list {
+        if report.previews_made >= PREVIEWS_PER_PASS { break; }
+        if kind == "video" { continue; }   // posters come from the front ends
+        let missing = { let db = lib.db(); crate::previews::stored(lib, &db, id, crate::previews::Kind::Display)?.is_none() };
+        if missing && crate::previews::make_photo_preview(lib, id).unwrap_or(false) { report.previews_made += 1; }
+    }
+    let sizes: Vec<u64> = list.iter().map(|(_, rel, _, _)| fs::metadata(lib.dir.join(rel)).map_or(0, |m| m.len())).collect();
+    let stored: u64 = sizes.iter().sum();
+    let p = policy(lib)?;
+    let need = needed(lib, p, stored);
+    if need == 0 { return Ok(report); }
+    let candidates: Vec<Candidate> = {
+        let db = lib.db();
+        let (role, epoch) = db.offload_role()?;
+        let _ = epoch;
+        list.iter().zip(&sizes).map(|((id, _, _, used), &bytes)| -> anyhow::Result<Candidate> {
+            let enough = db.enough_copies(id, now)?;
+            let complete = crate::previews::previews_complete(lib, &db, id)?;
+            let eligible = offload::may_remove_original(role, Residency::Present, enough, complete, crate::offloader::leased(id));
+            Ok(Candidate { eligible, last_used_ms: *used, bytes })
+        }).collect::<anyhow::Result<_>>()?
+    };
+    for i in offload::choose_evictions(&candidates, need) {
+        if crate::offloader::offload_one_at(lib, &list[i].0, now)? {
+            report.removed += 1;
+            report.freed_bytes += candidates[i].bytes;
+        }
+    }
+    report.still_needed = need.saturating_sub(report.freed_bytes);
+    Ok(report)
+}
+
+/// Why switching failed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+pub enum SwitchRefused {
+    /// Switching on: fewer than two other full apps and no full server seen recently.
+    NotEnoughFullDevices { full_apps: usize, full_server: bool },
+    /// Switching off: the offloaded originals would not fit.
+    WouldNotFit { needed: u64, free: u64 },
+    /// Already in that role.
+    Unchanged,
+}
+
+/// Switches this device to removing originals (`on`) or back to keeping every one.
+pub fn switch(lib: &Library, on: bool) -> anyhow::Result<Result<(), SwitchRefused>> {
+    let (role, _) = lib.db().offload_role()?;
+    if (role == Role::Offloading) == on { return Ok(Err(SwitchRefused::Unchanged)); }
+    if on {
+        let (full_apps, full_server) = lib.db().full_peers(now_ms())?;
+        if !crate::offloader::switch_role_now(lib, Role::Offloading)? { return Ok(Err(SwitchRefused::NotEnoughFullDevices { full_apps, full_server })); }
+        return Ok(Ok(()));
+    }
+    let (_, needed) = lib.db().offloaded_totals()?;
+    if let Some(free) = crate::storage::free_space(&lib.dir) {
+        if needed.saturating_add(OFF_MARGIN) > free { return Ok(Err(SwitchRefused::WouldNotFit { needed, free })); }
+    }
+    crate::offloader::switch_role_now(lib, Role::Full)?;
+    Ok(Ok(()))
+}
+
+/// What the settings page shows.
+#[derive(Debug, Clone, Serialize)]
+pub struct Status {
+    pub offloading: bool,
+    pub policy: Policy,
+    pub offloaded: u64,
+    pub offloaded_bytes: u64,
+    /// Other devices keeping every original, seen within 10 days.
+    pub full_apps: usize,
+    pub full_server: bool,
+    /// Switching on would be allowed now.
+    pub can_switch_on: bool,
+}
+
+pub fn status(lib: &Library) -> anyhow::Result<Status> {
+    let db = lib.db();
+    let (role, _) = db.offload_role()?;
+    let (offloaded, offloaded_bytes) = db.offloaded_totals()?;
+    let (full_apps, full_server) = db.full_peers(now_ms())?;
+    drop(db);
+    Ok(Status {
+        offloading: role == Role::Offloading, policy: policy(lib)?, offloaded, offloaded_bytes, full_apps, full_server,
+        can_switch_on: role == Role::Full && (full_apps >= offload::FULL_COPIES_REQUIRED || full_server),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{MediaKind, PostMeta};
+    use crate::offload::DeviceKind;
+    use std::path::PathBuf;
+
+    struct Dir(PathBuf);
+    impl Drop for Dir { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
+    fn library() -> (Dir, Library) {
+        let d = std::env::temp_dir().join(format!("tl-policy-{:016x}", rand::random::<u64>()));
+        fs::create_dir_all(&d).unwrap();
+        let lib = Library::open(&d).unwrap();
+        (Dir(d), lib)
+    }
+    /// A photo of about `side`² bytes (noise), confirmed by a server.
+    fn photo(lib: &Library, seed: u8, side: u32) -> String {
+        let mut x = seed as u64 * 7919 + 1;
+        let img = image::RgbImage::from_fn(side, side, |_, _| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; image::Rgb([x as u8, (x >> 8) as u8, (x >> 16) as u8]) });
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 95).encode_image(&img).unwrap();
+        let (id, rel) = lib.put_blob(&out.into_inner(), "jpg").unwrap();
+        let db = lib.db();
+        db.upsert_post(&PostMeta { id: format!("p{seed}"), ..Default::default() }).unwrap();
+        db.add_media(&id, &format!("p{seed}"), 0, &MediaKind::Photo, &rel, false).unwrap();
+        id
+    }
+    fn confirm(lib: &Library, id: &str, now: u64) {
+        let db = lib.db();
+        let (_, epoch) = db.offload_role().unwrap();
+        db.record_copy(id, "srv", epoch, db.trash_reg(id).unwrap().inc, now).unwrap();
+        db.copy_peer_seen("srv", DeviceKind::Server, now).unwrap();
+        db.set_peer_full("srv", true).unwrap();
+    }
+    fn size(lib: &Library, id: &str) -> u64 { fs::metadata(lib.dir.join(lib.db().media_row(id).unwrap().unwrap().3)).unwrap().len() }
+
+    #[test]
+    fn a_pass_makes_previews_then_removes_the_least_recently_used_until_under_the_target() {
+        let (_d, lib) = library();
+        let now = now_ms();
+        let ids: Vec<String> = (0..4).map(|i| photo(&lib, i, 120)).collect();
+        // a full device: nothing happens
+        assert_eq!(run_pass_at(&lib, now).unwrap(), PassReport::default());
+        lib.db().copy_peer_seen("srv", DeviceKind::Server, now).unwrap();
+        lib.db().set_peer_full("srv", true).unwrap();
+        assert_eq!(switch(&lib, true).unwrap(), Ok(()));
+        for id in &ids { confirm(&lib, id, now); }
+        // used: 2 most recently, then 0, then 3; 1 never (oldest)
+        lib.db().note_used(&ids[3], 1).unwrap();
+        lib.db().note_used(&ids[0], now - 2000).unwrap();
+        lib.db().note_used(&ids[2], now - 1000).unwrap();
+        lib.db().conn().execute("UPDATE post_added SET at=0", []).unwrap();
+        let total: u64 = ids.iter().map(|i| size(&lib, i)).sum();
+        // keep under total minus about two originals
+        let target = total - size(&lib, &ids[1]) - size(&lib, &ids[3]);
+        set_policy(&lib, Policy::Target { bytes: target }).unwrap();
+        let r = run_pass_at(&lib, now).unwrap();
+        assert_eq!(r.previews_made, 4);
+        assert_eq!(r.removed, 2);
+        assert_eq!(r.still_needed, 0);
+        let off = lib.db().media_in(Residency::Offloaded).unwrap();
+        let mut want = vec![ids[1].clone(), ids[3].clone()];
+        want.sort();
+        assert_eq!(off, want, "the least recently used went first");
+        let totals = lib.db().offloaded_totals().unwrap();
+        assert_eq!(totals, (2, size_was(&want, &lib)));
+        // satisfied: the next pass does nothing
+        assert_eq!(run_pass_at(&lib, now).unwrap(), PassReport::default());
+        // a target nothing can meet: everything eligible goes, the rest is reported
+        set_policy(&lib, Policy::Target { bytes: 0 }).unwrap();
+        { let _in_use = crate::offloader::lease(&ids[2]); let r = run_pass_at(&lib, now).unwrap(); assert_eq!(r.removed, 1); assert!(r.still_needed > 0, "a leased one stays"); }
+        fn size_was(ids: &[String], lib: &Library) -> u64 {
+            ids.iter().map(|id| lib.db().conn().query_row("SELECT bytes FROM offload WHERE media_id=?1", [id], |r| r.get::<_, i64>(0)).unwrap() as u64).sum()
+        }
+    }
+
+    #[test]
+    fn switching_on_needs_full_devices_and_off_needs_room() {
+        let (_d, lib) = library();
+        let now = now_ms();
+        assert_eq!(switch(&lib, true).unwrap(), Err(SwitchRefused::NotEnoughFullDevices { full_apps: 0, full_server: false }));
+        assert!(!status(&lib).unwrap().can_switch_on);
+        for d in ["a", "b"] { lib.db().copy_peer_seen(d, DeviceKind::App, now).unwrap(); lib.db().set_peer_full(d, true).unwrap(); }
+        assert!(status(&lib).unwrap().can_switch_on);
+        assert_eq!(switch(&lib, true).unwrap(), Ok(()));
+        assert_eq!(switch(&lib, true).unwrap(), Err(SwitchRefused::Unchanged));
+        let id = photo(&lib, 9, 64);
+        crate::previews::make_photo_preview(&lib, &id).unwrap();
+        for d in ["a", "b"] { lib.db().record_copy(&id, d, 1, 0, now).unwrap(); }
+        assert!(crate::offloader::offload_one_at(&lib, &id, now).unwrap());
+        let s = status(&lib).unwrap();
+        assert!(s.offloading && s.offloaded == 1 && s.offloaded_bytes > 0);
+        // pretend the originals are larger than the disk
+        lib.db().conn().execute("UPDATE offload SET bytes=?1", [i64::MAX / 2]).unwrap();
+        assert!(matches!(switch(&lib, false).unwrap(), Err(SwitchRefused::WouldNotFit { .. })));
+        assert!(lib.db().offload_role().unwrap().0 == Role::Offloading);
+        lib.db().conn().execute("UPDATE offload SET bytes=10", []).unwrap();
+        assert_eq!(switch(&lib, false).unwrap(), Ok(()));
+        assert_eq!(lib.db().residency(&id).unwrap(), Some(Residency::Wanted), "asked for again");
+    }
+
+    #[test]
+    fn the_default_policy_waits_for_a_low_disk() {
+        let (_d, lib) = library();
+        assert_eq!(policy(&lib).unwrap(), Policy::LowDisk { min_free: 5 << 30 });
+        assert_eq!(needed(&lib, Policy::LowDisk { min_free: 0 }, 1 << 40), 0);
+        assert!(needed(&lib, Policy::LowDisk { min_free: u64::MAX }, 0) > 0);
+        assert_eq!(needed(&lib, Policy::Target { bytes: 100 }, 250), 150);
+        let json = serde_json::to_string(&Policy::Target { bytes: 7 }).unwrap();
+        assert_eq!(json, r#"{"mode":"target","bytes":7}"#);
+    }
+}

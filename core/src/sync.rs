@@ -61,7 +61,11 @@ pub struct PeerInfo { pub device: String, pub name: String, pub last_sync: u64, 
     /// Peer clock minus ours, in ms, at the last session (None before the first one).
     pub clock_skew_ms: Option<i64>,
     /// The difference is large enough to matter (recycle-bin expiry and last-writer-wins use wall time).
-    pub clock_warning: bool }
+    pub clock_warning: bool,
+    /// Optimize storage: whether it keeps every original (None: an older version that does not say).
+    #[serde(default)] pub keeps_originals: Option<bool>,
+    /// It is the account's server.
+    #[serde(default)] pub server: bool }
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct JoinState { pub running: bool, pub account_key: Option<String>, pub error: Option<String> }
@@ -126,7 +130,33 @@ pub struct SyncNode {
     shutdown: Mutex<Option<tokio::sync::watch::Sender<bool>>>,
     /// This node's kind when it differs from the process's (tests run several nodes in one process).
     kind: Mutex<Option<crate::offload::DeviceKind>>,
+    /// Addresses of the last successful sessions this node started, most recent first: where an
+    /// original is fetched from on demand.
+    recent_addrs: Mutex<Vec<(String, u16)>>,
+    /// Originals being fetched on demand, by media id.
+    ensures: Mutex<BTreeMap<String, Arc<Ensure>>>,
 }
+
+/// One original fetched on demand (`SyncNode::ensure`), as `ensure_status` reports it.
+#[derive(Debug, Default)]
+pub struct Ensure { pub progress: FetchProgress, state: Mutex<EnsureState> }
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum EnsureState {
+    #[default]
+    Running,
+    /// The original is here.
+    Done,
+    /// No reachable device had it (or all sent a wrong file).
+    Unavailable,
+    Cancelled,
+    Failed { error: String },
+}
+
+/// `ensure_status`: the state and, while running, the bytes.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct EnsureStatus { #[serde(flatten)] pub state: EnsureState, pub size: u64, pub done: u64 }
 
 const ALREADY_SYNCING: &str = "already syncing with this device";
 fn is_busy(e: &anyhow::Error) -> bool { format!("{e:#}").contains(ALREADY_SYNCING) }
@@ -313,7 +343,7 @@ impl SyncNode {
             account_revision: tokio::sync::watch::channel(0).0,
             lib, account: Mutex::new(None), device_name: Mutex::new(tr!("sync.defaultName").into()), port: Mutex::new(None),
             pairing: Mutex::new(None), peers: Mutex::new(BTreeMap::new()), active: Mutex::new(HashSet::new()), peer_sessions: Mutex::new(HashSet::new()), claimed: Mutex::new(HashSet::new()), failed: Mutex::new(BTreeMap::new()), transfer: Mutex::new(None),
-            join: Mutex::new(JoinState::default()), changes: AtomicU64::new(0), shutdown: Mutex::new(None), kind: Mutex::new(None),
+            join: Mutex::new(JoinState::default()), changes: AtomicU64::new(0), shutdown: Mutex::new(None), kind: Mutex::new(None), recent_addrs: Mutex::new(Vec::new()), ensures: Mutex::new(BTreeMap::new()),
         })
     }
 
@@ -708,6 +738,12 @@ impl SyncNode {
             let ch = self.connect_auth(host, port, "sync").await?;
             self.run_session(ch, true, key.clone()).await
         }).await.unwrap_or_else(|_| Err(anyhow!(tr!("sync.syncTimeout"))));
+        if r.is_ok() {
+            let mut a = self.recent_addrs.lock().unwrap();
+            a.retain(|(h, p)| !(h == host && *p == port));
+            a.insert(0, (host.to_string(), port));
+            a.truncate(16);
+        }
         let mut failed = self.failed.lock().unwrap();
         match &r {
             Ok(()) => { failed.remove(&key); }
@@ -804,6 +840,8 @@ impl SyncNode {
         let mut peers = self.peers.lock().unwrap();
         let p = peers.entry(peer.clone()).or_default();
         p.device = peer; p.name = peer_name; p.addr = addr;
+        p.keeps_originals = their_offload.map(|o| o.full);
+        p.server = their_offload.is_some_and(|o| o.server);
         if let Some(skew) = measured_skew_ms {
             p.clock_skew_ms = Some(skew);
             p.clock_warning = crate::rules::skew_ms_warning(skew);
@@ -1126,6 +1164,43 @@ impl SyncNode {
             }
         }
         match last_error { Some(e) => Err(e), None => Ok(false) }
+    }
+
+    /// Starts fetching a media's original from the devices this node synced with recently (the
+    /// most recent first), unless that is already running. Follow it with `ensure_status`.
+    pub fn ensure(self: &Arc<Self>, media_id: &str) -> anyhow::Result<()> {
+        if !crate::rules::valid_blob_id(media_id.as_bytes()) { bail!("invalid media id"); }
+        let e = {
+            let mut m = self.ensures.lock().unwrap();
+            if let Some(e) = m.get(media_id) { if *e.state.lock().unwrap() == EnsureState::Running { return Ok(()); } }
+            let e = Arc::new(Ensure::default());
+            m.insert(media_id.to_string(), e.clone());
+            e
+        };
+        let (n, id, peers) = (self.clone(), media_id.to_string(), self.recent_addrs.lock().unwrap().clone());
+        tokio::spawn(async move {
+            let r = n.fetch_original(&id, &peers, &e.progress).await;
+            *e.state.lock().unwrap() = match r {
+                Ok(true) => EnsureState::Done,
+                Ok(false) => EnsureState::Unavailable,
+                Err(_) if e.progress.cancel.load(Ordering::SeqCst) => EnsureState::Cancelled,
+                Err(err) => EnsureState::Failed { error: crate::diagnostics::scrub(&format!("{err:#}")) },
+            };
+        });
+        Ok(())
+    }
+
+    /// Where a fetch started by `ensure` is; None when none was started.
+    pub fn ensure_status(&self, media_id: &str) -> Option<EnsureStatus> {
+        let m = self.ensures.lock().unwrap();
+        let e = m.get(media_id)?;
+        let state = e.state.lock().unwrap().clone();
+        Some(EnsureStatus { state, size: e.progress.size.load(Ordering::SeqCst), done: e.progress.done.load(Ordering::SeqCst) })
+    }
+
+    /// Stops a fetch started by `ensure` (the partial file is removed).
+    pub fn ensure_cancel(&self, media_id: &str) {
+        if let Some(e) = self.ensures.lock().unwrap().get(media_id) { e.progress.cancel.store(true, Ordering::SeqCst); }
     }
 
     async fn fetch_from(&self, id: &str, ext: &str, host: &str, port: u16, progress: &FetchProgress) -> anyhow::Result<bool> {

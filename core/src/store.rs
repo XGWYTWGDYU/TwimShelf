@@ -106,7 +106,9 @@ CREATE TABLE IF NOT EXISTS op_pending(device TEXT NOT NULL, seq INTEGER NOT NULL
 -- Optimize storage (v21), LOCAL ONLY: never in the op log, never synced, cleared by a wipe (see
 -- residency.rs). Originals removed or being removed here (state: 2 = Marked, 3 = Offloaded, as
 -- `residency::state_code`); no row = the media row and want_blob say where the original is.
-CREATE TABLE IF NOT EXISTS offload(media_id TEXT PRIMARY KEY, state INTEGER NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS offload(media_id TEXT PRIMARY KEY, state INTEGER NOT NULL, at INTEGER NOT NULL, bytes INTEGER NOT NULL DEFAULT 0);
+-- When a media was last viewed here (ms): the space policy removes the least recently used first.
+CREATE TABLE IF NOT EXISTS media_used(media_id TEXT PRIMARY KEY, at INTEGER NOT NULL);
 -- Yes-I-have-the-original answers received: this device's role epoch when it asked, the
 -- media's recycle-bin incarnation on the answering device, when it arrived (ms).
 CREATE TABLE IF NOT EXISTS remote_copy(media_id TEXT NOT NULL, device TEXT NOT NULL, epoch INTEGER NOT NULL, inc INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(media_id, device));
@@ -1322,7 +1324,7 @@ impl Store {
         let mut items: Vec<FeedItem> = st.query_map(rusqlite::params_from_iter(args.iter()), |r| Ok(FeedItem {
             media_id: r.get(0)?, post_id: r.get(1)?, ordinal: r.get(2)?,
             kind: if r.get::<_, String>(3)? == "video" { MediaKind::Video } else { MediaKind::Photo },
-            path: r.get(4)?, text: r.get(5)?, author_name: r.get(6)?, screen_name: r.get(7)?, url: r.get(8)?, created_at: r.get(9)?, tags: vec![], bad: None, recent: false, album: false, favorite: false, size: None,
+            path: r.get(4)?, text: r.get(5)?, author_name: r.get(6)?, screen_name: r.get(7)?, url: r.get(8)?, created_at: r.get(9)?, tags: vec![], bad: None, recent: false, album: false, favorite: false, size: None, offloaded: false,
         }))?.collect::<Result<_, _>>()?;
         {
             let recent = self.recent_posts(now_ms())?;
@@ -1394,10 +1396,13 @@ impl Store {
             src.dedup();
             let mut bq = self.conn.prepare(&if whole { "SELECT media_id, reason FROM bad_media".to_string() } else { format!("SELECT media_id, reason FROM bad_media WHERE media_id IN ({ph})") })?;
             let bad: HashMap<String, String> = bq.query_map(rusqlite::params_from_iter(args.iter()), |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+            let mut oq = self.conn.prepare(&if whole { "SELECT media_id FROM offload WHERE state=3".to_string() } else { format!("SELECT media_id FROM offload WHERE state=3 AND media_id IN ({ph})") })?;
+            let offloaded: std::collections::HashSet<String> = oq.query_map(rusqlite::params_from_iter(args.iter()), |r| r.get(0))?.collect::<Result<_, _>>()?;
             let (mut ti, mut si) = (0, 0);
             for (n, it) in chunk.iter_mut().enumerate() {
                 let n = n as u32;
                 it.bad = bad.get(&it.media_id).cloned();
+                it.offloaded = offloaded.contains(&it.media_id);
                 let mut list: Vec<TagView> = Vec::new();
                 while ti < tags.len() && tags[ti].0 == n {
                     let (_, t, mut origin) = tags[ti];
@@ -1809,7 +1814,7 @@ impl Store {
 
     /// Wipes every row. Never recorded in the sync log.
     pub fn wipe(&self) -> rusqlite::Result<()> {
-        self.atomic(|| self.conn.execute_batch("DELETE FROM album; DELETE FROM favorite; DELETE FROM tag_src; DELETE FROM tag_media; DELETE FROM tag_vec; DELETE FROM ai_done; DELETE FROM tag; DELETE FROM media; DELETE FROM post; DELETE FROM job; DELETE FROM op; DELETE FROM want_blob; DELETE FROM media_claim; DELETE FROM setting; DELETE FROM meta; DELETE FROM trash; DELETE FROM gc; DELETE FROM verified_media; DELETE FROM media_size; DELETE FROM bad_media; DELETE FROM tag_alias; DELETE FROM folder; DELETE FROM folder_media; DELETE FROM recent; DELETE FROM post_added; DELETE FROM op_pending; DELETE FROM ai_fail; DELETE FROM offload; DELETE FROM remote_copy; DELETE FROM copy_peer; DELETE FROM preview;"))
+        self.atomic(|| self.conn.execute_batch("DELETE FROM album; DELETE FROM favorite; DELETE FROM tag_src; DELETE FROM tag_media; DELETE FROM tag_vec; DELETE FROM ai_done; DELETE FROM tag; DELETE FROM media; DELETE FROM post; DELETE FROM job; DELETE FROM op; DELETE FROM want_blob; DELETE FROM media_claim; DELETE FROM setting; DELETE FROM meta; DELETE FROM trash; DELETE FROM gc; DELETE FROM verified_media; DELETE FROM media_size; DELETE FROM bad_media; DELETE FROM tag_alias; DELETE FROM folder; DELETE FROM folder_media; DELETE FROM recent; DELETE FROM post_added; DELETE FROM op_pending; DELETE FROM ai_fail; DELETE FROM offload; DELETE FROM remote_copy; DELETE FROM copy_peer; DELETE FROM preview; DELETE FROM media_used;"))
     }
 
     pub fn conn(&self) -> &Connection { &self.conn }

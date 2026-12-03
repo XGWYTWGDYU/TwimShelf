@@ -9,6 +9,7 @@ pub mod offload;
 pub mod residency;
 pub mod previews;
 pub mod offloader;
+pub mod offload_policy;
 pub mod oplog;
 pub mod sync;
 pub mod bookmarks;

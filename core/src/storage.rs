@@ -64,7 +64,8 @@ pub fn size_of(p: &Path) -> (u64, u64) {
     (bytes, files)
 }
 
-/// The groups, in the order they are shown: photos, videos, the recycle bin, the database, other
+/// The groups, in the order they are shown: photos, videos, previews of offloaded media (only when
+/// there are some), the recycle bin, the database, other
 /// library data, AI models, then the front end's places (the app first). Empty groups stay so
 /// the list does not change shape from device to device.
 pub fn usage(lib: &Library, extra: &[ExtraPlace]) -> anyhow::Result<StorageUsage> {
@@ -85,6 +86,11 @@ pub fn usage(lib: &Library, extra: &[ExtraPlace]) -> anyhow::Result<StorageUsage
         g.bytes += m.len();
         g.files += 1;
     }
+    // optimize storage: what stays of media whose original is on other devices (only on a device
+    // that has some, so the list keeps its shape everywhere else)
+    let previews_dir = lib.dir.join(crate::previews::DIR);
+    let (pb, pf) = size_of(&previews_dir);
+    counted.insert(previews_dir.clone());
     let mut database = group("database");
     for name in ["library.sqlite", "library.sqlite-wal", "library.sqlite-shm"] {
         let p = lib.dir.join(name);
@@ -102,7 +108,7 @@ pub fn usage(lib: &Library, extra: &[ExtraPlace]) -> anyhow::Result<StorageUsage
         for e in rd.flatten() {
             let p = e.path();
             // places shown as groups of their own are not counted twice
-            if p == models || extra_paths.iter().any(|x| x == &p) { continue }
+            if p == models || p == previews_dir || extra_paths.iter().any(|x| x == &p) { continue }
             let Ok(m) = e.metadata() else { continue };
             if m.file_type().is_symlink() { continue }
             if m.is_dir() { stack.push(p) } else if m.is_file() && !counted.contains(&p) { other.bytes += m.len(); other.files += 1 }
@@ -110,6 +116,7 @@ pub fn usage(lib: &Library, extra: &[ExtraPlace]) -> anyhow::Result<StorageUsage
     }
     let (b, f) = size_of(&models);
     let mut groups = vec![photos, videos, bin, database, other, StorageGroup { key: "models".into(), bytes: b, files: f }];
+    if pf > 0 { groups.insert(2, StorageGroup { key: "previews".into(), bytes: pb, files: pf }); }
     for e in extra {
         let (b, f) = size_of(Path::new(&e.path));
         match groups.iter_mut().find(|g| g.key == e.key) {

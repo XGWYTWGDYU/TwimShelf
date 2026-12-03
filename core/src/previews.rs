@@ -53,6 +53,20 @@ pub fn previews_complete(lib: &Library, db: &Store, media_id: &str) -> rusqlite:
     Ok(sized && stored(lib, db, media_id, Kind::for_media(&kind))?.is_some())
 }
 
+/// What to show for a media: its original when it is here, else its stored preview.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ViewPath { pub path: String, pub original: bool }
+
+pub fn view_path(lib: &Library, media_id: &str) -> anyhow::Result<Option<ViewPath>> {
+    let db = lib.db();
+    let Some((_, _, kind, rel)) = db.media_row(media_id)? else { return Ok(None) };
+    let original = lib.dir.join(&rel);
+    if crate::rules::is_blob_path(rel.as_bytes()) && original.is_file() {
+        return Ok(Some(ViewPath { path: original.to_string_lossy().into_owned(), original: true }));
+    }
+    Ok(stored(lib, &db, media_id, Kind::for_media(&kind))?.map(|p| ViewPath { path: p.to_string_lossy().into_owned(), original: false }))
+}
+
 /// Makes the display preview of a photo from its original, and records its size if missing.
 /// Returns false when there was nothing to do (a video, or a preview already there).
 pub fn make_photo_preview(lib: &Library, media_id: &str) -> anyhow::Result<bool> {
