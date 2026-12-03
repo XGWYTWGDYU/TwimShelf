@@ -914,8 +914,13 @@ impl Store {
         rows.collect()
     }
 
+    /// Records why a media's file is damaged (or clears it). A media whose original was removed on
+    /// purpose (optimize storage: an `offload` row) is never recorded: there is no file to be
+    /// damaged, and a record would make sync fetch it again and again (S12). Whatever reports it
+    /// (verification, a failed decode, a repair) is ignored.
     pub fn set_bad(&self, media_id: &str, reason: Option<&str>) -> rusqlite::Result<()> {
         match reason {
+            Some(_) if self.conn.prepare_cached("SELECT 1 FROM offload WHERE media_id=?1")?.exists([media_id])? => 0,
             Some(r) => self.conn.execute("INSERT OR REPLACE INTO bad_media VALUES(?1,?2,unixepoch())", params![media_id, r])?,
             None => self.conn.execute("DELETE FROM bad_media WHERE media_id=?1", [media_id])?,
         };
@@ -926,9 +931,11 @@ impl Store {
     /// is gone (deleted by hand, a cleaning tool) is marked `missing`, which `wanted_blobs` asks
     /// peers for; one whose file came back is unmarked. Nothing is sent to peers: a missing file
     /// is not a deletion, so the others never lose theirs. Returns how many were newly missing.
+    /// A media whose original was removed on purpose (optimize storage: an `offload` row) is
+    /// never missing (S12).
     pub fn note_missing_files(&self, exists: impl Fn(&str) -> bool) -> rusqlite::Result<usize> {
         let rows: Vec<(String, String, Option<String>)> = {
-            let mut st = self.conn.prepare("SELECT m.id, m.path, b.reason FROM media m LEFT JOIN bad_media b ON b.media_id=m.id WHERE m.path IS NOT NULL AND NOT EXISTS(SELECT 1 FROM trash x WHERE x.media_id=m.id AND x.state=2)")?;
+            let mut st = self.conn.prepare("SELECT m.id, m.path, b.reason FROM media m LEFT JOIN bad_media b ON b.media_id=m.id WHERE m.path IS NOT NULL AND NOT EXISTS(SELECT 1 FROM trash x WHERE x.media_id=m.id AND x.state=2) AND NOT EXISTS(SELECT 1 FROM offload o WHERE o.media_id=m.id)")?;
             let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_, _>>()?;
             v
         };
@@ -953,9 +960,10 @@ impl Store {
         self.conn.query_row("SELECT reason FROM bad_media WHERE media_id=?1", [media_id], |r| r.get(0)).optional()
     }
 
-    /// Live media rows (id, relative path), for verification.
+    /// Live media rows (id, relative path), for verification; not those whose original was
+    /// removed on purpose (optimize storage), which have no file to check (S12).
     pub fn live_media_paths(&self) -> rusqlite::Result<Vec<(String, String)>> {
-        let mut st = self.conn.prepare(&format!("SELECT m.id, m.path FROM media m WHERE {LIVE_SQL} ORDER BY m.rowid"))?;
+        let mut st = self.conn.prepare(&format!("SELECT m.id, m.path FROM media m WHERE {LIVE_SQL} AND NOT EXISTS(SELECT 1 FROM offload o WHERE o.media_id=m.id) ORDER BY m.rowid"))?;
         let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect();
         v
     }
@@ -984,6 +992,7 @@ impl Store {
         let cur: Option<(String, i64)> = self.conn.query_row("SELECT post_id, ordinal FROM media WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
         match cur {
             None => {
+                self.conn.execute("DELETE FROM offload WHERE media_id=?1", [id])?;
                 self.conn.execute("DELETE FROM verified_media WHERE media_id=?1", [id])?;
                 self.sized.store(false, std::sync::atomic::Ordering::SeqCst);
                 self.conn.execute("INSERT INTO media VALUES(?1,?2,?3,?4,?5)", params![id, owner.0, owner.1, k, path])?;
@@ -991,6 +1000,8 @@ impl Store {
                 Ok(true)
             }
             Some(c) => {
+                // the file is here again (an import of it): an offloaded original has arrived
+                self.conn.execute("DELETE FROM offload WHERE media_id=?1 AND state=3", [id])?;
                 if owner != c { self.conn.execute("UPDATE media SET post_id=?2, ordinal=?3 WHERE id=?1", params![id, owner.0, owner.1])?; }
                 Ok(false)
             }

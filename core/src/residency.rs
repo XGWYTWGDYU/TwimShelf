@@ -49,7 +49,10 @@ impl Store {
             if let Some(r) = from_code(code) { return Ok(Some(r)); }
         }
         if self.trash_reg(media_id)?.state == crate::rules::PURGED { return Ok(Some(Residency::Purged)); }
-        if c.prepare_cached("SELECT 1 FROM media WHERE id=?1")?.exists([media_id])? { return Ok(Some(Residency::Present)); }
+        if c.prepare_cached("SELECT 1 FROM media WHERE id=?1")?.exists([media_id])? {
+            // a file found missing is asked for again: wanted, though the row stays
+            return Ok(Some(if self.bad_reason(media_id)?.as_deref() == Some("missing") { Residency::Wanted } else { Residency::Present }));
+        }
         if c.prepare_cached("SELECT 1 FROM want_blob WHERE media_id=?1")?.exists([media_id])? { return Ok(Some(Residency::Wanted)); }
         Ok(None)
     }
@@ -62,6 +65,17 @@ impl Store {
             None => self.conn().execute("DELETE FROM offload WHERE media_id=?1", [media_id])?,
         };
         Ok(())
+    }
+
+    /// Asks for an offloaded original again (`ResEvent::Requeue`, when this device goes back to
+    /// keeping every original): it becomes a missing file, which sync fetches like any other.
+    pub fn requeue_offloaded(&self, media_id: &str) -> rusqlite::Result<bool> {
+        if self.residency(media_id)? != Some(Residency::Offloaded) { return Ok(false); }
+        self.atomic(|| {
+            self.conn().execute("DELETE FROM offload WHERE media_id=?1", [media_id])?;
+            self.set_bad(media_id, Some("missing"))?;
+            Ok(true)
+        })
     }
 
     /// Media whose stored residency is `r` (Marked or Offloaded).
@@ -250,6 +264,58 @@ mod tests {
         for t in ["offload", "remote_copy", "copy_peer", "preview"] {
             assert_eq!(s.conn().query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get::<_, i64>(0)).unwrap(), 0, "{t}");
         }
+    }
+
+    /// B2 (S12): an offloaded media is not missing, not checked, not fetched in the background;
+    /// asked for again it is fetched like a missing file; its original arriving makes it present.
+    #[test]
+    fn offloaded_media_are_not_missing_and_come_back_when_fetched_or_imported() {
+        use crate::model::MediaKind;
+        let (_d, s) = store();
+        s.upsert_post(&PostMeta { id: "p".into(), ..Default::default() }).unwrap();
+        let ids: Vec<String> = (0..3).map(|i| format!("{:064x}", i + 1)).collect();
+        let rel = |id: &str| crate::oplog::blob_rel(id, "jpg");
+        for (i, id) in ids.iter().enumerate() { s.add_media(id, "p", i as i64, &MediaKind::Photo, &rel(id), false).unwrap(); }
+        let (a, b, c) = (&ids[0], &ids[1], &ids[2]);
+        s.set_residency(a, Residency::Offloaded, 1).unwrap();
+        s.set_residency(b, Residency::Marked, 1).unwrap();
+        // no file on disk for a or b; c's file is there
+        let on_disk = |p: &str| p == rel(c);
+        assert_eq!(s.note_missing_files(on_disk).unwrap(), 0, "offloaded and marked media are not missing");
+        assert_eq!(s.residency(a).unwrap(), Some(Residency::Offloaded));
+        let checked: Vec<String> = s.live_media_paths().unwrap().into_iter().map(|(id, _)| id).collect();
+        assert_eq!(checked, vec![c.clone()], "verification skips media without an original on purpose");
+        assert!(s.wanted_blobs(100).unwrap().is_empty(), "nothing is fetched in the background");
+        // a missing file of a present media is still noticed and fetched
+        assert_eq!(s.note_missing_files(|_| false).unwrap(), 1);
+        assert_eq!(s.residency(c).unwrap(), Some(Residency::Wanted));
+        assert_eq!(s.wanted_blobs(100).unwrap(), vec![(c.clone(), "jpg".into())]);
+        // switching back to full: the offloaded one is asked for again
+        assert!(s.requeue_offloaded(a).unwrap());
+        assert!(!s.requeue_offloaded(b).unwrap(), "a marked removal is not requeued here");
+        assert_eq!(s.residency(a).unwrap(), Some(Residency::Wanted));
+        let mut wanted: Vec<String> = s.wanted_blobs(100).unwrap().into_iter().map(|(id, _)| id).collect();
+        wanted.sort();
+        assert_eq!(wanted, vec![a.clone(), c.clone()]);
+        // it arrives
+        s.blob_arrived(a, &rel(a)).unwrap();
+        assert_eq!(s.residency(a).unwrap(), Some(Residency::Present));
+        // an offloaded original fetched on demand, and one imported again, are present
+        s.set_residency(a, Residency::Offloaded, 2).unwrap();
+        s.blob_arrived(a, &rel(a)).unwrap();
+        assert_eq!(s.residency(a).unwrap(), Some(Residency::Present));
+        s.set_residency(a, Residency::Offloaded, 3).unwrap();
+        s.add_media(a, "p", 0, &MediaKind::Photo, &rel(a), false).unwrap();
+        assert_eq!(s.residency(a).unwrap(), Some(Residency::Present));
+        // a failed decode or check of an offloaded media records nothing (no refetch loop)
+        s.set_residency(a, Residency::Offloaded, 4).unwrap();
+        s.set_bad(a, Some("missing")).unwrap();
+        s.set_bad(a, Some("decode")).unwrap();
+        assert_eq!(s.bad_reason(a).unwrap(), None);
+        assert!(s.wanted_blobs(100).unwrap().iter().all(|(id, _)| id != a));
+        // a marked one stays marked when its file arrives: the removal finishes it
+        s.blob_arrived(b, &rel(b)).unwrap();
+        assert_eq!(s.residency(b).unwrap(), Some(Residency::Marked));
     }
 
     #[test]

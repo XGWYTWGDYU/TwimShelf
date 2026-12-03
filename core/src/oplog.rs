@@ -301,7 +301,7 @@ impl Store {
         // has the file) cannot keep the rest waiting forever behind them
         let mut st = self.conn().prepare("SELECT media_id, ext FROM want_blob w WHERE NOT EXISTS(SELECT 1 FROM trash x WHERE x.media_id=w.media_id AND x.state=2) ORDER BY kind='video', random() LIMIT ?1")?;
         let mut v: Vec<(String, String)> = st.query_map([limit], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
-        let mut st = self.conn().prepare("SELECT m.id, m.path FROM bad_media b JOIN media m ON m.id=b.media_id WHERE b.reason IN ('missing','hash') AND NOT EXISTS(SELECT 1 FROM trash x WHERE x.media_id=m.id AND x.state=2) LIMIT ?1")?;
+        let mut st = self.conn().prepare("SELECT m.id, m.path FROM bad_media b JOIN media m ON m.id=b.media_id WHERE b.reason IN ('missing','hash') AND NOT EXISTS(SELECT 1 FROM trash x WHERE x.media_id=m.id AND x.state=2) AND NOT EXISTS(SELECT 1 FROM offload o WHERE o.media_id=m.id) LIMIT ?1")?;
         for r in st.query_map([limit], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
             let (id, path) = r?;
             v.push((id, path.rsplit('.').next().unwrap_or("bin").to_string()));
@@ -338,6 +338,9 @@ impl Store {
         }
         self.atomic(|| {
             if self.trash_reg(id)?.state == crate::rules::PURGED { return Ok(()); }
+            // an offloaded original fetched again is present (a marked one stays marked: its
+            // removal was decided and is finished by the offload operation)
+            self.conn().execute("DELETE FROM offload WHERE media_id=?1 AND state=3", [id])?;
             if let Some((_, _, _, previous)) = self.media_row(id)? {
                 if previous != path {
                     self.conn().execute("UPDATE media SET path=?2 WHERE id=?1", params![id, path])?;
