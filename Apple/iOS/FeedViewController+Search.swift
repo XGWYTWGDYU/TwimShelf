@@ -1,9 +1,9 @@
 import UIKit
 import SwiftUI
 
-/// 浏览's search: the capsules in the field (conditions and words), the list of suggestions
-/// under it, the field folding into the magnifier, and exporting what a search found. On the
-/// search tab's page (`Role.search`) the same code runs with the field always open.
+/// The search tab's page: the capsules in the field (conditions and words), the list of
+/// suggestions under it, and exporting what a search found. 浏览's pages hand what would search
+/// there to it (`handOff`).
 extension FeedViewController {
     // MARK: Between pages
 
@@ -23,18 +23,6 @@ extension FeedViewController {
         searchField.text = nil
         searchField.tokens = keys.map(makeToken)
         applyTokens()
-    }
-
-    /// The search leaves this page (the layout changed and another page has it now): what it
-    /// was, and this page back to its unsearched state.
-    func takeSearch() -> [String] {
-        guard isViewLoaded else { return [] }
-        commitTypedText()
-        let keys = searchKeys
-        searchField.resignFirstResponder()
-        exitSearch()
-        if !keys.isEmpty { setSearch(keys: []) }
-        return keys
     }
 
     /// The search tab was chosen: with nothing searched yet, the field is ready to type.
@@ -127,7 +115,7 @@ extension FeedViewController {
         searching = true
         detachInline()   // (not just paused: a paused video layer can go black)
         loadSuggestionSources()
-        view.layoutIfNeeded()   // the field's final place (it may have just unfolded) before the list is placed under it
+        view.layoutIfNeeded()   // the field's final place before the list is placed under it
         showSuggestions(true, animated: true)
         updateExitButton()
     }
@@ -178,7 +166,6 @@ extension FeedViewController {
         searchField.resignFirstResponder()
         guard searching else { return }
         searching = false
-        unfolded = false
         commitTypedText()
         updateExitButton()
         showSuggestions(false, animated: true)
@@ -270,16 +257,17 @@ extension FeedViewController {
     func updateExitButton() {
         let words = searchField.tokens.compactMap { ($0.representedObject as? String).map(tokenTitle) } + [searchField.text ?? ""].filter { !$0.isEmpty }
         syncSearchFold(animated: true)
-        guard !folding else { return }
         // the search tab's page has no × to leave by (another tab leaves it); the field's own
         // clear button empties it
-        let show = role == .browse && (searching || !words.isEmpty) && !morphing
+        let show = role == .browse && (searching || !words.isEmpty)
         // exporting is offered while a search or a filter is in effect (not while only typing begins)
         let showExport = !words.isEmpty || !currentFilter.isEmpty
         // These buttons are siblings of the header, so hiding the header cannot hide them.
         exitButton.isHidden = !show
         exportButton.isHidden = !showExport
         exitButton.accessibilityValue = words.joined(separator: L("list.separator"))
+        // (the search tab's page has no ×: its export button says what the search is)
+        exportButton.accessibilityValue = exitButton.accessibilityValue
         guard show != exitShown || showExport != exportShown else { return }
         exitShown = show; exportShown = showExport
         // switch the old constraints off before the new ones on (never two required ones at odds)

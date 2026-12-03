@@ -21,14 +21,13 @@ final class RoundUITests: XCTestCase {
     private func snap(_ name: String) { let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
 
     private func searchShows(_ word: String) -> Bool {
-        let x = el("searchExit")
-        for _ in 0..<15 { if x.exists, (x.value as? String ?? "").contains(word) { return true }; usleep(200_000) }
+        for _ in 0..<15 { if (app.searchDescription() ?? "").contains(word) { return true }; usleep(200_000) }
         return false
     }
 
     /// "-猫 " becomes a minus capsule (read out as 排除：猫); "-" lists the exclusions.
     func testMinusWordsBecomeExclusionCapsules() {
-        if !el("search").exists { el("searchButton").tap() }
+        app.openSearchTab()
         let f = el("search")
         XCTAssertTrue(f.waitForExistence(timeout: 5))
         f.tap()

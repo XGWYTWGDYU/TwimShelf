@@ -12,7 +12,7 @@ void main() {
   setUpAll(() => L10n.load(locale: const Locale('zh', 'CN')));
 
   test('every place has its title in every language', () {
-    final places = [Place.browse, ...Place.primary, ...Place.mediaKinds, ...Place.others];
+    final places = [Place.browse, Place.search, ...Place.primary, ...Place.mediaKinds, ...Place.others];
     for (final lang in ['en', 'zh-Hans', 'zh-Hant', 'ja']) {
       final table = jsonDecode(File('assets/l10n/$lang.json').readAsStringSync()) as Map<String, dynamic>;
       for (final p in places) {

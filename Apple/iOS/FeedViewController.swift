@@ -9,29 +9,43 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     /// object = a tag label: show only media with that tag.
     static let showLabelNote = Notification.Name("ShowLabel")
 
-    /// 浏览 (the shuffled library, with the search folded into it where there is no search tab),
-    /// or the page of the search tab (a wide iPad): the same cards, but only what is searched for,
-    /// the field always open at the top, and the suggestions as the page while nothing is.
+    /// One of 浏览's two pages (`HomeViewController`: 随机排序 and 按时间排序), or the page of the
+    /// search tab: the same cards, but only what is searched for, the field always open at the
+    /// top, and the suggestions as the page while nothing is. 浏览's pages have no search of their
+    /// own: what would search there goes to the search tab (`searchHandoff`).
     enum Role { case browse, search }
     let role: Role
+    /// The order of the cards: newest first, or the random order (nil: the order 浏览 was last
+    /// left in, `LibraryPrefs.feedByAdded`; the search tab's page follows it).
+    let newestFirst: Bool?
 
-    init(role: Role = .browse) {
+    init(role: Role = .browse, newestFirst: Bool? = nil) {
         self.role = role
+        self.newestFirst = newestFirst
         super.init(nibName: nil, bundle: nil)
+    }
+
+    /// Newest first (or the random order).
+    var byAdded: Bool { newestFirst ?? LibraryPrefs.feedByAdded }
+    /// 浏览's random page answers what only one page should (the quick download, "show this tag"…).
+    private var answersRequests: Bool { role == .browse && newestFirst != true }
+
+    /// The page on screen of 浏览's two (the other is beside it, out of sight): only it plays videos.
+    var isPageActive = true {
+        didSet {
+            guard isPageActive != oldValue, isViewLoaded else { return }
+            if isPageActive { updateInlinePlayback() } else { detachInline() }
+        }
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    /// 浏览 in a layout with a search tab: no search of its own (no magnifier); what would search
-    /// here (a tag tapped, "在浏览中查看") goes to that tab through `searchHandoff`.
-    var searchElsewhere = false {
-        didSet {
-            guard searchElsewhere != oldValue, isViewLoaded else { return }
-            browseSearchButton.isHidden = searchElsewhere
-            syncSearchFold(animated: false, layoutChanged: true)
-        }
-    }
+    /// 浏览's pages: no search of their own; what would search here (a tag tapped, "在浏览中查看")
+    /// goes to the search tab through `searchHandoff`.
+    var searchElsewhere: Bool { role == .browse }
     /// Runs a search on the search tab's page (selecting that tab first).
     var searchHandoff: ((@escaping (FeedViewController) -> Void) -> Void)?
+    /// The navigation bar button the quick download card points at (浏览's, in `HomeViewController`).
+    var onQuickDownloadAnchor: (() -> UIBarButtonItem?)?
     /// Opens Settings → Download Posts on the real Settings tab (no legacy modal sheet).
     var onOpenDownloads: ((String) -> Void)?
     /// Tap queued while the previous media viewer is finishing its dismiss settle.
@@ -54,34 +68,11 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     // Views
     private var collectionView: UICollectionView!
     let searchChrome = UIView()
-    private let browseChrome = UIView()
-    private let browseRow = UIStackView()
-    private let browseActions = UIStackView()
-    /// The wide layout's tab bar controller view, when 浏览's buttons are on the tab bar's row.
-    private weak var actionsHost: UIView?
-    private var actionsHostConstraints: [NSLayoutConstraint] = []
-    /// The row of the tab bar as measured (`ActionMetrics`), and what follows it.
-    private var actionMetrics = ActionMetrics.fallback
-    private var pillHeight: NSLayoutConstraint!
-    private var pillInsets: [NSLayoutConstraint] = []
-    private var pillButtonSizes: [NSLayoutConstraint] = []
-    private weak var pillGlass: UIView?
-    private let browsePill = UIView()
-    private let browseDownloadButton = UIButton(type: .system)
-    private let browseSortButton = UIButton(type: .system)
-    private let browseSearchButton = UIButton(type: .system)
     private var sidebarTransitionTopInset: CGFloat?
     private var updatingInsets = false
     private var searchFolded = false
-    var folding = false
-    /// While the field grows out of the magnifier or shrinks back into it: its frame (nil: its
-    /// row), and its × and export button kept out of the way.
-    var morphFrame: CGRect?
-    var morphing = false
     /// The next result replaces the cards with a cross-fade (a search closed from its results).
     var crossfadeNextResult = false
-    var unfolded = false
-    private var chromeHiddenForTransition = false
     private let header = FollowedView()
     /// The filter chips (仅 #标签, 文件夹…) float on their own under the search bar, not inside it.
     let searchField = UISearchTextField()
@@ -130,7 +121,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .feedBackground
-        if role == .browse { observeBrowseRequests() }
+        if answersRequests { observeBrowseRequests() }
         NotificationCenter.default.addObserver(self, selector: #selector(libraryChanged(_:)), name: .libraryChanged, object: nil)
         // in the background the video layer is dropped; back in front, playback is picked up again
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
@@ -142,7 +133,6 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         NotificationCenter.default.addObserver(forName: LibraryPrefs.changed, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.updateSearchIcon()
-                self?.updateSortButtons()
                 self?.updateShuffleControl()
                 self?.reload()
                 if self?.suggestionsShown == true { self?.rebuildSuggestions() }
@@ -152,7 +142,6 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         // a new text size: every card's text is measured again
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _) in self.masonry.invalidateHeights() }
         buildHeader()
-        buildBrowseChrome()
         syncSearchFold(animated: false, layoutChanged: true)
         activityPanel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(activityPanel)
@@ -238,25 +227,15 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         return view.safeAreaLayoutGuide
     }()
 
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        navigationController?.setNavigationBarHidden(true, animated: animated)
-    }
-
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         updateInlinePlayback()
-        if role == .browse { answerQuickDownloadRequest() }
+        if answersRequests { answerQuickDownloadRequest() }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        // Presenting a full-screen media viewer over Browse must not take down the buttons on the
-        // tab bar's row; only leaving Browse does.
-        if !showingMediaViewer && presentedViewController == nil {
-            if role == .search { searchField.resignFirstResponder() }
-            hostActions(in: nil)
-        }
+        if !showingMediaViewer && presentedViewController == nil, role == .search { searchField.resignFirstResponder() }
         detachInline()   // (not just paused: a paused video layer can go black)
     }
 
@@ -298,14 +277,10 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         let safe = view.safeAreaInsets
         let defaultContentBottom = safe.top + 54
         let bottom: CGFloat
-        // 浏览 with its buttons on the tab bar's row: the cards start under that row
-        let actionsRowBottom = actionsHost.flatMap { host -> CGFloat? in
-            guard host.window != nil else { return nil }
-            return host.convert(CGPoint(x: 0, y: host.safeAreaInsets.top + actionMetrics.top + actionMetrics.height), to: view).y
-        }
-        if let actionsRowBottom {
-            bottom = actionsRowBottom
-        } else if !searchFolded && !searching && !isUnfiltered {
+        if role == .browse {
+            // 浏览's pages: nothing of their own above the cards (the navigation bar is in the safe area)
+            bottom = safe.top - 12
+        } else if !searching && !isUnfiltered {
             bottom = max(defaultContentBottom, searchRow.convert(searchRow.bounds, to: view).maxY)
         } else {
             bottom = defaultContentBottom
@@ -349,154 +324,25 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         }
     }
 
-    /// The magnifier: the bar opens above the cards, ready to type.
-    /// The magnifier: the field grows out of it to the whole row while the buttons fade, and
-    /// the list of suggestions fades in under it, ready to type.
-    private func unfoldSearch() {
-        guard searchFolded, actionsHost == nil, view.window != nil else {
-            unfolded = true
-            syncSearchFold(animated: true)
-            searchField.becomeFirstResponder()
-            return
-        }
-        let icon = magnifierFrame()
-        unfolded = true
-        morphing = true
-        UIView.performWithoutAnimation {
-            morphFrame = icon
-            syncSearchFold(animated: false)
-            // still on screen: they fade out below
-            browseChrome.alpha = 1
-            browseActions.isHidden = false
-            browseActions.alpha = 1
-            searchChrome.alpha = 1
-            view.layoutIfNeeded()
-        }
-        searchField.becomeFirstResponder()
-        UIView.animate(withDuration: 0.42, delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: 0, options: [.allowUserInteraction]) {
-            self.morphFrame = nil
-            self.layoutSearchChrome()
-            self.view.layoutIfNeeded()
-        } completion: { _ in
-            self.morphing = false
-            self.updateExitButton()
-        }
-        // the × comes in while the field is still growing, not after the spring has settled
-        // (that is well past its 0.42 s, and the × then took another 0.3 s to appear)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            guard let self, self.morphing, !self.searchFolded else { return }
-            self.morphing = false
-            self.updateExitButton()
-        }
-        UIView.animate(withDuration: 0.14, delay: 0, options: [.curveEaseOut]) {
-            self.browseChrome.alpha = 0
-            self.browseActions.alpha = 0
-        } completion: { _ in
-            if !self.searchFolded { self.updateChromeVisibility() }
-        }
-    }
-
-    /// Where the magnifier is (laid out even while the field covers its row).
-    private func magnifierFrame() -> CGRect {
-        let hidden = browseActions.isHidden
-        browseActions.isHidden = false
-        browseChrome.setNeedsLayout()
-        browseChrome.layoutIfNeeded()
-        let f = browseSearchButton.convert(browseSearchButton.bounds, to: view)
-        browseActions.isHidden = hidden
-        return f
-    }
-
-    /// The search stays visible while editing or while it still has a query.
+    /// The field shows on the search tab's page only (浏览's pages hand their searches to it).
     func syncSearchFold(animated: Bool, layoutChanged: Bool = false) {
-        guard !folding else { return }
-        let idle = !searching && !searchField.isFirstResponder && searchField.tokens.isEmpty && (searchField.text ?? "").isEmpty && currentFilter.isEmpty
-        // the search tab's page never folds its field; 浏览 without a search of its own always does
-        let folded = role == .browse && (searchElsewhere || (!unfolded && idle))
+        let folded = role == .browse
         let changed = folded != searchFolded
-        // Closing: the × and export button go first, the field shrinks back into the magnifier
-        // and only then fades, while the buttons come back. What the field holds is settled once
-        // it is out of sight.
-        let closing = folded && changed && animated && actionsHost == nil && view.window != nil
-        if closing {
-            folding = true
-            searchChrome.isUserInteractionEnabled = false
-        }
         searchFolded = folded
         guard changed || layoutChanged else { return }
-        if folded { updateSortButtons() }
-        let change = {
-            self.updateChromeVisibility()
-            self.layoutSearchChrome()
-            self.view.setNeedsLayout()
-            self.view.layoutIfNeeded()
+        UIView.performWithoutAnimation {
+            updateChromeVisibility()
+            layoutSearchChrome()
+            view.setNeedsLayout()
+            view.layoutIfNeeded()
         }
-        if closing {
-            let icon = magnifierFrame()
-            morphing = true
-            // the field takes the row alone (its buttons fade over it), so it can shrink freely
-            [headerTrailing, headerBesideExit, headerBesideExport, exportBesideExit, exportAtEdge].forEach { $0?.isActive = false }
-            headerTrailing.isActive = true
-            exportAtEdge.isActive = true
-            exitShown = false
-            exportShown = false
-            UIView.performWithoutAnimation {
-                browseChrome.alpha = 0
-                browseActions.isHidden = false
-                browseActions.alpha = 0
-                searchChrome.alpha = 1
-                view.layoutIfNeeded()
-            }
-            UIView.animate(withDuration: 0.12, delay: 0, options: [.curveEaseOut]) {
-                self.exitButton.alpha = 0
-                self.exportButton.alpha = 0
-            }
-            UIView.animate(withDuration: 0.38, delay: 0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0, options: [.allowUserInteraction]) {
-                self.morphFrame = icon
-                self.layoutSearchChrome()
-                self.view.setNeedsLayout()
-                self.view.layoutIfNeeded()
-            } completion: { _ in
-                self.folding = false
-                self.morphing = false
-                self.morphFrame = nil
-                UIView.performWithoutAnimation {
-                    self.exitButton.isHidden = true
-                    self.exportButton.isHidden = true
-                    self.syncSearchFold(animated: false, layoutChanged: true)
-                    self.updateExitButton()
-                }
-            }
-            UIView.animate(withDuration: 0.14, delay: 0.2, options: [.curveEaseIn]) { self.searchChrome.alpha = 0 }
-            UIView.animate(withDuration: 0.2, delay: 0.16, options: [.curveEaseOut]) {
-                self.browseChrome.alpha = 1
-                self.browseActions.alpha = 1
-            }
-        } else if animated, changed {
-            UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.88, initialSpringVelocity: 0, options: [.beginFromCurrentState, .allowUserInteraction], animations: change)
-        } else { UIView.performWithoutAnimation(change) }
     }
 
     private func updateChromeVisibility() {
-        let showSearch = !chromeHiddenForTransition && !searchFolded && !folding
-        let showBrowse = !chromeHiddenForTransition && searchFolded
+        let showSearch = !searchFolded
         searchChrome.alpha = showSearch ? 1 : 0
         searchChrome.isUserInteractionEnabled = showSearch
         searchChrome.accessibilityElementsHidden = !showSearch
-        browseActions.isHidden = !searchFolded
-        browseActions.alpha = (!chromeHiddenForTransition && searchFolded) ? 1 : 0
-        browseChrome.alpha = showBrowse ? 1 : 0
-        browseChrome.isUserInteractionEnabled = showBrowse
-        browseChrome.accessibilityElementsHidden = !showBrowse
-    }
-
-    func hideActionsDuringTransition(_ hidden: Bool) {
-        chromeHiddenForTransition = hidden
-        UIView.animate(withDuration: hidden ? 0.12 : 0.2,
-                       delay: hidden ? 0 : 0.03,
-                       options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseInOut]) {
-            self.updateChromeVisibility()
-        }
     }
 
     func setSidebarTransitioning(_ transitioning: Bool) {
@@ -587,24 +433,8 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         }
     }
 
-    private func updateSortButtons() {
-        let on = LibraryPrefs.feedByAdded
-        var config: UIButton.Configuration = on ? .filled() : .plain()
-        config.image = UIImage(systemName: "clock")
-        config.preferredSymbolConfigurationForImage = .init(pointSize: 17, weight: .medium)
-        config.cornerStyle = .capsule
-        if on {
-            config.baseBackgroundColor = .tintColor
-            config.baseForegroundColor = .white
-        } else {
-            config.baseForegroundColor = .label
-        }
-        browseSortButton.configuration = config
-        browseSortButton.isSelected = on
-    }
-
     #if DEBUG
-    func debugFocusSearch() { if searchFolded { unfoldSearch() } else { searchField.becomeFirstResponder() } }
+    func debugFocusSearch() { searchField.becomeFirstResponder() }
 
     func debugOpenMedia(video: Bool) -> Bool {
         guard presentedViewController == nil, !showingMediaViewer else { return false }
@@ -622,51 +452,12 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         return false
     }
 
-    struct DebugChromeSnapshot {
-        let isLandscape: Bool
-        let modalOpen: Bool
-        let browseActionsInWindow: CGRect
-        let browseActionsHidden: Bool
-        let browseActionsAlpha: CGFloat
-        let browseChromeAlpha: CGFloat
-        /// Where the buttons should be: the host's right margin, and their top below the safe area.
-        let actionsRightInWindow: CGFloat
-        let actionsTop: CGFloat
-        let safeAreaInWindow: CGRect
-        let windowSize: CGSize
-        let contentInsetTop: CGFloat
-        let visibleCellCount: Int
-    }
-
-    func debugChromeSnapshot() -> DebugChromeSnapshot {
-        let win = view.window
-        let actionsRect = browseActions.superview?.convert(browseActions.frame, to: win) ?? .zero
-        let margin = actionsHost.map { $0.convert($0.layoutMarginsGuide.layoutFrame, to: win).maxX } ?? actionsRect.maxX
-        let safeRect = win?.safeAreaLayoutGuide.layoutFrame ?? .zero
-        let winSize = win?.bounds.size ?? view.bounds.size
-        return DebugChromeSnapshot(
-            isLandscape: winSize.width > winSize.height,
-            modalOpen: showingMediaViewer || presentedViewController != nil,
-            browseActionsInWindow: actionsRect,
-            browseActionsHidden: browseActions.isHidden,
-            browseActionsAlpha: browseActions.alpha,
-            browseChromeAlpha: browseChrome.alpha,
-            actionsRightInWindow: margin,
-            actionsTop: actionMetrics.top,
-            safeAreaInWindow: safeRect,
-            windowSize: winSize,
-            contentInsetTop: collectionView?.contentInset.top ?? 0,
-            visibleCellCount: collectionView?.visibleCells.count ?? 0
-        )
-    }
     #endif
 
     private func layoutSearchChrome() {
         let safe = cornerGuide.layoutFrame
-        browseChrome.frame = CGRect(x: safe.minX + 10, y: view.safeAreaInsets.top + 6,
+        searchChrome.frame = CGRect(x: safe.minX + 10, y: view.safeAreaInsets.top + 6,
                                     width: max(0, safe.width - 20), height: 56)
-        // (while the field shrinks away it has a transform: its frame is left alone)
-        searchChrome.frame = morphFrame ?? browseChrome.frame
         suggestions.frame = view.bounds
     }
 
@@ -792,11 +583,12 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         }
         collectionView = UICollectionView(frame: view.bounds, collectionViewLayout: layout)
         collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        collectionView.accessibilityIdentifier = "browseCards"
+        collectionView.accessibilityIdentifier = role == .search ? "searchCards" : newestFirst == true ? "browseCardsByTime" : "browseCards"
         collectionView.backgroundColor = .clear
         collectionView.contentInsetAdjustmentBehavior = .never
         collectionView.automaticallyAdjustsScrollIndicatorInsets = false
-        if #available(iOS 26.0, *) { collectionView.topEdgeEffect.isHidden = true }
+        // 浏览's pages pass under the navigation bar, which keeps its edge effect over them
+        if #available(iOS 26.0, *) { collectionView.topEdgeEffect.isHidden = role == .search }
         collectionView.dataSource = self
         collectionView.delegate = self
         collectionView.keyboardDismissMode = .onDrag
@@ -940,136 +732,6 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         updatePlaceholder()
     }
 
-    /// Where 浏览's two buttons sit on the tab bar's row, measured from the system's floating
-    /// tab bar (`TabletRootController.tabBarMetrics`): its top below the safe area, its height,
-    /// and the size of one of its items. The capsule matches the bar; each button an item.
-    struct ActionMetrics: Equatable {
-        var top: CGFloat
-        var height: CGFloat
-        var item: CGSize
-        /// Before the bar has been seen (the sidebar shown from the start): a navigation bar's.
-        /// A phone, which has no bar up there to match, gets them at 80 % of that (an iPad's are left
-        /// as they are: in the wide layout they are the tab bar's own, `TabletRootController.tabBarMetrics`).
-        static var fallback: ActionMetrics {
-            let bar = UINavigationBar().sizeThatFits(CGSize(width: 1000, height: 1000)).height
-            let k: CGFloat = FeedViewController.phone ? FeedViewController.phoneScale : 1
-            return ActionMetrics(top: 0, height: (bar * k).rounded(), item: CGSize(width: (bar * k).rounded(), height: ((bar - 8) * k).rounded()))
-        }
-    }
-
-    fileprivate static var phone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
-    /// 浏览's buttons on a phone: 80 % of the size they have elsewhere.
-    fileprivate static let phoneScale: CGFloat = 0.8
-
-    func setActionMetrics(_ m: ActionMetrics) {
-        guard isViewLoaded, m != actionMetrics else { return }
-        actionMetrics = m
-        applyActionMetrics()
-        view.setNeedsLayout()
-    }
-
-    private func applyActionMetrics() {
-        let m = actionMetrics
-        let inset = max(0, (m.height - m.item.height) / 2)
-        pillHeight.constant = m.height
-        for c in pillInsets { c.constant = c.firstAttribute == .top || c.firstAttribute == .leading ? inset : -inset }
-        for c in pillButtonSizes { c.constant = c.firstAttribute == .width ? m.item.width : m.item.height }
-        pillGlass?.layer.cornerRadius = m.height / 2
-        actionsHostConstraints.first { $0.firstAttribute == .top }?.constant = m.top
-    }
-
-    private func buildBrowseChrome() {
-        view.addSubview(browseChrome)
-        pillGlass = glass(browsePill, corner: actionMetrics.height / 2)
-        browsePill.translatesAutoresizingMaskIntoConstraints = false
-        for (button, symbol, label, identifier) in [
-            (browseDownloadButton, "arrow.down", L("common.downloadPosts"), "quickDownload"),
-            (browseSortButton, "clock", L("feed.sortByAdded"), "sortByAdded"),
-        ] {
-            var config = UIButton.Configuration.plain()
-            config.image = UIImage(systemName: symbol)
-            config.preferredSymbolConfigurationForImage = .init(pointSize: 17 * (Self.phone ? Self.phoneScale : 1), weight: .medium)
-            config.cornerStyle = .capsule
-            config.baseForegroundColor = .label
-            button.configuration = config
-            button.accessibilityLabel = label
-            button.accessibilityIdentifier = identifier
-            pillButtonSizes += [button.widthAnchor.constraint(equalToConstant: actionMetrics.item.width),
-                                button.heightAnchor.constraint(equalToConstant: actionMetrics.item.height)]
-        }
-        NSLayoutConstraint.activate(pillButtonSizes)
-        var searchConfig: UIButton.Configuration
-        if #available(iOS 26.0, *) { searchConfig = .glass() } else { searchConfig = .gray() }
-        searchConfig.image = UIImage(systemName: "magnifyingglass")
-        if Self.phone { searchConfig.preferredSymbolConfigurationForImage = .init(pointSize: 17 * Self.phoneScale, weight: .medium) }
-        searchConfig.cornerStyle = .capsule
-        searchConfig.baseForegroundColor = .label
-        browseSearchButton.configuration = searchConfig
-        browseSearchButton.accessibilityLabel = L("search.placeholder")
-        browseSearchButton.accessibilityIdentifier = "searchButton"
-        browseDownloadButton.addAction(UIAction { [weak self] _ in self?.showQuickDownload() }, for: .touchUpInside)
-        browseSortButton.tintAdjustmentMode = .normal
-        browseSortButton.addAction(UIAction { [weak self] _ in self?.setByAdded(!LibraryPrefs.feedByAdded) }, for: .touchUpInside)
-        browseSearchButton.addAction(UIAction { [weak self] _ in self?.unfoldSearch() }, for: .touchUpInside)
-        browseSearchButton.isHidden = searchElsewhere
-        updateSortButtons()
-        let pillRow = UIStackView(arrangedSubviews: [browseDownloadButton, browseSortButton])
-        pillRow.spacing = 0     // side by side, as the tab bar's items are
-        pillRow.alignment = .center
-        pillRow.translatesAutoresizingMaskIntoConstraints = false
-        browsePill.addSubview(pillRow)
-        pillHeight = browsePill.heightAnchor.constraint(equalToConstant: actionMetrics.height)
-        pillInsets = [pillRow.topAnchor.constraint(equalTo: browsePill.topAnchor), pillRow.bottomAnchor.constraint(equalTo: browsePill.bottomAnchor),
-                      pillRow.leadingAnchor.constraint(equalTo: browsePill.leadingAnchor), pillRow.trailingAnchor.constraint(equalTo: browsePill.trailingAnchor)]
-        NSLayoutConstraint.activate([pillHeight] + pillInsets)
-        applyActionMetrics()
-        browseActions.spacing = 8
-        browseActions.alignment = .center
-        browseActions.addArrangedSubview(browsePill)
-        browseActions.addArrangedSubview(browseSearchButton)
-        // the magnifier: a round button as tall as the capsule beside it
-        NSLayoutConstraint.activate([
-            browseSearchButton.heightAnchor.constraint(equalTo: browsePill.heightAnchor),
-            browseSearchButton.widthAnchor.constraint(equalTo: browseSearchButton.heightAnchor),
-        ])
-        let row = browseRow
-        // no title: the buttons float over the cards on their own, nothing frosted under them
-        [UIView(), browseActions].forEach(row.addArrangedSubview)
-        row.spacing = 8
-        row.alignment = .center
-        row.translatesAutoresizingMaskIntoConstraints = false
-        browseChrome.addSubview(row)
-        NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: browseChrome.leadingAnchor, constant: 8),
-            row.trailingAnchor.constraint(equalTo: browseChrome.trailingAnchor),
-            row.centerYAnchor.constraint(equalTo: browseChrome.centerYAnchor),
-        ])
-    }
-
-    /// 浏览's buttons on the tab bar's row of the wide layout (`host`: the tab bar controller's
-    /// view, over every page), or back in 浏览's own row beside its title.
-    func hostActions(in host: UIView?) {
-        guard host !== actionsHost || (host != nil && (browseActions.superview !== host || actionsHostConstraints.contains { !$0.isActive })) else { return }
-        NSLayoutConstraint.deactivate(actionsHostConstraints)
-        actionsHostConstraints = []
-        browseActions.removeFromSuperview()
-        actionsHost = host
-        if let host {
-            host.addSubview(browseActions)
-            browseActions.translatesAutoresizingMaskIntoConstraints = false
-            // Pinned to the host's own guides (never the window's): UIKit takes the host out of
-            // the window during a full-screen presentation, which would drop such a constraint.
-            actionsHostConstraints = [
-                browseActions.trailingAnchor.constraint(equalTo: host.layoutMarginsGuide.trailingAnchor),
-                browseActions.topAnchor.constraint(equalTo: host.safeAreaLayoutGuide.topAnchor, constant: actionMetrics.top),
-            ]
-            NSLayoutConstraint.activate(actionsHostConstraints)
-        } else {
-            browseRow.addArrangedSubview(browseActions)
-        }
-        syncSearchFold(animated: false, layoutChanged: true)
-    }
-
     /// A phone upright in two columns (设置 › 浏览页卡片数量 › 多): the cards' text two content
     /// sizes smaller and their tags smaller too, so the text does not crowd the media.
     private var compactCardsBase: UIContentSizeCategory?
@@ -1105,7 +767,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     /// Pulled down at the top: a new random order. Not while sorted by date, where there is
     /// nothing to shuffle.
     private func updateShuffleControl() {
-        if LibraryPrefs.feedByAdded || role == .search {
+        if byAdded || role == .search {
             collectionView.refreshControl = nil
         } else if collectionView.refreshControl == nil {
             let c = UIRefreshControl()
@@ -1119,6 +781,18 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     @objc private func pulledToShuffle() {
         reshuffle()
         collectionView.refreshControl?.endRefreshing()
+    }
+
+    /// The cards' scroll view (what the navigation bar's edge follows).
+    var cardsView: UIScrollView {
+        loadViewIfNeeded()
+        return collectionView
+    }
+
+    /// The tab shown tapped again: back to the first cards.
+    func scrollToTop() {
+        guard isViewLoaded, !entries.isEmpty else { return }
+        collectionView.setContentOffset(CGPoint(x: -collectionView.adjustedContentInset.left, y: -collectionView.adjustedContentInset.top), animated: true)
     }
 
     /// A media to show in 浏览 once the next result is on screen (`reveal`).
@@ -1188,7 +862,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         reloadGeneration += 1
         let gen = reloadGeneration
         let fields = query.searchFields
-        var req = FeedRequest(terms: terms, scope: query.scope, newestFirst: LibraryPrefs.feedByAdded, fuzzy: fuzzy, fields: fields, filter: currentFilter, wholePosts: grouped)
+        var req = FeedRequest(terms: terms, scope: query.scope, newestFirst: byAdded, fuzzy: fuzzy, fields: fields, filter: currentFilter, wholePosts: grouped)
         // a search that asks for something and its opposite finds nothing, without asking the core
         // the search tab's page shows cards only for a search (the suggestions before it)
         let contradictory = query.isContradictory || (role == .search && nothingAsked)
@@ -1248,7 +922,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         if restore != nil { savedBrowse = nil }
         lastUnfiltered = nowUnfiltered
         let oldEntries = entries
-        allItems = LibraryPrefs.feedByAdded ? items : order.apply(items)
+        allItems = byAdded ? items : order.apply(items)
         rebuildEntries()
         masonry.invalidateHeights()
         if keepPosition, restore == nil, incrementalUpdate(from: oldEntries) {
@@ -1329,7 +1003,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     /// Single mode: one entry per media. Grouped: one entry per post, media in original order.
     private func rebuildEntries() {
         guard grouped else { entries = allItems.map { [$0] }; return }
-        entries = LibraryPrefs.feedByAdded ? FeedOrder.postsInPlace(allItems) : order.posts(allItems)
+        entries = byAdded ? FeedOrder.postsInPlace(allItems) : order.posts(allItems)
     }
 
     private func entry(at ip: IndexPath) -> [FeedItem] { entries[ip.item % entries.count] }
@@ -1352,7 +1026,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
                 shown += have
             }
             if Set(shown).count != shown.count { out.append("twice on screen: \(shown.count) vs \(Set(shown).count)") }
-            let line = "grouped=\(self.grouped) byAdded=\(LibraryPrefs.feedByAdded) cells=\(shown.count) " + (out.isEmpty ? "ok" : out.joined(separator: "; ")) + "\n"
+            let line = "grouped=\(self.grouped) byAdded=\(self.byAdded) cells=\(shown.count) " + (out.isEmpty ? "ok" : out.joined(separator: "; ")) + "\n"
             if let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(Data(line.utf8)); h.closeFile() }
             else { try? line.write(toFile: path, atomically: false, encoding: .utf8) }
         }
@@ -1377,7 +1051,9 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         if let presented = view.window?.rootViewController?.presentedViewController { presented.dismiss(animated: false, completion: open) } else { open() }
     }
 
-    private func showQuickDownload() {
+    /// The quick download card, from 浏览's button in the navigation bar (`item`; nil: under the
+    /// top of the page's trailing edge, where that button is).
+    func showQuickDownload(from item: UIBarButtonItem? = nil) {
         searchField.resignFirstResponder()
         // the width: a popover on a phone stays about 28 pt off each side, and cuts off what is wider
         let draft = quickDownloadDraft
@@ -1399,9 +1075,12 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         // The system popover supplies one continuous glass surface, including its arrow.
         host.view.backgroundColor = .clear
         if let pop = host.popoverPresentationController {
-            let anchor = searchFolded ? browseDownloadButton : searchChrome
-            pop.sourceView = anchor
-            pop.sourceRect = searchFolded ? anchor.bounds : CGRect(x: anchor.bounds.maxX - 22, y: 0, width: 22, height: anchor.bounds.height)
+            if let item = item ?? onQuickDownloadAnchor?() {
+                pop.sourceItem = item
+            } else {
+                pop.sourceView = view
+                pop.sourceRect = CGRect(x: view.bounds.maxX - view.safeAreaInsets.right - 40, y: view.safeAreaInsets.top, width: 22, height: 1)
+            }
             pop.permittedArrowDirections = [.up, .down]
             pop.delegate = self
         }
@@ -1437,17 +1116,9 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: w)
     }
 
-    private func setByAdded(_ on: Bool) {
-        LibraryPrefs.feedByAdded = on
-        updateSortButtons()
-        updateShuffleControl()
-        savedBrowse = nil   // a new order: the old position means nothing
-        reload()
-    }
-
     /// 浏览 tapped twice on the tab bar, or pulled down at the top.
     func reshuffle() {
-        guard !LibraryPrefs.feedByAdded else { return }
+        guard !byAdded else { return }
         order.reshuffle()
         savedBrowse = nil   // a new order: the old position means nothing
         reload()
@@ -1700,7 +1371,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
 
     /// Plays every video page that is at least half in view, each with its own muted player.
     func updateInlinePlayback() {
-        guard !showingMediaViewer, viewIfLoaded?.window != nil, presentedViewController == nil else { return }
+        guard isPageActive, !showingMediaViewer, viewIfLoaded?.window != nil, presentedViewController == nil else { return }
         let visible = collectionView.bounds.inset(by: collectionView.adjustedContentInset)
         var wanted: [InlineVideos<MediaPageView>.Card] = []
         for cell in collectionView.visibleCells.compactMap({ $0 as? FeedCell }) {

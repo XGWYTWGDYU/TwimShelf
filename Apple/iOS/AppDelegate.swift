@@ -24,7 +24,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         DebugSeed.runIfRequested()
         if ProcessInfo.processInfo.environment["TL_RESET_UI_STATE"] != nil {
             SearchFields.saved = SearchFields()
-            for k in ["filter.bad", "ai.prompt", "search.style", "search.fuzzy", "search.history", "grid.columns", "grid.level"] { UserDefaults.standard.removeObject(forKey: k) }
+            for k in ["filter.bad", "ai.prompt", "search.style", "search.fuzzy", "search.history", "grid.columns", "grid.level", "feed.sortByAdded"] { UserDefaults.standard.removeObject(forKey: k) }
         }
         HitchMonitor.shared.startIfRequested()
         #endif

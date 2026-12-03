@@ -41,8 +41,13 @@ class LibraryModel extends ChangeNotifier {
   /// brings the post to the top and marks it.
   final revealRequest = ValueNotifier<FeedItem?>(null);
   void reveal(FeedItem item) => revealRequest.value = item;
-  /// 在浏览中查看: 浏览 with this filter (a grid's kind, folder, collection).
+  /// 在浏览中查看: the search page searching for this filter, in place of its search (a grid's
+  /// kind, folder, collection; a tag's 只在首页显示).
   final filterRequest = ValueNotifier<FeedFilter?>(null);
+  /// Capsules for the search page to add to its search (a tag tapped on a card in 浏览, "only
+  /// this author"): the shell goes to the search page.
+  final searchRequest = ValueNotifier<List<String>?>(null);
+  void search(List<String> keys) => searchRequest.value = keys;
   /// 浏览 tapped twice on a phone's bar: a new random order.
   final shuffleRequest = ValueNotifier<int>(0);
   void showInBrowse(FeedFilter f) => filterRequest.value = f;
