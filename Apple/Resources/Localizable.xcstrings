@@ -10998,25 +10998,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The library is empty\nDownload posts with ↓ at the top (in ⋯ when the search is folded), or import them in Settings → Import & Backup"
+            "value" : "The library is empty\nDownload posts with ↓ at the top right, or import them in Settings → Import & Backup"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ライブラリは空です\n上部の ↓（検索欄が畳まれているときは ⋯ の中）で投稿をダウンロードするか、「設定 → 読み込みとバックアップ」から読み込んでください"
+            "value" : "ライブラリは空です\n右上の ↓ で投稿をダウンロードするか、「設定 → 読み込みとバックアップ」から読み込んでください"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "资料库是空的\n用顶部的 ↓ 下载帖子（搜索栏收起时在 ⋯ 里），或在「设置 → 导入与备份」中导入"
+            "value" : "资料库是空的\n用右上角的 ↓ 下载帖子，或在「设置 → 导入与备份」中导入"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "資料庫是空的\n用頂部的 ↓ 下載貼文（搜尋列收起時在 ⋯ 裡），或在「設定 → 匯入與備份」中匯入"
+            "value" : "資料庫是空的\n用右上角的 ↓ 下載貼文，或在「設定 → 匯入與備份」中匯入"
           }
         }
       }
@@ -13447,6 +13447,66 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "縮小"
+          }
+        }
+      }
+    },
+    "home.tab.byTime" : {
+      "comment" : "Home: the tab of the cards newest first (as X's Following)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By Time"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "時間順"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按时间排序"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按時間排序"
+          }
+        }
+      }
+    },
+    "home.tab.random" : {
+      "comment" : "Home: the tab of the cards in random order (as X's For you)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Random"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ランダム"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "随机排序"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隨機排序"
           }
         }
       }

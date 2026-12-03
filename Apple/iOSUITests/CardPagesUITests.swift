@@ -13,9 +13,7 @@ final class CardPagesUITests: XCTestCase {
             app.launchEnvironment["TL_LIBRARY_DIR"] = directory
         }
         app.launch()
-        let search = app.buttons["searchButton"].firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 10))
-        search.tap()
+        app.openSearchTab()
         let field = app.textFields["search"].firstMatch
         field.typeText("啊")
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -28,87 +26,35 @@ final class CardPagesUITests: XCTestCase {
         add(rotated)
     }
 
-    func testLandscapeTabsRestoreBrowseWithoutMovingTheFirstCard() throws {
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad tab bar layout")
+    /// 浏览's two tabs: swiping sideways goes from one to the other, a tab tapped goes to its
+    /// page; the search is a tab of its own (the tab bar, or the sidebar on a wide screen).
+    func testHomeTabsAndSearchTab() throws {
         let app = XCUIApplication()
-        for k in ["TL_IMPORT_DIR", "TL_LIBRARY_DIR"] {
-            if let v = ProcessInfo.processInfo.environment[k] { app.launchEnvironment[k] = v }
-        }
-        app.launchEnvironment["TL_SEARCH_LAYOUT_STATE"] = "landscape-tabs"
+        for k in ["TL_IMPORT_DIR", "TL_LIBRARY_DIR"] { if let v = ProcessInfo.processInfo.environment[k] { app.launchEnvironment[k] = v } }
+        app.launchEnvironment["TL_RESET_UI_STATE"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
-        XCUIDevice.shared.orientation = .landscapeLeft
-        defer { XCUIDevice.shared.orientation = .portrait }
-
-        let search = app.buttons["searchButton"].firstMatch
-        let sort = app.buttons["sortByAdded"].firstMatch
-        let download = app.buttons["quickDownload"].firstMatch
-        let title = app.staticTexts["browseTitle"].firstMatch
-        let sharedRow = NSPredicate { _, _ in
-            search.exists && sort.exists && download.exists && !title.exists && search.frame.midY < 100 && app.frame.width > app.frame.height
-        }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: sharedRow, object: app)], timeout: 20), .completed)
-        let card = app.collectionViews["browseCards"].cells.firstMatch
-        XCTAssertTrue(card.waitForExistence(timeout: 10))
-        let originalTop = card.frame.minY
-
-        search.tap()
-        let suggestions = app.descendants(matching: .any)["searchSuggestions"].firstMatch
-        XCTAssertTrue(suggestions.waitForExistence(timeout: 5))
-        XCTAssertLessThan(suggestions.frame.width, app.frame.width / 2)
-        let dropdown = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        dropdown.name = "Landscape search dropdown"
-        dropdown.lifetime = .keepAlways
-        add(dropdown)
-        XCTAssertFalse(download.exists)
-        let field = app.textFields["search"].firstMatch
-        field.typeText("sam")
-        XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertEqual(field.value as? String, "sam")
-        field.typeText("ple\n")
-        XCTAssertTrue(suggestions.exists)
-        XCUIDevice.shared.orientation = .portrait
-        XCTAssertTrue(suggestions.waitForExistence(timeout: 5))
-        XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(suggestions.waitForExistence(timeout: 5))
-        XCTAssertLessThan(suggestions.frame.width, app.frame.width / 2)
-        let close = app.buttons["searchExit"].firstMatch
-        XCTAssertTrue((close.value as? String)?.contains("sample") == true)
-        close.tap()
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: sharedRow, object: app)], timeout: 5), .completed)
-        XCTAssertFalse(suggestions.exists)
-        XCTAssertEqual(card.frame.minY, originalTop, accuracy: 1)
-
-        let toggle = app.buttons.matching(NSPredicate(format: "identifier ==[c] %@", "ToggleSidebar")).firstMatch
-        let actions = [download, sort, search]
-        let frames = actions.map(\.frame)
-        XCTAssertTrue(toggle.isHittable)
-        toggle.tap()
-        XCTAssertTrue(title.waitForExistence(timeout: 5))
-        XCTAssertEqual(actions.map(\.frame), frames)
-        let sidebarTop = card.frame.minY
-        toggle.tap()
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: sharedRow, object: app)], timeout: 5), .completed)
-        XCTAssertEqual(actions.map(\.frame), frames)
-        XCTAssertLessThanOrEqual(card.frame.minY, sidebarTop + 1)
-        XCTAssertEqual(card.frame.minY, originalTop, accuracy: 1)
-
-        toggle.tap()
-        XCTAssertTrue(title.waitForExistence(timeout: 5))
-        app.collectionViews["browseCards"].swipeUp()
-        toggle.tap()
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: sharedRow, object: app)], timeout: 5), .completed)
-        let frost = app.descendants(matching: .any)["topFrost"].firstMatch
-        if frost.exists {
-            XCTAssertLessThanOrEqual(frost.frame.maxY, search.frame.maxY + 7)
-        }
-
-        // Portrait + tab bar also places the three buttons in the top-right bar row without the title.
-        XCUIDevice.shared.orientation = .portrait
-        let portraitRow = NSPredicate { _, _ in
-            search.exists && sort.exists && download.exists && !title.exists && search.frame.midY < 100 && app.frame.height > app.frame.width
-        }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: portraitRow, object: app)], timeout: 10), .completed)
+        let random = app.buttons["homeTabRandom"].firstMatch
+        let byTime = app.buttons["homeTabByTime"].firstMatch
+        XCTAssertTrue(random.waitForExistence(timeout: 30))
+        XCTAssertTrue(byTime.exists)
+        XCTAssertTrue(app.buttons["quickDownload"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["sortByAdded"].firstMatch.exists, "no sort button any more")
+        let pager = app.scrollViews["homePager"].firstMatch
+        XCTAssertTrue(pager.exists)
+        if !random.isSelected { random.tap(); sleep(1) }
+        XCTAssertTrue(random.isSelected)
+        pager.swipeLeft()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: byTime)], timeout: 5), .completed)
+        pager.swipeRight()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: random)], timeout: 5), .completed)
+        byTime.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: byTime)], timeout: 5), .completed)
+        app.openSearchTab()
+        XCTAssertFalse(random.exists, "the search is a page of its own")
+        app.openBrowseTab()
+        XCTAssertTrue(byTime.waitForExistence(timeout: 5))
+        XCTAssertTrue(byTime.isSelected, "浏览 stays on the tab it was left on")
     }
 
     func testCardFollowsThePage() {
@@ -148,18 +94,18 @@ final class CardPagesUITests: XCTestCase {
         for k in ["TL_IMPORT_DIR", "TL_LIBRARY_DIR", "TL_FEED_CHECK"] { if let v = ProcessInfo.processInfo.environment[k] { app.launchEnvironment[k] = v } }
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
-        let sort = app.buttons["sortByAdded"].firstMatch
-        XCTAssertTrue(sort.waitForExistence(timeout: 30))
+        let random = app.buttons["homeTabRandom"].firstMatch, byTime = app.buttons["homeTabByTime"].firstMatch
+        XCTAssertTrue(random.waitForExistence(timeout: 30))
         sleep(3)
-        let list = app.collectionViews.firstMatch
+        let list = app.collectionViews["browseCards"].firstMatch
         for i in 0..<24 {
             switch i % 3 {
-            case 0: sort.tap()
+            case 0: (i % 2 == 0 ? byTime : random).tap()
             case 1: list.swipeUp(velocity: .fast)
             default: list.swipeDown(velocity: .fast)
             }
             usleep(i % 3 == 0 ? 150_000 : 800_000)
-            if !sort.isHittable { list.swipeDown(velocity: .fast); usleep(500_000) }
+
         }
         sleep(2)
     }
@@ -192,7 +138,7 @@ final class CardPagesUITests: XCTestCase {
         app.launchEnvironment["TL_HITCH_LOG"] = "1"
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
-        XCTAssertTrue(app.buttons["searchButton"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["homeTabRandom"].firstMatch.waitForExistence(timeout: 30))
         sleep(4)
         let list = app.collectionViews.firstMatch
         for _ in 0..<10 { list.swipeUp(velocity: .fast) }

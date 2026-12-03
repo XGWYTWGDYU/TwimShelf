@@ -39,18 +39,16 @@ final class SearchStressUITests: XCTestCase {
         app.launchEnvironment["TL_SYNC_OFF"] = "1"
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
-        let searchButton = el("searchButton")
-        XCTAssertTrue(searchButton.waitForExistence(timeout: 60))
-        searchButton.tap()
+        XCTAssertTrue(el("homeTabRandom").waitForExistence(timeout: 60))
+        app.openSearchTab()
         let search = el("search")
         XCTAssertTrue(search.waitForExistence(timeout: 60))
-        let list = app.collectionViews.firstMatch
-        responds("the feed", timeout: 60) { list.cells.count > 0 }
+        let list = app.collectionViews["searchCards"].firstMatch
 
         let query = ProcessInfo.processInfo.environment["TL_SEARCH"] ?? "贴文 的"
         search.tap()
         search.typeText(query + "\n")
-        responds("the search results") { el("searchExit").exists && list.cells.count > 0 }
+        responds("the search results") { self.app.searchDescription() != nil && list.cells.count > 0 }
         sleep(2)
         var stretched: [String] = []
         var opened = 0, turned = 0, added = 0
@@ -94,11 +92,11 @@ final class SearchStressUITests: XCTestCase {
                 responds("searching a tag (round \(round))") { list.exists }
                 added += 1
                 // back to the search itself: cleared, and typed again
-                el("searchExit").tap()
-                responds("clearing the search (round \(round))") { !el("searchExit").exists || el("search").exists }
-                if !search.exists { searchButton.tap() } else { search.tap() }
+                app.clearSearchField()
+                responds("clearing the search (round \(round))") { self.app.searchDescription() == nil }
+                search.tap()
                 search.typeText(query + "\n")
-                responds("the search again (round \(round))") { el("searchExit").exists && list.cells.count > 0 }
+                responds("the search again (round \(round))") { self.app.searchDescription() != nil && list.cells.count > 0 }
             }
         }
         let shot = XCTAttachment(screenshot: app.screenshot())

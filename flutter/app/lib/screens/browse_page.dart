@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:tl_core/tl_core.dart';
@@ -10,20 +10,16 @@ import 'package:visibility_detector/visibility_detector.dart';
 
 import '../platform/apple_platform.dart';
 import '../platform/quick_action.dart';
-import '../platform/window_chrome.dart';
 import '../actions/media_actions.dart';
 import '../actions/tag_picker.dart';
 import '../app/library.dart';
 import '../actions/card_menu.dart';
 import '../actions/quick_download.dart';
-import '../actions/search_export.dart';
 import '../app/prefs.dart';
-import '../app/shell.dart';
 import '../l10n/l10n.dart';
 import '../platform/video.dart';
 import '../search/marks.dart';
 import '../search/query.dart';
-import '../widgets/capsule_search.dart';
 import '../widgets/known_masonry.dart';
 import 'viewer_page.dart';
 import '../app/feed_order.dart';
@@ -31,9 +27,11 @@ import '../widgets/media_image.dart';
 import '../widgets/text_menu.dart';
 import '../platform/os.dart';
 
-/// 浏览: the library as cards — one per post (or one per media when not grouped) — in columns
-/// whose cards are as tall as their content (text shown in full, no gap where a link is
-/// missing), in a random order that a tap on 重新随机 deals again.
+/// 浏览, laid out as X's home: two tabs at the top, 随机排序 and 按时间排序, each a page of cards
+/// of its own ([FeedCards]). Swiping sideways goes from one to the other and the tab's line
+/// follows; the quick download button is the app bar's. 浏览 has no search of its own: the search
+/// place has (a tag tapped on a card, "only this author", 在浏览中查看 go there). The order last
+/// chosen is kept ([Prefs.feedByAdded]), and the search page's results follow it.
 class BrowsePage extends StatefulWidget {
   const BrowsePage({super.key, required this.library});
   final LibraryModel library;
@@ -42,9 +40,171 @@ class BrowsePage extends StatefulWidget {
   State<BrowsePage> createState() => _BrowsePageState();
 }
 
-enum _BrowseAction { download, sort, reshuffle }
+class _BrowsePageState extends State<BrowsePage> with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(length: 2, vsync: this, initialIndex: Prefs.instance.feedByAdded ? 1 : 0);
+  final _pages = [GlobalKey<FeedCardsState>(), GlobalKey<FeedCardsState>()];
+  final _downloadButton = GlobalKey();
 
-class _BrowsePageState extends State<BrowsePage> {
+  @override
+  void initState() {
+    super.initState();
+    // Match native iOS's 80 ms inline-video visibility check interval instead of the 500 ms default.
+    VisibilityDetectorController.instance.updateInterval = const Duration(milliseconds: 80);
+    _tabs.addListener(_tabChanged);
+    widget.library.shuffleRequest.addListener(_shuffle);
+    widget.library.revealRequest.addListener(_reveal);
+    QuickAction.requests.addListener(_quickDownloadSoon);
+    _quickDownloadSoon();
+    ApplePlatform.instance.windowControls.addListener(_windowControlsChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
+  }
+
+  @override
+  void dispose() {
+    _tabs.removeListener(_tabChanged);
+    _tabs.dispose();
+    widget.library.shuffleRequest.removeListener(_shuffle);
+    widget.library.revealRequest.removeListener(_reveal);
+    QuickAction.requests.removeListener(_quickDownloadSoon);
+    ApplePlatform.instance.windowControls.removeListener(_windowControlsChanged);
+    super.dispose();
+  }
+
+  void _windowControlsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// The order shown is the one 浏览 opens on next time, and the search page's.
+  void _tabChanged() {
+    if (_tabs.indexIsChanging) return;
+    final byAdded = _tabs.index == 1;
+    if (Prefs.instance.feedByAdded != byAdded) Prefs.instance.feedByAdded = byAdded;
+  }
+
+  /// 浏览 tapped twice on the bar: the random page deals again, the time page goes to its top.
+  void _shuffle() {
+    if (_tabs.index == 0) {
+      _pages[0].currentState?.shuffle();
+    } else {
+      _pages[1].currentState?.scrollToTop();
+    }
+  }
+
+  /// 在浏览中查看帖子: the post on the page shown.
+  void _reveal() {
+    final item = widget.library.revealRequest.value;
+    if (item == null) return;
+    final page = _pages[_tabs.index].currentState;
+    if (page == null) return;
+    widget.library.revealRequest.value = null;
+    page.reveal(item);
+  }
+
+  void _quickDownloadSoon() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && QuickAction.take()) _showQuickDownload();
+    });
+  }
+
+  void _showQuickDownload() {
+    final button = _downloadButton.currentContext;
+    final size = MediaQuery.sizeOf(context);
+    final pad = MediaQuery.paddingOf(context);
+    final top = pad.top + 52;
+    final right = size.width - pad.right - 12;
+    showQuickDownload(
+      button ?? context,
+      downloads: widget.library.downloads,
+      library: widget.library,
+      at: button == null ? Rect.fromLTRB(right, top, right, top) : null,
+    );
+  }
+
+  /// What would search in 浏览 is a search on the search page, added to what it searches for.
+  late final _menuHost = CardMenuHost(
+    onlyAuthor: (key, display) => widget.library.search(TokenQuery.keysFor(FeedFilter(author: key))),
+    onlyLabel: (label) => widget.library.search(TokenQuery.keysFor(FeedFilter(labels: [label]))),
+    addTerm: (term) => widget.library.search([TokenQuery.termKey(term.toLowerCase())]),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final label = theme.textTheme.titleMedium;
+    return Scaffold(
+      appBar: AppBar(
+        toolbarHeight: 52,
+        centerTitle: true,
+        titleSpacing: 0,
+        // the cards' list (inside the pages) colours the bar once scrolled under it
+        notificationPredicate: (n) => n.depth == 1,
+        title: TabBar(
+          key: const ValueKey('homeTabs'),
+          controller: _tabs,
+          isScrollable: true,
+          tabAlignment: TabAlignment.center,
+          dividerHeight: 0,
+          indicatorSize: TabBarIndicatorSize.label,
+          indicatorWeight: 3,
+          labelPadding: const EdgeInsets.symmetric(horizontal: 22),
+          labelStyle: label?.copyWith(fontWeight: FontWeight.w700),
+          unselectedLabelStyle: label?.copyWith(fontWeight: FontWeight.w500),
+          labelColor: scheme.onSurface,
+          unselectedLabelColor: scheme.onSurfaceVariant,
+          // the tab shown, tapped again: back to the top of its cards
+          onTap: (i) {
+            if (!_tabs.indexIsChanging) _pages[i].currentState?.scrollToTop();
+          },
+          tabs: [
+            Tab(key: const ValueKey('homeTabRandom'), text: L('home.tab.random')),
+            Tab(key: const ValueKey('homeTabByTime'), text: L('home.tab.byTime')),
+          ],
+        ),
+        actions: [
+          KeyedSubtree(
+            key: _downloadButton,
+            child: IconButton(
+              key: const ValueKey('quickDownload'),
+              tooltip: L('common.downloadPosts'),
+              icon: const Icon(Icons.arrow_downward),
+              onPressed: _showQuickDownload,
+            ),
+          ),
+          const SizedBox(width: 6),
+        ],
+      ),
+      body: TabBarView(
+        key: const ValueKey('homePages'),
+        controller: _tabs,
+        children: [
+          FeedCards(key: _pages[0], library: widget.library, newestFirst: false, menuHost: _menuHost),
+          FeedCards(key: _pages[1], library: widget.library, newestFirst: true, menuHost: _menuHost),
+        ],
+      ),
+    );
+  }
+}
+
+/// Cards of the library — one per post (or one per media when not grouped) — in columns whose
+/// cards are as tall as their content (text shown in full, no gap where a link is missing): what
+/// [query] asks for (everything when it asks nothing), newest first or in a random order that a
+/// pull from the top deals again. 浏览's two pages and the search page's results.
+class FeedCards extends StatefulWidget {
+  const FeedCards({super.key, required this.library, this.newestFirst, this.query, this.menuHost, this.onItems});
+  final LibraryModel library;
+  /// Newest first, or the random order; null: as 浏览 was last left ([Prefs.feedByAdded]).
+  final bool? newestFirst;
+  final TokenQuery? query;
+  final CardMenuHost? menuHost;
+  /// The media shown, after each load (the search page exports them).
+  final ValueChanged<List<FeedItem>>? onItems;
+
+  @override
+  State<FeedCards> createState() => FeedCardsState();
+}
+
+class FeedCardsState extends State<FeedCards> with AutomaticKeepAliveClientMixin {
   List<List<FeedItem>>? _cards;
   List<FeedItem> _items = const [];
   /// Random order from the system's generator; ranks survive reloads until the next reshuffle.
@@ -52,79 +212,60 @@ class _BrowsePageState extends State<BrowsePage> {
   bool _grouped = Prefs.instance.feedGrouped;
   /// The page each card was left on: a card that scrolled away comes back on it.
   final _cardPages = <String, int>{};
-  // a debug or profile run can start with a search (TL_SEARCH, typed as in the field: "贴文 的"):
-  // how the performance tests work in search results
-  TokenQuery _query = !kReleaseMode && OS.environment['TL_SEARCH'] != null ? TokenQuery.parse(OS.environment['TL_SEARCH']!) : TokenQuery();
-  final _addKey = ValueNotifier<String?>(null);
-  /// The search field's capsules from here: every filter of 浏览 (only an author, a tag, a
-  /// grid's 在浏览中查看) is a search, written into the field. There are no other filters.
-  final _setKeys = ValueNotifier<List<String>?>(null);
-
-  /// A filter as capsules, after what is searched already or in its place.
-  void _search(FeedFilter f, {bool replacing = false}) {
-    final keys = TokenQuery.adding(TokenQuery.keysFor(f), replacing ? const [] : _query.keys);
-    _query = TokenQuery(keys: keys);
-    _setKeys.value = keys;
-    _load();
-  }
   int _revision = -1;
   int _generation = 0;
+
+  bool get _byAdded => widget.newestFirst ?? Prefs.instance.feedByAdded;
+  TokenQuery get _query => widget.query ?? _noQuery;
+  static final _noQuery = TokenQuery();
+
+  /// Both of 浏览's pages keep their place while the other is shown.
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void initState() {
     super.initState();
-    // Match native iOS's 80 ms inline-video visibility check interval instead of the 500 ms default.
-    VisibilityDetectorController.instance.updateInterval = const Duration(milliseconds: 80);
-    widget.library.shuffleRequest.addListener(_shuffle);
     widget.library.addListener(_changed);
     Prefs.instance.addListener(_prefsChanged);
-    widget.library.revealRequest.addListener(_reveal);
-    widget.library.filterRequest.addListener(_showFilter);
-    QuickAction.requests.addListener(_quickDownloadSoon);
-    _quickDownloadSoon();
-    ApplePlatform.instance.windowControls.addListener(_windowControlsChanged);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _showFilter());
     _load();
   }
 
-  void _windowControlsChanged() {
-    if (mounted) setState(() {});
+  @override
+  void didUpdateWidget(FeedCards oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!listEquals(oldWidget.query?.keys, widget.query?.keys) || oldWidget.newestFirst != widget.newestFirst) {
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.library.removeListener(_changed);
+    Prefs.instance.removeListener(_prefsChanged);
+    _scroll.dispose();
+    super.dispose();
   }
 
   /// The post asked for (在浏览中查看帖子) goes first, marked for a moment, and the list scrolls
   /// to the top.
   String? _highlight;
   final _scroll = ScrollController();
-  void _reveal() {
-    final item = widget.library.revealRequest.value;
-    if (item == null) return;
-    widget.library.revealRequest.value = null;
+  FeedItem? _pendingReveal;
+
+  void reveal(FeedItem item) {
     _pendingReveal = item;
     _revealNow();
   }
-
-  /// What a reveal still waits for: the list to load, or a search or filter that hid it to go.
-  FeedItem? _pendingReveal;
-  bool _clearedForReveal = false;
 
   void _revealNow() {
     final item = _pendingReveal;
     final cards = _cards;
     if (item == null || cards == null) return;
-    final i = cards.indexWhere((c) => c.any((m) => m.post_id == item.post_id));
-    if (i < 0) {
-      // hidden by what narrows the list: that goes, once; a post that has really gone just stops here
-      if (_clearedForReveal) {
-        _pendingReveal = null;
-        _clearedForReveal = false;
-        return;
-      }
-      _clearedForReveal = true;
-      _search(FeedFilter(), replacing: true);
-      return;
-    }
     _pendingReveal = null;
-    _clearedForReveal = false;
+    final i = cards.indexWhere((c) => c.any((m) => m.post_id == item.post_id));
+    if (i < 0) return;   // a post that has gone
     setState(() {
       // a new list (not the same one changed): the grid places its cards again
       if (i > 0) _cards = [cards[i], ...cards.take(i), ...cards.skip(i + 1)];
@@ -136,89 +277,13 @@ class _BrowsePageState extends State<BrowsePage> {
     });
   }
 
-  @override
-  void dispose() {
-    widget.library.shuffleRequest.removeListener(_shuffle);
-    widget.library.removeListener(_changed);
-    Prefs.instance.removeListener(_prefsChanged);
-    widget.library.revealRequest.removeListener(_reveal);
-    widget.library.filterRequest.removeListener(_showFilter);
-    QuickAction.requests.removeListener(_quickDownloadSoon);
-    ApplePlatform.instance.windowControls.removeListener(_windowControlsChanged);
-    _addKey.dispose();
-    _setKeys.dispose();
-    _scroll.dispose();
-    super.dispose();
+  void scrollToTop() {
+    if (_scroll.hasClients) _scroll.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
   }
 
-  final _downloadButton = GlobalKey();
-  final _searchField = GlobalKey<CapsuleSearchState>();
-  bool _searchEditing = false;
-
-  void _openBrowseSearch(bool fullScreen) {
-    if (fullScreen) {
-      _searchField.currentState?.openSearch();
-      return;
-    }
-    setState(() => _searchEditing = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _searchField.currentState?.openSearch();
-    });
-  }
-
-  void _showQuickDownload({BuildContext? anchor}) {
-    final button = anchor ?? _downloadButton.currentContext;
-    final size = MediaQuery.sizeOf(context);
-    final pad = MediaQuery.paddingOf(context);
-    final dense = ShellLayout.of(size) == ShellLayout.bar;
-    final topPad = dense ? math.max(pad.top, WindowChrome.top(context)) : pad.top;
-    final top = topPad + 58;
-    final right = size.width - pad.right - 12;
-    showQuickDownload(
-      button ?? context,
-      downloads: widget.library.downloads,
-      library: widget.library,
-      at: button == null ? Rect.fromLTRB(right, top, right, top) : null,
-    );
-  }
-
-  void _browseAction(_BrowseAction action) {
-    switch (action) {
-      case _BrowseAction.download:
-        _showQuickDownload();
-      case _BrowseAction.sort:
-        setState(() => Prefs.instance.feedByAdded = !Prefs.instance.feedByAdded);
-        if (_scroll.hasClients) _scroll.jumpTo(0);
-        _load();
-      case _BrowseAction.reshuffle:
-        _shuffle();
-    }
-  }
-
-  void _quickDownloadSoon() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && QuickAction.take()) _showQuickDownload();
-    });
-  }
-
-  /// 在浏览中查看 of a grid, a tag's 只在首页显示…: searched for, in place of the search.
-  void _showFilter() {
-    final f = widget.library.filterRequest.value;
-    if (f == null) return;
-    widget.library.filterRequest.value = null;
-    _search(f, replacing: true);
-  }
-
-  late final _menuHost = CardMenuHost(
-    onlyAuthor: (key, display) => _search(FeedFilter(author: key)),
-    onlyLabel: (label) => _search(FeedFilter(labels: [label])),
-    addTerm: (term) => _addKey.value = TokenQuery.termKey(term.toLowerCase()),
-  );
-
-  static bool get _touchShuffle => OS.isIOS || OS.isAndroid;
-
-  void _shuffle() {
-    if (Prefs.instance.feedByAdded) return;
+  /// A new random order (nothing to deal while newest first).
+  void shuffle() {
+    if (_byAdded) return;
     _order.reshuffle();
     if (_scroll.hasClients) _scroll.jumpTo(0);
     _load();
@@ -226,6 +291,7 @@ class _BrowsePageState extends State<BrowsePage> {
 
   static int get _densityKey => (Prefs.instance.densityPortrait * 3 + Prefs.instance.densityLandscape) * 2 + (Prefs.instance.phoneTwoColumns ? 1 : 0);
   int _density = _densityKey;
+  bool _lastByAdded = Prefs.instance.feedByAdded;
   void _prefsChanged() {
     final density = _densityKey;
     final grouped = Prefs.instance.feedGrouped;
@@ -240,6 +306,11 @@ class _BrowsePageState extends State<BrowsePage> {
       changed = true;
       unawaited(_load());
     }
+    // the search page follows the order 浏览 was left in
+    if (widget.newestFirst == null && Prefs.instance.feedByAdded != _lastByAdded) {
+      _lastByAdded = Prefs.instance.feedByAdded;
+      unawaited(_load());
+    }
     if (changed) setState(() {});
   }
 
@@ -250,13 +321,15 @@ class _BrowsePageState extends State<BrowsePage> {
   Future<void> _load() async {
     _revision = widget.library.revision;
     final gen = ++_generation;
+    final byAdded = _byAdded;
     // a contradiction (视频 -视频) finds nothing, as in the native apps, without asking the core
-    final items = _query.isContradictory ? const <FeedItem>[] : await widget.library.feed(_query.request(newestFirst: Prefs.instance.feedByAdded, wholePosts: _grouped));
+    final items = _query.isContradictory ? const <FeedItem>[] : await widget.library.feed(_query.request(newestFirst: byAdded, wholePosts: _grouped));
     if (!mounted || gen != _generation) return;
     setState(() {
-      _items = Prefs.instance.feedByAdded ? items : _order.apply(items);
+      _items = byAdded ? items : _order.apply(items);
       _cards = _group(_items);
     });
+    widget.onItems?.call(_items);
     _revealNow();
     if (!_sizesWatched && items.any((i) => i.width == 0)) {
       _sizesWatched = true;
@@ -281,7 +354,7 @@ class _BrowsePageState extends State<BrowsePage> {
 
   List<List<FeedItem>> _group(List<FeedItem> items) {
     if (!_grouped) return [for (final i in items) [i]];
-    return Prefs.instance.feedByAdded ? FeedOrder.postsInPlace(items) : _order.posts(items);
+    return _byAdded ? FeedOrder.postsInPlace(items) : _order.posts(items);
   }
 
   /// As native: every media in the order of the cards, so turning the page goes through a post's
@@ -316,291 +389,94 @@ class _BrowsePageState extends State<BrowsePage> {
     }
   }
 
+  static bool get _touchShuffle => OS.isIOS || OS.isAndroid;
+
   /// The cards (and the end line under them), in [columns] at the width [c] gives; [context]
   /// carries the text size they are drawn and measured with.
-  Widget _cardList(BuildContext context, BoxConstraints c, List<List<FeedItem>> cards, int columns, double top, EdgeInsets pad) {
-                    final side = c.maxWidth > 700 ? 24.0 : 12.0;
-                    final heights = CardHeights.of(context);
-                    final footer = Padding(
-                      key: const ValueKey('feedEnd'),
-                      padding: EdgeInsets.fromLTRB(24, 8, 24, 24 + MediaQuery.paddingOf(context).bottom),
-                      // the end, as native: "共 12 条帖子，已经到底", across the whole width
-                      child: Row(children: [
-                        const Expanded(child: Divider()),
-                        const SizedBox(width: 12),
-                        Icon(Icons.check_circle_outline, size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
-                        const SizedBox(width: 6),
-                        Text(L(_grouped ? 'feed.end.posts' : 'feed.end.media', [cards.length]),
-                            style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                        const SizedBox(width: 12),
-                        const Expanded(child: Divider()),
-                      ]),
-                    );
-                    final list = CustomScrollView(
-                      controller: _scroll,
-                      slivers: [
-                        SliverPadding(
-                          // the cards start below the floating search area and pass under it
-                          padding: EdgeInsets.fromLTRB(side + pad.left, top + 4, side + pad.right, 16),
-                          sliver: SliverKnownMasonry(
-                            columns: columns,
-                            mainAxisSpacing: 18,
-                            crossAxisSpacing: 14,
-                            items: cards,
-                            keyOf: (i) => cards[i].first.media_id,
-                            estimate: (i, width) => heights.of(cards[i], _cardPages[cards[i].first.media_id] ?? 0, width),
-                            estimateKey: heights.key,
-                            delegate: SliverChildBuilderDelegate(childCount: cards.length, (context, i) => PostCard(
-                              key: ValueKey(cards[i].first.media_id),
-                              library: widget.library,
-                              media: cards[i],
-                              startPage: _cardPages[cards[i].first.media_id] ?? 0,
-                              onPage: (p) => _cardPages[cards[i].first.media_id] = p,
-                              highlighted: _highlight == cards[i].first.post_id,
-                              menuHost: _menuHost,
-                              marks: _query.marks,
-                              onOpen: _open,
-                            )),
-                          ),
-                        ),
-                        SliverToBoxAdapter(child: footer),
-                        // room above the floating bar
-                        SliverToBoxAdapter(child: SizedBox(height: pad.bottom)),
-                      ],
-                    );
-                    if (!_touchShuffle) return list;
-                    return RefreshIndicator(
-                      key: const ValueKey('pullToShuffle'),
-                      edgeOffset: top,
-                      notificationPredicate: (n) => n.depth == 0 && !Prefs.instance.feedByAdded,
-                      onRefresh: () async {
-                        HapticFeedback.mediumImpact();
-                        _shuffle();
-                      },
-                      child: list,
-                    );
+  Widget _cardList(BuildContext context, BoxConstraints c, List<List<FeedItem>> cards, int columns, EdgeInsets pad) {
+    final side = c.maxWidth > 700 ? 24.0 : 12.0;
+    final heights = CardHeights.of(context);
+    final footer = Padding(
+      key: const ValueKey('feedEnd'),
+      padding: EdgeInsets.fromLTRB(24, 8, 24, 24 + MediaQuery.paddingOf(context).bottom),
+      // the end, as native: "共 12 条帖子，已经到底", across the whole width
+      child: Row(children: [
+        const Expanded(child: Divider()),
+        const SizedBox(width: 12),
+        Icon(Icons.check_circle_outline, size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
+        const SizedBox(width: 6),
+        Text(L(_grouped ? 'feed.end.posts' : 'feed.end.media', [cards.length]),
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        const SizedBox(width: 12),
+        const Expanded(child: Divider()),
+      ]),
+    );
+    final list = CustomScrollView(
+      controller: _scroll,
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(side + pad.left, 10, side + pad.right, 16),
+          sliver: SliverKnownMasonry(
+            columns: columns,
+            mainAxisSpacing: 18,
+            crossAxisSpacing: 14,
+            items: cards,
+            keyOf: (i) => cards[i].first.media_id,
+            estimate: (i, width) => heights.of(cards[i], _cardPages[cards[i].first.media_id] ?? 0, width),
+            estimateKey: heights.key,
+            delegate: SliverChildBuilderDelegate(childCount: cards.length, (context, i) => PostCard(
+              key: ValueKey(cards[i].first.media_id),
+              library: widget.library,
+              media: cards[i],
+              startPage: _cardPages[cards[i].first.media_id] ?? 0,
+              onPage: (p) => _cardPages[cards[i].first.media_id] = p,
+              highlighted: _highlight == cards[i].first.post_id,
+              menuHost: widget.menuHost,
+              marks: _query.marks,
+              onOpen: _open,
+            )),
+          ),
+        ),
+        SliverToBoxAdapter(child: footer),
+        // room above the floating bar
+        SliverToBoxAdapter(child: SizedBox(height: pad.bottom)),
+      ],
+    );
+    if (!_touchShuffle || _byAdded || widget.query != null) return list;
+    return RefreshIndicator(
+      key: const ValueKey('pullToShuffle'),
+      notificationPredicate: (n) => n.depth == 0,
+      onRefresh: () async {
+        HapticFeedback.mediumImpact();
+        shuffle();
+      },
+      child: list,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final cards = _cards;
     final pad = MediaQuery.paddingOf(context);
-    const headerHeight = 64.0;
-    final scheme = Theme.of(context).colorScheme;
-    final screen = MediaQuery.sizeOf(context);
-    final dense = ShellLayout.of(screen) == ShellLayout.bar;
-    final topPad = dense ? math.max(pad.top, WindowChrome.top(context)) : pad.top;
-    final showSearch = (!dense && _searchEditing) || _query.keys.isNotEmpty;
-    final sortSelected = Prefs.instance.feedByAdded;
-    final actionStyle = IconButton.styleFrom(
-      backgroundColor: scheme.surfaceContainerHighest,
-      foregroundColor: scheme.onSurface,
-      minimumSize: const Size.square(48),
-    );
-    final pillButtonStyle = IconButton.styleFrom(
-      foregroundColor: scheme.onSurface,
-      minimumSize: const Size(44, 40),
-      padding: EdgeInsets.zero,
-      shape: const StadiumBorder(),
-    );
-    final sortStyle = IconButton.styleFrom(
-      shape: const StadiumBorder(),
-      backgroundColor: sortSelected ? scheme.primary : Colors.transparent,
-      foregroundColor: sortSelected ? scheme.onPrimary : scheme.onSurface,
-      minimumSize: const Size(44, 40),
-      padding: EdgeInsets.zero,
-    );
-    final browseRow = SizedBox(
-      height: headerHeight,
-      child: Padding(
-        padding: EdgeInsets.only(left: pad.left + 16, right: pad.right + 12),
-        // no title and nothing frosted: the buttons float over the cards on their own
-        child: Row(children: [
-          const Spacer(),
-          Material(
-            key: const ValueKey('browseActionPill'),
-            color: scheme.surfaceContainerHighest,
-            shape: const StadiumBorder(),
-            clipBehavior: Clip.antiAlias,
-            child: SizedBox(
-              height: 48,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  KeyedSubtree(
-                    key: _downloadButton,
-                    child: IconButton(
-                      key: const ValueKey('quickDownload'),
-                      style: pillButtonStyle,
-                      tooltip: L('common.downloadPosts'),
-                      icon: const Icon(Icons.arrow_downward),
-                      onPressed: () => _showQuickDownload(anchor: _downloadButton.currentContext),
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  IconButton(
-                    key: const ValueKey('sortByAdded'),
-                    isSelected: sortSelected,
-                    style: sortStyle,
-                    tooltip: L('feed.sortByAdded'),
-                    icon: const Icon(Icons.schedule),
-                    onPressed: () => _browseAction(_BrowseAction.sort),
-                  ),
-                ]),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          IconButton(
-            key: const ValueKey('searchButton'),
-            style: actionStyle,
-            tooltip: L('search.placeholder'),
-            icon: const Icon(Icons.search),
-            onPressed: () => _openBrowseSearch(dense),
-          ),
-        ]),
-      ),
-    );
-    final searchRow = SizedBox(
-      height: dense ? 56 : 64,
-      child: Row(children: [
-        SizedBox(width: dense ? 4 : 12),
-        Expanded(
-          child: CapsuleSearch(
-            key: _searchField,
-            flat: dense,
-            fullScreen: dense,
-            initialKeys: _query.keys,
-            addKey: _addKey,
-            setKeys: _setKeys,
-            folders: () => [for (final f in widget.library.folders?.folders ?? const <Folder>[]) (name: f.name, count: f.count)],
-            onEditingChanged: (editing) {
-              if (_searchEditing != editing) setState(() => _searchEditing = editing);
-            },
-            onChanged: (q) {
-              setState(() => _query = q);
-              _load();
-            },
-          ),
-        ),
-        if (_query.keys.isNotEmpty)
-          _RoundButton(
-            key: const ValueKey('searchExport'),
-            tooltip: L('export.search.title'),
-            icon: Icons.ios_share,
-            dense: dense,
-            onPressed: () => exportSearchResult(context, _items, terms: _query.terms),
-          ),
-        if (_query.keys.isEmpty) ...[
-          _RoundButton(
-            key: const ValueKey('sortByAdded'),
-            tooltip: L('feed.sortByAdded'),
-            icon: Icons.schedule,
-            dense: dense,
-            selected: Prefs.instance.feedByAdded,
-            onPressed: () => _browseAction(_BrowseAction.sort),
-          ),
-          Builder(
-            builder: (button) => _RoundButton(
-              key: const ValueKey('quickDownload'),
-              tooltip: L('common.downloadPosts'),
-              icon: Icons.arrow_downward,
-              dense: dense,
-              onPressed: () => _showQuickDownload(anchor: button),
-            ),
-          ),
-        ],
-        if (!_touchShuffle)
-          CollapsingButton(
-            shown: !Prefs.instance.feedByAdded,
-            child: _RoundButton(
-              key: const ValueKey('reshuffle'),
-              tooltip: L('feed.reshuffle'),
-              icon: Icons.shuffle,
-              dense: dense,
-              onPressed: _shuffle,
-            ),
-          ),
-        SizedBox(width: dense ? 8 : 4),
-      ]),
-    );
-    // at a phone's width: a capsule of its own, like the bar below (Material 3 Expressive's
-    // floating toolbar), with the cards passing under it and the status bar kept readable
-    final Widget floatingHeader = Stack(children: [
-      Positioned(
-        left: 0,
-        right: 0,
-        top: 0,
-        height: topPad + 28,
-        child: IgnorePointer(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [scheme.surface.withValues(alpha: 0.85), scheme.surface.withValues(alpha: 0)]),
-            ),
-          ),
-        ),
-      ),
-      Padding(
-        padding: EdgeInsets.only(top: topPad + 6, left: pad.left, right: pad.right),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Material(
-              key: const ValueKey('floatingSearch'),
-              color: scheme.surfaceContainer,
-              elevation: 4,
-              shadowColor: Colors.black38,
-              shape: const StadiumBorder(),
-              child: searchRow,
-            ),
-          ),
-        ]),
-      ),
-    ]);
-    // the search area floats over the cards, nothing frosted under it
-    final searchHeader = dense ? floatingHeader : Padding(
-      padding: EdgeInsets.only(top: topPad, left: pad.left, right: pad.right),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        searchRow,
-      ]),
-    );
-    final top = topPad + headerHeight;
-    final Widget body = cards == null
-            ? const Center(child: CircularProgressIndicator())
-            : cards.isEmpty
-                ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(_query.keys.isEmpty ? L('feed.empty.library.app') : L('feed.empty.noMatch'), textAlign: TextAlign.center)))
-                : LayoutBuilder(builder: (outer, c) {
-                    final screen = MediaQuery.sizeOf(outer);
-                    final phone = !Prefs.largeScreen(outer);
-                    final columns = Prefs.instance.feedColumns(c.maxWidth, screen.height, phone: phone);
-                    // a phone upright in two columns: the cards' text (and their tags with it)
-                    // smaller, so it does not crowd the media
-                    final compact = phone && columns == 2 && c.maxWidth <= screen.height;
-                    if (!compact) return _cardList(outer, c, cards, columns, top, pad);
-                    final mq = MediaQuery.of(outer);
-                    return MediaQuery(
-                      data: mq.copyWith(textScaler: TextScaler.linear(mq.textScaler.scale(1) * 0.84)),
-                      child: Builder(builder: (context) => _cardList(context, c, cards, columns, top, pad)),
-                    );
-                  });
-    return Scaffold(
-      body: MediaQuery.removePadding(
-        context: context,
-        removeTop: true,
-        child: Stack(children: [
-          Positioned.fill(child: cards == null || cards.isEmpty ? Padding(padding: EdgeInsets.only(top: top), child: body) : body),
-          Positioned(left: 0, right: 0, top: 0, child: Stack(children: [
-            // Keep the field mounted for filters sent from elsewhere in the app.
-            Offstage(
-              offstage: !showSearch,
-              child: ExcludeFocus(excluding: !showSearch, child: searchHeader),
-            ),
-            if (!showSearch)
-              Padding(key: const ValueKey('browseHeader'), padding: EdgeInsets.only(top: topPad), child: browseRow),
-          ])),
-        ]),
-      ),
-    );
+    if (cards == null) return const Center(child: CircularProgressIndicator());
+    if (cards.isEmpty) {
+      return Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(_query.keys.isEmpty ? L('feed.empty.library.app') : L('feed.empty.noMatch'), textAlign: TextAlign.center)));
+    }
+    return LayoutBuilder(builder: (outer, c) {
+      final screen = MediaQuery.sizeOf(outer);
+      final phone = !Prefs.largeScreen(outer);
+      final columns = Prefs.instance.feedColumns(c.maxWidth, screen.height, phone: phone);
+      // a phone upright in two columns: the cards' text (and their tags with it) smaller, so it
+      // does not crowd the media
+      final compact = phone && columns == 2 && c.maxWidth <= screen.height;
+      if (!compact) return _cardList(outer, c, cards, columns, pad);
+      final mq = MediaQuery.of(outer);
+      return MediaQuery(
+        data: mq.copyWith(textScaler: TextScaler.linear(mq.textScaler.scale(1) * 0.84)),
+        child: Builder(builder: (context) => _cardList(context, c, cards, columns, pad)),
+      );
+    });
   }
 }
 
@@ -1147,9 +1023,6 @@ TextSpan markedSpan(String text, List<String> terms, TextStyle? style, ColorSche
   return TextSpan(style: style, children: spans);
 }
 
-/// A button of the search row: a round plate, filled while on. The symbol stays the same in both
-/// states and is never a filled or circled one: inside a round plate those read as a circle in a
-/// circle.
 /// The viewer's list for [cards] as they are on screen, and where [item] is in it.
 (List<FeedItem>, int) viewerList(List<List<FeedItem>> cards, FeedItem item) {
   final items = [for (final card in cards) ...card];
@@ -1178,8 +1051,9 @@ class CollapsingButton extends StatelessWidget {
       );
 }
 
-class _RoundButton extends StatelessWidget {
-  const _RoundButton({super.key, required this.tooltip, required this.icon, required this.dense, required this.onPressed, this.selected = false});
+/// A round button beside the search field (the search page's export).
+class SearchRoundButton extends StatelessWidget {
+  const SearchRoundButton({super.key, required this.tooltip, required this.icon, required this.dense, required this.onPressed, this.selected = false});
   final String tooltip;
   final IconData icon;
   final bool dense, selected;

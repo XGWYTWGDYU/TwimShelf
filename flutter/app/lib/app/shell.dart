@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -11,12 +12,14 @@ import '../widgets/drop_import.dart';
 import '../mascot/mascot.dart';
 import '../mascot/pet_layer.dart';
 import '../platform/apple_platform.dart';
+import '../platform/os.dart';
 import '../platform/window_chrome.dart';
 import '../screens/folders_page.dart';
 import '../screens/grid_page.dart';
 import '../screens/settings_page.dart';
 import '../services/updates.dart';
 import '../screens/browse_page.dart';
+import '../screens/search_page.dart';
 import '../widgets/activity_panel.dart';
 import 'activity.dart';
 import 'library.dart';
@@ -39,9 +42,12 @@ enum ShellLayout {
 
 /// The app's frame: the places of the library in the navigation the window has room for, and
 /// the chosen place beside or above it.
-///  * The bar (narrow or short) has 浏览, 文件夹 and 设置, as the native iPhone app; the media kinds
-///    and the special collections are on the folders page. There is nothing in between.
-///  * The sidebar lists every place, and the folders page then holds only the folders.
+///  * The bar (narrow or short) has 浏览, 文件夹 and 设置, as the native iPhone app, and the search
+///    as a round button of its own at its end; the media kinds and the special collections are on
+///    the folders page. There is nothing in between.
+///  * The sidebar lists every place, the search first, and the folders page then holds only the
+///    folders.
+/// The search is a page of its own in both: 浏览 has none (its searches go there).
 /// Each place keeps its own navigation stack, so a subpage (a settings page, a folder's grid)
 /// opens in the content area and the navigation stays beside it. Widening the window leaves
 /// 整理 mode (with room for it, 整理 is a place of its own).
@@ -54,7 +60,8 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> {
-  Place _place = Place.browse;
+  // a debug or profile run started with a search (TL_SEARCH) opens on its results
+  Place _place = !kReleaseMode && OS.environment['TL_SEARCH'] != null ? Place.search : Place.browse;
   final _navigators = <String, GlobalKey<NavigatorState>>{};
   /// Every visited place stays mounted in the IndexedStack (switching is instant, no blank frame).
   final List<Place> _mounted = [..._barPlaces];
@@ -80,6 +87,7 @@ class _ShellState extends State<Shell> {
     library.addListener(_changed);
     library.revealRequest.addListener(_reveal);
     library.filterRequest.addListener(_showFilter);
+    library.searchRequest.addListener(_showSearch);
     QuickAction.requests.addListener(_quickDownload);
     _shareEvents = library.shares.events.listen(_shareEvent);
     WidgetsBinding.instance.addPostFrameCallback((_) => library.shares.pendingChoices.toList().forEach(_shareEvent));
@@ -116,9 +124,15 @@ class _ShellState extends State<Shell> {
     setState(() => _place = Place.browse);
   }
 
+  /// A search from elsewhere (在浏览中查看, a tag tapped in 浏览): the search page has it.
   void _showFilter() {
     if (library.filterRequest.value == null) return;
-    setState(() => _place = Place.browse);
+    setState(() => _place = Place.search);
+  }
+
+  void _showSearch() {
+    if (library.searchRequest.value == null) return;
+    setState(() => _place = Place.search);
   }
 
   @override
@@ -127,6 +141,7 @@ class _ShellState extends State<Shell> {
     library.removeListener(_changed);
     library.revealRequest.removeListener(_reveal);
     library.filterRequest.removeListener(_showFilter);
+    library.searchRequest.removeListener(_showSearch);
     QuickAction.requests.removeListener(_quickDownload);
     _shareEvents?.cancel();
     prefs.removeListener(_changed);
@@ -138,7 +153,7 @@ class _ShellState extends State<Shell> {
     if (mounted) setState(() {});
   }
 
-  List<Place> _primary(ShellLayout l) => l == ShellLayout.bar ? _barPlaces : Place.primary;
+  List<Place> _primary(ShellLayout l) => l == ShellLayout.bar ? const [..._barPlaces, Place.search] : Place.primary;
 
   /// The main place a place belongs to in the bar.
   Place _primaryOf(Place p, ShellLayout l) => _primary(l).contains(p) ? p : Place.allFolders;
@@ -157,6 +172,7 @@ class _ShellState extends State<Shell> {
       HapticFeedback.selectionClick();
     }
     if (again) library.shuffleRequest.value++;
+    if (p == Place.search) SearchPage.focusRequest.value++;
     _select(p);
   }
 
@@ -173,6 +189,7 @@ class _ShellState extends State<Shell> {
 
   Widget _page(Place p, ShellLayout layout) {
     if (p == Place.browse) return BrowsePage(library: library);
+    if (p == Place.search) return SearchPage(library: library);
     if (p == Place.settings) return SettingsPage(library: library, layout: layout);
     if (p == Place.allFolders) return FoldersPage(library: library, onOpen: open, foldersOnly: layout != ShellLayout.bar);
     return GridPage(library: library, place: p, key: ValueKey(p.id));
@@ -243,7 +260,7 @@ class _ShellState extends State<Shell> {
       // the pages run under the floating bar; their padding keeps what is last above it
       extendBody: true,
       body: _primaryStacks(current, ShellLayout.bar),
-      bottomNavigationBar: FloatingNavBar(places: _barPlaces, current: current, onTap: _barTapped),
+      bottomNavigationBar: FloatingNavBar(places: _barPlaces, trailing: Place.search, current: current, onTap: _barTapped),
     );
   }
 
@@ -258,7 +275,10 @@ class _ShellState extends State<Shell> {
         child: MascotPress(
           p.mascotIcon,
           key: ValueKey(p.id),
-          onPressed: () => _select(p),
+          onPressed: () {
+            if (p == Place.search) SearchPage.focusRequest.value++;
+            _select(p);
+          },
           builder: (context, mascot, press) => ListTile(
             key: ValueKey('side-${p.id}'),
             dense: true,
@@ -310,6 +330,7 @@ class _ShellState extends State<Shell> {
                     child: ListenableBuilder(listenable: prefs, builder: (context, _) => ListView(
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       children: [
+                        item(Place.search),
                         item(Place.browse),
                         item(Place.settings),
                         header(L('sidebar.mediaTypes')),
@@ -370,10 +391,12 @@ class ShellBackHandler extends StatelessWidget {
 }
 
 /// A phone's places as Material 3 Expressive's floating bar: a capsule over the page, as wide as
-/// its contents; the chosen place opens up to show its name.
+/// its contents; the chosen place opens up to show its name. [trailing] (the search) is a round
+/// button of its own beside it, as the search tab of the native iPhone app.
 class FloatingNavBar extends StatelessWidget {
-  const FloatingNavBar({super.key, required this.places, required this.current, required this.onTap});
+  const FloatingNavBar({super.key, required this.places, this.trailing, required this.current, required this.onTap});
   final List<Place> places;
+  final Place? trailing;
   final Place current;
   final void Function(Place) onTap;
 
@@ -398,15 +421,32 @@ class FloatingNavBar extends StatelessWidget {
             ]),
           ),
         ),
+        if (trailing case final t?) ...[
+          const SizedBox(width: 10),
+          Material(
+            key: const ValueKey('floatingBarTrailing'),
+            color: scheme.surfaceContainer,
+            elevation: 4,
+            shadowColor: Colors.black38,
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: _FloatingNavItem(place: t, selected: t == current, onTap: () => onTap(t), showTitle: false),
+            ),
+          ),
+        ],
       ]),
     );
   }
 }
 
 class _FloatingNavItem extends StatelessWidget {
-  const _FloatingNavItem({required this.place, required this.selected, required this.onTap});
+  const _FloatingNavItem({required this.place, required this.selected, required this.onTap, this.showTitle = true});
   final Place place;
   final bool selected;
+  /// The chosen place opens up to show its name (not the round search button).
+  final bool showTitle;
   final VoidCallback onTap;
 
   @override
@@ -419,7 +459,7 @@ class _FloatingNavItem extends StatelessWidget {
       place.mascotIcon,
       onPressed: onTap,
       builder: (context, mascot, press) => Tooltip(
-        message: selected ? '' : place.title,
+        message: selected && showTitle ? '' : place.title,
         child: Semantics(
           selected: selected,
           button: true,
@@ -433,7 +473,7 @@ class _FloatingNavItem extends StatelessWidget {
               customBorder: const StadiumBorder(),
               onTap: press,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                padding: EdgeInsets.symmetric(horizontal: showTitle ? 18 : 12, vertical: 12),
                 child: AnimatedSize(
                   duration: time,
                   curve: spring,
@@ -442,7 +482,7 @@ class _FloatingNavItem extends StatelessWidget {
                       data: IconThemeData(color: color),
                       child: MascotIcon(mascot, fallback: Icon(selected ? place.selectedIcon : place.icon)),
                     ),
-                    if (selected) ...[
+                    if (selected && showTitle) ...[
                       const SizedBox(width: 8),
                       Text(place.title, style: Theme.of(context).textTheme.labelLarge?.copyWith(color: color, fontWeight: FontWeight.w600)),
                     ],

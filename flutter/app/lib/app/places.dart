@@ -22,6 +22,8 @@ class Place {
   static const bad = Place._('bad');
   static const trash = Place._('trash');
   static const settings = Place._('settings');
+  /// The search page (a tab of its own at the end of the bar, the sidebar's top row).
+  static const search = Place._('search');
   factory Place.folder(String name) => Place._('folder:$name', name);
 
   /// Stable name (restoring the selection, test keys).
@@ -43,6 +45,7 @@ class Place {
         'bad' => Icons.warning_amber_outlined,
         'trash' => Icons.delete_outline,
         'settings' => Icons.settings_outlined,
+        'search' => Icons.search,
         _ => Icons.folder_outlined,
       };
 
@@ -53,6 +56,7 @@ class Place {
         'videos' => 'video',
         'folders' => 'folder',
         'settings' => 'settings',
+        'search' => 'search',
         _ => folder != null ? 'folder' : null,
       };
 

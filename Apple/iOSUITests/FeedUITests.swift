@@ -22,11 +22,7 @@ final class FeedUITests: XCTestCase {
 
     private func searchField() -> XCUIElement {
         let field = el("search")
-        if !field.exists {
-            let button = el("searchButton")
-            XCTAssertTrue(button.waitForExistence(timeout: 5))
-            button.tap()
-        }
+        app.openSearchTab()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         return field
     }
@@ -64,10 +60,10 @@ final class FeedUITests: XCTestCase {
         waitForExpectations(timeout: 3)
     }
 
-    /// The × beside the bar: the search ends.
+    /// The search ends: the field emptied, back to 浏览.
     private func exitSearch() {
-        let x = el("searchExit")
-        if x.waitForExistence(timeout: 2) { x.tap() }
+        app.clearSearchField()
+        app.openBrowseTab()
         let gone = NSPredicate(format: "exists == false")
         expectation(for: gone, evaluatedWith: el("searchSuggestions"))
         waitForExpectations(timeout: 3)
@@ -75,10 +71,9 @@ final class FeedUITests: XCTestCase {
 
     /// The search in effect includes this capsule (the × says what the search is).
     private func searchShows(_ word: String, timeout: TimeInterval = 3) -> Bool {
-        let x = el("searchExit")
         let end = Date().addingTimeInterval(timeout)
         repeat {
-            if x.exists, (x.value as? String ?? "").contains(word) { return true }
+            if (app.searchDescription() ?? "").contains(word) { return true }
             usleep(200_000)
         } while Date() < end
         return false
@@ -117,10 +112,10 @@ final class FeedUITests: XCTestCase {
         XCTAssertTrue(searchShows("墙"), "chip should appear")
         snap("search-墙")
         exitSearch()
-        XCTAssertFalse(el("searchExit").exists, "the search ended")
+        XCTAssertFalse(el("searchExport").exists, "the search ended")
 
         XCTAssertTrue(el("quickDownload").exists)
-        XCTAssertTrue(el("sortByAdded").exists)
+        XCTAssertTrue(el("homeTabRandom").exists && el("homeTabByTime").exists, "浏览's two tabs")
         setGrouped(false)
         setGrouped(true)
     }
@@ -262,8 +257,7 @@ final class FeedUITests: XCTestCase {
         search.typeText("墙\n")
         XCTAssertTrue(searchShows("墙"))
         let button = el("searchExport")
-        XCTAssertTrue(button.waitForExistence(timeout: 4), "a search shows the export button beside the ×")
-        XCTAssertTrue(el("searchExit").exists)
+        XCTAssertTrue(button.waitForExistence(timeout: 4), "a search shows the export button")
         button.tap()
         let tags = app.switches.matching(NSPredicate(format: "label CONTAINS '包含标签信息'")).firstMatch
         let folders = app.switches.matching(NSPredicate(format: "label CONTAINS '包含所在文件夹信息'")).firstMatch
@@ -837,9 +831,8 @@ final class FeedUITests: XCTestCase {
         XCTAssertTrue(loose.waitForExistence(timeout: 5) || app.staticTexts["没有匹配的媒体"].exists)
         XCTAssertFalse(app.collectionViews.firstMatch.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '帖子 '")).firstMatch.exists, "no post cards")
         snap("token-external")
-        XCTAssertTrue(el("searchExit").isHittable, "a separate × beside the bar")
         exitSearch()
-        XCTAssertFalse(el("searchExit").waitForExistence(timeout: 1), "the × goes with the search")
+        XCTAssertFalse(el("searchExport").waitForExistence(timeout: 1), "the export button goes with the search")
         XCTAssertTrue(el("media-photo").waitForExistence(timeout: 5) || el("media-video").exists)
     }
 
@@ -949,7 +942,7 @@ final class FeedUITests: XCTestCase {
         snap("diagnostics-sheet")
         // a tap outside the half-height share sheet closes it first (system behaviour); then 完成
         for _ in 0..<2 where app.navigationBars["资料库"].exists { done.tap(); sleep(1) }
-        XCTAssertTrue(el("searchButton").waitForExistence(timeout: 3))
+        XCTAssertTrue(el("homeTabRandom").waitForExistence(timeout: 3))
         XCTAssertFalse(app.navigationBars["资料库"].exists, "back on the home screen")
     }
 

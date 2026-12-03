@@ -3,14 +3,16 @@ import UIKit
 /// The app's root. Which layout shows is decided by the window, never by the device model: an
 /// iPhone, a foldable iPhone folded or open, an iPad in Split View, Slide Over or a Stage Manager
 /// window are all just windows of some size, and the size can change at any moment.
-///  * Compact (narrow, or short): the system's tab bar with 浏览, 文件夹 and 设置.
+///  * Compact (narrow, or short): the system's tab bar with 浏览, 文件夹, 设置 and the search tab.
 ///  * Regular in both directions (a full iPad, a wide window, an open foldable): the Mac's
 ///    layout — the places of the library in a sidebar, which the user can fold into the floating
-///    tab bar at the top and back (iPadOS's sidebar-adaptable tab bar), the content beside it.
-/// 浏览 is one object that moves between the two, so its search, filters and scroll
-/// position survive every change.
+///    tab bar at the top and back (iPadOS's sidebar-adaptable tab bar), the content beside it;
+///    the search tab at the top of the sidebar.
+/// 浏览 and the search tab's page are one object each that moves between the two, so the search,
+/// the chosen order and the scroll positions survive every change.
 final class AdaptiveRootViewController: UIViewController {
-    let feed = FeedViewController()
+    let home = HomeViewController()
+    let searchFeed = FeedViewController(role: .search)
     private var child: UIViewController?
     private var wide: Bool?
     /// Both layouts are kept once made: switching back shows the same one (its place, its stacks).
@@ -56,26 +58,20 @@ final class AdaptiveRootViewController: UIViewController {
         let presented = presentedViewController
         let next: TabletRootController
         if w {
-            next = tablet ?? TabletRootController(feed: feed, barOnly: false)
+            next = tablet ?? TabletRootController(home: home, searchFeed: searchFeed, barOnly: false)
             tablet = next
         } else {
-            next = bar ?? TabletRootController(feed: feed, barOnly: true)
+            next = bar ?? TabletRootController(home: home, searchFeed: searchFeed, barOnly: true)
             bar = next
         }
-        feed.onShowBrowse = { [weak next] in next?.select(.browse) }
-        feed.onOpenDownloads = { [weak next] links in next?.openDownloads(links: links) }
-        // The search goes with the layout: into the search tab's page, or back into 浏览.
-        if next.searchFeed != nil {
-            let keys = feed.takeSearch()
-            next.attachSearch(to: feed)
-            if !keys.isEmpty { next.showSearch(keys: keys) }
-        } else {
-            next.attachSearch(to: feed)
-            if let page = previous?.searchFeed, previous?.isShowingSearch == true {
-                let keys = page.takeSearch()
-                if !keys.isEmpty { feed.setSearch(keys: keys); next.select(.browse) }
-            }
+        for page in home.pages {
+            page.onShowBrowse = { [weak next] in next?.select(.browse) }
+            page.onOpenDownloads = { [weak next] links in next?.openDownloads(links: links) }
         }
+        // the search tab stays the search tab in the other layout
+        let wasSearching = previous?.isShowingSearch == true
+        next.attachSearch(to: home)
+        if wasSearching { next.showSearchTab() }
         child?.willMove(toParent: nil)
         child?.view.removeFromSuperview()
         child?.removeFromParent()
@@ -118,7 +114,7 @@ final class AdaptiveRootViewController: UIViewController {
     }
 
     func debugSizeTour(_ scene: UIWindowScene) {
-        // a search on the search tab first: it should follow into 浏览 (narrow) and back (wide)
+        // a search on the search tab first: it should stay there, narrow and wide
         if ProcessInfo.processInfo.environment["TL_SIZE_TOUR"] == "search" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self.tablet?.showSearch(keys: [TokenQuery.termKey("seed")]) }
         }
@@ -132,7 +128,7 @@ final class AdaptiveRootViewController: UIViewController {
     func showBrowse() { current?.select(.browse) }
 }
 
-/// Holds 浏览 in a layout; adopting it takes it out of the previous one.
+/// Holds the search tab's page in a layout; adopting it takes it out of the previous one.
 final class FeedHost: UIViewController {
     let feed: FeedViewController
     init(feed: FeedViewController) { self.feed = feed; super.init(nibName: nil, bundle: nil) }
@@ -166,14 +162,15 @@ final class FeedHost: UIViewController {
     override var prefersStatusBarHidden: Bool { feed.prefersStatusBarHidden }
 }
 
-/// The wide layout: every place of the library (`LibraryPlace`, as in the Mac's sidebar) as a
-/// tab. iPadOS shows them in a sidebar the user can turn into the floating tab bar at the top
-/// (浏览, 整理, 文件夹 and 设置 are there; the media kinds and the special collections stay in the
-/// sidebar). The folders are listed one by one and follow the library.
+/// Both layouts. The wide one: every place of the library (`LibraryPlace`, as in the Mac's
+/// sidebar) as a tab. iPadOS shows them in a sidebar the user can turn into the floating tab bar
+/// at the top (浏览, 整理, 文件夹 and 设置 are there; the media kinds and the special collections
+/// stay in the sidebar). The folders are listed one by one and follow the library. The narrow
+/// one (`railOnly`): 浏览, 文件夹 and 设置 in the tab bar. Both have the search tab.
 final class TabletRootController: UITabBarController, UITabBarControllerDelegate, UITabBarController.Sidebar.Delegate {
-    private let feed: FeedViewController
-    /// The search tab's page (the wide layout only; elsewhere 浏览 searches in place).
-    let searchFeed: FeedViewController?
+    private let home: HomeViewController
+    /// The search tab's page (shared by both layouts).
+    let searchFeed: FeedViewController
     private var searchTab: UISearchTab?
     private let folderGroup: UITabGroup
     private let otherGroup: UITabGroup
@@ -203,10 +200,10 @@ final class TabletRootController: UITabBarController, UITabBarControllerDelegate
         }
     }
 
-    init(feed: FeedViewController, barOnly: Bool) {
-        self.feed = feed
+    init(home: HomeViewController, searchFeed: FeedViewController, barOnly: Bool) {
+        self.home = home
+        self.searchFeed = searchFeed
         railOnly = barOnly || UIDevice.current.userInterfaceIdiom == .phone
-        searchFeed = railOnly ? nil : FeedViewController(role: .search)
         folderGroup = Self.group(L("place.folders"), "folder", "group.folders", children: [])
         otherGroup = Self.group(L("sidebar.other"), "ellipsis.circle", "group.other", children: [])
         super.init(nibName: nil, bundle: nil)
@@ -214,7 +211,7 @@ final class TabletRootController: UITabBarController, UITabBarControllerDelegate
         delegate = self
         sidebar.delegate = self
         sidebar.preferredLayout = .tile
-        let browse = tab(.browse) { [feed] in UINavigationController(rootViewController: FeedHost(feed: feed)) }
+        let browse = tab(.browse) { [home] in UINavigationController(rootViewController: HomeHost(home: home)) }
         browse.preferredPlacement = .fixed
         let media = Self.group(L("sidebar.mediaTypes"), "photo.on.rectangle", "group.media", children: [grid(.photos), grid(.videos)])
         media.preferredPlacement = .sidebarOnly
@@ -225,10 +222,17 @@ final class TabletRootController: UITabBarController, UITabBarControllerDelegate
         otherGroup.preferredPlacement = .sidebarOnly
         let settings = tab(.settings) { [weak self] in
             let m = SettingsViewController()
-            m.onLibraryChanged = { [weak feed] in feed?.reload(keepPosition: true) }
+            m.onLibraryChanged = { [weak self] in self?.home.reload(keepPosition: true) }
             self?.settingsController = m
             return NavContainer(root: m)
         }
+        // the search is a tab of its own: at the trailing end of the tab bar, at the top of the
+        // sidebar (UISearchTab's own places), its page a second feed
+        // (held in a NavContainer, as 设置: the tab bar controller wraps a tab's root in a
+        // navigation stack of its own when the sidebar folds, and stacks may not nest)
+        let search = UISearchTab { [searchFeed] _ in NavContainer(root: FeedHost(feed: searchFeed)) }
+        if #available(iOS 26.0, *) { search.automaticallyActivatesSearch = false }
+        searchTab = search
         if railOnly {
             // the tabs are a bar or a rail with no sidebar beside it, and every tab there is a
             // button. Three: the media kinds and the other collections are on the folders page.
@@ -240,17 +244,10 @@ final class TabletRootController: UITabBarController, UITabBarControllerDelegate
                 c.nav.navigationBar.prefersLargeTitles = true
                 return c
             }
-            tabs = [browse, folders, settings]
+            tabs = [browse, folders, settings, search]
         } else {
             // 浏览, 文件夹, 设置 in the bar (the media kinds and the others are sidebar sections,
             // listed in the sidebar in this order too)
-            // the search is a tab of its own: at the trailing end of the tab bar, at the top of
-            // the sidebar (UISearchTab's own places), its page a second feed
-            // (held in a NavContainer, as 设置: the tab bar controller wraps a tab's root in a
-            // navigation stack of its own when the sidebar folds, and stacks may not nest)
-            let search = UISearchTab { [searchFeed] _ in NavContainer(root: FeedHost(feed: searchFeed!)) }
-            if #available(iOS 26.0, *) { search.automaticallyActivatesSearch = false }
-            searchTab = search
             tabs = [browse, media, folderGroup, otherGroup, settings, search]
         }
         Self.lock(tabs)
@@ -270,162 +267,18 @@ final class TabletRootController: UITabBarController, UITabBarControllerDelegate
 
     private var changingSidebar = false
     private var changingSize = false
-    #if DEBUG
-    private var stressStarted = false
-    private var stressLink: CADisplayLink?
-    private var stressPhase = "init"
-    private var stressSettled = false
-    private var stressAnomalies: [String] = []
-    private var stressFrames = 0
-    private var stressOpenedPhotos = 0
-    private var stressOpenedVideos = 0
-    private var stressCheckImmediately = false
-
-    @objc private func stressTick() {
-        stressFrames += 1
-        guard stressSettled || stressCheckImmediately, !changingSize, !changingSidebar else { return }
-        let s = feed.debugChromeSnapshot()
-        guard !s.modalOpen else { return }
-        // 浏览's two buttons on the tab bar's row, at its right margin, in both orientations
-        // (never drifted to the top-left, never hidden by a viewer coming and going)
-        let r = s.browseActionsInWindow
-        if s.browseActionsHidden || s.browseActionsAlpha < 0.9 {
-            stressAnomalies.append("[\(stressPhase) f\(stressFrames)] browseActions hidden=\(s.browseActionsHidden) alpha=\(s.browseActionsAlpha)")
-        } else if abs(r.maxX - s.actionsRightInWindow) > 6 || abs(r.minY - (s.safeAreaInWindow.minY + s.actionsTop)) > 6 {
-            stressAnomalies.append("[\(stressPhase) f\(stressFrames)] browseActions DRIFT rect=\(NSCoder.string(for: r)) right=\(s.actionsRightInWindow) top=\(s.safeAreaInWindow.minY + s.actionsTop) win=\(NSCoder.string(for: s.windowSize))")
-        }
-        if s.contentInsetTop < 0 || s.contentInsetTop > 260 {
-            stressAnomalies.append("[\(stressPhase) f\(stressFrames)] bad contentInsetTop=\(s.contentInsetTop)")
-        }
-    }
-
-    private func runStressTest(outputPath: String) {
-        let link = CADisplayLink(target: self, selector: #selector(stressTick))
-        link.add(to: .main, forMode: .common)
-        stressLink = link
-
-        var steps: [(String, Double, () -> Void)] = []
-        func rotate(_ mask: UIInterfaceOrientationMask) {
-            view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: mask))
-        }
-        // 1. Portrait baseline + photo open/close (check EVERY frame immediately on dismiss!)
-        steps.append(("portrait-init", 0.8, { self.stressSettled = false; self.stressCheckImmediately = false; rotate(.portrait) }))
-        steps.append(("portrait-baseline", 0.5, { self.stressSettled = true }))
-        steps.append(("portrait-open-photo", 0.8, {
-            self.stressSettled = false; self.stressCheckImmediately = false
-            if self.feed.debugOpenMedia(video: false) { self.stressOpenedPhotos += 1 }
-        }))
-        steps.append(("portrait-close-photo", 1.0, {
-            self.stressCheckImmediately = true
-            self.feed.presentedViewController?.dismiss(animated: true)
-        }))
-        // 2. Portrait video open/close (check EVERY frame immediately on dismiss!)
-        steps.append(("portrait-open-video", 0.8, {
-            self.stressSettled = false; self.stressCheckImmediately = false
-            if self.feed.debugOpenMedia(video: true) { self.stressOpenedVideos += 1 }
-        }))
-        steps.append(("portrait-close-video", 1.0, {
-            self.stressCheckImmediately = true
-            self.feed.presentedViewController?.dismiss(animated: true)
-        }))
-        // 3. Landscape photo open/close (the reported drift-to-top-left bug — check EVERY frame immediately!)
-        steps.append(("landscape-rotate", 1.0, { self.stressSettled = false; self.stressCheckImmediately = false; rotate(.landscapeLeft) }))
-        steps.append(("landscape-check", 0.5, { self.stressSettled = true }))
-        steps.append(("landscape-open-photo", 0.8, {
-            self.stressSettled = false; self.stressCheckImmediately = false
-            if self.feed.debugOpenMedia(video: false) { self.stressOpenedPhotos += 1 }
-        }))
-        steps.append(("landscape-close-photo", 1.0, {
-            self.stressCheckImmediately = true
-            self.feed.presentedViewController?.dismiss(animated: true)
-        }))
-        // 4. Landscape video open/close
-        steps.append(("landscape-open-video", 0.8, {
-            self.stressSettled = false; self.stressCheckImmediately = false
-            if self.feed.debugOpenMedia(video: true) { self.stressOpenedVideos += 1 }
-        }))
-        steps.append(("landscape-close-video", 1.0, {
-            self.stressCheckImmediately = true
-            self.feed.presentedViewController?.dismiss(animated: true)
-        }))
-        // 5. Landscape sidebar rapid toggle x4
-        for i in 0..<4 {
-            steps.append(("landscape-sidebar-\(i)", 0.65, {
-                self.stressSettled = false; self.stressCheckImmediately = true
-                self.sidebar.isHidden.toggle()
-            }))
-        }
-        // 6. Simultaneous rotate + sidebar toggle
-        for i in 0..<3 {
-            steps.append(("simul-to-portrait-\(i)", 1.0, {
-                self.stressSettled = false; self.stressCheckImmediately = false
-                self.sidebar.isHidden.toggle()
-                rotate(.portrait)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { self.stressSettled = true }
-            }))
-            steps.append(("simul-to-landscape-\(i)", 1.0, {
-                self.stressSettled = false; self.stressCheckImmediately = false
-                self.sidebar.isHidden.toggle()
-                rotate(.landscapeLeft)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { self.stressSettled = true }
-            }))
-        }
-        // 7. Rotate WHILE media viewer is open (landscape -> portrait -> close, portrait -> landscape -> close)
-        steps.append(("modal-rot-open-1", 0.7, {
-            self.stressSettled = false; self.stressCheckImmediately = false
-            if self.feed.debugOpenMedia(video: false) { self.stressOpenedPhotos += 1 }
-        }))
-        steps.append(("modal-rot-to-portrait", 0.8, { rotate(.portrait) }))
-        steps.append(("modal-rot-close-1", 1.0, {
-            self.feed.presentedViewController?.dismiss(animated: true)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { self.stressSettled = true }
-        }))
-        steps.append(("modal-rot-open-2", 0.7, {
-            self.stressSettled = false; self.stressCheckImmediately = false
-            if self.feed.debugOpenMedia(video: false) { self.stressOpenedPhotos += 1 }
-        }))
-        steps.append(("modal-rot-to-landscape", 0.8, { rotate(.landscapeLeft) }))
-        steps.append(("modal-rot-close-2", 1.0, {
-            self.feed.presentedViewController?.dismiss(animated: true)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { self.stressSettled = true }
-        }))
-
-        func run(_ idx: Int) {
-            guard idx < steps.count else {
-                self.stressLink?.invalidate()
-                self.stressLink = nil
-                let s = self.feed.debugChromeSnapshot()
-                let summary = "STRESS_DONE frames=\(self.stressFrames) photos=\(self.stressOpenedPhotos) videos=\(self.stressOpenedVideos) cells=\(s.visibleCellCount) anomalies=\(self.stressAnomalies.count)\n" + self.stressAnomalies.prefix(50).joined(separator: "\n") + "\n"
-                try? summary.write(toFile: outputPath, atomically: true, encoding: .utf8)
-                print(summary)
-                return
-            }
-            let (name, wait, action) = steps[idx]
-            self.stressPhase = name
-            action()
-            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { run(idx + 1) }
-        }
-        run(0)
-    }
-    #endif
-
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        layoutSearch()
+        layoutInsets()
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
         changingSize = true
-        let landscapeAfter = size.width > size.height
-        let wasLandscape = view.bounds.width > view.bounds.height
-        let switchesChrome = !railOnly && (landscapeAfter != wasLandscape) && !sidebar.isHidden
-        if switchesChrome { feed.hideActionsDuringTransition(true) }
         coordinator.animate(alongsideTransition: { [weak self] _ in
             guard let self else { return }
-            self.layoutSearch(targetSize: size)
+            self.layoutInsets(targetSize: size)
             self.view.layoutIfNeeded()
-            self.feed.view.layoutIfNeeded()
         }) { [weak self] _ in
             guard let self else { return }
             self.changingSize = false
@@ -433,33 +286,25 @@ final class TabletRootController: UITabBarController, UITabBarControllerDelegate
             // clear the sidebar transition guard so portrait chrome lays out immediately.
             if self.view.bounds.width <= self.view.bounds.height && self.changingSidebar {
                 self.changingSidebar = false
-                self.feed.setSidebarTransitioning(false)
+                self.home.pages.forEach { $0.setSidebarTransitioning(false) }
             }
             UIView.performWithoutAnimation {
-                self.layoutSearch()
+                self.layoutInsets()
                 self.view.layoutIfNeeded()
-                self.feed.view.layoutIfNeeded()
             }
-            if switchesChrome { self.feed.hideActionsDuringTransition(self.changingSize) }
         }
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        layoutSearch()
+        layoutInsets()
         #if DEBUG
-        if let out = ProcessInfo.processInfo.environment["TL_IPAD_STRESS_TEST"], !stressStarted {
-            stressStarted = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-                self?.runStressTest(outputPath: out)
-            }
-        }
         if let state = ProcessInfo.processInfo.environment["TL_SEARCH_LAYOUT_STATE"] {
             let orientation: UIInterfaceOrientationMask = state.hasPrefix("portrait") ? .portrait : .landscapeLeft
             view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: orientation))
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 self.sidebar.isHidden = !state.hasSuffix("sidebar")
-                if state.hasSuffix("focus") { self.feed.debugFocusSearch() }
+                if state.hasSuffix("focus") { self.showSearchTab(); self.searchFeed.debugFocusSearch() }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                     print("LAYOUT_READY", state, self.view.bounds.size, self.sidebar.isHidden)
                 }
@@ -468,51 +313,16 @@ final class TabletRootController: UITabBarController, UITabBarControllerDelegate
         #endif
     }
 
-    private func layoutSearch(targetSize: CGSize? = nil) {
+    /// In landscape the sidebar floats over the pages (iPadOS 26): 浏览 and the search tab's page
+    /// keep their cards out from under it. (In portrait it is a passing overlay: nothing moves.)
+    private func layoutInsets(targetSize: CGSize? = nil) {
         guard !changingSidebar, (targetSize != nil || !changingSize), view.window != nil else { return }
         let size = targetSize ?? view.bounds.size
-        let isLandscape = size.width > size.height
-        if isShowingSearch, let page = searchFeed, page.isViewLoaded, page.view.window != nil {
+        let isLandscape = size.width > size.height && !railOnly
+        for page in [searchFeed] + home.pages where page.isViewLoaded && page.view.window != nil {
             let inset = isLandscape ? coveredLeftInset(of: page) : 0
             if abs(page.additionalSafeAreaInsets.left - inset) > 0.5 { page.additionalSafeAreaInsets.left = inset }
         }
-        guard feed.isViewLoaded, feed.view.window != nil else { return }
-        guard selectedTab?.identifier == LibraryPlace.browse.id else {
-            feed.hostActions(in: nil)
-            feed.additionalSafeAreaInsets.left = 0
-            return
-        }
-        if railOnly {
-            // a bar or a rail: 浏览 keeps its title, buttons and magnifier in its own row
-            feed.hostActions(in: nil)
-            if abs(feed.additionalSafeAreaInsets.left) > 0.5 { feed.additionalSafeAreaInsets.left = 0 }
-            return
-        }
-        // the two buttons on the tab bar's row, as big as the bar, in both orientations
-        if let m = tabBarMetrics() { feed.setActionMetrics(m) }
-        feed.hostActions(in: view)
-        // (in portrait the sidebar is a passing overlay: nothing moves for it)
-        let leftInset = isLandscape ? coveredLeftInset(of: feed) : 0
-        if abs(feed.additionalSafeAreaInsets.left - leftInset) > 0.5 { feed.additionalSafeAreaInsets.left = leftInset }
-    }
-
-    /// The system's floating tab bar as it is on screen (iPadOS 18+; private views, read only):
-    /// its glass platter and one of its items. Nil while it is hidden (the sidebar shown): the
-    /// last measure stays in force.
-    private func tabBarMetrics() -> FeedViewController.ActionMetrics? {
-        func find(_ v: UIView, _ name: String) -> UIView? {
-            if NSStringFromClass(type(of: v)) == name { return v }
-            for c in v.subviews { if let f = find(c, name) { return f } }
-            return nil
-        }
-        guard let bar = find(view, "_UIFloatingTabBar"), !bar.isHidden, bar.alpha > 0.01, bar.window != nil,
-              let platter = (bar.subviews.first { $0 is UIVisualEffectView && !$0.isHidden && $0.bounds.height > 0 }),
-              // the search tab's item (pinned at the end): each button is that size
-              let item = find(platter, "_UIFloatingTabBarPinnedItemsView").flatMap({ find($0, "_UIFloatingTabBarItemView") }) ?? find(platter, "_UIFloatingTabBarItemView")
-        else { return nil }
-        let frame = platter.convert(platter.bounds, to: view)
-        guard frame.height > 0, frame.minY >= 0 else { return nil }
-        return .init(top: frame.minY - view.safeAreaInsets.top, height: frame.height, item: item.bounds.size)
     }
 
     /// How much of a page the sidebar covers beyond its own safe area (iPadOS 26 lays the
@@ -553,34 +363,23 @@ final class TabletRootController: UITabBarController, UITabBarControllerDelegate
         // In portrait on iPad the sidebar is a temporary overlay; buttons and card layout stay unchanged.
         guard !railOnly, view.bounds.width > view.bounds.height else { return }
         changingSidebar = true
-        feed.setSidebarTransitioning(true)
+        let pages = home.pages.filter(\.isViewLoaded) + (searchFeed.isViewLoaded ? [searchFeed] : [])
+        home.pages.forEach { $0.setSidebarTransitioning(true) }
         if sidebar.isHidden {
             // Prepare the full-width layout and shift contentOffset + visible cells in lockstep
             // BEFORE the animation starts so scrolled-down feeds never drift vertically or dequeue
             // intermediate cards across thousands of points during the sidebar collapse.
-            feed.prepareSidebarTransition(leftInset: 0)
-            if let page = searchFeed, page.isViewLoaded {
-                page.prepareSidebarTransition(leftInset: 0)
-            }
-            animator.addAnimations { [weak self] in
-                guard let self else { return }
-                self.feed.animateSidebarTransition()
-                if let page = self.searchFeed, page.isViewLoaded {
-                    page.animateSidebarTransition()
-                }
-            }
+            pages.forEach { $0.prepareSidebarTransition(leftInset: 0) }
+            animator.addAnimations { pages.forEach { $0.animateSidebarTransition() } }
         }
         animator.addCompletion { [weak self] in
             guard let self else { return }
             self.changingSidebar = false
             UIView.performWithoutAnimation {
-                self.layoutSearch()
+                self.layoutInsets()
                 self.view.layoutIfNeeded()
-                self.feed.setSidebarTransitioning(false)
-                self.feed.relayoutPreservingAnchor()
-                if let page = self.searchFeed, page.isViewLoaded, page.view.window != nil {
-                    page.relayoutPreservingAnchor()
-                }
+                self.home.pages.forEach { $0.setSidebarTransitioning(false) }
+                for page in pages where page.view.window != nil { page.relayoutPreservingAnchor() }
             }
         }
     }
@@ -749,7 +548,7 @@ final class TabletRootController: UITabBarController, UITabBarControllerDelegate
         if selectedTab === tab, let last = lastBrowseTap, now.timeIntervalSince(last) < 0.4 {
             lastBrowseTap = nil
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            feed.reshuffle()
+            home.reshuffle()
         } else {
             lastBrowseTap = now
         }
@@ -771,37 +570,32 @@ final class TabletRootController: UITabBarController, UITabBarControllerDelegate
 
     var isShowingSearch: Bool { searchTab != nil && selectedTab === searchTab }
 
-    /// 浏览 in this layout: with a search tab it has no search of its own and sends its
-    /// searches (a tag tapped, "在浏览中查看") to that tab.
-    func attachSearch(to feed: FeedViewController) {
-        guard let page = searchFeed else {
-            feed.searchElsewhere = false
-            feed.searchHandoff = nil
-            return
-        }
-        feed.searchElsewhere = true
-        feed.searchHandoff = { [weak self, weak page] run in
-            guard let self, let page else { return }
-            self.showSearchTab()
-            page.loadViewIfNeeded()
-            run(page)
+    /// 浏览 has no search of its own: its pages send their searches (a tag tapped, "在浏览中查看")
+    /// to the search tab of this layout.
+    func attachSearch(to home: HomeViewController) {
+        for feed in home.pages {
+            feed.searchHandoff = { [weak self] run in
+                guard let self else { return }
+                self.showSearchTab()
+                self.searchFeed.loadViewIfNeeded()
+                run(self.searchFeed)
+            }
         }
     }
 
     /// The search tab with these capsules.
     func showSearch(keys: [String]) {
-        guard let page = searchFeed else { return }
         showSearchTab()
-        page.setSearch(keys: keys)
+        searchFeed.setSearch(keys: keys)
     }
 
-    private func showSearchTab() {
+    func showSearchTab() {
         guard let searchTab, selectedTab !== searchTab else { return }
         selectedTab = searchTab
     }
 
     func tabBarController(_ tabBarController: UITabBarController, didSelectTab tab: UITab, previousTab: UITab?) {
-        if tab === searchTab { searchFeed?.activateSearch() }
+        if tab === searchTab { searchFeed.activateSearch() }
     }
 
     /// A group of places (a sidebar section): the chosen place's page is shown in the group's
@@ -858,14 +652,15 @@ final class TabletRootController: UITabBarController, UITabBarControllerDelegate
         }
     }
 
+    /// "在浏览中查看" of a grid: a search on the search tab (浏览 has none of its own).
     private func showInBrowse(_ f: FeedFilter) {
-        select(.browse)
-        feed.showInBrowse(f)
+        showSearchTab()
+        searchFeed.showInBrowse(f)
     }
 
     private func reveal(_ item: FeedItem) {
         select(.browse)
-        feed.reveal(item)
+        home.reveal(item)
     }
 
     /// The folders in the sidebar follow the library (new, renamed, deleted ones).
