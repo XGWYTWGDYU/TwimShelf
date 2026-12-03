@@ -33,6 +33,9 @@ pub enum ThumbError {
     InvalidId,
     #[error("media_not_found")]
     NotFound,
+    /// The original was removed on purpose (optimize storage) and no preview is stored.
+    #[error("no_preview")]
+    NoPreview,
 }
 
 pub(crate) fn check_side(side: u32) -> Result<(), ThumbError> {
@@ -91,7 +94,9 @@ fn fresh(cache: &Path, original: &Path, side: u32) -> bool {
     cached >= source && image::image_dimensions(cache).ok() == Some((side, side))
 }
 
-/// Returns a cached path, or the distinct video result for a front-end poster.
+/// Returns a cached path, or the distinct video result for a front-end poster. When the original
+/// was removed on purpose (optimize storage), the thumbnail is made from the stored preview (a
+/// video's poster included, so a video then gets a picture result too).
 pub fn thumbnail(
     lib: &Library,
     media_id: &str,
@@ -109,21 +114,29 @@ fn thumbnail_inner(
 ) -> anyhow::Result<(ThumbResult, bool)> {
     let cache = cache_path(media_id, side, cache_dir)?;
     // Release SQLite before any image IO or processing.
-    let (relative, kind) = {
+    let (relative, kind, offloaded) = {
         let db = lib.db();
         db.conn()
             .query_row(
-                "SELECT path,kind FROM media WHERE id=?1",
+                "SELECT path,kind,EXISTS(SELECT 1 FROM offload o WHERE o.media_id=m.id) FROM media m WHERE id=?1",
                 [media_id],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, bool>(2)?)),
             )
             .optional()?
             .ok_or(ThumbError::NotFound)?
     };
-    if kind == "video" {
+    // a marked media may still have its original: used while it is there
+    let source = if offloaded && !lib.dir.join(&relative).is_file() {
+        let db = lib.db();
+        let kind = crate::previews::Kind::for_media(&kind);
+        Some(crate::previews::stored(lib, &db, media_id, kind)?.ok_or(ThumbError::NoPreview)?)
+    } else {
+        None
+    };
+    if kind == "video" && source.is_none() {
         return Ok((ThumbResult::Video { video: true }, false));
     }
-    let original = lib.dir.join(relative);
+    let original = source.unwrap_or_else(|| lib.dir.join(relative));
     let result = || ThumbResult::Image {
         path: cache.to_string_lossy().into_owned(),
     };

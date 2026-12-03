@@ -374,6 +374,8 @@ impl Library {
         let mut removed = 0;
         for (id, path) in pending {
             if db.trash_reg(&id)?.state == crate::rules::PURGED {
+                // previews kept when the original was offloaded go with it (retried like the file)
+                if crate::previews::remove(self, &db, &id).is_err() { continue; }
                 // only files inside blobs/ are ever deleted, whatever a row says
                 if let Some(p) = path.filter(|p| crate::rules::is_blob_path(p.as_bytes())) {
                     match fs::remove_file(self.dir.join(p)) {
@@ -862,7 +864,7 @@ impl Library {
         // after the store: the same order as everywhere else (store, then cache)
         *self.vec_cache.lock().unwrap() = None;
         // import records list source paths and problem files: they are library content too
-        let mut dirs = vec![self.dir.join("blobs"), self.dir.join("tmp"), self.dir.join("logs").join("import-reports")];
+        let mut dirs = vec![self.dir.join("blobs"), self.dir.join("tmp"), self.dir.join("logs").join("import-reports"), self.dir.join(crate::previews::DIR)];
         if include_models { dirs.push(self.models_dir()); }
         for p in dirs {
             if p.exists() { fs::remove_dir_all(&p)?; }
