@@ -889,7 +889,7 @@ final class MacPhotoView: NSView, MacViewerChrome {
         photoDock.isHidden = isVideo || !portrait || chromeHidden
         counter.isHidden = hidden || counterText.isEmpty || (!isVideo && portrait)
         // Caption always sits in the media region right above the bottom dock (video or portrait photo)
-        captionBottom.constant = isVideo ? -(MacPlayerView.barHeight + 4) : (portrait ? -MacPlayerView.barHeight : 0)
+        captionBottom.constant = isVideo || portrait ? -MacPlayerView.barHeight : 0
         updateFavoriteButtons()
         setCaption()
     }

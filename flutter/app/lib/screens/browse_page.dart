@@ -157,70 +157,136 @@ class _BrowsePageState extends State<BrowsePage> with SingleTickerProviderStateM
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final label = theme.textTheme.titleMedium;
+    final pad = MediaQuery.paddingOf(context);
+    const barHeight = 52.0;
+    final topBarHeight = pad.top + barHeight;
     return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 52,
-        centerTitle: true,
-        titleSpacing: 0,
-        // the cards' list (inside the pages) colours the bar once scrolled under it
-        notificationPredicate: (n) => n.depth == 1,
-        title: IgnorePointer(
-          ignoring: _tabsHidden,
-          child: AnimatedOpacity(
-            duration: const Duration(milliseconds: 200),
-            opacity: _tabsHidden ? 0 : 1,
-            child: AnimatedSlide(
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeInOut,
-              offset: _tabsHidden ? const Offset(0, -0.35) : Offset.zero,
-              child: TabBar(
-                key: const ValueKey('homeTabs'),
-                controller: _tabs,
-                isScrollable: true,
-                tabAlignment: TabAlignment.center,
-                dividerHeight: 0,
-                indicatorSize: TabBarIndicatorSize.label,
-                indicatorWeight: 3,
-                labelPadding: const EdgeInsets.symmetric(horizontal: 22),
-                labelStyle: label?.copyWith(fontWeight: FontWeight.w700),
-                unselectedLabelStyle: label?.copyWith(fontWeight: FontWeight.w500),
-                labelColor: scheme.onSurface,
-                unselectedLabelColor: scheme.onSurfaceVariant,
-                // the tab shown, tapped again: back to the top of its cards
-                onTap: (i) {
-                  if (!_tabs.indexIsChanging) _pages[i].currentState?.scrollToTop();
-                },
-                tabs: [
-                  Tab(key: const ValueKey('homeTabRandom'), text: L('home.tab.random')),
-                  Tab(key: const ValueKey('homeTabByTime'), text: L('home.tab.byTime')),
-                ],
+      body: Stack(
+        children: [
+          NotificationListener<ScrollNotification>(
+            onNotification: _onFeedScroll,
+            child: TabBarView(
+              key: const ValueKey('homePages'),
+              controller: _tabs,
+              children: [
+                FeedCards(key: _pages[0], library: widget.library, newestFirst: false, menuHost: _menuHost, topInset: topBarHeight),
+                FeedCards(key: _pages[1], library: widget.library, newestFirst: true, menuHost: _menuHost, topInset: topBarHeight),
+              ],
+            ),
+          ),
+          // Soft top-edge feather when tabs hide: no solid color slab, while keeping the status
+          // bar and the bare top-right download icon legible over scrolling media.
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: topBarHeight + 12,
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 220),
+                opacity: _tabsHidden ? 1 : 0,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: const [0.0, 0.55, 1.0],
+                      colors: [
+                        scheme.surface.withValues(alpha: 0.86),
+                        scheme.surface.withValues(alpha: 0.42),
+                        scheme.surface.withValues(alpha: 0.0),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-        actions: [
-          KeyedSubtree(
-            key: _downloadButton,
-            child: IconButton(
-              key: const ValueKey('quickDownload'),
-              tooltip: L('common.downloadPosts'),
-              icon: const Icon(Icons.arrow_downward),
-              onPressed: _showQuickDownload,
+          // Collapsible header bar (surface backdrop + Random / By Time tabs) slides away on scroll-up.
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              ignoring: _tabsHidden,
+              child: AnimatedSlide(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeInOut,
+                offset: _tabsHidden ? const Offset(0, -1) : Offset.zero,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 180),
+                  opacity: _tabsHidden ? 0 : 1,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: const [0.0, 0.82, 1.0],
+                        colors: [
+                          scheme.surface,
+                          scheme.surface.withValues(alpha: 0.96),
+                          scheme.surface.withValues(alpha: 0.0),
+                        ],
+                      ),
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.only(top: pad.top, left: pad.left, right: pad.right, bottom: 8),
+                      child: SizedBox(
+                        height: barHeight,
+                        child: Center(
+                          child: TabBar(
+                            key: const ValueKey('homeTabs'),
+                            controller: _tabs,
+                            isScrollable: true,
+                            tabAlignment: TabAlignment.center,
+                            dividerHeight: 0,
+                            indicatorSize: TabBarIndicatorSize.label,
+                            indicatorWeight: 3,
+                            labelPadding: const EdgeInsets.symmetric(horizontal: 22),
+                            labelStyle: label?.copyWith(fontWeight: FontWeight.w700),
+                            unselectedLabelStyle: label?.copyWith(fontWeight: FontWeight.w500),
+                            labelColor: scheme.onSurface,
+                            unselectedLabelColor: scheme.onSurfaceVariant,
+                            // the tab shown, tapped again: back to the top of its cards
+                            onTap: (i) {
+                              if (!_tabs.indexIsChanging) _pages[i].currentState?.scrollToTop();
+                            },
+                            tabs: [
+                              Tab(key: const ValueKey('homeTabRandom'), text: L('home.tab.random')),
+                              Tab(key: const ValueKey('homeTabByTime'), text: L('home.tab.byTime')),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
-          const SizedBox(width: 6),
+          // Persistent bare download icon in the top-right corner (never hidden on scroll, no shape container).
+          Positioned(
+            top: pad.top,
+            right: pad.right + 6,
+            height: barHeight,
+            child: Center(
+              child: KeyedSubtree(
+                key: _downloadButton,
+                child: IconButton(
+                  key: const ValueKey('quickDownload'),
+                  tooltip: L('common.downloadPosts'),
+                  icon: Icon(
+                    Icons.arrow_downward,
+                    shadows: _tabsHidden
+                        ? [Shadow(color: scheme.surface.withValues(alpha: 0.92), blurRadius: 10)]
+                        : null,
+                  ),
+                  onPressed: _showQuickDownload,
+                ),
+              ),
+            ),
+          ),
         ],
-      ),
-      body: NotificationListener<ScrollNotification>(
-        onNotification: _onFeedScroll,
-        child: TabBarView(
-          key: const ValueKey('homePages'),
-          controller: _tabs,
-          children: [
-            FeedCards(key: _pages[0], library: widget.library, newestFirst: false, menuHost: _menuHost),
-            FeedCards(key: _pages[1], library: widget.library, newestFirst: true, menuHost: _menuHost),
-          ],
-        ),
       ),
     );
   }
@@ -231,7 +297,7 @@ class _BrowsePageState extends State<BrowsePage> with SingleTickerProviderStateM
 /// [query] asks for (everything when it asks nothing), newest first or in a random order that a
 /// pull from the top deals again. 浏览's two pages and the search page's results.
 class FeedCards extends StatefulWidget {
-  const FeedCards({super.key, required this.library, this.newestFirst, this.query, this.menuHost, this.onItems});
+  const FeedCards({super.key, required this.library, this.newestFirst, this.query, this.menuHost, this.onItems, this.topInset = 0});
   final LibraryModel library;
   /// Newest first, or the random order; null: as 浏览 was last left ([Prefs.feedByAdded]).
   final bool? newestFirst;
@@ -239,6 +305,8 @@ class FeedCards extends StatefulWidget {
   final CardMenuHost? menuHost;
   /// The media shown, after each load (the search page exports them).
   final ValueChanged<List<FeedItem>>? onItems;
+  /// Extra top padding for floating header chrome (BrowsePage's collapsible tab bar).
+  final double topInset;
 
   @override
   State<FeedCards> createState() => FeedCardsState();
@@ -455,7 +523,7 @@ class FeedCardsState extends State<FeedCards> with AutomaticKeepAliveClientMixin
       controller: _scroll,
       slivers: [
         SliverPadding(
-          padding: EdgeInsets.fromLTRB(side + pad.left, 10, side + pad.right, 16),
+          padding: EdgeInsets.fromLTRB(side + pad.left, 10 + widget.topInset, side + pad.right, 16),
           sliver: SliverKnownMasonry(
             columns: columns,
             mainAxisSpacing: 18,
@@ -485,6 +553,7 @@ class FeedCardsState extends State<FeedCards> with AutomaticKeepAliveClientMixin
     if (!_touchShuffle || _byAdded || widget.query != null) return list;
     return RefreshIndicator(
       key: const ValueKey('pullToShuffle'),
+      edgeOffset: widget.topInset,
       notificationPredicate: (n) => n.depth == 0,
       onRefresh: () async {
         HapticFeedback.mediumImpact();

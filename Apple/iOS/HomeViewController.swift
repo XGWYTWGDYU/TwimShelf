@@ -17,9 +17,7 @@ final class HomeViewController: UIViewController, UIScrollViewDelegate {
     let tabs = HomeTabs()
     /// The page on screen (0 random, 1 by time).
     private(set) var current = LibraryPrefs.feedByAdded ? 1 : 0
-    /// The download buttons of the navigation bars this page has been in (one per layout).
-    private var downloadItems: [ObjectIdentifier: UIBarButtonItem] = [:]
-    private weak var shownDownloadItem: UIBarButtonItem?
+    private var downloadItem: UIBarButtonItem?
     private var lastWidth: CGFloat = 0
     private var tabsHidden = false
     private var scrollAccum: CGFloat = 0
@@ -43,7 +41,7 @@ final class HomeViewController: UIViewController, UIScrollViewDelegate {
             addChild(page)
             pager.addSubview(page.view)
             page.didMove(toParent: self)
-            page.onQuickDownloadAnchor = { [weak self] in self?.shownDownloadItem }
+            page.onQuickDownloadAnchor = { [weak self] in self?.downloadItem }
             page.onVerticalScroll = { [weak self] delta, offsetFromTop in
                 guard let self, self.current == i else { return }
                 self.handleVerticalScroll(delta: delta, offsetFromTop: offsetFromTop)
@@ -52,7 +50,13 @@ final class HomeViewController: UIViewController, UIScrollViewDelegate {
         tabs.titles = [L("home.tab.random"), L("home.tab.byTime")]
         tabs.onSelect = { [weak self] i in self?.tabTapped(i) }
         tabs.setProgress(CGFloat(current))
+        installNavigationItems()
         updateActivePage()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        navigationController?.setNavigationBarHidden(false, animated: false)
     }
 
     override func viewDidLayoutSubviews() {
@@ -72,20 +76,14 @@ final class HomeViewController: UIViewController, UIScrollViewDelegate {
         }
     }
 
-    /// The tabs and the download button in the navigation bar of the layout shown (`HomeHost`).
-    func install(in item: UINavigationItem) {
-        item.titleView = tabs
-        let key = ObjectIdentifier(item)
-        let button = downloadItems[key] ?? {
-            let b = UIBarButtonItem(image: UIImage(systemName: "arrow.down"), primaryAction: UIAction { [weak self] _ in self?.showQuickDownload() })
-            b.accessibilityLabel = L("common.downloadPosts")
-            b.accessibilityIdentifier = "quickDownload"
-            downloadItems[key] = b
-            return b
-        }()
-        item.rightBarButtonItems = [button]
-        shownDownloadItem = button
-        item.largeTitleDisplayMode = .never
+    private func installNavigationItems() {
+        navigationItem.titleView = tabs
+        let button = UIBarButtonItem(image: UIImage(systemName: "arrow.down"), primaryAction: UIAction { [weak self] _ in self?.showQuickDownload() })
+        button.accessibilityLabel = L("common.downloadPosts")
+        button.accessibilityIdentifier = "quickDownload"
+        downloadItem = button
+        navigationItem.rightBarButtonItems = [button]
+        navigationItem.largeTitleDisplayMode = .never
         tabs.invalidateIntrinsicContentSize()
     }
 
@@ -117,7 +115,7 @@ final class HomeViewController: UIViewController, UIScrollViewDelegate {
     }
 
     private func showQuickDownload() {
-        random.showQuickDownload(from: shownDownloadItem)
+        random.showQuickDownload(from: downloadItem)
     }
 
     /// The page shown, with or without the slide.
@@ -153,9 +151,7 @@ final class HomeViewController: UIViewController, UIScrollViewDelegate {
     /// Only the page on screen plays its videos and is what the navigation bar's edge follows.
     private func updateActivePage() {
         for (i, page) in pages.enumerated() { page.isPageActive = i == current }
-        let scroll = pages[current].cardsView
-        (parent ?? self).setContentScrollView(scroll, for: .top)
-        setContentScrollView(scroll, for: .top)
+        setContentScrollView(pages[current].cardsView, for: .top)
     }
 
     override func didMove(toParent parent: UIViewController?) {
@@ -329,41 +325,4 @@ final class HomeTabs: UIView {
         indicator.frame = CGRect(x: fa.minX + (fb.minX - fa.minX) * t, y: fa.minY,
                                  width: fa.width + (fb.width - fa.width) * t, height: fa.height)
     }
-}
-
-/// Holds 浏览 in a layout (its navigation stack's root) and puts its tabs and download button in
-/// that stack's navigation bar; adopting it takes it out of the previous layout.
-final class HomeHost: UIViewController {
-    let home: HomeViewController
-    init(home: HomeViewController) { self.home = home; super.init(nibName: nil, bundle: nil) }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .feedBackground
-        adopt()
-    }
-
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        adopt()
-        navigationController?.setNavigationBarHidden(false, animated: false)
-    }
-
-    func adopt() {
-        home.install(in: navigationItem)
-        guard home.parent !== self else { return }
-        if home.parent != nil {
-            home.willMove(toParent: nil)
-            home.view.removeFromSuperview()
-            home.removeFromParent()
-        }
-        addChild(home)
-        home.view.frame = view.bounds
-        home.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(home.view)
-        home.didMove(toParent: self)
-    }
-
-    override var prefersStatusBarHidden: Bool { home.prefersStatusBarHidden }
 }

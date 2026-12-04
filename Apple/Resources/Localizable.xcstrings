@@ -148,35 +148,6 @@
         }
       }
     },
-    "about.ipadVerticalNav" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vertical Navigation Bar"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "右下の縦型ナビゲーションバー"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "右下角垂直导航栏"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "右下角垂直導覽列"
-          }
-        }
-      }
-    },
     "about.logs" : {
       "extractionState" : "manual",
       "localizations" : {

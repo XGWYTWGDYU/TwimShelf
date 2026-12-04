@@ -248,11 +248,7 @@ class _TagsPageState extends State<TagsPage> {
       appBar: AppBar(title: Text(L('common.tags'))),
       body: all == null
           ? const Center(child: CircularProgressIndicator())
-          : Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 948),
-                child: CustomScrollView(
+          : CustomScrollView(
                   slivers: [
                     SliverPadding(
                       padding: const EdgeInsets.fromLTRB(24, 16, 24, 18),
@@ -371,8 +367,6 @@ class _TagsPageState extends State<TagsPage> {
                       ),
                   ],
                 ),
-              ),
-            ),
     );
   }
 
@@ -445,9 +439,10 @@ class _TagsPageState extends State<TagsPage> {
                             const SizedBox(height: 10),
                             SegmentedButton<_TagShow>(
                               showSelectedIcon: false,
-                              style: SegmentedButton.styleFrom(visualDensity: VisualDensity.compact),
+                              style: SegmentedButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
                               segments: [
-                                for (final s in _TagShow.values) ButtonSegment(value: s, label: Text(_showTitle(s))),
+                                for (final s in _TagShow.values)
+                                  ButtonSegment(value: s, label: FittedBox(fit: BoxFit.scaleDown, child: Text(_showTitle(s), maxLines: 1, softWrap: false))),
                               ],
                               selected: {_show},
                               onSelectionChanged: (v) => setState(() => _show = v.first),
@@ -523,9 +518,11 @@ class _TagProportionBar extends StatelessWidget {
       height: height,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final total = math.max(tag.count, 1);
+          final sum = parts.fold<int>(0, (a, p) => a + p.$1);
           final gaps = math.max(parts.length - 1, 0) * 2.0;
           final usable = math.max(0.0, constraints.maxWidth - gaps);
+          final minW = parts.isEmpty ? 0.0 : math.min(5.0, usable / parts.length);
+          final extra = math.max(0.0, usable - minW * parts.length);
           return Container(
             decoration: BoxDecoration(
               color: cs.surfaceContainerHighest.withValues(alpha: 0.7),
@@ -536,7 +533,7 @@ class _TagProportionBar extends StatelessWidget {
                 for (var i = 0; i < parts.length; i++) ...[
                   if (i > 0) const SizedBox(width: 2),
                   Container(
-                    width: math.max(5.0, usable * parts[i].$1 / total),
+                    width: sum > 0 ? minW + extra * parts[i].$1 / sum : 0.0,
                     height: height,
                     decoration: BoxDecoration(
                       color: parts[i].$2,

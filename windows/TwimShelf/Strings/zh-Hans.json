@@ -4,7 +4,6 @@
   "about.acknowledgments": "鸣谢",
   "about.acknowledgments.ai": "感谢 Claude、ChatGPT 和 Gemini 对本项目开发提供的协助。",
   "about.build": "构建 %@",
-  "about.ipadVerticalNav": "右下角垂直导航栏",
   "about.logs": "日志",
   "about.logs.empty": "还没有日志",
   "about.showWelcomeNextLaunch": "下次打开应用程序展示欢迎页面",

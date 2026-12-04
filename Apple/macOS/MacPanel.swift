@@ -311,10 +311,9 @@ struct TagCardsView: View {
                     }
                 }
             }
-            .frame(maxWidth: 900)
             .padding(.horizontal, 24)
             .padding(.vertical, 20)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -437,12 +436,15 @@ struct TagCard: View {
     /// even a tiny share.
     private var bar: some View {
         GeometryReader { g in
-            let total = max(tag.count, 1)
             let parts: [(Int, Color)] = [(onlyMine, .tagMine), (common, .tagBoth), (onlyAI, .tagAI)].filter { $0.0 > 0 }
+            let sum = parts.reduce(0) { $0 + $1.0 }
             let gaps = CGFloat(max(parts.count - 1, 0)) * 2
+            let usable = max(0, g.size.width - gaps)
+            let minW = parts.isEmpty ? 0 : min(5, usable / CGFloat(parts.count))
+            let extra = max(0, usable - minW * CGFloat(parts.count))
             HStack(spacing: 2) {
                 ForEach(Array(parts.enumerated()), id: \.offset) { _, p in
-                    Capsule().fill(p.1.gradient).frame(width: max(5, (g.size.width - gaps) * CGFloat(p.0) / CGFloat(total)))
+                    Capsule().fill(p.1.gradient).frame(width: sum > 0 ? minW + extra * CGFloat(p.0) / CGFloat(sum) : 0)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

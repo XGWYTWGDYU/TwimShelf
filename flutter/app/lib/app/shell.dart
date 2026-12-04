@@ -330,8 +330,8 @@ class _ShellState extends State<Shell> {
                     child: ListenableBuilder(listenable: prefs, builder: (context, _) => ListView(
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       children: [
-                        item(Place.search),
                         item(Place.browse),
+                        item(Place.search),
                         item(Place.settings),
                         header(L('sidebar.mediaTypes')),
                         item(Place.photos, count: stats == null ? null : '${stats.photos}'),

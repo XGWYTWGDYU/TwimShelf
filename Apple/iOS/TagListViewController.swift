@@ -11,6 +11,7 @@ final class TagListViewController: UIViewController, UISearchResultsUpdating {
     private var moreButton: UIBarButtonItem?
     private let model = IOSTagsModel()
     private var showingWide: Bool?
+    private var switchingLayoutMode = false
     private var all: [TagCount] = []
 
     init(style: UITableView.Style = .insetGrouped) {
@@ -57,10 +58,17 @@ final class TagListViewController: UIViewController, UISearchResultsUpdating {
     private func updateLayoutMode() {
         let wide = wantsWide
         guard wide != showingWide else { return }
+        let savedQuery = model.query
+        switchingLayoutMode = true
+        defer {
+            switchingLayoutMode = false
+            if model.query != savedQuery { model.query = savedQuery }
+        }
         showingWide = wide
         model.isWide = wide
 
         if wide {
+            if searchController?.isActive == true { searchController?.isActive = false }
             navigationItem.searchController = nil
             navigationItem.rightBarButtonItem = nil
         } else {
@@ -72,7 +80,7 @@ final class TagListViewController: UIViewController, UISearchResultsUpdating {
                 searchController = c
                 return c
             }()
-            sc.searchBar.text = model.query
+            sc.searchBar.text = savedQuery
             navigationItem.searchController = sc
             navigationItem.hidesSearchBarWhenScrolling = false
 
@@ -111,6 +119,7 @@ final class TagListViewController: UIViewController, UISearchResultsUpdating {
     }
 
     func updateSearchResults(for sc: UISearchController) {
+        guard !switchingLayoutMode else { return }
         model.query = sc.searchBar.text ?? ""
     }
 
@@ -274,12 +283,76 @@ private extension Color {
 
 private struct IOSTagsRootView: View {
     @ObservedObject var model: IOSTagsModel
+    @State private var visibleTags: Set<String> = []
+
+    private let wideColumns = [GridItem(.adaptive(minimum: 200, maximum: 280), spacing: 14, alignment: .top)]
+    private let narrowColumns = [
+        GridItem(.flexible(), spacing: 10, alignment: .top),
+        GridItem(.flexible(), spacing: 10, alignment: .top),
+    ]
 
     var body: some View {
-        if model.isWide {
-            IOSTagCardsView(model: model)
-        } else {
-            IOSNarrowTagGridView(model: model)
+        let tags = model.shown
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: model.isWide ? 18 : 12) {
+                    if model.isWide {
+                        IOSTagWideToolbar(model: model)
+                    } else {
+                        Picker("", selection: $model.show) {
+                            ForEach(IOSTagsModel.Show.allCases, id: \.self) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+
+                        HStack(spacing: 8) {
+                            if !model.summary.isEmpty {
+                                Text(model.summary).font(.caption2).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                            }
+                            Spacer(minLength: 4)
+                            TagLegendView(compact: true)
+                        }
+                    }
+
+                    if !model.loaded {
+                        ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
+                    } else if tags.isEmpty {
+                        TagEmptyState(isEmptyLibrary: model.all.isEmpty)
+                    } else {
+                        LazyVGrid(columns: model.isWide ? wideColumns : narrowColumns, spacing: model.isWide ? 14 : 10) {
+                            ForEach(tags, id: \.label) { t in
+                                Group {
+                                    if model.isWide {
+                                        IOSTagCard(tag: t, model: model)
+                                    } else {
+                                        IOSNarrowTagTile(tag: t, model: model)
+                                    }
+                                }
+                                .id(t.label)
+                                .onScrollVisibilityChange(threshold: 0.1) { visible in
+                                    if visible {
+                                        visibleTags.insert(t.label)
+                                    } else {
+                                        visibleTags.remove(t.label)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, model.isWide ? 24 : 16)
+                .padding(.top, model.isWide ? 20 : 8)
+                .padding(.bottom, 24)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .accessibilityIdentifier(model.isWide ? "tagCards" : "tagList")
+            .onChange(of: model.isWide) { _, _ in
+                guard let anchor = tags.first(where: { visibleTags.contains($0.label) })?.label,
+                      anchor != tags.first?.label else { return }
+                DispatchQueue.main.async {
+                    proxy.scrollTo(anchor, anchor: .top)
+                }
+            }
         }
     }
 }
@@ -294,12 +367,15 @@ private struct TagProportionBar: View {
 
     var body: some View {
         GeometryReader { g in
-            let total = max(tag.count, 1)
             let parts: [(Int, Color)] = [(onlyMine, .iosTagMine), (common, .iosTagBoth), (onlyAI, .iosTagAI)].filter { $0.0 > 0 }
+            let sum = parts.reduce(0) { $0 + $1.0 }
             let gaps = CGFloat(max(parts.count - 1, 0)) * 2
+            let usable = max(0, g.size.width - gaps)
+            let minW = parts.isEmpty ? 0 : min(5, usable / CGFloat(parts.count))
+            let extra = max(0, usable - minW * CGFloat(parts.count))
             HStack(spacing: 2) {
                 ForEach(Array(parts.enumerated()), id: \.offset) { _, p in
-                    Capsule().fill(p.1.gradient).frame(width: max(5, (g.size.width - gaps) * CGFloat(p.0) / CGFloat(total)))
+                    Capsule().fill(p.1.gradient).frame(width: sum > 0 ? minW + extra * CGFloat(p.0) / CGFloat(sum) : 0)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -336,49 +412,6 @@ private struct TagEmptyState: View {
 }
 
 // MARK: - Narrow-screen 2-column micro-tiles (Plan B)
-
-private struct IOSNarrowTagGridView: View {
-    @ObservedObject var model: IOSTagsModel
-    private let columns = [
-        GridItem(.flexible(), spacing: 10, alignment: .top),
-        GridItem(.flexible(), spacing: 10, alignment: .top),
-    ]
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Picker("", selection: $model.show) {
-                    ForEach(IOSTagsModel.Show.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-
-                HStack(spacing: 8) {
-                    if !model.summary.isEmpty {
-                        Text(model.summary).font(.caption2).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
-                    }
-                    Spacer(minLength: 4)
-                    TagLegendView(compact: true)
-                }
-
-                let tags = model.shown
-                if !model.loaded {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
-                } else if tags.isEmpty {
-                    TagEmptyState(isEmptyLibrary: model.all.isEmpty)
-                } else {
-                    LazyVGrid(columns: columns, spacing: 10) {
-                        ForEach(tags, id: \.label) { t in IOSNarrowTagTile(tag: t, model: model) }
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 24)
-        }
-        .accessibilityIdentifier("tagList")
-    }
-}
 
 private struct IOSNarrowTagTile: View {
     let tag: TagCount
@@ -447,34 +480,10 @@ private struct IOSNarrowTagTile: View {
 
 // MARK: - Wide-screen card grid (aligned with macOS TagCardsView)
 
-private struct IOSTagCardsView: View {
+private struct IOSTagWideToolbar: View {
     @ObservedObject var model: IOSTagsModel
-    private let columns = [GridItem(.adaptive(minimum: 190, maximum: 260), spacing: 14, alignment: .top)]
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                toolbar
-                let tags = model.shown
-                if !model.loaded {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
-                } else if tags.isEmpty {
-                    TagEmptyState(isEmptyLibrary: model.all.isEmpty)
-                } else {
-                    LazyVGrid(columns: columns, spacing: 14) {
-                        ForEach(tags, id: \.label) { t in IOSTagCard(tag: t, model: model) }
-                    }
-                }
-            }
-            .frame(maxWidth: 900)
-            .padding(.horizontal, 24)
-            .padding(.vertical, 20)
-            .frame(maxWidth: .infinity)
-        }
-        .accessibilityIdentifier("tagCards")
-    }
-
-    private var toolbar: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 HStack(spacing: 6) {

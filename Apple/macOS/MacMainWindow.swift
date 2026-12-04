@@ -669,10 +669,18 @@ private final class FolderCoverItem: NSCollectionViewItem {
         view.setAccessibilityIdentifier("folder-\(f.name)")
         cover.layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
         cover.layer?.contents = nil
-        path = f.coverPath
-        guard let p = f.coverPath else { return }
-        _ = MacMediaLoader.shared.load(path: p, isVideo: f.coverVideo, maxPixel: 480) { [weak self] img in
-            guard let self, self.path == p else { return }
+        let resolved: (path: String, isVideo: Bool)?
+        if let p = f.coverPath, FileManager.default.fileExists(atPath: p) {
+            resolved = (p, f.coverVideo)
+        } else if let id = f.coverId, let vp = Core.mediaViewPath(id) {
+            resolved = (vp.path, vp.original && f.coverVideo)
+        } else {
+            resolved = nil
+        }
+        path = resolved?.path
+        guard let src = resolved else { return }
+        _ = MacMediaLoader.shared.load(path: src.path, isVideo: src.isVideo, maxPixel: 480) { [weak self] img in
+            guard let self, self.path == src.path else { return }
             self.cover.layer?.contents = img?.cgImage(forProposedRect: nil, context: nil, hints: nil)
         }
     }

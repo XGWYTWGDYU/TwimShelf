@@ -321,6 +321,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
         layoutStage()
+        refreshCaption()
     }
 
     /// "自动横屏播放横屏视频": a video wider than tall, opened on a portrait screen, is turned.
@@ -1002,9 +1003,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         NSLayoutConstraint.activate([
             controls.topAnchor.constraint(equalTo: stage.topAnchor), controls.bottomAnchor.constraint(equalTo: stage.bottomAnchor),
             controls.leadingAnchor.constraint(equalTo: stage.leadingAnchor), controls.trailingAnchor.constraint(equalTo: stage.trailingAnchor),
-            captionContainer.topAnchor.constraint(equalTo: g.topAnchor),
-            captionContainer.leadingAnchor.constraint(equalTo: g.leadingAnchor),
-            captionContainer.trailingAnchor.constraint(equalTo: g.trailingAnchor),
+            captionContainer.topAnchor.constraint(equalTo: controls.topAnchor),
+            captionContainer.leadingAnchor.constraint(equalTo: controls.leadingAnchor),
+            captionContainer.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             dockView.leadingAnchor.constraint(equalTo: controls.leadingAnchor),
             dockView.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             dockView.bottomAnchor.constraint(equalTo: controls.bottomAnchor),
@@ -1149,6 +1150,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
 
     private func installCaption() {
         let h = UIHostingController(rootView: PostCaptionView(item: nil))
+        h.safeAreaRegions = []
         h.view.backgroundColor = .clear
         addChild(h)
         captionHost.addSubview(h.view)
@@ -1174,7 +1176,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         captionStageHeight = stageHeight
         captionHost.overrideUserInterfaceStyle = compact ? .dark : .unspecified
         h.rootView = PostCaptionView(item: it, maxExpandedHeight: max(160, captionStageHeight) * 0.45,
-                                     trailingInset: compact ? landscapeTrailingInset : 16,
+                                     leadingInset: 16 + (safeLeft?.constant ?? 0),
+                                     trailingInset: (compact ? landscapeTrailingInset : 16) + (safeRight?.constant ?? 0),
+                                     bottomInset: compact ? 0 : 12,
+                                     showsScrim: !compact,
                                      onHeight: { [weak self] in self?.captionHost.activeHeight = $0 })
         captionHost.isHidden = !PostCaptionView.shows(it)
     }
@@ -2417,6 +2422,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         ])
         // the caption's host fills the screen above the bar (the caption sits at its bottom and
         // may grow when opened); only the caption itself takes touches
+        caption.safeAreaRegions = []
         caption.view.backgroundColor = .clear
         addChild(caption)
         captionHost.addSubview(caption.view)
@@ -2426,12 +2432,12 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         caption.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         captionHost.translatesAutoresizingMaskIntoConstraints = false
         captionPhotoConstraints = [
-            captionHost.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            captionHost.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-            captionHost.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            captionHost.topAnchor.constraint(equalTo: view.topAnchor),
+            captionHost.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            captionHost.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ]
-        captionAboveBar = captionHost.bottomAnchor.constraint(equalTo: photoDock.topAnchor, constant: -2)
-        captionAboveLandscape = captionHost.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -4)
+        captionAboveBar = captionHost.bottomAnchor.constraint(equalTo: photoDock.topAnchor)
+        captionAboveLandscape = captionHost.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         NSLayoutConstraint.activate(captionPhotoConstraints + [captionAboveBar])
         updateCounter()
         if gridTransition != nil {
@@ -2639,10 +2645,18 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         }
         captionAboveBar.isActive = !landscape
         captionAboveLandscape.isActive = landscape
-        caption.rootView = PostCaptionView(item: it, maxExpandedHeight: view.bounds.height * 0.45, trailingInset: landscape ? 160 : 16,
+        caption.rootView = PostCaptionView(item: it, maxExpandedHeight: view.bounds.height * 0.45,
+                                           leadingInset: 16 + view.safeAreaInsets.left,
+                                           trailingInset: (landscape ? 128 : 16) + view.safeAreaInsets.right,
+                                           bottomInset: landscape ? max(16, view.safeAreaInsets.bottom + 8) : 12,
                                            onHeight: { [weak self] h in self?.captionHost.activeHeight = h })
         captionHost.alpha = hasAppeared ? 1 : 0
         captionHost.isHidden = !PostCaptionView.shows(it)
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        updateCaption()
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {

@@ -5,6 +5,7 @@
 // fast scroll does not queue hundreds of requests; results are remembered for the session.
 import type { FeedItem } from '@twimshelf/core';
 import { core } from './core';
+import { mediaViewPath } from './offload';
 
 let cacheDir: Promise<string> | null = null;
 function cache(): Promise<string> {
@@ -92,18 +93,28 @@ function pump(): void {
 }
 
 async function make(item: FeedItem, side: number, kind: PictureKind): Promise<string> {
-  if (item.kind === 'photo' && kind === 'whole') {
-    if (/\.(heic|heif)$/i.test(item.path)) return core.fileUrl(await core.read<string>(core.b.tl_display_image(item.path, side, await cache())));
-    const url = `${core.transport.base}/api/scaled?path=${encodeURIComponent(item.path)}&side=${side}`;
-    // decoded once here, so the card shows it at once (and a broken file is known)
-    await new Promise<void>((resolve, reject) => { const im = new Image(); im.onload = () => resolve(); im.onerror = () => reject(new Error('scaled')); im.src = url; });
-    return url;
+  if (kind === 'whole') {
+    let path = item.path;
+    let isVideo = item.kind === 'video';
+    if (item.offloaded) {
+      const vp = await mediaViewPath(item.media_id);
+      if (vp) {
+        path = vp.path;
+        isVideo = vp.original && isVideo;
+      }
+    }
+    if (!isVideo) {
+      if (/\.(heic|heif)$/i.test(path)) return core.fileUrl(await core.read<string>(core.b.tl_display_image(path, side, await cache())));
+      const url = `${core.transport.base}/api/scaled?path=${encodeURIComponent(path)}&side=${side}`;
+      // decoded once here, so the card shows it at once (and a broken file is known)
+      await new Promise<void>((resolve, reject) => { const im = new Image(); im.onload = () => resolve(); im.onerror = () => reject(new Error('scaled')); im.src = url; });
+      return url;
+    }
+    return poster(path, side, true);
   }
-  if (item.kind === 'photo') {
-    const r = await core.read<{ path?: string; video?: boolean }>(core.b.tl_thumbnail(item.media_id, side, await cache()));
-    if (r.path) return core.fileUrl(r.path);
-  }
-  return poster(item.path, side, kind === 'whole');
+  const r = await core.read<{ path?: string; video?: boolean }>(core.b.tl_thumbnail(item.media_id, side, await cache()));
+  if (r.path) return core.fileUrl(r.path);
+  return poster(item.path, side, false);
 }
 
 /** A video's frame, taken here from the video itself and kept in this browser: `whole` has `side`

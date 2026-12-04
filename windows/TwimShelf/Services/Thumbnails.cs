@@ -88,7 +88,7 @@ public static class Thumbnails
     /// A tile's picture at a pixel size (the UI thread makes the bitmap; the work runs elsewhere).
     public static async Task<ImageSource?> Tile(string mediaId, string path, bool video, int pixels, CancellationToken cancel)
     {
-        if (video) return await VideoPoster(path, (uint)pixels, cancel);
+        if (video && File.Exists(path)) return await VideoPoster(path, (uint)pixels, cancel);
         var side = pixels > SmallSide ? LargeSide : SmallSide;
         // made already (the core names them so): no wait for a worker
         var made = Path.Combine(CacheDir, side.ToString(), mediaId + ".jpg");

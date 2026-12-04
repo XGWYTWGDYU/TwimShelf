@@ -8,8 +8,14 @@ struct PostCaptionView: View {
     let item: FeedItem?
     /// The most the open text may take (the rest of the viewer stays visible above it).
     var maxExpandedHeight: CGFloat = 320
+    /// Room kept free on the leading side (safe area + horizontal margin).
+    var leadingInset: CGFloat = 16
     /// Room kept free on the trailing side (the viewer's buttons sit there).
     var trailingInset: CGFloat = 16
+    /// Room kept free at the bottom (below the text, inside the full-bleed scrim).
+    var bottomInset: CGFloat = 12
+    /// Draws the tall, soft bottom black gradient scrim (disabled where the host already draws one).
+    var showsScrim: Bool = true
     /// Called when the caption opens or closes (the viewer may hide other controls meanwhile).
     var onExpandedChange: (Bool) -> Void = { _ in }
     /// How tall the caption is: the host fills the viewer's height and lets touches and clicks
@@ -34,7 +40,7 @@ struct PostCaptionView: View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
             if let item, Self.shows(item) {
-                PostCaptionContent(item: item, maxExpandedHeight: maxExpandedHeight, trailingInset: trailingInset, onExpandedChange: onExpandedChange, expanded: startsExpanded)
+                PostCaptionContent(item: item, maxExpandedHeight: maxExpandedHeight, leadingInset: leadingInset, trailingInset: trailingInset, bottomInset: bottomInset, showsScrim: showsScrim, onExpandedChange: onExpandedChange, expanded: startsExpanded)
                     .id(item.postId + (startsExpanded ? "#open" : ""))      // a new post starts closed
                     .transition(.asymmetric(insertion: .opacity, removal: .identity))
                     .background(GeometryReader { g in Color.clear.preference(key: CaptionHeightKey.self, value: g.size.height) })
@@ -53,7 +59,10 @@ private struct CaptionHeightKey: PreferenceKey {
 private struct PostCaptionContent: View {
     let item: FeedItem
     let maxExpandedHeight: CGFloat
+    let leadingInset: CGFloat
     let trailingInset: CGFloat
+    let bottomInset: CGFloat
+    let showsScrim: Bool
     let onExpandedChange: (Bool) -> Void
     @Environment(\.colorScheme) private var colorScheme
     @State var expanded = false
@@ -126,12 +135,12 @@ private struct PostCaptionContent: View {
             onExpandedChange(expanded)
         }
         .frame(maxWidth: 680, alignment: .leading)
-        .padding(.leading, 16)
+        .padding(.leading, leadingInset)
         .padding(.trailing, trailingInset)
-        .padding(.top, 56)
-        .padding(.bottom, 12)
+        .padding(.top, showsScrim ? 56 : 0)
+        .padding(.bottom, bottomInset)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { scrimBackground }
+        .background { if showsScrim { scrimBackground } }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("postCaption")
         .accessibilityValue(expanded ? L("caption.expanded") : L("caption.collapsed"))

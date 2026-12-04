@@ -70,15 +70,6 @@ enum LibraryPrefs {
         }
     }
 
-    /// iPad wide-screen navigation: bottom-right vertical rail (default) vs. classic sidebar-adaptable tab bar.
-    static var iPadVerticalNav: Bool {
-        get { UserDefaults.standard.object(forKey: "ipad.verticalNav") as? Bool ?? true }
-        set {
-            UserDefaults.standard.set(newValue, forKey: "ipad.verticalNav")
-            NotificationCenter.default.post(name: changed, object: nil)
-        }
-    }
-
     /// 浏览 by when things were added, newest first, instead of at random.
     static var feedByAdded: Bool {
         get { UserDefaults.standard.bool(forKey: "feed.sortByAdded") }

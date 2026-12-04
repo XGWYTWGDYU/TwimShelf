@@ -651,12 +651,19 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                 );
               }
               VideoSession.forItem(item, cacheDir: widget.library.thumbsIfReady?.cacheDir);
+              final compactLandscapeVideo = MediaQuery.sizeOf(context).width > MediaQuery.sizeOf(context).height && MediaQuery.sizeOf(context).shortestSide < 600;
               return VideoPage(
                 key: _videoKey(item),
                 path: readyPath,
                 active: i == _index,
                 caption: _hasCaption(item)
-                    ? _Caption(key: ValueKey('cap-${item.post_id}'), item: item, onExpandedChanged: _setExpandedCaption)
+                    ? _Caption(
+                        key: ValueKey('cap-${item.post_id}'),
+                        item: item,
+                        showScrim: !compactLandscapeVideo,
+                        bottomInset: compactLandscapeVideo ? 0 : 12,
+                        onExpandedChanged: _setExpandedCaption,
+                      )
                     : null,
                 counter: '${i + 1} / ${widget.items.length}',
                 onClose: _close,
@@ -894,10 +901,16 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                 ),
               if (!_isVideo && landscape && _hasCaption(_item))
                 Positioned(
-                  left: 16 + pad.left,
-                  right: 184 + pad.right,
-                  bottom: 12 + pad.bottom,
-                  child: fadeChrome(_Caption(key: ValueKey('cap-${_item.post_id}'), item: _item, onExpandedChanged: _setExpandedCaption)),
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: fadeChrome(_Caption(
+                    key: ValueKey('cap-${_item.post_id}'),
+                    item: _item,
+                    trailingInset: 132,
+                    bottomInset: 12 + pad.bottom,
+                    onExpandedChanged: _setExpandedCaption,
+                  )),
                 ),
               if (!_isVideo && landscape)
                 Positioned(
@@ -1250,8 +1263,18 @@ class _PhotoPageState extends State<_PhotoPage> with SingleTickerProviderStateMi
 /// The post: the author, the text cut to three lines (a tap opens all of it and closes it again).
 /// It draws no shade of its own: it sits in the viewer's or the player's.
 class _Caption extends StatefulWidget {
-  const _Caption({super.key, required this.item, this.onExpandedChanged});
+  const _Caption({
+    super.key,
+    required this.item,
+    this.trailingInset = 16,
+    this.bottomInset = 12,
+    this.showScrim = true,
+    this.onExpandedChanged,
+  });
   final FeedItem item;
+  final double trailingInset;
+  final double bottomInset;
+  final bool showScrim;
   final void Function(BuildContext? context, bool open)? onExpandedChanged;
 
   @override
@@ -1282,23 +1305,30 @@ class _CaptionState extends State<_Caption> {
     final author = [if (i.author_name != null) i.author_name!, if (i.screen_name != null) '@${i.screen_name}'].join('  ');
     const shadow = [Shadow(color: Color(0x73000000), blurRadius: 4, offset: Offset(0, 1))];
     const textStyle = TextStyle(color: Colors.white, fontSize: 14.5, height: 1.35, shadows: shadow);
-    return GestureDetector(
-      key: const ValueKey('postCaption'),
-      behavior: HitTestBehavior.translucent,
-      onTap: _toggle,
-      child: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            stops: [0.0, 0.38, 1.0],
-            colors: [Color(0x00000000), Color(0x38000000), Color(0x7A000000)],
-          ),
+    return DecoratedBox(
+      decoration: widget.showScrim
+          ? const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [0.0, 0.38, 1.0],
+                colors: [Color(0x00000000), Color(0x38000000), Color(0x7A000000)],
+              ),
+            )
+          : const BoxDecoration(),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          widget.showScrim ? 16 + pad.left : 0,
+          widget.showScrim ? 56 : 0,
+          widget.showScrim ? widget.trailingInset + pad.right : 0,
+          widget.bottomInset,
         ),
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(16 + pad.left, 56, 16 + pad.right, 12),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: GestureDetector(
+            key: const ValueKey('postCaption'),
+            behavior: HitTestBehavior.opaque,
+            onTap: _toggle,
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: 680, maxHeight: _open ? h * 0.45 : double.infinity),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [

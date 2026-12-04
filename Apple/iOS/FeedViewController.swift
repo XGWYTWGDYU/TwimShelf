@@ -67,7 +67,8 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     // Views
     private var collectionView: UICollectionView!
     let searchChrome = UIView()
-    private var sidebarTransitionTopInset: CGFloat?
+    private var inSizeTransition = false
+    private var lastLaidOutWidth: CGFloat = 0
     private var updatingInsets = false
     private var searchFolded = false
     /// The next result replaces the cards with a cross-fade (a search closed from its results).
@@ -226,6 +227,11 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         return view.safeAreaLayoutGuide
     }()
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if role == .search { navigationController?.setNavigationBarHidden(true, animated: animated) }
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         updateInlinePlayback()
@@ -241,10 +247,11 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
         guard isViewLoaded, let cv = collectionView else { return }
+        inSizeTransition = true
         let topY = cv.contentOffset.y + cv.adjustedContentInset.top
         // Keep the topmost visible card anchored at the same relative vertical position so rotating
-        // smoothly glides the existing cards into their new columns instead of jumping and recycling.
-        let anchor: (ip: IndexPath, ratio: CGFloat)? = cv.visibleCells
+        // or resizing smoothly glides the existing cards into their new columns instead of jumping.
+        let anchor: (ip: IndexPath, ratio: CGFloat)? = restingAtTop ? nil : cv.visibleCells
             .compactMap { cell -> (IndexPath, CGRect)? in
                 guard let ip = cv.indexPath(for: cell), cell.frame.maxY > topY else { return nil }
                 return (ip, cell.frame)
@@ -257,15 +264,25 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
             guard let self, let cv = self.collectionView else { return }
             self.masonry.invalidateLayout()
             cv.layoutIfNeeded()
+            self.updatingInsets = true
             if let anchor, let attr = self.masonry.layoutAttributesForItem(at: anchor.ip) {
                 let targetY = attr.frame.minY + anchor.ratio * attr.frame.height - cv.adjustedContentInset.top
                 let minY = -cv.adjustedContentInset.top
                 let maxY = max(minY, cv.contentSize.height - cv.bounds.height + cv.adjustedContentInset.bottom)
                 cv.contentOffset.y = max(minY, min(maxY, targetY))
                 cv.layoutIfNeeded()
+            } else if self.restingAtTop {
+                cv.contentOffset.y = -cv.adjustedContentInset.top
+                cv.layoutIfNeeded()
             }
+            self.updatingInsets = false
         }) { [weak self] _ in
-            self?.scheduleInlineUpdate()
+            guard let self else { return }
+            self.inSizeTransition = false
+            if let cv = self.collectionView {
+                self.lastLaidOutWidth = max(0, cv.bounds.width - cv.adjustedContentInset.left - cv.adjustedContentInset.right)
+            }
+            self.scheduleInlineUpdate()
         }
     }
 
@@ -284,7 +301,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         } else {
             bottom = defaultContentBottom
         }
-        let top = sidebarTransitionTopInset ?? (bottom + 20)
+        let top = bottom + 20
         suggestions.topInset = max(view.safeAreaInsets.top, header.convert(header.bounds, to: view).maxY) + 8
         let keyboardTop = view.keyboardLayoutGuide.layoutFrame.minY
         let below = max(view.bounds.maxY - keyboardTop, view.safeAreaInsets.bottom)
@@ -292,9 +309,13 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
             suggestions.table.contentInset.bottom = below
             suggestions.table.verticalScrollIndicatorInsets.bottom = below
         }
-        // Apply the safe area and the chrome as one inset. UIKit must not add the navigation
-        // bar's safe area again during the switch back to the shared tab bar row.
         let insets = UIEdgeInsets(top: top, left: safe.left, bottom: safe.bottom + 12, right: safe.right)
+        let usableW = max(0, collectionView.bounds.width - insets.left - insets.right)
+        let widthChanged = !inSizeTransition && lastLaidOutWidth > 0 && abs(usableW - lastLaidOutWidth) > 0.5
+        // Capture the topmost visible card BEFORE layout invalidation when resizing live (e.g. iPad window drag).
+        let liveAnchor = (widthChanged && !restingAtTop && !collectionView.isTracking && !collectionView.isDecelerating)
+            ? captureScrollAnchor() : nil
+
         let oldInsets = collectionView.contentInset
         let oldOffset = collectionView.contentOffset
         let changed = oldInsets != insets
@@ -305,7 +326,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
             if abs(oldInsets.left - insets.left) > 0.5 || abs(oldInsets.right - insets.right) > 0.5 {
                 masonry.invalidateLayout()
             }
-            if !collectionView.isTracking, !collectionView.isDecelerating {
+            if !widthChanged, !collectionView.isTracking, !collectionView.isDecelerating {
                 let y: CGFloat
                 if restingAtTop {
                     y = -insets.top
@@ -321,6 +342,17 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
             }
             updatingInsets = false
         }
+        if widthChanged {
+            updatingInsets = true
+            let targetY = masonry.prepareAnchored(anchor: liveAnchor, restingAtTop: restingAtTop)
+            let newOffset = CGPoint(x: -insets.left, y: targetY)
+            if abs(collectionView.contentOffset.x - newOffset.x) > 0.5 || abs(collectionView.contentOffset.y - newOffset.y) > 0.5 {
+                collectionView.contentOffset = newOffset
+            }
+            updatingInsets = false
+            scheduleInlineUpdate()
+        }
+        if !inSizeTransition, usableW > 0 { lastLaidOutWidth = usableW }
     }
 
     /// The field shows on the search tab's page only (浏览's pages hand their searches to it).
@@ -344,15 +376,6 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         searchChrome.accessibilityElementsHidden = !showSearch
     }
 
-    func setSidebarTransitioning(_ transitioning: Bool) {
-        guard isViewLoaded else { return }
-        // UIKit can reserve space for the incoming tab bar before the sidebar header is gone.
-        // Keep the grid's top inset until the new header and safe area are laid out.
-        sidebarTransitionTopInset = transitioning ? collectionView.contentInset.top : nil
-        updateChromeVisibility()
-        view.setNeedsLayout()
-    }
-
     private func captureScrollAnchor() -> (ip: IndexPath, screenOffset: CGFloat)? {
         guard isViewLoaded, let cv = collectionView, !restingAtTop else { return nil }
         let topY = cv.contentOffset.y + cv.adjustedContentInset.top
@@ -365,54 +388,8 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
             .map { ip, frame in (ip, frame.minY - cv.contentOffset.y) }
     }
 
-    /// Prepares the collection view for a sidebar collapse BEFORE `animator.addAnimations`:
-    /// computes the target layout at the new left inset, moves `contentOffset` to the anchor card's
-    /// new Y without animation, and shifts currently visible cells by the exact same `(dx, dy)` so
-    /// visually nothing moves yet. The subsequent `animateSidebarTransition()` inside UIKit's
-    /// animation block then glides visible cards directly into their new columns with zero vertical
-    /// drift and zero intermediate cell dequeuing.
-    func prepareSidebarTransition(leftInset: CGFloat) {
-        guard isViewLoaded, let cv = collectionView else { return }
-        let anchor = captureScrollAnchor()
-        let oldOffset = cv.contentOffset
-        UIView.performWithoutAnimation {
-            let inheritedLeft = max(0, view.safeAreaInsets.left - additionalSafeAreaInsets.left)
-            if abs(additionalSafeAreaInsets.left - leftInset) > 0.5 {
-                additionalSafeAreaInsets.left = leftInset
-            }
-            let targetInsetLeft = inheritedLeft + leftInset
-            updatingInsets = true
-            var insets = cv.contentInset
-            insets.left = targetInsetLeft
-            cv.contentInset = insets
-            cv.verticalScrollIndicatorInsets = insets
-            let targetY = masonry.prepareAnchored(
-                anchor: anchor,
-                restingAtTop: restingAtTop
-            )
-            let newOffset = CGPoint(x: -cv.adjustedContentInset.left, y: targetY)
-            let dx = newOffset.x - oldOffset.x
-            let dy = newOffset.y - oldOffset.y
-            if abs(dx) > 0.5 || abs(dy) > 0.5 {
-                cv.setContentOffset(newOffset, animated: false)
-                for cell in cv.visibleCells {
-                    cell.frame = cell.frame.offsetBy(dx: dx, dy: dy)
-                }
-            }
-            updatingInsets = false
-        }
-    }
-
-    /// Runs inside `animator.addAnimations` after `prepareSidebarTransition`: lays out the already-
-    /// anchored collection view so cards glide smoothly into the new columns.
-    func animateSidebarTransition() {
-        guard isViewLoaded, let cv = collectionView else { return }
-        view.layoutIfNeeded()
-        cv.layoutIfNeeded()
-    }
-
     /// Re-lays out the view and cards without animation while keeping the topmost visible card
-    /// anchored at its exact screen Y (used on sidebar completion and background height refinement).
+    /// anchored at its exact screen Y (used on background height refinement).
     func relayoutPreservingAnchor() {
         guard isViewLoaded, let cv = collectionView else { return }
         let anchor = captureScrollAnchor()
@@ -586,8 +563,6 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         collectionView.backgroundColor = .clear
         collectionView.contentInsetAdjustmentBehavior = .never
         collectionView.automaticallyAdjustsScrollIndicatorInsets = false
-        // HomeHost draws a top blur ending flush with HomeTabs' underline instead of iOS 26's taller edge effect.
-        if #available(iOS 26.0, *) { collectionView.topEdgeEffect.isHidden = true }
         collectionView.dataSource = self
         collectionView.delegate = self
         collectionView.keyboardDismissMode = .onDrag

@@ -193,10 +193,11 @@ class _DownloadsPageState extends State<DownloadsPage> {
                   Padding(
                     padding: const EdgeInsets.all(12),
                     child: SegmentedButton<DownloadRoute>(
+                      style: SegmentedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
                       segments: [
-                        ButtonSegment(value: DownloadRoute.auto, label: Text(L('common.auto'))),
-                        ButtonSegment(value: DownloadRoute.fx, label: Text(L('settings.method.fx'))),
-                        ButtonSegment(value: DownloadRoute.cookie, label: Text(L('settings.method.cookie'))),
+                        ButtonSegment(value: DownloadRoute.auto, label: FittedBox(fit: BoxFit.scaleDown, child: Text(L('common.auto'), maxLines: 1, softWrap: false))),
+                        ButtonSegment(value: DownloadRoute.fx, label: FittedBox(fit: BoxFit.scaleDown, child: Text(L('settings.method.fx'), maxLines: 1, softWrap: false))),
+                        ButtonSegment(value: DownloadRoute.cookie, label: FittedBox(fit: BoxFit.scaleDown, child: Text(L('settings.method.cookie'), maxLines: 1, softWrap: false))),
                       ],
                       selected: {d.route},
                       onSelectionChanged: (v) => d.route = v.first,

@@ -210,16 +210,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         }
         tokenSearch.onActiveChanged = { [weak self] _ in self?.refreshChrome() }
         feed.onByAddedChanged = { [weak self] _ in self?.refreshChrome() }
-        feed.onReading = { [weak self] down in
-            guard let self, self.searchNarrow != down else { return }
-            self.searchNarrow = down
-            self.fitSearchWidth(animated: true)
-        }
-        tokenSearch.onEditingChanged = { [weak self] on in
-            guard let self, self.searchEditing != on else { return }
-            self.searchEditing = on
-            self.fitSearchWidth(animated: true)
-        }
         feed.onSearchKeys = { [weak self] keys, replacing in self?.tokenSearch.search(keys: keys, replacing: replacing) }
         feed.currentKeys = { [weak self] in self?.tokenSearch.keys ?? [] }
         // a tag chosen on the tags page: its media are shown in 浏览
@@ -1438,23 +1428,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         }
     }
 
-    /// Long while at the top of 浏览 or typing; narrower while reading down (`MacFeedViewController.onReading`).
-    private var searchNarrow = false
-    private var searchEditing = false
-    private func fitSearchWidth(animated: Bool = false) {
-        let narrow = searchNarrow && !searchEditing && !tokenSearch.isActive
-        let width = min(max(narrow ? 200 : window.frame.width * 0.36, 180), 480).rounded()
+    /// Keeps the toolbar search field proportional to the window width (no scroll/focus resize).
+    private func fitSearchWidth() {
+        let width = min(max(window.frame.width * 0.36, 180), 480).rounded()
         guard let item = searchToolbarItem, abs(item.preferredWidthForSearchField - width) > 0.5 else { return }
-        if animated {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.28
-                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.16, 1, 0.3, 1)
-                item.preferredWidthForSearchField = width
-                window.contentView?.superview?.layoutSubtreeIfNeeded()
-            }
-        } else {
-            item.preferredWidthForSearchField = width
-        }
+        item.preferredWidthForSearchField = width
     }
 
     private func styleToggleItem(_ item: NSToolbarItem, symbol: String, label: String, on: Bool) {

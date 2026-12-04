@@ -4,7 +4,6 @@
   "about.acknowledgments": "謝辞",
   "about.acknowledgments.ai": "本プロジェクトの開発を支援してくれた Claude、ChatGPT、Gemini に感謝します。",
   "about.build": "ビルド %@",
-  "about.ipadVerticalNav": "右下の縦型ナビゲーションバー",
   "about.logs": "ログ",
   "about.logs.empty": "ログはまだありません",
   "about.showWelcomeNextLaunch": "次回起動時にようこそ画面を表示",

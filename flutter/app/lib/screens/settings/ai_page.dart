@@ -274,7 +274,11 @@ class _LocalModelsSection extends StatelessWidget {
           const SizedBox(height: 8),
           SegmentedButton<String>(
             showSelectedIcon: false,
-            segments: [for (final e in LocalModels.sourceNames.entries) ButtonSegment(value: e.key, label: Text(e.value))],
+            style: SegmentedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
+            segments: [
+              for (final e in LocalModels.sourceNames.entries)
+                ButtonSegment(value: e.key, label: FittedBox(fit: BoxFit.scaleDown, child: Text(e.value, maxLines: 1, softWrap: false))),
+            ],
             selected: {local.source},
             onSelectionChanged: (s) => local.setSource(s.first),
           ),

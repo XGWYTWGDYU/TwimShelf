@@ -6,7 +6,7 @@ import UIKit
 /// a sideways-scrolling shelf (two rows once there are more than four), then one plain list: the
 /// media types and the other collections (loose media, unreviewed, damaged, bin).
 final class FoldersViewController: UIViewController, UICollectionViewDelegate {
-    enum Section: Int { case folders, more }
+    enum Section: Int { case folders, more, extras }
     enum More: String { case loose, album, favorites, unreviewed, reviewed, bad, trash }
     enum Item: Hashable {
         case folder(FolderOverview.Folder)
@@ -16,9 +16,6 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
         case more(More, String?)
     }
 
-    /// Beside a sidebar the media kinds and the other collections are places of their own there,
-    /// so this page lists only the folders (as the Mac's 文件夹 page).
-    var foldersOnly = false
     /// L("grid.revealMedia"): the home shows 浏览 with this filter.
     var onShowInBrowse: ((FeedFilter) -> Void)?
     /// "在浏览中查看帖子" from a grid's long-press menu: the post of that media in 浏览.
@@ -47,7 +44,7 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
         view.addSubview(collectionView)
         configureDataSource()
         let nc = NotificationCenter.default
-        observers = [Notification.Name.libraryChanged, ActivityCenter.changed].map {
+        observers = [Notification.Name.libraryChanged, ActivityCenter.changed, LibraryPrefs.changed].map {
             nc.addObserver(forName: $0, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.reload() } }
         }
         reload()
@@ -99,8 +96,17 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
                 let s = NSCollectionLayoutSection(group: group)
                 s.interGroupSpacing = 4
                 s.contentInsetsReference = .safeArea
-                s.contentInsets = .init(top: 8, leading: side, bottom: 24, trailing: side)
+                let hasExtras = self.dataSource.snapshot().sectionIdentifiers.contains(.extras)
+                s.contentInsets = .init(top: 8, leading: side, bottom: hasExtras ? 12 : 24, trailing: side)
                 s.boundarySupplementaryItems = [header]
+                return s
+            case .extras:
+                let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .absolute(56)))
+                let group = NSCollectionLayoutGroup.horizontal(layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .absolute(56)), subitems: [item])
+                let s = NSCollectionLayoutSection(group: group)
+                s.interGroupSpacing = 4
+                s.contentInsetsReference = .safeArea
+                s.contentInsets = .init(top: 0, leading: side, bottom: 24, trailing: side)
                 return s
             }
         }
@@ -136,8 +142,10 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
         let moreCell = UICollectionView.CellRegistration<CollectionTileCell, Item> { [weak self] cell, ip, item in
             guard case let .more(m, _) = item else { return }
             let (title, symbol) = Self.moreInfo(m)
-            let total = self?.dataSource.snapshot().numberOfItems(inSection: .more) ?? 1
-            cell.configure(title: title, symbol: symbol, tint: m == .bad ? .systemRed : .secondaryLabel, index: ip.item, total: total)
+            let section = self?.dataSource.sectionIdentifier(for: ip.section) ?? .more
+            let fullWidth = section == .extras
+            let total = self?.dataSource.snapshot().numberOfItems(inSection: section) ?? 1
+            cell.configure(title: title, symbol: symbol, tint: m == .bad ? .systemRed : .secondaryLabel, index: ip.item, total: total, fullWidth: fullWidth)
             cell.accessibilityIdentifier = "more-" + m.rawValue
         }
         dataSource = UICollectionViewDiffableDataSource(collectionView: collectionView) { cv, ip, item in
@@ -155,6 +163,7 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
                 let n = self.overview?.folders.count ?? 0
                 v.configure(title: "", detail: nil, action: n > 4 ? L("search.kw.all.word") : nil) { [weak self] in self?.showAllFolders() }
             case .more: v.configure(title: L("grid.more"), detail: nil, action: nil, nil)
+            case .extras: break
             }
             v.listInsets = s == .more
         }
@@ -195,16 +204,13 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
         overview = o
         var snap = NSDiffableDataSourceSnapshot<Section, Item>()
         let folders = o?.folders ?? []
-        // no folders: no section for them (+ at the top makes one), except where it is all the page has
+        // no folders: no section for them (+ at the top makes one)
         if !folders.isEmpty {
             snap.appendSections([.folders])
             snap.appendItems(folders.map(Item.folder), toSection: .folders)
-        } else if foldersOnly {
-            snap.appendSections([.folders])
-            snap.appendItems([.empty], toSection: .folders)
         }
-        if !foldersOnly { snap.appendSections([.more]) }
-        if !foldersOnly { appendKindsAndMore(&snap, o) }
+        snap.appendSections([.more])
+        appendKindsAndMore(&snap, o)
         // progress updates arrive every second: only touch the page when something changed
         guard snap.itemIdentifiers != lastApplied || countChanged else { return }
         lastApplied = snap.itemIdentifiers
@@ -215,11 +221,22 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
 
     private func appendKindsAndMore(_ snap: inout NSDiffableDataSourceSnapshot<Section, Item>, _ o: FolderOverview?) {
         let stats = ActivityCenter.shared.stats
-        var more: [Item] = [.kind(.photo, o?.photos ?? 0), .kind(.video, o?.videos ?? 0), .more(.loose, nil), .more(.album, nil), .more(.favorites, nil), .more(.unreviewed, nil), .more(.reviewed, nil)]
-        if LibraryPrefs.aboutExtras { more.append(.more(.bad, (stats?.bad ?? 0) > 0 ? "\(stats?.bad ?? 0)" : nil)) }
         let trashed = stats?.trashed ?? 0
-        more.append(.more(.trash, trashed > 0 ? "\(trashed)" : nil))
+        let more: [Item] = [
+            .kind(.photo, o?.photos ?? 0),
+            .kind(.video, o?.videos ?? 0),
+            .more(.loose, nil),
+            .more(.album, nil),
+            .more(.favorites, nil),
+            .more(.unreviewed, nil),
+            .more(.reviewed, nil),
+            .more(.trash, trashed > 0 ? "\(trashed)" : nil),
+        ]
         snap.appendItems(more, toSection: .more)
+        if LibraryPrefs.aboutExtras {
+            snap.appendSections([.extras])
+            snap.appendItems([.more(.bad, (stats?.bad ?? 0) > 0 ? "\(stats?.bad ?? 0)" : nil)], toSection: .extras)
+        }
     }
 
     private func finishApply(_ snap: NSDiffableDataSourceSnapshot<Section, Item>) {
@@ -531,11 +548,19 @@ final class FolderCoverCell: UICollectionViewCell {
         setNameStyle(hasPhoto: false)
         accessibilityLabel = f.name
         accessibilityIdentifier = "folder-" + f.name
-        token = f.coverPath
-        guard let path = f.coverPath else { return }
+        let resolved: (path: String, isVideo: Bool)?
+        if let path = f.coverPath, FileManager.default.fileExists(atPath: path) {
+            resolved = (path, f.coverVideo)
+        } else if let id = f.coverId, let vp = Core.mediaViewPath(id) {
+            resolved = (vp.path, vp.original && f.coverVideo)
+        } else {
+            resolved = nil
+        }
+        token = resolved?.path
+        guard let src = resolved else { return }
         let px = max(bounds.width, 180) * traitCollection.displayScale
-        imageRequest = MediaLoader.shared.load(path: path, isVideo: f.coverVideo, maxPixel: px) { [weak self] img in
-            guard let self, self.token == path, let img else { return }
+        imageRequest = MediaLoader.shared.load(path: src.path, isVideo: src.isVideo, maxPixel: px) { [weak self] img in
+            guard let self, self.token == src.path, let img else { return }
             self.cover.image = img
             self.placeholder.isHidden = true
             self.videoBadge.isHidden = !f.coverVideo
@@ -653,12 +678,16 @@ final class CollectionTileCell: UICollectionViewCell {
 
     func setIcon(_ image: UIImage?) { iconView.image = image }
 
-    func configure(title: String, symbol: String, tint: UIColor, index: Int, total: Int) {
+    func configure(title: String, symbol: String, tint: UIColor, index: Int, total: Int, fullWidth: Bool = false) {
         titleLabel.text = title
         iconView.image = UIImage(systemName: symbol)
         iconView.tintColor = tint
         accessibilityLabel = title
         let big: CGFloat = 20, small: CGFloat = 6
+        if fullWidth {
+            bg.radii = (tl: big, tr: big, bl: big, br: big)
+            return
+        }
         let row = index / 2, col = index % 2
         let lastRow = max(0, (total - 1) / 2)
         let isTop = row == 0

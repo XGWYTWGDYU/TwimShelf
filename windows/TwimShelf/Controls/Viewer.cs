@@ -1060,8 +1060,9 @@ public sealed partial class Viewer : UserControl
         _photoCard.Visibility = !item.IsVideo && !portrait ? Visibility.Visible : Visibility.Collapsed;
         _photoDock.Visibility = !item.IsVideo && portrait ? Visibility.Visible : Visibility.Collapsed;
         _caption.Margin = item.IsVideo || portrait
-            ? new Thickness(20, 0, 20, 62)
-            : new Thickness(20, 0, _options.Place == Place.Trash ? 128 : 168, 20);
+            ? new Thickness(0, 0, 0, 52)
+            : new Thickness(0);
+        _caption.SetInsets(20, item.IsVideo || portrait ? 20 : (_options.Place == Place.Trash ? 128 : 168), item.IsVideo || portrait ? 12 : 20);
 
         SyncFavoriteButtons();
         if (item.IsVideo) SyncVideoControls();

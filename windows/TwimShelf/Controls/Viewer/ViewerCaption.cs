@@ -126,6 +126,11 @@ public sealed partial class ViewerCaption : UserControl
         _expandedScroll.MaxHeight = _maxExpandedHeight;
     }
 
+    public void SetInsets(double left, double right, double bottom)
+    {
+        _plate.Padding = new Thickness(left, 56, right, bottom);
+    }
+
     public void SetItem(FeedItem? item)
     {
         if (!Shows(item))
