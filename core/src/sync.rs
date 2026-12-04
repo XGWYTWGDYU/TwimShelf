@@ -135,6 +135,8 @@ pub struct SyncNode {
     recent_addrs: Mutex<Vec<(String, u16)>>,
     /// A space-policy pass is running (sessions with several peers end close together: one pass).
     passing: std::sync::atomic::AtomicBool,
+    /// When the last pass after a session started: one every `OFFLOAD_PASS_EVERY` at most.
+    last_pass: Mutex<Option<Instant>>,
     /// Originals being fetched on demand, by media id.
     ensures: Mutex<BTreeMap<String, Arc<Ensure>>>,
 }
@@ -306,6 +308,9 @@ enum Msg {
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 struct OffloadHello { full: bool, server: bool }
 
+/// The space policy runs after a session at most this often (seconds).
+const OFFLOAD_PASS_EVERY_S: u64 = 600;
+
 /// Ids per `Have` (the reply fits a frame many times over).
 const MAX_HAVE: usize = 5000;
 
@@ -345,7 +350,7 @@ impl SyncNode {
             account_revision: tokio::sync::watch::channel(0).0,
             lib, account: Mutex::new(None), device_name: Mutex::new(tr!("sync.defaultName").into()), port: Mutex::new(None),
             pairing: Mutex::new(None), peers: Mutex::new(BTreeMap::new()), active: Mutex::new(HashSet::new()), peer_sessions: Mutex::new(HashSet::new()), claimed: Mutex::new(HashSet::new()), failed: Mutex::new(BTreeMap::new()), transfer: Mutex::new(None),
-            join: Mutex::new(JoinState::default()), changes: AtomicU64::new(0), shutdown: Mutex::new(None), kind: Mutex::new(None), recent_addrs: Mutex::new(Vec::new()), passing: std::sync::atomic::AtomicBool::new(false), ensures: Mutex::new(BTreeMap::new()),
+            join: Mutex::new(JoinState::default()), changes: AtomicU64::new(0), shutdown: Mutex::new(None), kind: Mutex::new(None), recent_addrs: Mutex::new(Vec::new()), passing: std::sync::atomic::AtomicBool::new(false), last_pass: Mutex::new(None), ensures: Mutex::new(BTreeMap::new()),
         })
     }
 
@@ -867,6 +872,13 @@ impl SyncNode {
     /// removes originals (`offload_policy::run_pass`; every removal still checks every rule).
     async fn offload_pass(&self) {
         if self.keeps_originals() { return; }
+        // a pass looks at the library's files: not after every session (they come every 20 s)
+        let every = Duration::from_secs(if cfg!(test) { 0 } else { OFFLOAD_PASS_EVERY_S });
+        {
+            let mut last = self.last_pass.lock().unwrap();
+            if last.is_some_and(|t| t.elapsed() < every) { return; }
+            *last = Some(Instant::now());
+        }
         if self.passing.swap(true, Ordering::SeqCst) { return; }
         let lib = self.lib.clone();
         let r = tokio::task::spawn_blocking(move || crate::offload_policy::run_pass(&lib)).await;

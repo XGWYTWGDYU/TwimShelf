@@ -67,6 +67,17 @@ fn present(lib: &Library) -> anyhow::Result<Vec<(String, String, String, u64)>> 
     Ok(v)
 }
 
+/// Live photos whose original is here and that have no display preview recorded (at most `limit`).
+fn photos_without_preview(lib: &Library, limit: usize) -> anyhow::Result<Vec<String>> {
+    let db = lib.db();
+    let mut st = db.conn().prepare(&format!(
+        "SELECT m.id FROM media m WHERE m.kind!='video' AND {} AND NOT EXISTS(SELECT 1 FROM offload o WHERE o.media_id=m.id) \
+         AND NOT EXISTS(SELECT 1 FROM bad_media b WHERE b.media_id=m.id AND b.reason IN ('missing','hash')) \
+         AND NOT EXISTS(SELECT 1 FROM preview p WHERE p.media_id=m.id AND p.kind='display') ORDER BY m.rowid LIMIT ?1", crate::store::LIVE_SQL))?;
+    let v = st.query_map([limit as i64], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    Ok(v)
+}
+
 /// How many bytes the policy wants freed now, given the originals stored here.
 pub fn needed(lib: &Library, p: Policy, stored_bytes: u64) -> u64 {
     match p {
@@ -81,17 +92,17 @@ pub fn run_pass(lib: &Library) -> anyhow::Result<PassReport> { run_pass_at(lib, 
 pub fn run_pass_at(lib: &Library, now: u64) -> anyhow::Result<PassReport> {
     let mut report = PassReport::default();
     if lib.db().offload_role()?.0 != Role::Offloading { return Ok(report); }
-    let list = present(lib)?;
-    // previews first: without them nothing may go
-    for (id, _, kind, _) in &list {
-        if report.previews_made >= PREVIEWS_PER_PASS { break; }
-        if kind == "video" { continue; }   // posters come from the front ends
-        let missing = { let db = lib.db(); crate::previews::stored(lib, &db, id, crate::previews::Kind::Display)?.is_none() };
-        if missing && crate::previews::make_photo_preview(lib, id).unwrap_or(false) { report.previews_made += 1; }
+    // previews first: without them nothing may go. Photos without one, found by the store (a
+    // pass must not look at every file of a large library; posters come from the front ends)
+    for id in photos_without_preview(lib, PREVIEWS_PER_PASS)? {
+        if crate::previews::make_photo_preview(lib, &id).unwrap_or(false) { report.previews_made += 1; }
     }
+    let p = policy(lib)?;
+    // a disk with room enough: nothing to free, and nothing more to look at
+    if matches!(p, Policy::LowDisk { .. }) && needed(lib, p, 0) == 0 { return Ok(report); }
+    let list = present(lib)?;
     let sizes: Vec<u64> = list.iter().map(|(_, rel, _, _)| fs::metadata(lib.dir.join(rel)).map_or(0, |m| m.len())).collect();
     let stored: u64 = sizes.iter().sum();
-    let p = policy(lib)?;
     let need = needed(lib, p, stored);
     if need == 0 { return Ok(report); }
     let candidates: Vec<Candidate> = {
