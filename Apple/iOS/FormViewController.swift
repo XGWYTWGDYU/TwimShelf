@@ -165,6 +165,10 @@ class FormViewController: UIViewController, UICollectionViewDelegate {
         collectionView.scrollToItem(at: ip, at: .centeredVertically, animated: animated)
     }
 
+    /// Makes the next `reloadForm` redraw a row whose content did not change: a switch the person
+    /// flipped and the model refused stays flipped otherwise (its row looks the same as before).
+    func redraw(row: String, in section: String) { lastSignatures[section + "/" + row] = nil }
+
     func reloadForm(animated: Bool = true) {
         guard dataSource != nil else { return }
         var snap = NSDiffableDataSourceSnapshot<String, String>()

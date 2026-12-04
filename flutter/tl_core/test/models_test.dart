@@ -42,7 +42,7 @@ void main() {
   });
   test('FeedRequest wire round trip', () {
     final json = jsonDecode(
-            r'''{"terms": ["sample"], "scope": "mine", "seed": null, "newest_first": true, "fields": {"tags": true, "text": true, "author": true}, "filter": {"author": null, "labels": ["sample"], "review": "any", "bad_only": true, "folder": null, "loose_only": true, "album_only": true, "favorite_only": true, "recent_only": true, "kind": null, "exclude_terms": ["sample"], "origins": null, "exclude_folders": ["sample"], "exclude_recent": true, "exclude_loose": true, "exclude_favorite": true, "require": {"tags": true, "text": false, "author": true}}, "whole_posts": true}''')
+            r'''{"terms": ["sample"], "scope": "mine", "seed": null, "newest_first": true, "sort": "none", "fields": {"tags": true, "text": true, "author": true}, "filter": {"author": null, "labels": ["sample"], "review": "any", "bad_only": true, "folder": null, "loose_only": true, "album_only": true, "favorite_only": true, "recent_only": true, "kind": null, "exclude_terms": ["sample"], "origins": null, "exclude_folders": ["sample"], "exclude_recent": true, "exclude_loose": true, "exclude_favorite": true, "require": {"tags": true, "text": false, "author": true}}, "whole_posts": true}''')
         as Map<String, dynamic>;
     expect(FeedRequest.fromJson(json).toJson(), json);
   });
@@ -196,7 +196,7 @@ void main() {
   });
   test('PeerInfo wire round trip', () {
     final json = jsonDecode(
-            r'''{"device": "sample", "name": "sample", "last_sync": 7, "last_error": null, "addr": "sample", "clock_skew_ms": null, "clock_warning": true}''')
+            r'''{"device": "sample", "name": "sample", "last_sync": 7, "last_error": null, "addr": "sample", "clock_skew_ms": null, "clock_warning": true, "keeps_originals": null, "server": false}''')
         as Map<String, dynamic>;
     expect(PeerInfo.fromJson(json).toJson(), json);
   });
@@ -214,7 +214,7 @@ void main() {
   });
   test('SyncStatus wire round trip', () {
     final json = jsonDecode(
-            r'''{"account_id": null, "device_id": "sample", "device_name": "sample", "port": null, "pairing_code": null, "pairing_seconds_left": null, "peers": [{"device": "sample", "name": "sample", "last_sync": 7, "last_error": null, "addr": "sample", "clock_skew_ms": null, "clock_warning": true}], "syncing": 7, "changes": 7, "join": {"running": true, "account_key": null, "error": null}, "receiving": null, "failed": {"sample": "sample"}, "in_session": ["sample"]}''')
+            r'''{"account_id": null, "device_id": "sample", "device_name": "sample", "port": null, "pairing_code": null, "pairing_seconds_left": null, "peers": [{"device": "sample", "name": "sample", "last_sync": 7, "last_error": null, "addr": "sample", "clock_skew_ms": null, "clock_warning": true, "keeps_originals": null, "server": false}], "syncing": 7, "changes": 7, "join": {"running": true, "account_key": null, "error": null}, "receiving": null, "failed": {"sample": "sample"}, "in_session": ["sample"]}''')
         as Map<String, dynamic>;
     expect(SyncStatus.fromJson(json).toJson(), json);
   });

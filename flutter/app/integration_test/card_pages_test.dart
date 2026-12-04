@@ -44,7 +44,7 @@ void main() {
       await png(other, '1.png', 800, 600);
       expect(Core.open('${base.path}/lib'), isTrue);
       await Core.importLegacyDirectoryAsync('${base.path}/in');
-      items = Core.feed(FeedRequest(fuzzy: false));
+      items = Core.feed(FeedRequest());
       library = LibraryModel.forTest('${base.path}/lib');
     });
     final byPost = <String, List<FeedItem>>{};

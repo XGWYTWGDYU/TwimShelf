@@ -24,10 +24,7 @@ Map<String, Object?> expected(
   'scope': scope,
   'seed': null,
   'newest_first': false,
-  'fuzzy': false,
-  'term_vectors': <Object>[],
-  'embed_model': null,
-  'threshold': .55,
+  'sort': 'none',
   'fields': {'tags': tags, 'text': text, 'author': author},
   'filter': {
     'author': null,

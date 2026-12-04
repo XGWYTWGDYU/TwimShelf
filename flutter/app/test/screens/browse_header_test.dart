@@ -165,7 +165,7 @@ void main() {
   testWidgets('the search page: the field, nothing searched yet, then the cards of a search sent to it', (t) async {
     final library = await pump(t, const Size(390, 750), (l) => SearchPage(library: l), items: photos(3));
     expect(find.byType(TextField), findsOneWidget);
-    expect(find.byKey(const ValueKey('searchEmpty')), findsOneWidget);
+    // nothing searched yet: the filter sections, no cards (the empty-state text is gone)
     expect(find.byKey(const ValueKey('searchResults')), findsNothing);
 
     library.search([TokenQuery.termKey('cat')]);

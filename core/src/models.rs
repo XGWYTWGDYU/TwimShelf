@@ -469,24 +469,17 @@ pub fn interrupted(models_dir: &Path) -> Vec<Interrupted> {
     v
 }
 
-/// Removes deprecated non-vision embedding models (and interrupted downloads of them)
-/// left over from earlier versions when semantic search existed.
+/// The embedding models earlier versions offered for search by meaning (since removed).
+const RETIRED_EMBEDDERS: &[&str] = &["mlx-community/Qwen3-Embedding-0.6B-4bit-DWQ"];
+
+/// Removes the embedding models earlier versions downloaded for search by meaning (and their
+/// interrupted downloads). Only those: a models folder may be one the person chose and share with
+/// other tools, and a model they imported is theirs, so nothing else is ever deleted (models
+/// without a vision part are simply not listed, see `installed`).
 pub fn prune_embedders(models_dir: &Path) {
-    let Ok(rd) = fs::read_dir(models_dir) else { return };
-    for entry in rd.filter_map(|e| e.ok()) {
-        let p = entry.path();
-        if !p.is_dir() { continue; }
-        if let Some(info) = dir_info(&p) {
-            if !info.vision {
-                let _ = fs::remove_dir_all(&p);
-            }
-        } else if p.join(MARKER).is_file() {
-            if let Ok(repo) = fs::read_to_string(p.join(MARKER)) {
-                if repo.to_ascii_lowercase().contains("embedding") {
-                    let _ = fs::remove_dir_all(&p);
-                }
-            }
-        }
+    for repo in RETIRED_EMBEDDERS {
+        let p = models_dir.join(slug(repo));
+        if p.is_dir() { let _ = fs::remove_dir_all(&p); }
     }
 }
 
@@ -620,6 +613,30 @@ fn import_claimed(models_dir: &Path, path: &Path) -> anyhow::Result<ModelInfo> {
 
 #[cfg(test)]
 mod tests {
+    /// Only the retired embedders go: a text model of the person's own (or another tool's, in a
+    /// folder they chose) is kept, though not listed.
+    #[test]
+    fn only_the_retired_embedders_are_removed() {
+        let d = std::env::temp_dir().join(format!("tl-prune-{:016x}", rand::random::<u64>()));
+        let mk = |name: &str, vision: bool| {
+            let m = d.join(name);
+            fs::create_dir_all(&m).unwrap();
+            let cfg = if vision { r#"{"model_type":"x","vision_config":{}}"# } else { r#"{"model_type":"x"}"# };
+            fs::write(m.join("config.json"), cfg).unwrap();
+            m
+        };
+        let retired = mk(&slug(RETIRED_EMBEDDERS[0]), false);
+        let mine = mk("someone--my-text-model", false);
+        let tagger = mk("org--tagger-vl", true);
+        let partial = d.join(slug(RETIRED_EMBEDDERS[0]) + "-partial");
+        fs::create_dir_all(&partial).unwrap();
+        fs::write(partial.join(MARKER), "other/repo").unwrap();
+        prune_embedders(&d);
+        assert!(!retired.exists());
+        assert!(mine.exists() && tagger.exists() && partial.exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
     /// One model operation at a time (the app's rule): the tests that import take turns.
     static IMPORTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

@@ -19,7 +19,7 @@ void main() {
 
   test("a repo's detail", () {
     final d = HubDetail.fromJson(jsonDecode(r'''{"repo": {"repo": "a/b", "format": "mlx", "architecture": null, "params": null, "downloads": 0, "likes": 0, "license": null,
-        "sha": null, "claims_uncensored": false, "estimated_bytes": null, "tier": "unknown"}, "revision": "abc",
+        "sha": null, "claims_uncensored": false, "estimated_bytes": null, "tier": "unknown"}, "page_url": "https://huggingface.co/a/b", "revision": "abc",
       "variants": [{"label": "4bit", "weights": null, "projector": null, "bytes": 3, "tier": "usable", "suggested": true, "enough_space": false, "folder": "a--b"}],
       "skipped": [{"name": "x.gguf", "reason": "why"}], "problem": null}''') as Map<String, dynamic>);
     final v = d.variants.single;

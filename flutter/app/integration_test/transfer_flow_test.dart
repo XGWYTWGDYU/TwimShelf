@@ -18,8 +18,8 @@ void main() {
   late Directory base;
 
   List<int> jpeg(int seed) => img.encodeJpg(img.Image(width: 64, height: 64)..clear(img.ColorRgb8(seed * 37 % 255, 90, 200)));
-  int live([FeedFilter? f]) => Core.feed(FeedRequest(filter: f, fuzzy: false)).length;
-  List<String> ids() => [for (final i in Core.feed(FeedRequest(fuzzy: false))) i.media_id];
+  int live([FeedFilter? f]) => Core.feed(FeedRequest(filter: f)).length;
+  List<String> ids() => [for (final i in Core.feed(FeedRequest())) i.media_id];
 
   Future<Directory> share(String id, Map<String, List<int>> files) async {
     final dir = await Directory('${base.path}/in/$id').create(recursive: true);
@@ -42,7 +42,7 @@ void main() {
       expect(r.new_media, 2, reason: 'the repeat inside the share');
       expect(live(), 2);
       expect(live(FeedFilter(album_only: true)), 2);
-      expect(Core.feed(FeedRequest(fuzzy: false)).every((i) => i.album), isTrue);
+      expect(Core.feed(FeedRequest()).every((i) => i.album), isTrue);
       expect(await first.exists(), isFalse, reason: 'consumed');
       // partly known
       final second = await share('b', {'1.jpg': jpeg(1), '3.jpg': jpeg(3)});
@@ -93,7 +93,7 @@ void main() {
   testWidgets('拷贝 puts a media file on the clipboard', (t) async {
     if (!Platform.isAndroid) return;
     await t.runAsync(() async {
-      final path = Core.feed(FeedRequest(fuzzy: false)).first.path;
+      final path = Core.feed(FeedRequest()).first.path;
       await const MethodChannel('org.twimshelf/share_inbox').invokeMethod<void>('copyFile', path);
     });
   });

@@ -129,6 +129,8 @@ final class OptimizeStorageViewController: FormViewController {
             let res = try Core.offloadSwitch(on)
             if let refusal = OffloadSupport.refusalMessage(for: res) {
                 alert(refusal.title, refusal.message)
+                // the switch goes back to what the device really is
+                redraw(row: "t:offload", in: "main")
                 build()
                 return
             }
@@ -143,6 +145,7 @@ final class OptimizeStorageViewController: FormViewController {
             build()
         } catch {
             alert(L("common.notDone"), error.localizedDescription)
+            redraw(row: "t:offload", in: "main")
             build()
         }
     }

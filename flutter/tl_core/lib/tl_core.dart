@@ -788,13 +788,6 @@ class Core {
         'reason': reason,
         'now': DateTime.now().millisecondsSinceEpoch ~/ 1000
       });
-  static void setVectors(String model, List<(String, List<double>)> items,
-          {int? atEpoch}) =>
-      _setVectors({
-        'model': model,
-        'epoch': atEpoch ?? epoch(),
-        'items': items.map((item) => [item.$1, item.$2]).toList()
-      });
 
   static ExportReport exportMedia(List<String> ids, String outPath,
           {ExportOptions? options}) =>
