@@ -25111,6 +25111,35 @@
         }
       }
     },
+    "offload.thisDeviceNamed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (This Device)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（このデバイス）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（本机）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（本機）"
+          }
+        }
+      }
+    },
     "offload.title" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -36105,7 +36134,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Join “%@”'s Account"
+            "value" : "Join %@’s Account"
           }
         },
         "ja" : {
@@ -36795,35 +36824,6 @@
         }
       }
     },
-    "sync.offlineLast" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Offline · Last synced"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オフライン · 前回の同期"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "离线 · 上次同步"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "離線 · 上次同步"
-          }
-        }
-      }
-    },
     "sync.online" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -37429,35 +37429,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "同步於 %@"
-          }
-        }
-      }
-    },
-    "sync.syncedAt" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Synced"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "同期："
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "同步于"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "同步於"
           }
         }
       }
@@ -39751,7 +39722,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Just now"
+            "value" : "just now"
           }
         },
         "ja" : {

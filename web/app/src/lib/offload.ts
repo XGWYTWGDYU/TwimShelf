@@ -2,8 +2,9 @@ import { L, type MediaEnsureStatus, type MediaViewPath, type OffloadSwitchResult
 import { core } from './core';
 import { size } from '../pages/settings/serverFiles';
 
-export const LOW_DISK_PRESETS = [2, 5, 10, 20, 50].map((g) => g * 1024 * 1024 * 1024);
-export const TARGET_PRESETS = [1, 5, 10, 20, 50, 100].map((g) => g * 1024 * 1024 * 1024);
+// decimal GB, as systems show disk sizes (shown as 5 GB, not 5.37 GB)
+export const LOW_DISK_PRESETS = [2, 5, 10, 20, 50].map((g) => g * 1e9);
+export const TARGET_PRESETS = [1, 5, 10, 20, 50, 100].map((g) => g * 1e9);
 
 export function roleText(p: PeerInfo): string {
   if (p.server) return L('offload.role.server');

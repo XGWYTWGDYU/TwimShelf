@@ -293,26 +293,28 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
         ]),
       );
 
-  /// The floating buttons at the top right (no title, nothing frosted: as the app).
-  Widget _topButtons(ColorScheme s, {bool highlight = false, Color? accent}) => Align(
-        alignment: Alignment.topRight,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              decoration: BoxDecoration(color: s.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
-              child: Row(children: [
-                Icon(Icons.download, size: 10, color: highlight ? accent : s.onSurface),
-                const SizedBox(width: 6),
-                Icon(Icons.schedule, size: 10, color: s.onSurfaceVariant),
-              ]),
-            ),
-            const SizedBox(width: 4),
-            CircleAvatar(radius: 9, backgroundColor: s.surfaceContainerHighest, child: Icon(Icons.search, size: 10, color: s.onSurface)),
-          ]),
-        ),
-      );
+  /// The home page's header, as the app: its two orderings in the middle (随机排序 selected) and
+  /// one download button at the right.
+  Widget _topButtons(ColorScheme s, {bool highlight = false, Color? accent}) {
+    Widget tab(String key, bool on) => Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(L(key), style: TextStyle(fontSize: 7.5, fontWeight: on ? FontWeight.w600 : FontWeight.w400, color: on ? s.onSurface : s.onSurfaceVariant)),
+          const SizedBox(height: 2),
+          Container(width: 22, height: 1.5, decoration: BoxDecoration(color: on ? s.primary : Colors.transparent, borderRadius: BorderRadius.circular(1))),
+        ]);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
+      child: SizedBox(
+        height: 20,
+        child: Stack(children: [
+          Center(child: Row(mainAxisSize: MainAxisSize.min, children: [tab('home.tab.random', true), const SizedBox(width: 12), tab('home.tab.byTime', false)])),
+          Align(
+            alignment: Alignment.centerRight,
+            child: CircleAvatar(radius: 9, backgroundColor: s.surfaceContainerHighest, child: Icon(Icons.download, size: 10, color: highlight ? accent : s.onSurface)),
+          ),
+        ]),
+      ),
+    );
+  }
 
   Widget _screen(BuildContext context, double t, Color c) {
     final s = Theme.of(context).colorScheme;
@@ -324,7 +326,7 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
         final order = (t * 2).floor().isEven ? [0, 1, 2, 3] : [2, 3, 0, 1];
         return Stack(children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 34, 8, 8),
+            padding: const EdgeInsets.fromLTRB(8, 48, 8, 8),
             child: Opacity(
               opacity: 1 - (math.sin(swap * math.pi) * 0.5),
               child: GridView.count(crossAxisCount: 2, mainAxisSpacing: 6, crossAxisSpacing: 6, childAspectRatio: 0.72, physics: const NeverScrollableScrollPhysics(),
@@ -332,7 +334,7 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
             ),
           ),
           _topButtons(s),
-          Align(alignment: Alignment.topCenter, child: Padding(padding: const EdgeInsets.only(top: 12), child: Icon(Icons.refresh, size: 14, color: c.withValues(alpha: math.sin(swap * math.pi))))),
+          Align(alignment: Alignment.topCenter, child: Padding(padding: const EdgeInsets.only(top: 32), child: Icon(Icons.refresh, size: 14, color: c.withValues(alpha: math.sin(swap * math.pi))))),
         ]);
       case 2: // pinch: the grid zooms between more and fewer columns
         final cols = 3 + (math.sin(t * math.pi * 2) > 0 ? 1 : 0);

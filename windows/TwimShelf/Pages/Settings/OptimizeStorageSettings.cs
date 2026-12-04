@@ -11,11 +11,20 @@ namespace TwimShelf.Pages;
 /// Optimize Storage settings subpage (Native AOT safe: ComboBox uses index, never value types in Tag).
 public sealed partial class OptimizeStorageSettings(LibraryModel library) : SettingsSubpage
 {
-    static readonly ulong[] LowDiskPresets = [2UL << 30, 5UL << 30, 10UL << 30, 20UL << 30, 50UL << 30];
-    static readonly ulong[] TargetPresets = [1UL << 30, 5UL << 30, 10UL << 30, 20UL << 30, 50UL << 30, 100UL << 30];
+    // decimal GB, as Windows shows disk sizes (shown as 5 GB, not 5.37 GB)
+    static readonly ulong[] LowDiskPresets = [2_000_000_000UL, 5_000_000_000UL, 10_000_000_000UL, 20_000_000_000UL, 50_000_000_000UL];
+    static readonly ulong[] TargetPresets = [1_000_000_000UL, 5_000_000_000UL, 10_000_000_000UL, 20_000_000_000UL, 50_000_000_000UL, 100_000_000_000UL];
 
     bool _running;
     string? _lastNote;
+    /// The counts change without an event (a pass after a sync): read them every few seconds and
+    /// build again when they did change (not on every tick, which would close an open list).
+    Microsoft.UI.Dispatching.DispatcherQueueTimer? _poll;
+    string? _shown;
+
+    static string Signature(OffloadStatus? st, SyncStatus? sy) =>
+        $"{st?.Offloading}|{st?.Offloaded}|{st?.OffloadedBytes}|{st?.FullServer}|" +
+        string.Join(",", (sy?.Peers ?? []).Select(p => $"{p.Device}:{p.KeepsOriginals}:{p.Server}"));
 
     public override string Title => L("offload.title");
 
@@ -34,6 +43,20 @@ public sealed partial class OptimizeStorageSettings(LibraryModel library) : Sett
         SyncStatus? sync = null;
         try { status = TlCore.OffloadStatus(); } catch { }
         try { sync = TlCore.SyncStatus(); } catch { }
+        _shown = Signature(status, sync);
+        if (_poll == null)
+        {
+            _poll = DispatcherQueue.CreateTimer();
+            _poll.Interval = TimeSpan.FromSeconds(5);
+            _poll.Tick += (_, _) =>
+            {
+                OffloadStatus? st = null; SyncStatus? sy = null;
+                try { st = TlCore.OffloadStatus(); } catch { }
+                try { sy = TlCore.SyncStatus(); } catch { }
+                if (Signature(st, sy) != _shown) Build();
+            };
+            _poll.Start();
+        }
 
         var isOn = status?.Offloading == true;
         Switch(L("offload.toggle"), L("offload.footer"), "\uE753", isOn, v => _ = SwitchRole(v));
@@ -88,7 +111,7 @@ public sealed partial class OptimizeStorageSettings(LibraryModel library) : Sett
         }
 
         Header(L("offload.section.devices"));
-        Card(sync?.DeviceName ?? L("offload.thisDevice"), isOn ? L("offload.role.offloading") : L("offload.role.full"), "\uE7F8", null);
+        Card(string.IsNullOrEmpty(sync?.DeviceName) ? L("offload.thisDevice") : L("offload.thisDeviceNamed", sync.DeviceName), isOn ? L("offload.role.offloading") : L("offload.role.full"), "\uE7F8", null);
         if (sync != null)
         {
             foreach (var p in sync.Peers)
@@ -162,4 +185,6 @@ public sealed partial class OptimizeStorageSettings(LibraryModel library) : Sett
             Build();
         }
     }
+
+    public override void Closed() { _poll?.Stop(); _poll = null; }
 }

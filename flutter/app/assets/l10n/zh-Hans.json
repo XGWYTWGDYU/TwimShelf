@@ -852,6 +852,7 @@
   "offload.summary.none": "尚未移走任何原图",
   "offload.summary.saved": "已移走 %1$lld 项 · 节省 %2$@",
   "offload.thisDevice": "本机",
+  "offload.thisDeviceNamed": "%@（本机）",
   "offload.title": "优化存储空间",
   "offload.toggle": "优化存储空间",
   "offload.unavailable": "原图在其他设备上，附近暂不可用",

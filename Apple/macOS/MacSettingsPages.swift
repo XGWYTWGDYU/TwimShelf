@@ -845,7 +845,7 @@ struct OptimizeStoragePageView: View {
 
             SectionHeading(L("offload.section.devices"))
             Card(spacing: 12) {
-                CardRow(symbol: "laptopcomputer", color: isOn ? .blue : .green, title: SyncService.shared.status?.deviceName ?? L("offload.thisDevice")) {
+                CardRow(symbol: "laptopcomputer", color: isOn ? .blue : .green, title: L("offload.thisDeviceNamed", SyncService.shared.status?.deviceName ?? SyncService.deviceName)) {
                     Text(isOn ? L("offload.role.offloading") : L("offload.role.full"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -868,7 +868,8 @@ struct OptimizeStoragePageView: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 6)
         }
-        .onAppear { live.start() }
+        // (the counts also change without a notification: a pass after a sync)
+        .onAppear { live.start(every: 5) }
         .onDisappear { live.stop() }
     }
 

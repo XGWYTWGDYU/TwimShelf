@@ -850,6 +850,7 @@
   "offload.summary.none": "尚未移走任何原圖",
   "offload.summary.saved": "已移走 %1$lld 項 · 節省 %2$@",
   "offload.thisDevice": "本機",
+  "offload.thisDeviceNamed": "%@（本機）",
   "offload.title": "最佳化儲存空間",
   "offload.toggle": "最佳化儲存空間",
   "offload.unavailable": "原圖在其他裝置上，附近暫時無法連線",

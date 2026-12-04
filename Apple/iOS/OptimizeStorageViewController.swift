@@ -6,6 +6,9 @@ final class OptimizeStorageViewController: FormViewController {
     private var observers: [NSObjectProtocol] = []
     private var runningPolicy = false
     private var lastRunMessage: String?
+    /// The counts change without a notification (a pass after a sync, another device fetching):
+    /// read them again every few seconds while the page is on screen.
+    private var refresh: Timer?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -18,7 +21,21 @@ final class OptimizeStorageViewController: FormViewController {
         build()
     }
 
-    deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        build()
+        refresh?.invalidate()
+        refresh = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.build() }
+        }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        refresh?.invalidate(); refresh = nil
+    }
+
+    deinit { observers.forEach(NotificationCenter.default.removeObserver); refresh?.invalidate() }
 
     private func build() {
         let status = Core.offloadStatus()
@@ -100,7 +117,7 @@ final class OptimizeStorageViewController: FormViewController {
         let meSymbol = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
         let myRole = isOn ? L("offload.role.offloading") : L("offload.role.full")
         deviceRows.append(.value(
-            SyncService.shared.status?.deviceName ?? L("offload.thisDevice"),
+            L("offload.thisDeviceNamed", SyncService.shared.status?.deviceName ?? SyncService.deviceName),
             myRole,
             icon: .init(meSymbol, isOn ? .systemBlue : .systemGreen),
             id: "d:self"

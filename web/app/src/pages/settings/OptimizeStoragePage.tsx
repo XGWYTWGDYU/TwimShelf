@@ -6,7 +6,7 @@ import { Select } from '../../components/libraryControls';
 import { alertMessage } from '../../components/pickers';
 import { toast } from '../../components/toast';
 import { core } from '../../lib/core';
-import { useAsync, useStore } from '../../lib/hooks';
+import { useAsync, useInterval, useStore } from '../../lib/hooks';
 import { libraryChanged, libraryVersion } from '../../lib/library';
 import { LOW_DISK_PRESETS, refusalMessage, roleText, TARGET_PRESETS } from '../../lib/offload';
 import { size } from './serverFiles';
@@ -24,6 +24,9 @@ export default function OptimizeStoragePage() {
     ]);
     return { status, sync };
   }, [version]);
+
+  // the counts change without a notification (a pass after a sync): read them every few seconds
+  useInterval(live.reload, 5000);
 
   const status = live.data?.status ?? null;
   const sync = live.data?.sync ?? null;
@@ -163,7 +166,7 @@ export default function OptimizeStoragePage() {
           <CardRow
             icon={<Laptop size={15} strokeWidth={2} />}
             color={isOn ? 'blue' : 'green'}
-            title={sync?.device_name ?? L('offload.thisDevice')}
+            title={sync?.device_name ? L('offload.thisDeviceNamed', sync.device_name) : L('offload.thisDevice')}
             trailing={<span style={{ color: 'var(--fg-2)', fontSize: 'var(--text-sm)' }}>{isOn ? L('offload.role.offloading') : L('offload.role.full')}</span>}
           />
           {peers.map((p) => (

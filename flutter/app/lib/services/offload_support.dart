@@ -16,16 +16,18 @@ class EnsureOutcome {
 }
 
 class OffloadSupport {
-  static const lowDiskPresets = [2 << 30, 5 << 30, 10 << 30, 20 << 30, 50 << 30];
-  static const targetPresets = [1 << 30, 5 << 30, 10 << 30, 20 << 30, 50 << 30, 100 << 30];
+  // decimal GB, as systems show disk sizes (shown as 5 GB, not 5.37 GB)
+  static const lowDiskPresets = [2000000000, 5000000000, 10000000000, 20000000000, 50000000000];
+  static const targetPresets = [1000000000, 5000000000, 10000000000, 20000000000, 50000000000, 100000000000];
 
+  /// Decimal units (1 GB = 10^9 bytes), as systems show disk sizes.
   static String formatBytes(int bytes) {
-    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1000) return '$bytes B';
     const units = ['KB', 'MB', 'GB', 'TB'];
-    var v = bytes / 1024;
+    var v = bytes / 1000;
     var i = 0;
-    while (v >= 1024 && i < units.length - 1) {
-      v /= 1024;
+    while (v >= 1000 && i < units.length - 1) {
+      v /= 1000;
       i++;
     }
     return '${v >= 10 ? v.toStringAsFixed(0) : v.toStringAsFixed(1)} ${units[i]}';

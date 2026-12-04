@@ -112,8 +112,9 @@ final class FeedCard: NSCollectionViewItem {
         playerLayer.zPosition = 1
         for v in [playBadge, counter, prevButton, nextButton, badBadge, cloudBadge] as [NSView] { v.wantsLayer = true; v.layer?.zPosition = 2 }
         NSLayoutConstraint.activate([
-            cloudBadge.topAnchor.constraint(equalTo: mediaView.topAnchor, constant: 10),
-            cloudBadge.trailingAnchor.constraint(equalTo: mediaView.trailingAnchor, constant: -10),
+            // bottom left: the page counter is at the top right (and next to the bottom right on a short media)
+            cloudBadge.bottomAnchor.constraint(equalTo: mediaView.bottomAnchor, constant: -10),
+            cloudBadge.leadingAnchor.constraint(equalTo: mediaView.leadingAnchor, constant: 10),
             cloudBadge.widthAnchor.constraint(equalToConstant: 22),
             cloudBadge.heightAnchor.constraint(equalToConstant: 22),
         ])

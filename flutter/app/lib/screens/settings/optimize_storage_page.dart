@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:tl_core/tl_core.dart';
 
@@ -18,17 +20,21 @@ class _OptimizeStoragePageState extends State<OptimizeStoragePage> {
   SyncStatus? _sync;
   bool _running = false;
   String? _lastNote;
+  // the counts change without a notification (a pass after a sync): read them every few seconds
+  Timer? _poll;
 
   @override
   void initState() {
     super.initState();
     widget.library.addListener(_refresh);
     _refresh();
+    _poll = Timer.periodic(const Duration(seconds: 5), (_) => _refresh());
   }
 
   @override
   void dispose() {
     widget.library.removeListener(_refresh);
+    _poll?.cancel();
     super.dispose();
   }
 
@@ -196,7 +202,7 @@ class _OptimizeStoragePageState extends State<OptimizeStoragePage> {
             child: Column(children: [
               ListTile(
                 leading: Icon(Icons.smartphone, color: isOn ? Theme.of(context).colorScheme.primary : Colors.green),
-                title: Text(_sync?.device_name ?? L('offload.thisDevice')),
+                title: Text((_sync?.device_name ?? '').isEmpty ? L('offload.thisDevice') : L('offload.thisDeviceNamed', [_sync!.device_name])),
                 subtitle: Text(isOn ? L('offload.role.offloading') : L('offload.role.full')),
               ),
               for (final p in peers)

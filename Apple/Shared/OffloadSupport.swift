@@ -10,8 +10,9 @@ import UniformTypeIdentifiers
 enum OffloadSupport {
     static let changed = Notification.Name("OffloadSupportChanged")
 
-    static let lowDiskPresets: [UInt64] = [2, 5, 10, 20, 50].map { $0 << 30 }
-    static let targetPresets: [UInt64] = [1, 5, 10, 20, 50, 100].map { $0 << 30 }
+    /// Decimal GB, as the system shows disk sizes (and as `formatBytes` shows them: 5 GB, not 5.37 GB).
+    static let lowDiskPresets: [UInt64] = [2, 5, 10, 20, 50].map { $0 * 1_000_000_000 }
+    static let targetPresets: [UInt64] = [1, 5, 10, 20, 50, 100].map { $0 * 1_000_000_000 }
 
     static func formatBytes(_ bytes: UInt64) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)

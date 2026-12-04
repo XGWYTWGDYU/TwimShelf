@@ -51,7 +51,7 @@ fn offload_functions_answer_what_the_front_ends_read() {
     assert_eq!(s["offloaded"], 1);
     assert!(s["offloaded_bytes"].as_u64().unwrap() > 0);
     assert_eq!(s["full_server"], true);
-    assert_eq!(s["policy"], serde_json::json!({"mode": "low_disk", "min_free": 5u64 << 30}));
+    assert_eq!(s["policy"], serde_json::json!({"mode": "low_disk", "min_free": 5_000_000_000u64}));
     assert_eq!(ok(tl_offload_switch(true)), serde_json::json!({"reason": "unchanged"}));
 
     ok(tl_offload_set_policy(text(r#"{"mode":"target","bytes":123}"#).as_ptr()));

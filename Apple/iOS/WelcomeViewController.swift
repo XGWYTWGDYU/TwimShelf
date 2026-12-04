@@ -320,14 +320,15 @@ private struct IOSStageCard<Content: View>: View {
     }
 }
 
-// MARK: - Miniature iPhone Frame (Real iOS 3-Tab Layout: 浏览 / 文件夹 / 设置)
+// MARK: - Miniature iPhone Frame (the real layout: 浏览 / 搜索 / 文件夹 / 设置)
 
 private enum IOSTabItem: CaseIterable {
-    case browse, folders, settings
+    case browse, search, folders, settings
 
     var symbol: String {
         switch self {
         case .browse: "square.grid.2x2.fill"
+        case .search: "magnifyingglass"
         case .folders: "folder.fill"
         case .settings: "gearshape.fill"
         }
@@ -336,8 +337,26 @@ private enum IOSTabItem: CaseIterable {
     var title: String {
         switch self {
         case .browse: L("place.browse")
+        case .search: L("common.search")
         case .folders: L("place.folders")
         case .settings: L("place.settings")
+        }
+    }
+}
+
+/// The home page's two orderings, as the real one shows them: 随机排序 (selected) and 按时间排序.
+private struct MiniHomeTabs: View {
+    var accent: Color = .blue
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(spacing: 2) {
+                Text(L("home.tab.random")).font(.system(size: 7.5, weight: .semibold))
+                Capsule().fill(accent).frame(width: 22, height: 1.5)
+            }
+            VStack(spacing: 2) {
+                Text(L("home.tab.byTime")).font(.system(size: 7.5)).foregroundStyle(.secondary)
+                Capsule().fill(Color.clear).frame(width: 22, height: 1.5)
+            }
         }
     }
 }
@@ -368,7 +387,8 @@ private struct MiniPhoneFrame<NavBar: View, BodyContent: View>: View {
             VStack(spacing: 0) {
                 ZStack {
                     HStack(spacing: 1) {
-                        ForEach(IOSTabItem.allCases, id: \.self) { tab in
+                        // (search is the bar's last item, drawn as an icon below)
+                        ForEach(IOSTabItem.allCases.filter { $0 != .search }, id: \.self) { tab in
                             let active = tab == selected
                             Text(tab.title)
                                 .font(.system(size: 7.5, weight: active ? .semibold : .regular))
@@ -392,6 +412,10 @@ private struct MiniPhoneFrame<NavBar: View, BodyContent: View>: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.top, 9)
+                // 浏览's two orderings sit in a row under the bar
+                if selected == .browse {
+                    MiniHomeTabs().padding(.top, 6)
+                }
                 if selected != .browse {
                     HStack(spacing: 5) { navBar() }
                         .padding(.horizontal, 12)
@@ -443,14 +467,12 @@ private struct MiniPhoneFrame<NavBar: View, BodyContent: View>: View {
                     ForEach(IOSTabItem.allCases, id: \.self) { tab in
                         let active = tab == selected
                         let pulsing = tab == pulseTab
-                        VStack(spacing: 0.5) {
-                            Image(systemName: tab.symbol)
-                                .font(.system(size: 8.5, weight: active ? .semibold : .regular))
-                                .scaleEffect(pulsing ? 0.84 : 1.0)
-                            Text(tab.title)
-                                .font(.system(size: 5.5, weight: active ? .semibold : .regular))
-                                .lineLimit(1)
-                        }
+                        // icons only, as the real iPhone bar
+                        Image(systemName: tab.symbol)
+                            .font(.system(size: 9, weight: active ? .semibold : .regular))
+                            .scaleEffect(pulsing ? 0.84 : 1.0)
+                            .frame(height: 13)
+                            .accessibilityLabel(tab.title)
                         .foregroundStyle(active ? accent : .secondary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 2.5)
@@ -492,8 +514,8 @@ private struct MiniPhoneFrame<NavBar: View, BodyContent: View>: View {
     }
 }
 
-/// Real iPhone Browse floating header (matches FeedViewController.buildBrowseChrome):
-/// Large bold title left + Liquid Glass capsule [arrow.down | clock] + separate glass search circle.
+/// The real 浏览 header: the two orderings in the middle and one download button at the right
+/// (an iPad shows the orderings under its tab bar, so only the button here).
 private struct MiniBrowseHeader: View {
     var highlightDownload: Bool = false
     var accent: Color = .cyan
@@ -501,44 +523,27 @@ private struct MiniBrowseHeader: View {
     @Environment(\.welcomeTablet) private var tablet
 
     var body: some View {
-        // no title (浏览 shows none): the buttons float over the cards
-        Spacer(minLength: 4)
-        HStack(spacing: 4) {
-            HStack(spacing: 6) {
-                Image(systemName: "arrow.down")
-                    .font(.system(size: 8.5, weight: .semibold))
-                    .foregroundStyle(highlightDownload ? accent : .primary)
-                    .scaleEffect(highlightDownload ? 1.16 : 1.0)
-                Image(systemName: "clock")
-                    .font(.system(size: 8.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 7)
-            .frame(height: 20)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(
-                Capsule()
-                    .inset(by: 0.4)
-                    .stroke(highlightDownload ? accent.opacity(0.75) : Color.primary.opacity(scheme == .dark ? 0.18 : 0.10), lineWidth: 0.75)
-            )
-
-            // (an iPad has search as a tab of its own)
-            if !tablet {
+        ZStack {
+            if !tablet { MiniHomeTabs() }
+            HStack {
+                Spacer(minLength: 0)
                 Circle()
                     .fill(.ultraThinMaterial)
                     .frame(width: 20, height: 20)
                     .overlay(
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 8.5, weight: .medium))
-                            .foregroundStyle(.primary)
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(highlightDownload ? accent : .primary)
+                            .scaleEffect(highlightDownload ? 1.16 : 1.0)
                     )
                     .overlay(
                         Circle()
                             .inset(by: 0.4)
-                            .stroke(Color.primary.opacity(scheme == .dark ? 0.18 : 0.10), lineWidth: 0.75)
+                            .stroke(highlightDownload ? accent.opacity(0.75) : Color.primary.opacity(scheme == .dark ? 0.18 : 0.10), lineWidth: 0.75)
                     )
             }
         }
+        .frame(maxWidth: tablet ? nil : .infinity)
     }
 }
 

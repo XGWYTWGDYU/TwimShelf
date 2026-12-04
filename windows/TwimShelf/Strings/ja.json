@@ -850,6 +850,7 @@
   "offload.summary.none": "まだオフロードされたオリジナルはありません",
   "offload.summary.saved": "%1$lld 件をオフロード済み · %2$@ を節約",
   "offload.thisDevice": "このデバイス",
+  "offload.thisDeviceNamed": "%@（このデバイス）",
   "offload.title": "ストレージを最適化",
   "offload.toggle": "ストレージを最適化",
   "offload.unavailable": "オリジナルは他のデバイスにあり、近くに接続できません",

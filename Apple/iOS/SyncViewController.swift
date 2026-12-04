@@ -132,7 +132,7 @@ final class SyncViewController: FormViewController {
             let known = st?.peers ?? []
             var rows: [Row] = mine.map { p in
                 let info = known.first { $0.device == p.device }
-                var detail = svc.connectionDetail(p) ?? (L("sync.onlinePrefix") + (info.map { $0.lastError == nil ? L("sync.syncedAt") + self.ago($0.lastSync) : L("sync.errored") } ?? L("sync.waiting")))
+                var detail = svc.connectionDetail(p) ?? (L("sync.onlinePrefix") + (info.map { $0.lastError == nil ? L("sync.syncedAgo", self.ago($0.lastSync)) : L("sync.errored") } ?? L("sync.waiting")))
                 if let t = p.typeName { detail = t + " · " + detail }
                 if let skew = info?.skewText { detail += " · ⚠︎ " + skew }
                 let peerIcon = info?.skewText == nil
@@ -143,7 +143,7 @@ final class SyncViewController: FormViewController {
             for k in known where !mine.contains(where: { $0.device == k.device }) {
                 // its type as it last announced it (the crab with a phone, tablet or computer), in grey
                 let kind = svc.kinds[k.device], symbol = SyncService.Peer.symbol(for: kind)
-                let detail = [SyncService.Peer.typeName(for: kind), L("sync.offlineLast") + ago(k.lastSync)].compactMap { $0 }.joined(separator: " · ")
+                let detail = [SyncService.Peer.typeName(for: kind), L("sync.offline"), L("sync.lastSynced", ago(k.lastSync))].compactMap { $0 }.joined(separator: " · ")
                 rows.append(.value(k.name, detail, icon: .init(symbol, .systemGray, mascot: Mascot.name(forDevice: symbol)), id: "peer-\(k.device)"))
             }
             if rows.isEmpty { rows = [.value(L("sync.noOthers"), nil, icon: .init("wifi", .systemGray))] }
@@ -177,7 +177,9 @@ final class SyncViewController: FormViewController {
 
     private func promptCode(_ p: SyncService.Peer) {
         let a = UIAlertController(title: L("sync.joinOf", p.name), message: L("sync.enterCode"), preferredStyle: .alert)
-        a.addTextField { $0.keyboardType = .numberPad; $0.placeholder = "000000"; $0.textContentType = .oneTimeCode; $0.accessibilityIdentifier = "codeField" }
+        // an iPad shows a number pad as a small popover pointing at the field, over the alert's
+        // title; the docked keyboard (on its digits) leaves the alert whole
+        a.addTextField { $0.keyboardType = UIDevice.current.userInterfaceIdiom == .pad ? .numbersAndPunctuation : .numberPad; $0.placeholder = "000000"; $0.textContentType = .oneTimeCode; $0.accessibilityIdentifier = "codeField" }
         a.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel))
         a.addAction(UIAlertAction(title: L("sync.join"), style: .default) { [weak self] _ in
             do { try SyncService.shared.join(peer: p, code: a.textFields?.first?.text ?? ""); self?.joining = true; self?.build() }

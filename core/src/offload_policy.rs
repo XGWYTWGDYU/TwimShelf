@@ -31,8 +31,8 @@ pub enum Policy {
 }
 
 impl Default for Policy {
-    /// Remove originals while the disk has under 5 GB free.
-    fn default() -> Policy { Policy::LowDisk { min_free: 5 << 30 } }
+    /// Remove originals while the disk has under 5 GB free (decimal GB, as systems show disk sizes).
+    fn default() -> Policy { Policy::LowDisk { min_free: 5_000_000_000 } }
 }
 
 /// What one pass did.
@@ -308,7 +308,7 @@ mod tests {
     #[test]
     fn the_default_policy_waits_for_a_low_disk() {
         let (_d, lib) = library();
-        assert_eq!(policy(&lib).unwrap(), Policy::LowDisk { min_free: 5 << 30 });
+        assert_eq!(policy(&lib).unwrap(), Policy::LowDisk { min_free: 5_000_000_000 });
         assert_eq!(needed(&lib, Policy::LowDisk { min_free: 0 }, 1 << 40), 0);
         assert!(needed(&lib, Policy::LowDisk { min_free: u64::MAX }, 0) > 0);
         assert_eq!(needed(&lib, Policy::Target { bytes: 100 }, 250), 150);

@@ -66,7 +66,9 @@ final class MediaPageView: UIView {
         playBadge.frame = CGRect(x: bounds.midX - 22, y: bounds.midY - 22, width: 44, height: 44)
         let s = badBadge.intrinsicContentSize
         badBadge.frame = CGRect(x: 12, y: 12, width: s.width, height: s.height)
-        cloudBadge.frame = CGRect(x: bounds.width - 36, y: 12, width: 24, height: 24)
+        // bottom left: the page counter (1/3) sits at the top right, and on a short, wide media the
+        // bottom right is next to it
+        cloudBadge.frame = CGRect(x: 12, y: max(12, bounds.height - 36), width: 24, height: 24)
     }
 
     /// One decode size for every card (≈ card width in pixels), so prefetch and display share cache entries.
