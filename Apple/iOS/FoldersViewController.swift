@@ -566,18 +566,57 @@ private extension UIFont {
     }
 }
 
+/// Rounded tile background that updates its corner mask from its own laid-out bounds.
+private final class TileBackgroundView: UIView {
+    private let maskLayer = CAShapeLayer()
+    var radii: (tl: CGFloat, tr: CGFloat, bl: CGFloat, br: CGFloat) = (8, 8, 8, 8) {
+        didSet { updateMask() }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        layer.mask = maskLayer
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        updateMask()
+    }
+
+    private func updateMask() {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        maskLayer.frame = bounds
+        maskLayer.path = Self.roundedPath(bounds, tl: radii.tl, tr: radii.tr, bl: radii.bl, br: radii.br).cgPath
+    }
+
+    private static func roundedPath(_ r: CGRect, tl: CGFloat, tr: CGFloat, bl: CGFloat, br: CGFloat) -> UIBezierPath {
+        let cap = min(r.width, r.height) / 2
+        let tl = min(tl, cap), tr = min(tr, cap), bl = min(bl, cap), br = min(br, cap)
+        let p = UIBezierPath()
+        p.move(to: CGPoint(x: r.minX + tl, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX - tr, y: r.minY))
+        p.addArc(withCenter: CGPoint(x: r.maxX - tr, y: r.minY + tr), radius: tr, startAngle: -.pi / 2, endAngle: 0, clockwise: true)
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - br))
+        p.addArc(withCenter: CGPoint(x: r.maxX - br, y: r.maxY - br), radius: br, startAngle: 0, endAngle: .pi / 2, clockwise: true)
+        p.addLine(to: CGPoint(x: r.minX + bl, y: r.maxY))
+        p.addArc(withCenter: CGPoint(x: r.minX + bl, y: r.maxY - bl), radius: bl, startAngle: .pi / 2, endAngle: .pi, clockwise: true)
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + tl))
+        p.addArc(withCenter: CGPoint(x: r.minX + tl, y: r.minY + tl), radius: tl, startAngle: .pi, endAngle: 3 * .pi / 2, clockwise: true)
+        p.close()
+        return p
+    }
+}
+
 /// Two-column rounded tile for media types and other collections (outer corners larger, inner corners tight).
 final class CollectionTileCell: UICollectionViewCell {
-    private let bg = UIView()
-    private let maskLayer = CAShapeLayer()
+    private let bg = TileBackgroundView()
     private let iconView = UIImageView()
     private let titleLabel = UILabel()
-    private var radii: (tl: CGFloat, tr: CGFloat, bl: CGFloat, br: CGFloat) = (8, 8, 8, 8)
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         bg.backgroundColor = .secondarySystemGroupedBackground
-        bg.layer.mask = maskLayer
         bg.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(bg)
         iconView.contentMode = .scaleAspectFit
@@ -612,12 +651,6 @@ final class CollectionTileCell: UICollectionViewCell {
         }
     }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        maskLayer.frame = bg.bounds
-        maskLayer.path = Self.roundedPath(bg.bounds, tl: radii.tl, tr: radii.tr, bl: radii.bl, br: radii.br).cgPath
-    }
-
     func setIcon(_ image: UIImage?) { iconView.image = image }
 
     func configure(title: String, symbol: String, tint: UIColor, index: Int, total: Int) {
@@ -632,28 +665,12 @@ final class CollectionTileCell: UICollectionViewCell {
         let isBottom = row == lastRow
         let isLeft = col == 0
         let isRight = col == 1 || index == total - 1
-        radii = (
+        bg.radii = (
             tl: isTop && isLeft ? big : small,
             tr: isTop && isRight ? big : small,
             bl: isBottom && isLeft ? big : small,
             br: isBottom && isRight ? big : small
         )
-        setNeedsLayout()
-    }
-
-    private static func roundedPath(_ r: CGRect, tl: CGFloat, tr: CGFloat, bl: CGFloat, br: CGFloat) -> UIBezierPath {
-        let p = UIBezierPath()
-        p.move(to: CGPoint(x: r.minX + tl, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX - tr, y: r.minY))
-        p.addArc(withCenter: CGPoint(x: r.maxX - tr, y: r.minY + tr), radius: tr, startAngle: -.pi / 2, endAngle: 0, clockwise: true)
-        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - br))
-        p.addArc(withCenter: CGPoint(x: r.maxX - br, y: r.maxY - br), radius: br, startAngle: 0, endAngle: .pi / 2, clockwise: true)
-        p.addLine(to: CGPoint(x: r.minX + bl, y: r.maxY))
-        p.addArc(withCenter: CGPoint(x: r.minX + bl, y: r.maxY - bl), radius: bl, startAngle: .pi / 2, endAngle: .pi, clockwise: true)
-        p.addLine(to: CGPoint(x: r.minX, y: r.minY + tl))
-        p.addArc(withCenter: CGPoint(x: r.minX + tl, y: r.minY + tl), radius: tl, startAngle: .pi, endAngle: 3 * .pi / 2, clockwise: true)
-        p.close()
-        return p
     }
 }
 

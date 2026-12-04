@@ -204,7 +204,8 @@ export const Player = forwardRef<PlayerHandle, { item: FeedItem; poster?: string
         {squarePreview && !poster && !hasFrame && <img className="player-square-preview" src={squarePreview.url} alt="" draggable={false}
           width={squarePreview.side} height={squarePreview.side} />}
         {hud && <div className="player-hud">{hud.text}</div>}
-        <div className={`player-dock${shown ? '' : ' hidden'}`} onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+        {isScrubbing && <div className="player-scrub-time">{fmt(t)} / {fmt(d)}</div>}
+        <div className={`player-dock${shown ? '' : ' hidden'}${isScrubbing ? ' scrubbing' : ''}`} onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
           <div className={`player-top-bar${isScrubbing ? ' scrubbing' : ''}`} ref={bar} onPointerDown={scrub} role="slider" aria-valuemin={0} aria-valuemax={d} aria-valuenow={t}>
             <div className="player-top-track"><div className="player-top-fill" style={{ width: `${frac * 100}%` }} /></div>
           </div>

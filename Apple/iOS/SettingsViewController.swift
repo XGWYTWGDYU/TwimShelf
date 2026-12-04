@@ -7,12 +7,12 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
     var onLibraryChanged: (() -> Void)?
 
     private let stats = StatsCardView()
-    private let linksView = PlaceholderTextView(placeholder: "")
     /// Live work (syncing, downloading, tagging…) shows on the same floating card as in the feed,
     /// not as rows of this page (which have no surface of their own here).
     private let activityPanel = ActivityPanel()
     private var batchURLs: [String] = []
     private var batchFileName: String?
+    private var batchOptionsExpanded = false
     private var concurrency = Double(UserDefaults.standard.object(forKey: "dl.concurrency") as? Int ?? 3)
     private var intervalMs = Double(UserDefaults.standard.object(forKey: "dl.interval") as? Int ?? 500)
     private var pickerKind: PickerKind = .bookmarks
@@ -41,9 +41,8 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
         title = L("place.settings")
         navigationController?.navigationBar.prefersLargeTitles = true
         navigationItem.largeTitleDisplayMode = .always
-        linksView.accessibilityIdentifier = "linksView"
         let nc = NotificationCenter.default
-        observers = [ActivityCenter.changed, ModelStore.changed, SyncService.changed, LibraryPrefs.changed, OffloadSupport.changed].map {
+        observers = [ActivityCenter.changed, ModelStore.changed, SyncService.changed, LibraryPrefs.changed].map {
             nc.addObserver(forName: $0, object: nil, queue: .main) { [weak self] _ in self?.build() }
         }
         ActivityCenter.shared.refreshStats()
@@ -164,8 +163,8 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
                 .navigation(L("common.tags"), detail: nil, icon: .init("tag.fill", .systemBlue), id: "n:tags") { [weak self] in
                     self?.navigationController?.pushViewController(TagListViewController(style: .insetGrouped), animated: true) },
             ]),
-            Section(id: "prefs", rows: [
-                .navigation(L("settings.display"), detail: nil, icon: .init("display", .systemBlue), id: "n:display") { [weak self] in
+            Section(id: "prefs", header: L("common.view"), rows: [
+                .navigation(L("settings.display"), detail: nil, icon: .init("eye.fill", .systemBlue), id: "n:display") { [weak self] in
                     self?.openSub(L("settings.display")) { self?.displaySections() ?? [] } },
                 .navigation(L("applock.section"), detail: nil, icon: .init("lock.shield.fill", .systemBlue), id: "n:privacy") { [weak self] in
                     self?.openSub(L("applock.section")) { self?.privacySections() ?? [] } },
@@ -184,17 +183,11 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
                     UpdateCheck.run(manual: true) { r in UpdatePrompt.show(r, on: self, manual: true) } },
             ]))
         }
-        let offloadDetail: String = {
-            guard let st = Core.offloadStatus(), st.offloading else { return L("offload.status.off") }
-            return st.offloaded > 0 ? OffloadSupport.formatBytes(st.offloadedBytes) : L("offload.status.on")
-        }()
         s += [
             // last: what the app takes on this device, the app itself, and clearing everything
             Section(id: "storage", rows: [
                 .navigation(L("storage.title"), icon: .init("internaldrive.fill", .systemGray), id: "n:storage") { [weak self] in
                     self?.navigationController?.pushViewController(StorageViewController(), animated: true) },
-                .navigation(L("offload.title"), detail: offloadDetail, icon: .init("icloud.and.arrow.down", .systemBlue), id: "n:offload") { [weak self] in
-                    self?.navigationController?.pushViewController(OptimizeStorageViewController(), animated: true) },
                 .navigation(L("settings.about"), icon: .init("info.circle.fill", .systemGray), id: "n:about") { [weak self] in
                     guard let self else { return }
                     self.navigationController?.pushViewController(AboutViewController(settings: self), animated: true)
@@ -213,9 +206,7 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
 
     private weak var subpage: SettingsSubpage?
 
-    /// [links]: what the quick download card held, carried over to this page's field.
     func openDownloads(links: String = "") {
-        linksView.text = links
         if navigationController?.topViewController !== self {
             navigationController?.popToRootViewController(animated: false)
         }
@@ -280,19 +271,28 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
             .menu(L("settings.method"), value: Self.routeNames[routeIndex], icon: .init("point.3.connected.trianglepath.dotted", .systemIndigo), id: "m:route") { [weak self] in self?.routeMenu() ?? UIMenu() },
             .menu(L("settings.intoFolder"), value: downloadFolder ?? L("common.notIntoFolder"), icon: .init("folder.fill", .systemTeal), id: "m:folder") { [weak self] in self?.folderMenu() ?? UIMenu() },
         ]))
-        s.append(Section(id: "links", header: L("common.downloadPosts"), footer: L("settings.links.footer"), rows: [
-            .custom("links", linksView),
-            .button(L("common.download"), icon: .init("arrow.down.circle.fill", .systemBlue), id: "b:download") { [weak self] in self?.downloadLinks() },
-        ]))
-        s.append(Section(id: "batch", header: L("settings.batch"), rows: [
-            .button(batchFileName.map { L("settings.batch.loaded", $0) } ?? L("settings.batch.pick"), icon: .init("doc.badge.plus", .systemIndigo), id: "b:pick") { [weak self] in self?.pick(.bookmarks) },
-            .value(L("settings.batch.posts"), batchURLs.isEmpty ? "—" : "\(batchURLs.count)", icon: .init("number", .systemGray)),
-            .stepper(L("settings.batch.concurrency"), value: concurrency, range: 1...16, step: 1, icon: .init("arrow.triangle.branch", .systemTeal), format: { "\(Int($0))" }) { [weak self] v in
-                self?.concurrency = v; UserDefaults.standard.set(Int(v), forKey: "dl.concurrency") },
-            .stepper(L("settings.batch.interval"), value: intervalMs, range: 0...10_000, step: 250, icon: .init("timer", .systemOrange), format: { String(format: L("settings.batch.seconds"), $0 / 1000) }) { [weak self] v in
-                self?.intervalMs = v; UserDefaults.standard.set(Int(v), forKey: "dl.interval") },
-            .button(L("settings.batch.start"), icon: .init("square.and.arrow.down.on.square", .systemGreen), enabled: !batchURLs.isEmpty) { [weak self] in self?.startBatch() },
-        ]))
+        var batchRows: [Row] = [
+            .buttonExpander(L("settings.batch.pick"), expanded: batchOptionsExpanded, icon: .init("doc.badge.plus", .systemIndigo), id: "b:pick", action: { [weak self] in
+                self?.pick(.bookmarks)
+            }, toggle: { [weak self] in
+                self?.batchOptionsExpanded.toggle()
+                self?.build()
+            }),
+        ]
+        if let name = batchFileName {
+            batchRows.append(.value(name, L("mac.batch.count", batchURLs.count), icon: .init("doc.text.fill", .systemGreen), id: "v:batchfile"))
+        }
+        if batchOptionsExpanded {
+            batchRows.append(contentsOf: [
+                .value(L("settings.batch.posts"), batchURLs.isEmpty ? "—" : "\(batchURLs.count)", icon: .init("number", .systemGray)),
+                .stepper(L("settings.batch.concurrency"), value: concurrency, range: 1...16, step: 1, icon: .init("arrow.triangle.branch", .systemTeal), format: { "\(Int($0))" }) { [weak self] v in
+                    self?.concurrency = v; UserDefaults.standard.set(Int(v), forKey: "dl.concurrency") },
+                .stepper(L("settings.batch.interval"), value: intervalMs, range: 0...10_000, step: 250, icon: .init("timer", .systemOrange), format: { String(format: L("settings.batch.seconds"), $0 / 1000) }) { [weak self] v in
+                    self?.intervalMs = v; UserDefaults.standard.set(Int(v), forKey: "dl.interval") },
+            ])
+        }
+        batchRows.append(.button(L("settings.batch.start"), icon: .init("square.and.arrow.down.on.square", .systemGreen), enabled: !batchURLs.isEmpty) { [weak self] in self?.startBatch() })
+        s.append(Section(id: "batch", header: L("settings.batch"), rows: batchRows))
         return s + cookieSections()
     }
 
@@ -512,13 +512,6 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         ActivityCenter.shared.refreshNow()   // the progress shows right away
         return nil
-    }
-
-    private func downloadLinks() {
-        if let failure = Self.startLinks(linksView.text) { return alert(failure.title, failure.message) }
-        linksView.text = ""
-        view.endEditing(true)
-        build()
     }
 
     private func startBatch() {

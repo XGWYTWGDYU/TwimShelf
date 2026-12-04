@@ -60,7 +60,7 @@ struct SettingsRootView: View {
 
             preferences(stats)
             Card(spacing: 12) {
-                NavRow(symbol: "display", color: .blue, title: L("settings.display"), id: "nav-display") {
+                NavRow(symbol: "eye.fill", color: .blue, title: L("settings.display"), id: "nav-display") {
                     env.open(L("settings.display"), MacSettingsPages.display())
                 }
                 RowDivider(inset: 42)
@@ -82,14 +82,6 @@ struct SettingsRootView: View {
                 RowDivider(inset: 42)
                 NavRow(symbol: "internaldrive.fill", color: .gray, title: L("storage.title"), id: "nav-storage") {
                     env.open(L("storage.title"), MacSettingsPages.storage())
-                }
-                RowDivider(inset: 42)
-                NavRow(symbol: "icloud.and.arrow.down", color: .blue, title: L("offload.title"),
-                       detail: {
-                           guard let st = Core.offloadStatus(), st.offloading else { return L("offload.status.off") }
-                           return st.offloaded > 0 ? OffloadSupport.formatBytes(st.offloadedBytes) : L("offload.status.on")
-                       }(), id: "nav-offload") {
-                    env.open(L("offload.title"), MacSettingsPages.optimizeStorage())
                 }
                 RowDivider(inset: 42)
                 NavRow(symbol: "info.circle.fill", color: .gray, title: L("settings.about"), id: "settingsAbout") {
@@ -215,12 +207,12 @@ struct DownloadPageView: View {
     @StateObject private var live = LiveTick()
     @StateObject private var m = DownloadModel.shared
     @State private var dropTargeted = false
+    @State private var batchOptionsExpanded = false
 
     var body: some View {
         let _ = live.count
         let status = Core.downloadStatus()
         let folders = Core.folders().map(\.name)
-        let parsed = m.parsed
         SettingsCanvas {
             if status?.running == true, let a = ActivityCenter.shared.activities.first(where: { $0.kind == .download }) {
                 Card(tint: .accentColor, spacing: 14) {
@@ -261,30 +253,17 @@ struct DownloadPageView: View {
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                SectionHeading(L("common.downloadPosts"), note: L("mac.links.footer"))
-                Card(spacing: 12) {
-                    PlaceholderEditor(text: $m.links, placeholder: "", minHeight: 120)
-                        .accessibilityLabel(L("mac.links.label"))
-                    HStack(spacing: 8) {
-                        if parsed.good > 0 { Pill(text: L("mac.links.good", parsed.good), color: .green, symbol: "checkmark") }
-                        if parsed.bad > 0 { Pill(text: L("mac.links.bad", parsed.bad), color: .orange, symbol: "exclamationmark.triangle.fill") }
-                        Spacer()
-                        Button { m.download(env.window) } label: { Label(L("common.download"), systemImage: "arrow.down.circle.fill") }
-                            .buttonStyle(.borderedProminent).controlSize(.large).disabled(parsed.good == 0)
-                    }
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 10) {
                 SectionHeading(L("settings.batch"))
                 Card(spacing: 16) {
                     dropZone
-                    VStack(spacing: 12) {
-                        sliderRow(L("mac.batch.concurrency"), L("mac.batch.concurrency.detail"), value: Double(m.concurrency), display: "\(m.concurrency)") {
-                            Slider(value: Binding(get: { Double(m.concurrency) }, set: { m.concurrency = Int($0.rounded()) }), in: 1...16, step: 1)
-                        }
-                        sliderRow(L("settings.batch.interval"), L("mac.batch.interval.detail"), value: Double(m.interval), display: String(format: L("settings.batch.seconds"), Double(m.interval) / 1000)) {
-                            Slider(value: Binding(get: { Double(m.interval) }, set: { m.interval = Int($0.rounded()) }), in: 0...10000, step: 250)
+                    if batchOptionsExpanded {
+                        VStack(spacing: 12) {
+                            sliderRow(L("mac.batch.concurrency"), L("mac.batch.concurrency.detail"), value: Double(m.concurrency), display: "\(m.concurrency)") {
+                                Slider(value: Binding(get: { Double(m.concurrency) }, set: { m.concurrency = Int($0.rounded()) }), in: 1...16, step: 1)
+                            }
+                            sliderRow(L("settings.batch.interval"), L("mac.batch.interval.detail"), value: Double(m.interval), display: String(format: L("settings.batch.seconds"), Double(m.interval) / 1000)) {
+                                Slider(value: Binding(get: { Double(m.interval) }, set: { m.interval = Int($0.rounded()) }), in: 0...10000, step: 250)
+                            }
                         }
                     }
                     HStack { Spacer(); Button { m.startBatch(env.window) } label: { Label(L("settings.batch.start"), systemImage: "square.and.arrow.down.on.square.fill") }
@@ -304,23 +283,36 @@ struct DownloadPageView: View {
 
     /// The place to drop (or choose) a bookmarks JSON.
     private var dropZone: some View {
-        Button { m.chooseBatch(env.window) } label: {
-            HStack(spacing: 14) {
-                IconTile(symbol: m.batchName == nil ? "tray.and.arrow.down.fill" : "doc.text.fill", color: m.batchName == nil ? .indigo : .green, size: 42)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(m.batchName ?? L("mac.batch.drop")).font(.system(size: 14, weight: .semibold))
-                    Text(m.batchName == nil ? L("mac.batch.drop.detail") : L("mac.batch.loaded", m.batch.count)).font(.caption).foregroundStyle(.secondary)
+        HStack(spacing: 10) {
+            Button { m.chooseBatch(env.window) } label: {
+                HStack(spacing: 14) {
+                    IconTile(symbol: m.batchName == nil ? "tray.and.arrow.down.fill" : "doc.text.fill", color: m.batchName == nil ? .indigo : .green, size: 42)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(m.batchName ?? L("mac.batch.drop")).font(.system(size: 14, weight: .semibold))
+                        Text(m.batchName == nil ? L("mac.batch.drop.detail") : L("mac.batch.loaded", m.batch.count)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if m.batchName != nil { Pill(text: L("mac.batch.count", m.batch.count), color: .green, symbol: "checkmark") }
                 }
-                Spacer()
-                if m.batchName != nil { Pill(text: L("mac.batch.count", m.batch.count), color: .green, symbol: "checkmark") }
+                .contentShape(Rectangle())
             }
-            .padding(14)
-            .frame(maxWidth: .infinity)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(dropTargeted ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04)))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(dropTargeted ? Color.accentColor : Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            Button {
+                withAnimation(.easeInOut(duration: 0.16)) { batchOptionsExpanded.toggle() }
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(batchOptionsExpanded ? 180 : 0))
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
+        .padding(14)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(dropTargeted ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04)))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(dropTargeted ? Color.accentColor : Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
             guard let p = providers.first else { return false }
             let window = env.window

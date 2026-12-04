@@ -5,7 +5,7 @@ import {
   type ModelDownloadStatus, type SyncStatus, type VerifyStatus,
 } from '@twimshelf/core';
 import {
-  ArrowDownCircle, ChevronDown, Download, HardDrive, Info, LogOut, Monitor, Package, Power, Puzzle, Scale,
+  ArrowDownCircle, ChevronDown, Download, Eye, HardDrive, Info, LogOut, Package, Power, Puzzle, Scale,
   RefreshCw, Sparkles, Tags, Trash2, Columns3,
 } from 'lucide-react';
 import { Button, Page } from '../../components/ui';
@@ -324,7 +324,7 @@ function SettingsOverview({ active }: { active: boolean }) {
         <Card spacing={12}>
           <NavRow
             id="nav-display"
-            icon={<Monitor size={15} strokeWidth={2} />}
+            icon={<Eye size={15} strokeWidth={2} />}
             color="blue"
             title={L('settings.display')}
             onClick={() => settings('display')}
@@ -372,14 +372,6 @@ function SettingsOverview({ active }: { active: boolean }) {
             color="gray"
             title={L('storage.title')}
             onClick={() => settings('storage')}
-          />
-          <RowDivider inset={42} />
-          <NavRow
-            id="nav-offload"
-            icon={<HardDrive size={15} strokeWidth={2} />}
-            color="blue"
-            title={L('offload.title')}
-            onClick={() => settings('optimize-storage')}
           />
           <RowDivider inset={42} />
           <NavRow

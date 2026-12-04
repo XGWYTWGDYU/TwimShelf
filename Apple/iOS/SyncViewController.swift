@@ -50,7 +50,7 @@ final class SyncViewController: FormViewController {
         super.viewDidLoad()
         title = L("common.lanSync")
         navigationItem.largeTitleDisplayMode = .never
-        observers = [SyncService.changed, ActivityCenter.changed, Mascot.changed].map {
+        observers = [SyncService.changed, ActivityCenter.changed, Mascot.changed, OffloadSupport.changed].map {
             NotificationCenter.default.addObserver(forName: $0, object: nil, queue: .main) { [weak self] _ in self?.tick() }
         }
         countdown = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.updateCode() }
@@ -148,6 +148,14 @@ final class SyncViewController: FormViewController {
             }
             if rows.isEmpty { rows = [.value(L("sync.noOthers"), nil, icon: .init("wifi", .systemGray))] }
             s.append(Section(id: "peers", header: L("sync.devices"), footer: L("sync.devices.footer"), rows: rows))
+            let offloadDetail: String = {
+                guard let ost = Core.offloadStatus(), ost.offloading else { return L("offload.status.off") }
+                return ost.offloaded > 0 ? OffloadSupport.formatBytes(ost.offloadedBytes) : L("offload.status.on")
+            }()
+            s.append(Section(id: "offload", rows: [
+                .navigation(L("offload.title"), detail: offloadDetail, icon: .init("icloud.and.arrow.down", .systemBlue), id: "n:offload") { [weak self] in
+                    self?.navigationController?.pushViewController(OptimizeStorageViewController(), animated: true) },
+            ]))
             s.append(Section(id: "leave", footer: L("sync.leave.footer"), rows: [
                 .button(L("sync.leave"), icon: .init("rectangle.portrait.and.arrow.right", .systemRed), destructive: true) { [weak self] in self?.confirmLeave() }]))
         } else {

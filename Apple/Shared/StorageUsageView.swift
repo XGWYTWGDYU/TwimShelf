@@ -69,9 +69,6 @@ struct StorageUsageView: View {
                 .frame(maxWidth: .infinity, minHeight: 320)
             }
         }
-        #if os(iOS)
-        .frame(maxWidth: 700)
-        #endif
         .frame(maxWidth: .infinity)
         .onAppear {
             if usage == nil || stale { measure() }
@@ -205,7 +202,7 @@ struct StorageUsageView: View {
         let canClear = StorageReport.clearable.contains(part.key)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
-                leadingBadge(part, canClear: canClear)
+                leadingBadge(part)
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         if open { expanded.remove(part.key) } else { expanded.insert(part.key) }
@@ -242,7 +239,10 @@ struct StorageUsageView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("storage-" + part.key)
-                .padding(.trailing, part.key == "models" ? 8 : 16)
+                .padding(.trailing, (part.key == "models" || canClear) ? 6 : 16)
+                if canClear {
+                    clearCheckbox(part)
+                }
                 if part.key == "models" {
                     Button(L("storage.manage")) { stale = true; manageModels() }
                         .font(.system(size: 13))
@@ -262,41 +262,63 @@ struct StorageUsageView: View {
         }
     }
 
-    /// Clearable groups show a coloured round checkmark; non-clearable groups show a coloured icon badge.
-    @ViewBuilder private func leadingBadge(_ part: Core.StorageGroup, canClear: Bool) -> some View {
+    @ViewBuilder private func leadingBadge(_ part: Core.StorageGroup) -> some View {
         let color = Self.color(part.key)
-        if canClear {
-            let on = selected.contains(part.key)
-            Button {
-                withAnimation(.spring(duration: 0.3)) {
-                    if on { selected.remove(part.key) } else { selected.insert(part.key) }
-                }
-            } label: {
-                ZStack {
-                    Circle().fill(on ? color : .clear)
-                    Circle().strokeBorder(on ? color : Color.secondary.opacity(0.5), lineWidth: 1.5)
-                    if on { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white) }
-                }
-                .frame(width: 22, height: 22)
-                .frame(width: 56, height: isMac ? 42 : 48)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(clearing)
-            .accessibilityLabel(StorageReport.title(part.key))
-            .accessibilityValue(L(on ? "a11y.selected" : "a11y.notSelected"))
-            .accessibilityIdentifier("storageCheck-" + part.key)
-        } else {
-            ZStack {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(color)
+        Group {
+            if part.key == "app", let icon = Self.appIconView {
+                icon
                     .frame(width: 26, height: 26)
-                Image(systemName: Self.symbol(part.key))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(color)
+                        .frame(width: 26, height: 26)
+                    Image(systemName: Self.symbol(part.key))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
             }
-            .frame(width: 56, height: isMac ? 42 : 48)
         }
+        .frame(width: 56, height: isMac ? 42 : 48)
+    }
+
+    @ViewBuilder private func clearCheckbox(_ part: Core.StorageGroup) -> some View {
+        let color = Self.color(part.key)
+        let on = selected.contains(part.key)
+        Button {
+            withAnimation(.spring(duration: 0.3)) {
+                if on { selected.remove(part.key) } else { selected.insert(part.key) }
+            }
+        } label: {
+            ZStack {
+                Circle().fill(on ? color : .clear)
+                Circle().strokeBorder(on ? color : Color.secondary.opacity(0.5), lineWidth: 1.5)
+                if on { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white) }
+            }
+            .frame(width: 22, height: 22)
+            .frame(width: 38, height: isMac ? 42 : 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(clearing)
+        .accessibilityLabel(StorageReport.title(part.key))
+        .accessibilityValue(L(on ? "a11y.selected" : "a11y.notSelected"))
+        .accessibilityIdentifier("storageCheck-" + part.key)
+        .padding(.trailing, 8)
+    }
+
+    private static var appIconView: AnyView? {
+        #if os(iOS)
+        let icons = (Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any])?["CFBundlePrimaryIcon"] as? [String: Any]
+        let img = (icons?["CFBundleIconFiles"] as? [String])?.last.flatMap { UIImage(named: $0) } ?? UIImage(named: "AppIcon")
+        guard let img else { return nil }
+        return AnyView(Image(uiImage: img).resizable().scaledToFill())
+        #elseif os(macOS)
+        return AnyView(Image(nsImage: NSApp.applicationIconImage).resizable().scaledToFill())
+        #else
+        return nil
+        #endif
     }
 
     private func measure() {

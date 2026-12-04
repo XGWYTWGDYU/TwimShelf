@@ -647,37 +647,6 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                       Image(image: mediaImage(vp.path, cacheWidth: 1280, maxSide: 1280), fit: BoxFit.contain)
                     else
                       ?thumbWidget,
-                    Center(
-                      child: Card(
-                        color: Colors.black87,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.cloud_download_outlined, color: Colors.white, size: 32),
-                              const SizedBox(height: 10),
-                              Text(
-                                _ensureError ?? L('offload.fetching'),
-                                style: const TextStyle(color: Colors.white),
-                                textAlign: TextAlign.center,
-                              ),
-                              if (_ensureRunning) ...[
-                                const SizedBox(height: 12),
-                                SizedBox(width: 180, child: LinearProgressIndicator(value: _ensureProgress)),
-                              ],
-                              if (_ensureError != null) ...[
-                                const SizedBox(height: 10),
-                                FilledButton.tonal(
-                                  onPressed: _startEnsureForCurrent,
-                                  child: Text(L('offload.retry')),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
                   ],
                 );
               }
@@ -718,36 +687,6 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                   onClose: _close,
                   closeOnTap: true,
                 ),
-                if (i == _index && _ensureRunning)
-                  Positioned(
-                    top: pad.top,
-                    left: 0,
-                    right: 0,
-                    child: LinearProgressIndicator(value: _ensureProgress, minHeight: 2),
-                  ),
-                if (i == _index && _ensureError != null)
-                  Positioned(
-                    top: pad.top + 12,
-                    left: 16,
-                    right: 16,
-                    child: Center(
-                      child: Material(
-                        color: Colors.black87,
-                        shape: const StadiumBorder(),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(child: Text(_ensureError!, style: const TextStyle(color: Colors.white, fontSize: 13))),
-                              const SizedBox(width: 8),
-                              TextButton(onPressed: _startEnsureForCurrent, child: Text(L('offload.retry'))),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
               ],
             );
           },
@@ -771,10 +710,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_hasCaption(_item))
-          Padding(
-            padding: EdgeInsets.fromLTRB(16 + pad.left, 0, 16 + pad.right, 8),
-            child: _Caption(key: ValueKey('cap-${_item.post_id}'), item: _item, onExpandedChanged: _setExpandedCaption),
-          ),
+          _Caption(key: ValueKey('cap-${_item.post_id}'), item: _item, onExpandedChanged: _setExpandedCaption),
         ColoredBox(
           color: Colors.black,
           child: Padding(
@@ -791,14 +727,13 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                 onPressed: _toggleFavorite,
               ),
               IconButton(key: _shareAnchor, color: Colors.white, tooltip: L('viewer.share'), icon: const Icon(Icons.ios_share), onPressed: _share),
-              IconButton(key: const ValueKey('viewerClose'), color: Colors.white, tooltip: L('viewer.close'), icon: const Icon(Icons.close), onPressed: _close),
             ]),
           ),
         ),
       ],
     );
 
-    // Landscape photo viewer: Favorite, Share & Close together on a single Material 3 Expressive surface capsule.
+    // Landscape photo viewer: Favorite & Share together on a single Material 3 Expressive surface capsule.
     final Widget landscapePhotoPill = Material(
       color: scheme.surfaceContainerHigh.withValues(alpha: 0.92),
       elevation: 4,
@@ -820,13 +755,6 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
             tooltip: L('viewer.share'),
             icon: const Icon(Icons.ios_share, size: 20),
             onPressed: _share,
-          ),
-          IconButton(
-            key: const ValueKey('viewerClose'),
-            color: scheme.onSurface,
-            tooltip: L('viewer.close'),
-            icon: const Icon(Icons.close, size: 20),
-            onPressed: _close,
           ),
         ]),
       ),
@@ -891,6 +819,51 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                   child: pager,
                 ),
               ),
+              if (_ensureRunning)
+                Positioned(
+                  top: pad.top,
+                  left: 0,
+                  right: 0,
+                  child: fadeChrome(LinearProgressIndicator(value: _ensureProgress, minHeight: 2)),
+                ),
+              if (_ensureError != null || _ensureRunning)
+                Positioned(
+                  top: pad.top + 12,
+                  left: 16,
+                  right: 16,
+                  child: fadeChrome(
+                    Center(
+                      child: Material(
+                        color: Colors.black87,
+                        shape: const StadiumBorder(),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.cloud_download_outlined, color: Colors.white, size: 16),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  _ensureError ?? L('offload.fetching'),
+                                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                                ),
+                              ),
+                              if (_ensureError != null) ...[
+                                const SizedBox(width: 8),
+                                TextButton(
+                                  style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8), minimumSize: Size.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                                  onPressed: _startEnsureForCurrent,
+                                  child: Text(L('offload.retry')),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               if (!_isVideo && !landscape)
                 Positioned(
                   left: 0,
@@ -1305,44 +1278,47 @@ class _CaptionState extends State<_Caption> {
   Widget build(BuildContext context) {
     final i = widget.item;
     final h = MediaQuery.sizeOf(context).height;
-    final scheme = Theme.of(context).colorScheme;
-    final ink = scheme.onSurface;
+    final pad = MediaQuery.paddingOf(context);
     final author = [if (i.author_name != null) i.author_name!, if (i.screen_name != null) '@${i.screen_name}'].join('  ');
-    final textStyle = TextStyle(color: ink, fontSize: 14.5, height: 1.35);
+    const shadow = [Shadow(color: Color(0x73000000), blurRadius: 4, offset: Offset(0, 1))];
+    const textStyle = TextStyle(color: Colors.white, fontSize: 14.5, height: 1.35, shadows: shadow);
     return GestureDetector(
       key: const ValueKey('postCaption'),
-      behavior: HitTestBehavior.opaque,
+      behavior: HitTestBehavior.translucent,
       onTap: _toggle,
-      child: Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: 680, maxHeight: _open ? h * 0.45 : double.infinity),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: BackdropFilter(
-              filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHigh.withValues(alpha: 0.82),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.42)),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                    if (author.isNotEmpty) Text(author, style: TextStyle(color: ink, fontWeight: FontWeight.w600, fontSize: 14)),
-                    if ((i.text ?? '').isNotEmpty) ...[
-                      if (author.isNotEmpty) const SizedBox(height: 3),
-                      Flexible(
-                        child: _open
-                            ? SingleChildScrollView(child: SelectableText(contextMenuBuilder: appTextMenu, i.text!, style: textStyle))
-                            : Text(i.text!, maxLines: 3, overflow: TextOverflow.ellipsis, style: textStyle),
-                      ),
-                    ],
-                    if (_open) TextButton(onPressed: () => _toggle(false), child: Text(L('caption.less'))),
-                  ]),
-                ),
-              ),
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: [0.0, 0.38, 1.0],
+            colors: [Color(0x00000000), Color(0x38000000), Color(0x7A000000)],
+          ),
+        ),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16 + pad.left, 56, 16 + pad.right, 12),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: 680, maxHeight: _open ? h * 0.45 : double.infinity),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                if (author.isNotEmpty)
+                  Text(author, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14, shadows: shadow)),
+                if ((i.text ?? '').isNotEmpty) ...[
+                  if (author.isNotEmpty) const SizedBox(height: 3),
+                  Flexible(
+                    child: _open
+                        ? SingleChildScrollView(child: SelectableText(contextMenuBuilder: appTextMenu, i.text!, style: textStyle))
+                        : Text(i.text!, maxLines: 3, overflow: TextOverflow.ellipsis, style: textStyle),
+                  ),
+                ],
+                if (_open)
+                  TextButton(
+                    style: TextButton.styleFrom(foregroundColor: Colors.white70, padding: EdgeInsets.zero, minimumSize: Size.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                    onPressed: () => _toggle(false),
+                    child: Text(L('caption.less')),
+                  ),
+              ]),
             ),
           ),
         ),

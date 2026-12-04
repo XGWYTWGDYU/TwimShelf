@@ -267,12 +267,13 @@ public sealed partial class SettingsRoot(LibraryModel library) : SettingsSubpage
         Nav(L("common.importAndBackup"), null, "", () => new TransferSettings(library));
         Nav(L("common.tags"), null, "", () => new TagsSettings(library), "settings-tags");
 
-        Nav(L("settings.display"), null, "\uE7F4", () => new DisplaySettings(), "settings-display").Margin = new Thickness(0, 16, 0, 0);
+        Header(L("common.view"));
+        Nav(L("settings.display"), null, "\uE7B3", () => new DisplaySettings(), "settings-display");
         Nav(L("applock.section"), null, "\uE72E", () => new PrivacySettings(), "settings-privacy");
 
         Header(L("settings.section.smart"));
         var tagger = library.Ai.Models.ActiveTaggerId;
-        var tagging = Nav(L("models.tagging"), tagger == null ? L("models.external") : library.Ai.Models.Find(tagger)?.Title ?? (LocalModels.Instance.Find(tagger) is { } m ? LocalModels.Instance.Title(m) : L("models.external")),
+        var tagging = Nav(L("common.aiModels"), tagger == null ? L("models.external") : library.Ai.Models.Find(tagger)?.Title ?? (LocalModels.Instance.Find(tagger) is { } m ? LocalModels.Instance.Title(m) : L("models.external")),
             Sparkle, () => new AiSettings(library), "settings-ai");
         // the mascot mode: the crab with its camera while it tags
         if (Clawd.On && library.Ai.Tagger.Running) tagging.HeaderIcon = Clawd.Icon("camera", 24);
@@ -297,7 +298,6 @@ public sealed partial class SettingsRoot(LibraryModel library) : SettingsSubpage
         });
         if (LaunchAtLogin.IsOn) Action(L("menu.quit"), null, "\uE8BB", App.Quit).IsActionIconVisible = false;
         Nav(L("storage.title"), null, "", () => new StorageSettings(library), "settings-storage");
-        Nav(L("offload.title"), null, "\uE753", () => new OptimizeStorageSettings(library), "settings-offload");
         Nav(L("settings.about"), null, "", () => new AboutSettings(library), "settings-about");
 
         // set apart (no heading of its own, as the other apps)

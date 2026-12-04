@@ -50,6 +50,24 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
     private var endObserver: NSObjectProtocol?
     private var hideTimer: Timer?
     private var scrubbing = false
+    private let dockRow = NSStackView()
+    private let scrubTimeLabel: NSTextField = {
+        let l = NSTextField(labelWithString: "")
+        l.font = .monospacedDigitSystemFont(ofSize: 22, weight: .medium)
+        l.textColor = .white
+        l.alignment = .center
+        l.alphaValue = 0
+        l.wantsLayer = true
+        l.shadow = {
+            let s = NSShadow()
+            s.shadowColor = NSColor.black.withAlphaComponent(0.65)
+            s.shadowBlurRadius = 6
+            s.shadowOffset = NSSize(width: 0, height: -1)
+            return s
+        }()
+        l.translatesAutoresizingMaskIntoConstraints = false
+        return l
+    }()
     /// Shown as a page of the media viewer: the viewer handles the keys.
     var embedded = false
 
@@ -138,8 +156,18 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
 
         scrubBar.onScrub = { [weak self] frac, ended in
             guard let self else { return }
-            self.scrubbing = !ended
-            self.player.seek(to: CMTime(seconds: frac * self.duration, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            let active = !ended
+            self.scrubbing = active
+            let t = frac * self.duration
+            self.player.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            let label = "\(Self.fmt(t)) / \(Self.fmt(self.duration))"
+            self.time.stringValue = label
+            self.scrubTimeLabel.stringValue = label
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.16
+                self.scrubTimeLabel.animator().alphaValue = active ? 1 : 0
+                self.dockRow.animator().alphaValue = active ? 0.25 : 1
+            }
             if ended { self.scheduleHide() } else { self.hideTimer?.invalidate() }
         }
         scrubBar.translatesAutoresizingMaskIntoConstraints = false
@@ -169,23 +197,24 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         updateSpeedTitle()
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let row = NSStackView(views: [playButton, time, spacer, speedButton, favoriteButton, shareButton, pipButton, closeButton])
-        row.spacing = 12
-        row.alignment = .centerY
-        row.translatesAutoresizingMaskIntoConstraints = false
-        dockSurface.addSubview(row)
+        for v in [playButton, time, spacer, speedButton, favoriteButton, shareButton, pipButton, closeButton] { dockRow.addArrangedSubview(v) }
+        dockRow.spacing = 12
+        dockRow.alignment = .centerY
+        dockRow.translatesAutoresizingMaskIntoConstraints = false
+        dockSurface.addSubview(dockRow)
         controls.addSubview(scrubBar)
-        [hudBox, controls].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; addSubview($0) }
+        [hudBox, scrubTimeLabel, controls].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; addSubview($0) }
         NSLayoutConstraint.activate([
             hudBox.centerXAnchor.constraint(equalTo: centerXAnchor), hudBox.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 16),
+            scrubTimeLabel.centerXAnchor.constraint(equalTo: centerXAnchor), scrubTimeLabel.bottomAnchor.constraint(equalTo: controls.topAnchor, constant: -24),
             controls.leadingAnchor.constraint(equalTo: leadingAnchor), controls.trailingAnchor.constraint(equalTo: trailingAnchor),
             controls.bottomAnchor.constraint(equalTo: bottomAnchor), controls.heightAnchor.constraint(equalToConstant: Self.barHeight + 9),
             dockSurface.leadingAnchor.constraint(equalTo: controls.leadingAnchor), dockSurface.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             dockSurface.bottomAnchor.constraint(equalTo: controls.bottomAnchor), dockSurface.heightAnchor.constraint(equalToConstant: Self.barHeight),
             scrubBar.leadingAnchor.constraint(equalTo: controls.leadingAnchor), scrubBar.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
-            scrubBar.centerYAnchor.constraint(equalTo: dockSurface.topAnchor), scrubBar.heightAnchor.constraint(equalToConstant: 18),
-            row.leadingAnchor.constraint(equalTo: dockSurface.leadingAnchor, constant: 18), row.trailingAnchor.constraint(equalTo: dockSurface.trailingAnchor, constant: -18),
-            row.centerYAnchor.constraint(equalTo: dockSurface.centerYAnchor),
+            scrubBar.centerYAnchor.constraint(equalTo: dockSurface.topAnchor), scrubBar.heightAnchor.constraint(equalToConstant: 24),
+            dockRow.leadingAnchor.constraint(equalTo: dockSurface.leadingAnchor, constant: 18), dockRow.trailingAnchor.constraint(equalTo: dockSurface.trailingAnchor, constant: -18),
+            dockRow.centerYAnchor.constraint(equalTo: dockSurface.centerYAnchor),
         ])
 
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] _ in self?.sync() }
@@ -472,6 +501,12 @@ final class MacPhotoView: NSView, MacViewerChrome {
     private let prev = ViewerRoundButton(diameter: 40)
     private let next = ViewerRoundButton(diameter: 40)
     private let counter = NSTextField(labelWithString: "")
+    private let offloadBanner = NSVisualEffectView()
+    private let offloadIcon = NSImageView()
+    private let offloadLabel = NSTextField(labelWithString: "")
+    private let offloadProgress = NSProgressIndicator()
+    private let offloadRetry = NSButton(title: L("offload.retry"), target: nil, action: nil)
+    private var offloadRetryAction: (() -> Void)?
     private let caption = CaptionHostView(rootView: PostCaptionView(item: nil))
     private var captionBottom: NSLayoutConstraint!
     private var chromeHidden = false
@@ -583,12 +618,44 @@ final class MacPhotoView: NSView, MacViewerChrome {
 
         counter.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
         counter.setAccessibilityIdentifier("photoCounter")
+
+        offloadBanner.material = .hudWindow
+        offloadBanner.blendingMode = .withinWindow
+        offloadBanner.state = .active
+        offloadBanner.wantsLayer = true
+        offloadBanner.layer?.cornerRadius = 16
+        offloadBanner.layer?.masksToBounds = true
+        offloadBanner.isHidden = true
+        offloadIcon.image = NSImage(systemSymbolName: "icloud.and.arrow.down", accessibilityDescription: nil)
+        offloadIcon.symbolConfiguration = .init(pointSize: 13, weight: .semibold)
+        offloadIcon.contentTintColor = .white
+        offloadLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        offloadLabel.textColor = .white
+        offloadLabel.maximumNumberOfLines = 2
+        offloadProgress.style = .bar
+        offloadProgress.isIndeterminate = false
+        offloadProgress.minValue = 0
+        offloadProgress.maxValue = 1
+        offloadProgress.isHidden = true
+        offloadProgress.translatesAutoresizingMaskIntoConstraints = false
+        offloadRetry.bezelStyle = .rounded
+        offloadRetry.controlSize = .small
+        offloadRetry.target = self
+        offloadRetry.action = #selector(offloadRetryTapped)
+        offloadRetry.isHidden = true
+        let offloadRow = NSStackView(views: [offloadIcon, offloadLabel, offloadProgress, offloadRetry])
+        offloadRow.orientation = .horizontal
+        offloadRow.alignment = .centerY
+        offloadRow.spacing = 8
+        offloadRow.translatesAutoresizingMaskIntoConstraints = false
+        offloadBanner.addSubview(offloadRow)
+
         caption.setAccessibilityIdentifier("postCaptionHost")
         // Sized by its constraints only (it fills the viewer). With the default options the
         // SwiftUI content's size becomes required constraints: a loose media shows no caption,
         // its content is then 0 wide at most, and AppKit shrank the whole window to 0 to obey.
         caption.sizingOptions = []
-        [caption, photoPill, photoDock, prev, next, counter].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; addSubview($0) }
+        [caption, photoPill, photoDock, prev, next, counter, offloadBanner].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; addSubview($0) }
         captionBottom = caption.bottomAnchor.constraint(equalTo: bottomAnchor)
         NSLayoutConstraint.activate([
             caption.leadingAnchor.constraint(equalTo: leadingAnchor), caption.trailingAnchor.constraint(equalTo: trailingAnchor), captionBottom,
@@ -598,6 +665,13 @@ final class MacPhotoView: NSView, MacViewerChrome {
             photoDock.bottomAnchor.constraint(equalTo: bottomAnchor), photoDock.heightAnchor.constraint(equalToConstant: MacPlayerView.barHeight),
             // below the (transparent) title bar strip
             counter.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 16), counter.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+            offloadBanner.centerXAnchor.constraint(equalTo: centerXAnchor),
+            offloadBanner.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 14),
+            offloadRow.topAnchor.constraint(equalTo: offloadBanner.topAnchor, constant: 8),
+            offloadRow.bottomAnchor.constraint(equalTo: offloadBanner.bottomAnchor, constant: -8),
+            offloadRow.leadingAnchor.constraint(equalTo: offloadBanner.leadingAnchor, constant: 14),
+            offloadRow.trailingAnchor.constraint(equalTo: offloadBanner.trailingAnchor, constant: -14),
+            offloadProgress.widthAnchor.constraint(equalToConstant: 96),
             prev.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20), prev.centerYAnchor.constraint(equalTo: centerYAnchor),
             next.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20), next.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
@@ -635,7 +709,7 @@ final class MacPhotoView: NSView, MacViewerChrome {
         page?.player?.isFavorited = fav
     }
 
-    private var chromeViews: [NSView] { [caption, photoPill, photoDock, prev, next, counter] }
+    private var chromeViews: [NSView] { [caption, photoPill, photoDock, prev, next, counter, offloadBanner] }
     func prepareChromeFadeIn() {
         chromeViews.forEach { $0.alphaValue = 0 }
         page?.player?.prepareChromeFadeIn()
@@ -646,6 +720,29 @@ final class MacPhotoView: NSView, MacViewerChrome {
             chromeViews.forEach { $0.animator().alphaValue = 1 }
         }
         page?.player?.fadeInChrome()
+    }
+
+    @objc private func offloadRetryTapped() {
+        offloadRetryAction?()
+    }
+
+    private func updateOffloadBanner(for pageIndex: Int, state: MacOffloadBannerState?) {
+        guard pageIndex == index else { return }
+        guard let state, let text = state.text, !text.isEmpty else {
+            offloadRetryAction = nil
+            offloadBanner.isHidden = true
+            return
+        }
+        offloadLabel.stringValue = text
+        if let p = state.progress {
+            offloadProgress.doubleValue = max(0.05, p)
+            offloadProgress.isHidden = false
+        } else {
+            offloadProgress.isHidden = true
+        }
+        offloadRetryAction = state.retry
+        offloadRetry.isHidden = state.retry == nil
+        offloadBanner.isHidden = false
     }
 
     var current: FeedItem { items[index] }
@@ -708,6 +805,7 @@ final class MacPhotoView: NSView, MacViewerChrome {
         for i in want.sorted() where pages[i] == nil {
             let p = MacViewerPage(item: items[i])
             p.onSwipe = { [weak self] e in self?.swipe(e) ?? false }
+            p.onOffloadStatus = { [weak self] st in self?.updateOffloadBanner(for: i, state: st) }
             strip.addSubview(p)
             pages[i] = p
         }
@@ -745,6 +843,7 @@ final class MacPhotoView: NSView, MacViewerChrome {
         rememberCurrentVideo()
         page?.deactivate()
         index += delta
+        updateOffloadBanner(for: index, state: nil)
         offset += CGFloat(delta) * stride
         preparePages()
         activatePage(turnedTo: true)
@@ -1108,6 +1207,13 @@ final class CaptionHostView: NSHostingView<PostCaptionView> {
     }
 }
 
+/// Status reported by `MacViewerPage` to `MacMediaViewer`'s global top banner.
+fileprivate struct MacOffloadBannerState {
+    var text: String?
+    var progress: Double?
+    var retry: (() -> Void)?
+}
+
 /// One page of the viewer: a zoomable photo, or a video (its poster until it is the current page,
 /// then the player).
 final class MacViewerPage: NSView {
@@ -1117,98 +1223,34 @@ final class MacViewerPage: NSView {
     private(set) var player: MacPlayerView?
     var onMediaGeometryChanged: (() -> Void)?
     var onSwipe: ((NSEvent) -> Bool)? { didSet { scroll.onSwipe = onSwipe } }
+    fileprivate var onOffloadStatus: ((MacOffloadBannerState?) -> Void)?
     private var imageToken: MacMediaLoader.Token?
     private var ensureTask: Task<Void, Never>?
-    private let offloadCard = NSVisualEffectView()
-    private let offloadLabel = NSTextField(labelWithString: "")
-    private let offloadProgress = NSProgressIndicator()
-    private let offloadRetry = NSButton(title: L("offload.retry"), target: nil, action: nil)
-    private var offloadInstalled = false
-
-    private func installOffloadOverlay() {
-        guard !offloadInstalled else { return }
-        offloadInstalled = true
-        offloadCard.material = .hudWindow
-        offloadCard.blendingMode = .withinWindow
-        offloadCard.state = .active
-        offloadCard.wantsLayer = true
-        offloadCard.layer?.cornerRadius = 14
-        offloadCard.layer?.masksToBounds = true
-        offloadCard.isHidden = true
-        offloadCard.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(offloadCard)
-
-        offloadLabel.font = .systemFont(ofSize: 13, weight: .medium)
-        offloadLabel.textColor = .white
-        offloadLabel.alignment = .center
-        offloadLabel.maximumNumberOfLines = 2
-
-        offloadProgress.style = .bar
-        offloadProgress.isIndeterminate = false
-        offloadProgress.minValue = 0
-        offloadProgress.maxValue = 1
-        offloadProgress.translatesAutoresizingMaskIntoConstraints = false
-
-        offloadRetry.bezelStyle = .rounded
-        offloadRetry.target = self
-        offloadRetry.action = #selector(retryEnsure)
-        offloadRetry.isHidden = true
-
-        let stack = NSStackView(views: [offloadLabel, offloadProgress, offloadRetry])
-        stack.orientation = .vertical
-        stack.alignment = .centerX
-        stack.spacing = 8
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        offloadCard.addSubview(stack)
-
-        NSLayoutConstraint.activate([
-            offloadCard.centerXAnchor.constraint(equalTo: centerXAnchor),
-            offloadCard.topAnchor.constraint(equalTo: topAnchor, constant: 18),
-            offloadCard.widthAnchor.constraint(lessThanOrEqualToConstant: 320),
-            stack.topAnchor.constraint(equalTo: offloadCard.topAnchor, constant: 12),
-            stack.bottomAnchor.constraint(equalTo: offloadCard.bottomAnchor, constant: -12),
-            stack.leadingAnchor.constraint(equalTo: offloadCard.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: offloadCard.trailingAnchor, constant: -16),
-            offloadProgress.widthAnchor.constraint(equalToConstant: 180),
-        ])
-    }
-
-    private var pendingActivate: (() -> Void)?
-
-    @objc private func retryEnsure() {
-        if item.kind == .video {
-            pendingActivate?()
-        } else {
-            ensurePhotoIfOffloaded()
-        }
-    }
 
     private func ensurePhotoIfOffloaded() {
         guard item.kind == .photo else { return }
-        installOffloadOverlay()
         if let vp = Core.mediaViewPath(item.mediaId), vp.original {
-            offloadCard.isHidden = true
+            onOffloadStatus?(nil)
             return
         }
         ensureTask?.cancel()
-        offloadRetry.isHidden = true
-        offloadProgress.isHidden = false
-        offloadProgress.doubleValue = 0.05
-        offloadLabel.stringValue = L("offload.fetching")
-        offloadCard.isHidden = false
+        onOffloadStatus?(MacOffloadBannerState(text: L("offload.fetching"), progress: 0.05, retry: nil))
         let mediaId = item.mediaId
         ensureTask = Task { [weak self] in
             let outcome = await OffloadSupport.ensureOriginal(mediaId) { [weak self] st in
                 if let p = st.progress {
-                    self?.offloadProgress.doubleValue = max(0.05, p)
-                    self?.offloadLabel.stringValue = L("offload.fetchingProgress", "\(Int((p * 100).rounded()))%")
+                    self?.onOffloadStatus?(MacOffloadBannerState(
+                        text: L("offload.fetchingProgress", "\(Int((p * 100).rounded()))%"),
+                        progress: max(0.05, p),
+                        retry: nil
+                    ))
                 }
             }
             await MainActor.run {
                 guard let self else { return }
                 switch outcome {
                 case .done(let url):
-                    self.offloadCard.isHidden = true
+                    self.onOffloadStatus?(nil)
                     NotificationCenter.default.post(name: .libraryChanged, object: nil)
                     self.loadedPixels = 0
                     MacMediaLoader.shared.cancel(self.imageToken)
@@ -1218,15 +1260,11 @@ final class MacViewerPage: NSView {
                         self.onMediaGeometryChanged?()
                     }
                 case .unavailable:
-                    self.offloadProgress.isHidden = true
-                    self.offloadLabel.stringValue = L("offload.unavailable")
-                    self.offloadRetry.isHidden = false
+                    self.onOffloadStatus?(MacOffloadBannerState(text: L("offload.unavailable"), progress: nil, retry: { [weak self] in self?.ensurePhotoIfOffloaded() }))
                 case .failed:
-                    self.offloadProgress.isHidden = true
-                    self.offloadLabel.stringValue = L("offload.failed")
-                    self.offloadRetry.isHidden = false
+                    self.onOffloadStatus?(MacOffloadBannerState(text: L("offload.failed"), progress: nil, retry: { [weak self] in self?.ensurePhotoIfOffloaded() }))
                 case .cancelled:
-                    self.offloadCard.isHidden = true
+                    self.onOffloadStatus?(nil)
                 }
             }
         }
@@ -1286,7 +1324,7 @@ final class MacViewerPage: NSView {
         guard player == nil else { return }
         let startPlayer: (URL) -> Void = { [weak self] url in
             guard let self, self.player == nil else { return }
-            self.offloadCard.isHidden = true
+            self.onOffloadStatus?(nil)
             let p = MacPlayerView(url: url, startAt: videoStart, player: lent)
             p.embedded = true
             p.isFavorited = isFavorited
@@ -1308,21 +1346,18 @@ final class MacViewerPage: NSView {
             startPlayer(vp.url)
             return
         }
-        installOffloadOverlay()
-        let beginFetch: () -> Void = { [weak self] in
-            guard let self else { return }
-            self.ensureTask?.cancel()
-            self.offloadRetry.isHidden = true
-            self.offloadProgress.isHidden = false
-            self.offloadProgress.doubleValue = 0.05
-            self.offloadLabel.stringValue = L("offload.fetching")
-            self.offloadCard.isHidden = false
-            let mediaId = self.item.mediaId
-            self.ensureTask = Task { [weak self] in
+        func beginFetch() {
+            ensureTask?.cancel()
+            onOffloadStatus?(MacOffloadBannerState(text: L("offload.fetching"), progress: 0.05, retry: nil))
+            let mediaId = item.mediaId
+            ensureTask = Task { [weak self] in
                 let outcome = await OffloadSupport.ensureOriginal(mediaId) { [weak self] st in
                     if let p = st.progress {
-                        self?.offloadProgress.doubleValue = max(0.05, p)
-                        self?.offloadLabel.stringValue = L("offload.fetchingProgress", "\(Int((p * 100).rounded()))%")
+                        self?.onOffloadStatus?(MacOffloadBannerState(
+                            text: L("offload.fetchingProgress", "\(Int((p * 100).rounded()))%"),
+                            progress: max(0.05, p),
+                            retry: nil
+                        ))
                     }
                 }
                 await MainActor.run {
@@ -1332,20 +1367,15 @@ final class MacViewerPage: NSView {
                         NotificationCenter.default.post(name: .libraryChanged, object: nil)
                         startPlayer(url)
                     case .unavailable:
-                        self.offloadProgress.isHidden = true
-                        self.offloadLabel.stringValue = L("offload.unavailable")
-                        self.offloadRetry.isHidden = false
+                        self.onOffloadStatus?(MacOffloadBannerState(text: L("offload.unavailable"), progress: nil, retry: { beginFetch() }))
                     case .failed:
-                        self.offloadProgress.isHidden = true
-                        self.offloadLabel.stringValue = L("offload.failed")
-                        self.offloadRetry.isHidden = false
+                        self.onOffloadStatus?(MacOffloadBannerState(text: L("offload.failed"), progress: nil, retry: { beginFetch() }))
                     case .cancelled:
-                        self.offloadCard.isHidden = true
+                        self.onOffloadStatus?(nil)
                     }
                 }
             }
         }
-        pendingActivate = beginFetch
         beginFetch()
     }
 
@@ -1365,7 +1395,7 @@ final class MacViewerPage: NSView {
     /// Another page is current now: a video stops (its poster shows again), a zoom resets.
     func deactivate() {
         ensureTask?.cancel(); ensureTask = nil
-        offloadCard.isHidden = true
+        onOffloadStatus?(nil)
         player?.teardown()
         player?.removeFromSuperview()
         player = nil
@@ -1455,14 +1485,17 @@ final class MacTopEdgeScrubBar: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let trackH: CGFloat = dragging ? 6.0 : (hovering ? 4.5 : 2.5)
+        let trackH: CGFloat = dragging ? 11.0 : (hovering ? 4.5 : 2.5)
+        let radius: CGFloat = dragging ? trackH / 2 : 0
         let y = (bounds.height - trackH) / 2
         let w = bounds.width
         NSColor.white.withAlphaComponent(0.28).setFill()
-        NSBezierPath(rect: NSRect(x: 0, y: y, width: w, height: trackH)).fill()
+        NSBezierPath(roundedRect: NSRect(x: 0, y: y, width: w, height: trackH), xRadius: radius, yRadius: radius).fill()
         let fillW = max(0, min(w, w * CGFloat(progress)))
-        NSColor.white.setFill()
-        NSBezierPath(rect: NSRect(x: 0, y: y, width: fillW, height: trackH)).fill()
+        if fillW > 0 {
+            NSColor.white.setFill()
+            NSBezierPath(roundedRect: NSRect(x: 0, y: y, width: fillW, height: trackH), xRadius: radius, yRadius: radius).fill()
+        }
     }
 }
 

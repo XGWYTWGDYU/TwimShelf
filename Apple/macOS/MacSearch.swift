@@ -1,475 +1,504 @@
 import AppKit
 
-/// The search field's capsules and the text being typed, drawn by the app: AppKit's token field
-/// draws its tokens as rounded rectangles that do not sit concentrically in the toolbar's capsule.
-/// Here each capsule is a true capsule (corner radius = half its height). Behaves like the token
-/// field it replaces: a word followed by a space (or Return) becomes a capsule, ⌫ at the start
-/// selects the last capsule and a second ⌫ removes it, a click on a capsule selects it, and
-/// input methods (拼音…) are never cut off while composing.
-final class CapsuleTokenField: NSView, NSTextFieldDelegate {
-    /// Turns a finished word into a capsule (nil: drop it).
-    var makeToken: ((String) -> MacSearchToken?)?
-    var onTextChange: (() -> Void)?
-    var onBeginEditing: (() -> Void)?
-    var onEndEditing: (() -> Void)?
-    var onCommit: (() -> Void)?
-    /// Clicked into (focused), before anything is typed.
-    var onFocus: (() -> Void)?
-    var placeholderString: String? { didSet { updatePlaceholder() } }
+// MARK: - Inline Search Token Attachment (Photos-style pill inside native NSSearchField)
 
-    private(set) var tokens: [MacSearchToken] = []
-    private var chips: [Chip] = []
-    private let text = InnerField()
-    private var selected: Int? { didSet { for (i, c) in chips.enumerated() { c.isSelected = i == selected } } }
-    private static let tokenizers = CharacterSet(charactersIn: " \u{3000}")
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        layer?.masksToBounds = true
-        text.isBordered = false
-        text.drawsBackground = false
-        text.focusRingType = .none
-        text.font = .systemFont(ofSize: NSFont.systemFontSize)
-        text.cell?.isScrollable = true
-        text.cell?.wraps = false
-        text.usesSingleLineMode = true
-        text.delegate = self
-        text.owner = self
-        addSubview(text)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    /// Capsules, then the text being typed (if any), as NSTokenField's objectValue was.
-    var objectValue: Any? {
-        get { tokens + (text.stringValue.isEmpty ? [] : [text.stringValue]) as [Any] }
-        set {
-            let list = (newValue as? [Any]) ?? []
-            setTokens(list.compactMap { $0 as? MacSearchToken })
-            text.stringValue = list.compactMap { $0 as? String }.joined(separator: " ")
-            updatePlaceholder()
-        }
-    }
-
-    /// The text field's editor while typing.
-    func currentEditor() -> NSText? { text.currentEditor() }
-
-    override var acceptsFirstResponder: Bool { true }
-    override func becomeFirstResponder() -> Bool { window?.makeFirstResponder(text) ?? false }
-    override func setAccessibilityIdentifier(_ id: String?) { super.setAccessibilityIdentifier(id); text.setAccessibilityIdentifier(id) }
-
-    private func setTokens(_ t: [MacSearchToken]) {
-        tokens = t
-        chips.forEach { $0.removeFromSuperview() }
-        chips = t.map { tok in
-            let c = Chip(title: tok.title, excluded: TokenQuery.isExcluded(tok.key), spoken: TokenQuery.spoken(tok.key))
-            c.onClick = { [weak self, weak c] in
-                guard let self, let c, let i = self.chips.firstIndex(where: { $0 === c }) else { return }
-                self.selected = i
-                self.window?.makeFirstResponder(self.text)
-                self.onFocus?()
-            }
-            addSubview(c)
-            return c
-        }
-        selected = nil
-        needsLayout = true
-        updatePlaceholder()
-    }
-
-    private func updatePlaceholder() { text.placeholderString = tokens.isEmpty ? placeholderString : nil }
-
-    override func layout() {
-        super.layout()
-        // inset from the toolbar capsule's rounded end, so the first capsule, the caret and the
-        // placeholder sit inside its curve (concentric) instead of on its edge
-        let h = bounds.height, chipH: CGFloat = 18, gap: CGFloat = 4, inset: CGFloat = 8
-        var x: CGFloat = inset
-        var frames: [NSRect] = []
-        for c in chips { let w = c.width; frames.append(NSRect(x: x, y: ((h - chipH) / 2).rounded(), width: w, height: chipH)); x += w + gap }
-        // the text keeps at least 60 pt; capsules that do not fit slide out on the left
-        let minText: CGFloat = 60
-        let shift = max(0, x + minText - bounds.width)
-        let visibleStart = inset
-        for (c, f) in zip(chips, frames) { c.frame = f.offsetBy(dx: -shift, dy: 0) }
-        // capsules pushed out on the left disappear behind the inset instead of under the curve
-        for c in chips { c.isHidden = c.frame.minX < visibleStart - 1 }
-        let tx = x - shift
-        let th = text.intrinsicContentSize.height
-        // the text's line box centred on the same midline as the capsules
-        text.frame = NSRect(x: tx - 2, y: ((h - th) / 2).rounded(), width: max(minText, bounds.width - tx), height: th)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        selected = nil
-        window?.makeFirstResponder(text)
-        DispatchQueue.main.async { [weak self] in self?.onFocus?() }
-    }
-
-    fileprivate func focusedByUser() { DispatchQueue.main.async { [weak self] in self?.onFocus?() } }
-
-    // MARK: Typing
-
-    private var composing: Bool { (text.currentEditor() as? NSTextView)?.hasMarkedText() == true }
-
-    /// Finished words (followed by a space) become capsules; the rest stays as typed text.
-    private func tokenizeFinishedWords(all: Bool) {
-        guard !composing else { return }
-        let s = text.stringValue
-        var parts = s.components(separatedBy: Self.tokenizers)
-        let rest = all ? "" : (parts.popLast() ?? "")
-        let made = parts.compactMap { w -> MacSearchToken? in w.isEmpty ? nil : makeToken?(w) }
-        guard !made.isEmpty || s != rest else { return }
-        setTokens(tokens + made)
-        text.stringValue = rest
-        if let ed = text.currentEditor() { ed.selectedRange = NSRange(location: (rest as NSString).length, length: 0) }
-    }
-
-    func controlTextDidBeginEditing(_ obj: Notification) { onBeginEditing?() }
-    func controlTextDidChange(_ obj: Notification) {
-        selected = nil
-        if text.stringValue.unicodeScalars.contains(where: Self.tokenizers.contains) { tokenizeFinishedWords(all: false) }
-        updatePlaceholder()
-        onTextChange?()
-    }
-    func controlTextDidEndEditing(_ obj: Notification) { selected = nil; onEndEditing?() }
-
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
-        switch sel {
-        case #selector(NSResponder.insertNewline(_:)):
-            tokenizeFinishedWords(all: true)
-            onCommit?()
-            return true
-        case #selector(NSResponder.deleteBackward(_:)), #selector(NSResponder.deleteForward(_:)):
-            if let i = selected {
-                var t = tokens; t.remove(at: i)
-                setTokens(t)
-                onTextChange?()
-                return true
-            }
-            if sel == #selector(NSResponder.deleteBackward(_:)), textView.selectedRange == NSRange(location: 0, length: 0), !chips.isEmpty {
-                selected = chips.count - 1          // first ⌫ selects the capsule, the second removes it
-                return true
-            }
-            return false
-        case #selector(NSResponder.moveLeft(_:)):
-            if textView.selectedRange == NSRange(location: 0, length: 0), !chips.isEmpty {
-                selected = max(0, (selected ?? chips.count) - 1)
-                return true
-            }
-            return false
-        case #selector(NSResponder.moveRight(_:)):
-            if let i = selected { selected = i + 1 < chips.count ? i + 1 : nil; return true }
-            return false
-        default:
-            selected = nil
-            return false
-        }
-    }
-
-    /// The text part: reports focus by the user (a click or a key, not the window choosing its
-    /// first responder on its own).
-    private final class InnerField: NSTextField {
-        weak var owner: CapsuleTokenField?
-        override func becomeFirstResponder() -> Bool {
-            let ok = super.becomeFirstResponder()
-            if ok, [.leftMouseDown, .leftMouseUp, .keyDown].contains(NSApp.currentEvent?.type) { owner?.focusedByUser() }
-            return ok
-        }
-        override func mouseDown(with event: NSEvent) {
-            super.mouseDown(with: event)
-            owner?.focusedByUser()
-        }
-    }
-
-    /// One capsule: tinted, the accent colour when selected; a minus capsule red with a "−".
-    private final class Chip: NSView {
-        var onClick: (() -> Void)?
-        var isSelected = false { didSet { needsDisplay = true } }
-        private let title: String
-        private let color: NSColor
-        private static let font = NSFont.systemFont(ofSize: 12, weight: .medium)
-        init(title: String, excluded: Bool, spoken: String) {
-            self.title = excluded ? "−" + title : title
-            color = excluded ? .systemRed : .controlAccentColor
-            super.init(frame: .zero)
-            setAccessibilityElement(true)
-            setAccessibilityRole(.button)
-            setAccessibilityLabel(spoken)
-        }
-        required init?(coder: NSCoder) { fatalError() }
-        var width: CGFloat { ceil((title as NSString).size(withAttributes: [.font: Self.font]).width) + 16 }
-        override func draw(_ dirtyRect: NSRect) {
-            let r = bounds
-            let path = NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2)
-            (isSelected ? color : color.withAlphaComponent(0.18)).setFill()
-            path.fill()
-            let attrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: isSelected ? NSColor.white : color]
-            let size = (title as NSString).size(withAttributes: attrs)
-            (title as NSString).draw(at: NSPoint(x: ((r.width - size.width) / 2).rounded(), y: ((r.height - size.height) / 2).rounded()), withAttributes: attrs)
-        }
-        override func mouseDown(with event: NSEvent) { onClick?() }
-    }
-}
-
-/// Keeps the token field at its natural one-line height, centered.
-final class FieldHost: NSView {
-    override func layout() {
-        super.layout()
-        for v in subviews { v.frame = NSRect(x: 0, y: ((bounds.height - 22) / 2).rounded(), width: bounds.width, height: 22) }
-    }
-}
-
-/// One capsule of the Mac search field (wrapping its key, so it is never mistaken for text
-/// being typed).
+/// One search token embedded inline in `NSSearchField`'s attributed string.
 final class MacSearchToken: NSObject {
     let key: String
     init(_ key: String) { self.key = key }
 
     var title: String { TokenQuery.title(key) }
+    var isExcluded: Bool { TokenQuery.isExcluded(key) }
+    var spoken: String { TokenQuery.spoken(key) }
 }
 
-/// The toolbar's search, the same as on iOS: words followed by a space become capsules —
-/// 标签 贴文 用户 我的 AI 共同 文件夹 最近 外部导入 are conditions, anything else is text to search
-/// for, interleaved freely; a word after 文件夹 names the folder. Suggestions complete
-/// conditions, tags and folders as you type. The × beside the field ends the search.
-final class MacTokenSearch: NSView {
-    let field = CapsuleTokenField()
-    /// The field's width follows the window (`setWidth`), so the toolbar's other items never
-    /// end up in its overflow menu.
-    private lazy var widthConstraint = field.superview!.widthAnchor.constraint(equalToConstant: 300)
-    func setWidth(_ w: CGFloat, animated: Bool = false) {
-        fieldWidth = min(max(w, 150), 560).rounded()
-        let width = fieldWidth + (shuffleShown ? 0 : Self.shuffleRoom)
-        guard widthConstraint.constant != width else { return }
-        if animated {
-            // eased like Windows' bar: quick at first, settling into place
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.32
-                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.16, 1, 0.3, 1)
-                context.allowsImplicitAnimation = true
-                widthConstraint.animator().constant = width
-                superview?.layoutSubtreeIfNeeded()
-            }
-        } else {
-            widthConstraint.constant = width
-        }
-    }
-    /// The field gets the keyboard (it spreads out again, as on Windows).
-    var onEditingChanged: ((Bool) -> Void)?
-    private var fieldWidth: CGFloat = 300
+private final class TokenAttachment: NSTextAttachment {
+    let token: MacSearchToken
 
-    /// 重新随机: by date there is nothing to shuffle. It shrinks and fades away while the field
-    /// takes its room, and comes back the same way; the whole stays one width, so the toolbar
-    /// around it does not move.
-    private static let shuffleRoom: CGFloat = 28 + 6
-    private let shuffleButton = MacRoundSearchButton(symbol: "shuffle", label: L("feed.reshuffle"))
-    private let shuffleSlot = NSView()
-    private lazy var shuffleWidth = shuffleSlot.widthAnchor.constraint(equalToConstant: shuffleShown ? Self.shuffleRoom : 0)
-    var onShuffle: (() -> Void)?
-    var shuffleShown = !LibraryPrefs.feedByAdded {
-        didSet {
-            guard shuffleShown != oldValue else { return }
-            shuffleButton.isEnabled = shuffleShown
-            shuffleButton.setAccessibilityElement(shuffleShown)
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.26
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                context.allowsImplicitAnimation = true
-                shuffleWidth.constant = shuffleShown ? Self.shuffleRoom : 0
-                widthConstraint.constant = fieldWidth + (shuffleShown ? 0 : Self.shuffleRoom)
-                shuffleButton.alphaValue = shuffleShown ? 1 : 0
-                layoutSubtreeIfNeeded()
+    init(token: MacSearchToken) {
+        self.token = token
+        super.init(data: nil, ofType: nil)
+        attachmentCell = TokenAttachmentCell(token: token)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+}
+
+private final class TokenAttachmentCell: NSTextAttachmentCell {
+    let token: MacSearchToken
+    private static let pillFont = NSFont.systemFont(ofSize: 12.5, weight: .regular)
+    private static let horizontalPadding: CGFloat = 7
+    private static let outerGap: CGFloat = 2
+    private static let pillHeight: CGFloat = 19
+
+    init(token: MacSearchToken) {
+        self.token = token
+        super.init(textCell: token.title)
+    }
+
+    required init(coder: NSCoder) { fatalError() }
+
+    private var displayTitle: String {
+        token.isExcluded ? "−" + token.title : token.title
+    }
+
+    private var textSize: NSSize {
+        let s = (displayTitle as NSString).size(withAttributes: [.font: Self.pillFont])
+        return NSSize(width: ceil(s.width), height: ceil(s.height))
+    }
+
+    override func cellSize() -> NSSize {
+        NSSize(width: textSize.width + Self.horizontalPadding * 2 + Self.outerGap * 2, height: Self.pillHeight)
+    }
+
+    override func cellBaselineOffset() -> NSPoint {
+        NSPoint(x: 0, y: -4)
+    }
+
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView?, characterIndex charIndex: Int, layoutManager: NSLayoutManager) {
+        let selected: Bool = {
+            guard let tv = controlView as? NSTextView else { return false }
+            return tv.selectedRanges.contains { r in
+                let range = r.rangeValue
+                return range.length > 0 && NSLocationInRange(charIndex, range)
             }
+        }()
+        drawPill(in: cellFrame, selected: selected)
+    }
+
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {
+        drawPill(in: cellFrame, selected: false)
+    }
+
+    private func drawPill(in cellFrame: NSRect, selected: Bool) {
+        let pillRect = cellFrame.insetBy(dx: Self.outerGap, dy: 0)
+        let path = NSBezierPath(roundedRect: pillRect, xRadius: 5, yRadius: 5)
+
+        let fillColor: NSColor
+        let textColor: NSColor
+        if token.isExcluded {
+            fillColor = selected ? .systemRed : NSColor.systemRed.withAlphaComponent(0.18)
+            textColor = selected ? .white : .systemRed
+        } else if selected {
+            fillColor = .controlAccentColor
+            textColor = .white
+        } else {
+            fillColor = NSColor.labelColor.withAlphaComponent(0.10)
+            textColor = .labelColor
+        }
+
+        fillColor.setFill()
+        path.fill()
+
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: Self.pillFont,
+            .foregroundColor: textColor,
+        ]
+        let sz = textSize
+        let origin = NSPoint(
+            x: pillRect.minX + ((pillRect.width - sz.width) / 2).rounded(),
+            y: pillRect.minY + ((pillRect.height - sz.height) / 2).rounded()
+        )
+        (displayTitle as NSString).draw(at: origin, withAttributes: attrs)
+    }
+}
+
+// MARK: - Native NSSearchField with Inline Tokens
+
+/// Native `NSSearchField` that turns space-delimited words into inline `TokenAttachment` pills,
+/// preserving native Liquid Glass bezel, focus ring, cancel button, and IME composition.
+final class TokenSearchField: NSSearchField, NSSearchFieldDelegate {
+    var makeToken: ((String) -> MacSearchToken?)?
+    var onTextChange: (() -> Void)?
+    var onBeginEditing: (() -> Void)?
+    var onEndEditing: (() -> Void)?
+    var onCommit: (() -> Void)?
+    var onFocus: (() -> Void)?
+    var onClear: (() -> Void)?
+
+    private static let tokenizers = CharacterSet(charactersIn: " \u{3000}")
+    private static let baseFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+    private var isSyncing = false
+
+    private let defaultSearchImage: NSImage? = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: L("common.search"))
+    private lazy var mascotSearchImage: NSImage = {
+        let img = Mascot.icon("search", side: 18)
+        img.isTemplate = false
+        return img
+    }()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        allowsEditingTextAttributes = true
+        importsGraphics = false
+        font = Self.baseFont
+        sendsWholeSearchString = false
+        sendsSearchStringImmediately = false
+        delegate = self
+        if let cell = cell as? NSSearchFieldCell {
+            cell.cancelButtonCell?.target = self
+            cell.cancelButtonCell?.action = #selector(cancelButtonClicked)
         }
     }
-    private let exit = NSButton()
-    private let searchMascot: NSImageView = {
-        let v = NSImageView(image: Mascot.icon("search", side: 24))
-        v.isHidden = true
-        return v
-    }()
-    /// Exports what the search found; shown while there is a search, beside the ✕.
-    private let exportButton = NSButton()
-    var onExport: ((NSView) -> Void)?
-    var onDownload: ((NSView) -> Void)?
-    private let downloadButton = MacRoundSearchButton(symbol: "arrow.down", label: L("search.download"))
-    /// What the quick download card hangs from; the field itself while a search has the button away.
-    var quickDownloadAnchor: NSView { downloadButton.isHidden ? self : downloadButton }
-    /// 按添加时间排序 and 按帖子分组: with the quick download button, at the same times.
-    private let sortButton = MacRoundSearchButton(symbol: "clock", label: L("feed.sortByAdded"))
-    private let groupButton = MacRoundSearchButton(symbol: "rectangle.stack", label: L("feed.groupByPost"))
-    var onGrouped: ((Bool) -> Void)?
-    var grouped = true { didSet { groupButton.isOn = grouped } }
-    var onSortByAdded: ((Bool) -> Void)?
-    var sortByAdded = LibraryPrefs.feedByAdded { didSet { updateSortButton() } }
-    private func updateSortButton() { sortButton.isOn = sortByAdded }
-    /// A filter chip of the page is on (not a capsule of this field): exporting is offered then too.
-    private func updateExportVisibility() {
-        exportButton.isHidden = exit.isHidden
-        downloadButton.isHidden = !exportButton.isHidden
-        sortButton.isHidden = downloadButton.isHidden
-        groupButton.isHidden = downloadButton.isHidden
+    required init?(coder: NSCoder) { fatalError() }
+
+    func updateLeadingIcon(active: Bool) {
+        guard let searchCell = (cell as? NSSearchFieldCell)?.searchButtonCell else { return }
+        if active && Mascot.isOn {
+            searchCell.image = mascotSearchImage
+        } else {
+            searchCell.image = defaultSearchImage
+        }
+        needsDisplay = true
     }
+
+    @objc private func cancelButtonClicked() {
+        setContent(tokens: [], typed: "")
+        onClear?()
+    }
+
+    /// Tokens followed by any trailing untokenized text.
+    var tokens: [MacSearchToken] {
+        extractParts(from: liveAttributedString).tokens
+    }
+
+    var typedText: String {
+        extractParts(from: liveAttributedString).typed
+    }
+
+    var isEmpty: Bool {
+        tokens.isEmpty && typedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Compatibility accessor matching previous `objectValue` usage in callers & debug tours.
+    override var objectValue: Any? {
+        get {
+            let parts = extractParts(from: liveAttributedString)
+            return parts.tokens + (parts.typed.isEmpty ? [] : [parts.typed]) as [Any]
+        }
+        set {
+            let list = (newValue as? [Any]) ?? []
+            let toks = list.compactMap { $0 as? MacSearchToken }
+            let text = list.compactMap { $0 as? String }.joined(separator: " ")
+            setContent(tokens: toks, typed: text)
+        }
+    }
+
+    private var liveAttributedString: NSAttributedString {
+        if let tv = currentEditor() as? NSTextView, let storage = tv.textStorage {
+            return storage
+        }
+        return attributedStringValue
+    }
+
+    func setContent(tokens: [MacSearchToken], typed: String) {
+        let attr = buildAttributedString(tokens: tokens, typed: typed)
+        isSyncing = true
+        defer { isSyncing = false }
+        if let tv = currentEditor() as? NSTextView, let storage = tv.textStorage {
+            storage.setAttributedString(attr)
+            tv.typingAttributes = Self.textAttributes
+            tv.setSelectedRange(NSRange(location: storage.length, length: 0))
+        } else {
+            attributedStringValue = attr
+        }
+        needsDisplay = true
+    }
+
+    private static var textAttributes: [NSAttributedString.Key: Any] {
+        [.font: baseFont, .foregroundColor: NSColor.labelColor]
+    }
+
+    private func buildAttributedString(tokens: [MacSearchToken], typed: String) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        for tok in tokens {
+            let att = TokenAttachment(token: tok)
+            let s = NSMutableAttributedString(attachment: att)
+            s.addAttributes(Self.textAttributes, range: NSRange(location: 0, length: s.length))
+            result.append(s)
+        }
+        if !typed.isEmpty {
+            result.append(NSAttributedString(string: typed, attributes: Self.textAttributes))
+        }
+        return result
+    }
+
+    private func extractParts(from attr: NSAttributedString) -> (tokens: [MacSearchToken], typed: String) {
+        var toks: [MacSearchToken] = []
+        var text = ""
+        let full = NSRange(location: 0, length: attr.length)
+        attr.enumerateAttributes(in: full, options: []) { attrs, range, _ in
+            if let att = attrs[.attachment] as? TokenAttachment {
+                toks.append(att.token)
+            } else {
+                let piece = (attr.string as NSString).substring(with: range)
+                    .replacingOccurrences(of: "\u{FFFC}", with: "")
+                text += piece
+            }
+        }
+        return (toks, text)
+    }
+
+    private var composing: Bool { (currentEditor() as? NSTextView)?.hasMarkedText() == true }
+
+    /// Converts finished words (followed by space, or all on Return) into inline `TokenAttachment`s.
+    private func tokenizeFinishedWords(all: Bool) {
+        guard !composing else { return }
+        let parts = extractParts(from: liveAttributedString)
+        let s = parts.typed
+        guard !s.isEmpty else { return }
+        var words = s.components(separatedBy: Self.tokenizers)
+        let rest = all ? "" : (words.popLast() ?? "")
+        let made = words.compactMap { w -> MacSearchToken? in w.isEmpty ? nil : makeToken?(w) }
+        guard !made.isEmpty || s != rest else { return }
+        setContent(tokens: parts.tokens + made, typed: rest)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok, [.leftMouseDown, .leftMouseUp, .keyDown].contains(NSApp.currentEvent?.type) {
+            DispatchQueue.main.async { [weak self] in self?.onFocus?() }
+        }
+        return ok
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        DispatchQueue.main.async { [weak self] in self?.onFocus?() }
+    }
+
+    // MARK: NSSearchFieldDelegate / NSTextFieldDelegate
+
+    func controlTextDidBeginEditing(_ obj: Notification) {
+        if let tv = currentEditor() as? NSTextView {
+            tv.typingAttributes = Self.textAttributes
+        }
+        onBeginEditing?()
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        guard !isSyncing else { return }
+        if let tv = currentEditor() as? NSTextView {
+            tv.typingAttributes = Self.textAttributes
+        }
+        if typedText.unicodeScalars.contains(where: Self.tokenizers.contains) {
+            tokenizeFinishedWords(all: false)
+        }
+        onTextChange?()
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        onEndEditing?()
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
+        if sel == #selector(NSResponder.insertNewline(_:)) {
+            tokenizeFinishedWords(all: true)
+            onCommit?()
+            return true
+        }
+        return false
+    }
+}
+
+// MARK: - Photos-Style Borderless Frosted Dropdown Window
+
+/// Borderless child window positioned directly under the search field (no popover arrow), matching
+/// macOS Photos' frosted glass search suggestions dropdown.
+private final class SuggestionsDropdownWindow: NSWindow {
+    private let listView: MacSuggestionList
+    private let surface: NSView
+
+    init(list: MacSuggestionList) {
+        self.listView = list
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = 14
+            self.surface = glass
+        } else {
+            let vfx = NSVisualEffectView()
+            vfx.material = .popover
+            vfx.blendingMode = .behindWindow
+            vfx.state = .active
+            vfx.wantsLayer = true
+            vfx.layer?.cornerRadius = 12
+            vfx.layer?.masksToBounds = true
+            self.surface = vfx
+        }
+        super.init(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        level = .floating
+        isReleasedWhenClosed = false
+        collectionBehavior = [.transient, .ignoresCycle]
+
+        surface.translatesAutoresizingMaskIntoConstraints = false
+        list.translatesAutoresizingMaskIntoConstraints = false
+        let root = NSView()
+        root.addSubview(surface)
+        if #available(macOS 26.0, *), let glass = surface as? NSGlassEffectView {
+            glass.contentView = list
+        } else {
+            surface.addSubview(list)
+            NSLayoutConstraint.activate([
+                list.topAnchor.constraint(equalTo: surface.topAnchor),
+                list.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
+                list.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+                list.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
+            ])
+        }
+        NSLayoutConstraint.activate([
+            surface.topAnchor.constraint(equalTo: root.topAnchor),
+            surface.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            surface.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            surface.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+        ])
+        contentView = root
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    func show(under anchor: NSView, size: NSSize) {
+        guard let parent = anchor.window else { return }
+        let rectInWindow = anchor.convert(anchor.bounds, to: nil)
+        let rectOnScreen = parent.convertToScreen(rectInWindow)
+        let width = size.width
+        let height = size.height
+        // Align left edge with the search field (clamping to screen right edge if needed).
+        var originX = rectOnScreen.minX
+        if let screen = parent.screen ?? NSScreen.main {
+            let maxX = screen.visibleFrame.maxX - 12
+            if originX + width > maxX { originX = max(screen.visibleFrame.minX + 12, maxX - width) }
+        }
+        let originY = rectOnScreen.minY - height - 6
+        setFrame(NSRect(x: originX.rounded(), y: originY.rounded(), width: width.rounded(), height: height.rounded()), display: true)
+        if self.parent !== parent {
+            self.parent?.removeChildWindow(self)
+            parent.addChildWindow(self, ordered: .above)
+        }
+        orderFront(nil)
+    }
+
+    func dismiss() {
+        parent?.removeChildWindow(self)
+        orderOut(nil)
+    }
+}
+
+// MARK: - MacTokenSearch Controller
+
+/// Coordinates `TokenSearchField` (hosted in a native `NSSearchToolbarItem`) and the Photos-style
+/// suggestions dropdown window. Action buttons live independently as native `NSToolbarItem`s.
+@MainActor
+final class MacTokenSearch: NSObject {
+    let field = TokenSearchField()
     var onChange: ((TokenQuery) -> Void)?
+    var onEditingChanged: ((Bool) -> Void)?
+    var onActiveChanged: ((Bool) -> Void)?
+
+    private(set) var isActive = false
     private var tagCache: [TagCount] = []
     private var folderCache: [(name: String, count: Int)] = []
     private var tagsLoading = false
     private var tagsLoaded = false
-    /// The list under the field, as on iOS: conditions, what to search for, matching tags and
-    /// folders, recent searches; and a short guide with the library totals at the bottom.
-    private var popover = NSPopover()
     private let list = MacSuggestionList()
+    private lazy var dropdown = SuggestionsDropdownWindow(list: list)
+    private var clickMonitor: Any?
+    private var mascotObserver: NSObjectProtocol?
+    private var suppressFocusOpen = false
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
+    override init() {
+        super.init()
         field.placeholderString = L("search.placeholder")
         field.setAccessibilityIdentifier("search")
         field.makeToken = { [weak self] w in self?.token(for: w) }
         field.onTextChange = { [weak self] in self?.changed(); self?.showSuggestions() }
         field.onBeginEditing = { [weak self] in self?.tagsLoaded = false; self?.showSuggestions(); self?.onEditingChanged?(true) }
         field.onEndEditing = { [weak self] in self?.endedEditing(); self?.onEditingChanged?(false) }
-        // Return searches: the list has done its work
         field.onCommit = { [weak self] in self?.changed(); self?.closeList() }
-        exit.bezelStyle = .circular
-        exit.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: L("search.exit"))
-        exit.toolTip = L("search.exit")
-        exit.target = self
-        exit.action = #selector(clear)
-        exit.isHidden = true
-        exit.setAccessibilityIdentifier("searchExit")
-        exportButton.bezelStyle = .circular
-        exportButton.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: L("search.export"))
-        exportButton.toolTip = L("search.export")
-        exportButton.target = self
-        exportButton.action = #selector(exportTapped)
-        exportButton.isHidden = true
-        exportButton.setAccessibilityIdentifier("searchExport")
-        downloadButton.setAccessibilityIdentifier("quickDownload")
-        downloadButton.target = self
-        downloadButton.action = #selector(downloadTapped)
-        sortButton.setAccessibilityIdentifier("sortByAdded")
-        sortButton.target = self
-        sortButton.action = #selector(sortTapped)
-        updateSortButton()
-        groupButton.setAccessibilityIdentifier("groupToggle")
-        groupButton.target = self
-        groupButton.action = #selector(groupTapped)
-        shuffleButton.setAccessibilityIdentifier("reshuffle")
-        shuffleButton.target = self
-        shuffleButton.action = #selector(shuffleTapped)
-        shuffleButton.alphaValue = shuffleShown ? 1 : 0
-        shuffleButton.isEnabled = shuffleShown
-        shuffleButton.setAccessibilityElement(shuffleShown)
-        // its spacing is inside the slot, so closing it leaves nothing behind
-        shuffleButton.translatesAutoresizingMaskIntoConstraints = false
-        shuffleSlot.wantsLayer = true
-        shuffleSlot.layer?.masksToBounds = true
-        shuffleSlot.addSubview(shuffleButton)
-        popover = makePopover()
-        list.onPick = { [weak self] in self?.focusAfterPick() }
-        // as on iOS, the conditions show as soon as the field is clicked, not only once typing
+        field.onClear = { [weak self] in self?.clearSearch() }
         field.onFocus = { [weak self] in
             guard let self else { return }
             if self.suppressFocusOpen { self.suppressFocusOpen = false; return }
             self.showSuggestions()
         }
-        // the field is laid out by frame inside its host
-        let host = FieldHost()
-        host.translatesAutoresizingMaskIntoConstraints = false
-        field.translatesAutoresizingMaskIntoConstraints = true
-        host.addSubview(field)
-        let st = NSStackView(views: [searchMascot, host, exit, exportButton, sortButton, groupButton, downloadButton, shuffleSlot])
-        st.spacing = 6
-        st.setCustomSpacing(0, after: downloadButton)
-        st.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(st)
-        NSLayoutConstraint.activate([
-            st.topAnchor.constraint(equalTo: topAnchor), st.bottomAnchor.constraint(equalTo: bottomAnchor),
-            st.leadingAnchor.constraint(equalTo: leadingAnchor), st.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
-            widthConstraint,
-            host.heightAnchor.constraint(equalToConstant: 28),
-            shuffleWidth,
-            shuffleSlot.heightAnchor.constraint(equalToConstant: 28),
-            shuffleButton.trailingAnchor.constraint(equalTo: shuffleSlot.trailingAnchor),
-            shuffleButton.centerYAnchor.constraint(equalTo: shuffleSlot.centerYAnchor),
-        ])
+        list.onPick = { [weak self] in self?.focusAfterPick() }
+        mascotObserver = NotificationCenter.default.addObserver(forName: Mascot.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.field.updateLeadingIcon(active: self.isActive)
+            }
+        }
     }
-    required init?(coder: NSCoder) { fatalError() }
 
-    private var tokens: [MacSearchToken] { (field.objectValue as? [Any])?.compactMap { $0 as? MacSearchToken } ?? [] }
+    deinit {
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        if let mascotObserver { NotificationCenter.default.removeObserver(mascotObserver) }
+    }
 
-    /// A tag to search for, from a card: added as a capsule.
+    private var tokens: [MacSearchToken] { field.tokens }
+    var keys: [String] { tokens.map(\.key) }
+
     func addTerm(_ t: String) {
         let t = t.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !t.isEmpty, !tokens.contains(where: { $0.key == TokenQuery.termKey(t) }) else { return }
         SearchHistory.add(t)
-        field.objectValue = tokens + [MacSearchToken(TokenQuery.termKey(t))]
+        field.setContent(tokens: tokens + [MacSearchToken(TokenQuery.termKey(t))], typed: field.typedText)
         changed()
     }
 
-    /// A filter of 浏览 (only this author, a tag, a folder, a place shown in 浏览…) as capsules
-    /// (`TokenQuery.keys(for:)`): after what is searched already, or in its place.
     func search(keys new: [String], replacing: Bool) {
         let old = replacing ? [] : tokens.map(\.key)
-        field.objectValue = TokenQuery.adding(new, to: old).map { MacSearchToken($0) }
+        field.setContent(tokens: TokenQuery.adding(new, to: old).map { MacSearchToken($0) }, typed: "")
         changed()
     }
 
-    /// The keys of the capsules now (a condition can be taken out again).
-    var keys: [String] { tokens.map(\.key) }
-
-    /// A tag was renamed: its capsule follows.
     func renameTerm(_ old: String, to new: String) {
         let plain = TokenQuery.termKey(old), minus = TokenQuery.minus + TokenQuery.termKey(old)
         guard tokens.contains(where: { $0.key == plain || $0.key == minus }) else { return }
-        field.objectValue = tokens.map { $0.key == plain ? MacSearchToken(TokenQuery.termKey(new)) : $0.key == minus ? MacSearchToken(TokenQuery.minus + TokenQuery.termKey(new)) : $0 }
+        let updated = tokens.map {
+            $0.key == plain ? MacSearchToken(TokenQuery.termKey(new))
+                : $0.key == minus ? MacSearchToken(TokenQuery.minus + TokenQuery.termKey(new)) : $0
+        }
+        field.setContent(tokens: updated, typed: field.typedText)
         changed()
     }
 
-    @objc private func clear() {
-        field.objectValue = []
+    func clearSearch() {
+        field.setContent(tokens: [], typed: "")
         changed()
         closeList()
-        window?.makeFirstResponder(nil)
+        field.window?.makeFirstResponder(nil)
     }
 
-    /// Ends the search from elsewhere (a media shown in 浏览 that the search hid).
-    func clearSearch() { clear() }
-
-    @objc private func sortTapped() { closeList(); onSortByAdded?(!sortByAdded) }
-    @objc private func groupTapped() { closeList(); onGrouped?(!grouped) }
-    @objc private func shuffleTapped() { onShuffle?() }
-    @objc private func downloadTapped() { closeList(); onDownload?(downloadButton) }
-
-    @objc private func exportTapped() { closeList(); onExport?(exportButton) }
+    func closeList() {
+        dropdown.dismiss()
+    }
 
     private func endedEditing() {
         changed()
-        // a click in the list ends editing too: keep it open then
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.popover.isShown, self.window?.firstResponder !== self.field.currentEditor(), NSApp.keyWindow !== self.popover.contentViewController?.view.window else { return }
+            guard let self, self.dropdown.isVisible,
+                  self.field.window?.firstResponder !== self.field.currentEditor() else { return }
             self.closeList()
         }
     }
 
-    /// A click in the field opens the list, or closes it when it is open (a second click); a
-    /// click anywhere else closes it; Esc closes it. Watched for the life of the field.
-    private var clickMonitor: Any?
     private func watchClicks() {
         guard clickMonitor == nil else { return }
         clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] e in
             guard let self else { return e }
             if e.type == .keyDown {
-                if e.keyCode == 53, self.popover.isShown { self.closeList(); return nil }   // Esc
+                if e.keyCode == 53, self.dropdown.isVisible { self.closeList(); return nil }   // Esc
                 return e
             }
-            if e.window === self.popover.contentViewController?.view.window { return e }
-            let inField = e.window === self.window && self.field.bounds.contains(self.field.convert(e.locationInWindow, from: nil))
-            if self.popover.isShown {
+            if e.window === self.dropdown { return e }
+            let inField = e.window === self.field.window && self.field.bounds.contains(self.field.convert(e.locationInWindow, from: nil))
+            if self.dropdown.isVisible {
                 self.closeList()
                 if inField {
-                    // the click that closed it should not reopen it (its focus callback runs next)
                     self.suppressFocusOpen = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.suppressFocusOpen = false }
                 }
@@ -479,89 +508,59 @@ final class MacTokenSearch: NSView {
             return e
         }
     }
-    private var suppressFocusOpen = false
-
-    private func closeList() { popover.close() }
 
     #if DEBUG
-    /// Types into the field as a person would (the tour).
     func debugType(_ text: String) {
-        window?.makeFirstResponder(field)
+        field.window?.makeFirstResponder(field)
         field.currentEditor()?.insertText(text)
         changed()
         showSuggestions()
     }
-    #endif
 
-    #if DEBUG
-    var debugExportButton: NSView { exportButton }
-    var debugPopoverWindow: NSWindow? { popover.contentViewController?.view.window }
-    var debugSuggestions: String { list.sections.map { "\($0.title ?? "")(\($0.rows.map(\.title).joined(separator: ",")))" }.joined(separator: " ") + " size=\(popover.contentSize) window=\(popover.contentViewController?.view.window?.frame.size ?? .zero) list=\(list.frame.size)" }
-    #endif
-
-    /// What is being typed (not yet a capsule).
-    private var typed: String {
-        ((field.objectValue as? [Any])?.compactMap { $0 as? String }.last ?? "").trimmingCharacters(in: .whitespaces)
+    var debugPopoverWindow: NSWindow? { dropdown.isVisible ? dropdown : nil }
+    var debugSuggestions: String {
+        list.sections.map { "\($0.title ?? "")(\($0.rows.map(\.title).joined(separator: ",")))" }.joined(separator: " ")
+            + " size=\(dropdown.frame.size) list=\(list.frame.size)"
     }
+    #endif
+
+    private var typed: String { field.typedText.trimmingCharacters(in: .whitespaces) }
 
     private func focusAfterPick() {
-        window?.makeKeyAndOrderFront(nil)
-        window?.makeFirstResponder(field)
-        // put the caret at the end instead of selecting everything
+        field.window?.makeKeyAndOrderFront(nil)
+        field.window?.makeFirstResponder(field)
         if let ed = field.currentEditor() { ed.selectedRange = NSRange(location: (ed.string as NSString).length, length: 0) }
         showSuggestions()
     }
 
-    private func makePopover() -> NSPopover {
-        let p = NSPopover()
-        let vc = NSViewController()
-        vc.view = list
-        p.contentViewController = vc
-        p.behavior = .applicationDefined
-        p.animates = false
-        // a dropdown list under the field, without the popover's pointer arrow (AppKit's own
-        // option; checked first so a system without it keeps the arrow instead of crashing)
-        if p.responds(to: NSSelectorFromString("setShouldHideAnchor:")) { p.setValue(true, forKey: "shouldHideAnchor") }
-        return p
-    }
-
     private func showSuggestions() {
-            if !tagsLoaded, !tagsLoading {
-                tagsLoading = true
-                Task { [weak self] in
-                    let (tags, folders) = await Task.detached { (Core.allTags(), Core.folders()) }.value
-                    guard let self else { return }
-                    self.tagCache = tags; self.folderCache = folders; self.tagsLoading = false; self.tagsLoaded = true
-                    if self.popover.isShown { self.showSuggestions() }
-                }
+        if !tagsLoaded, !tagsLoading {
+            tagsLoading = true
+            Task { [weak self] in
+                let (tags, folders) = await Task.detached { (Core.allTags(), Core.folders()) }.value
+                guard let self else { return }
+                self.tagCache = tags; self.folderCache = folders; self.tagsLoading = false; self.tagsLoaded = true
+                if self.dropdown.isVisible { self.showSuggestions() }
             }
+        }
         list.sections = suggestionSections()
         list.footer = (ActivityCenter.shared.statsLine.isEmpty ? "" : ActivityCenter.shared.statsLine + "\n") + SearchHighlight.guide
-        // the list sized first as well: shown for the first time it would otherwise take its own
-        // (still empty) frame, and the popover opened as a sliver with nothing in it
-        let size = list.fittingSize(width: max(field.bounds.width, 420))
-        list.setFrameSize(size)
-        // a shown popover keeps the size it opened with (it stayed tall after typing narrowed the
-        // list, the rows sinking under an empty band): a new one at the new size, no animation
-        if popover.isShown, abs(popover.contentSize.height - size.height) > 1 {
-            popover.close()
-            popover.contentViewController?.view = NSView()     // hand the list over
-            popover = makePopover()
-        }
-        popover.contentViewController?.preferredContentSize = size
-        popover.contentSize = size
-        // AppKit throws when the anchor is not on screen (a narrow window moves the search
-        // field into the toolbar's overflow menu): no list then, instead of a crash
         guard field.window != nil, !field.isHiddenOrHasHiddenAncestor else { return }
-        if !popover.isShown { popover.show(relativeTo: field.bounds, of: field, preferredEdge: .maxY) }
+        let size = list.fittingSize(width: max(field.bounds.width, 360))
+        list.setFrameSize(size)
+        dropdown.show(under: field, size: size)
         watchClicks()
     }
 
-    /// Same sections as the iOS list (shared: `SearchSuggestions`).
     private func suggestionSections() -> [MacSuggestionList.Section] {
         SearchSuggestions.sections(typed: typed, keys: tokens.map(\.key), tags: tagCache, folders: folderCache).map { sec in
             .init(title: sec.title, rows: sec.rows.map { r in
-                let tint: NSColor = switch r.tint { case .accent: .controlAccentColor; case .folder: .systemTeal; case .secondary: .secondaryLabelColor; case .exclude: .systemRed }
+                let tint: NSColor = switch r.tint {
+                case .accent: .controlAccentColor
+                case .folder: .systemTeal
+                case .secondary: .secondaryLabelColor
+                case .exclude: .systemRed
+                }
                 return MacSuggestionList.Row(id: r.id, title: r.title, subtitle: r.subtitle, symbol: r.symbol, tint: tint, destructive: r.destructive,
                                              action: r.action.map { a in { [weak self] in self?.perform(a) } })
             })
@@ -569,54 +568,52 @@ final class MacTokenSearch: NSView {
     }
 
     private func perform(_ a: SearchSuggestion.Action) {
-        // what was typed gives way to the pick
         let keep = tokens
         switch a {
         case .key(let k):
             if k.hasPrefix("t:") { SearchHistory.add(String(k.dropFirst(2))) }
-            field.objectValue = keep + [MacSearchToken(k)]
+            field.setContent(tokens: keep + [MacSearchToken(k)], typed: "")
         case .folder(let name, let excluded):
             var t = keep
             if let last = t.last?.key, last == TokenQuery.pendingFolder || last == TokenQuery.minus + TokenQuery.pendingFolder { t.removeLast() }
             if !excluded { t.removeAll { $0.key.hasPrefix("d:") } }
-            field.objectValue = t + [MacSearchToken((excluded ? TokenQuery.minus : "") + TokenQuery.folderKey(name))]
+            field.setContent(tokens: t + [MacSearchToken((excluded ? TokenQuery.minus : "") + TokenQuery.folderKey(name))], typed: "")
         case .clearHistory:
             SearchHistory.clear()
         }
         changed()
     }
 
-    /// Reads the capsules: a name typed after "文件夹" becomes the folder; then the search runs.
     private func changed() {
         var out: [MacSearchToken] = []
         var merged = false
         for t in tokens {
             let pending = out.last?.key
-            if pending == TokenQuery.pendingFolder || pending == TokenQuery.minus + TokenQuery.pendingFolder, t.key.hasPrefix("t:") || t.key.hasPrefix(TokenQuery.minus + "t:") {
+            if pending == TokenQuery.pendingFolder || pending == TokenQuery.minus + TokenQuery.pendingFolder,
+               t.key.hasPrefix("t:") || t.key.hasPrefix(TokenQuery.minus + "t:") {
                 let excluded = pending != TokenQuery.pendingFolder
-                let typed = String(t.key.drop { $0 == "-" }.dropFirst(2))
-                let name = folderCache.first { $0.name.lowercased() == typed.lowercased() }?.name ?? typed
+                let word = String(t.key.drop { $0 == "-" }.dropFirst(2))
+                let name = folderCache.first { $0.name.lowercased() == word.lowercased() }?.name ?? word
                 out.removeLast()
                 if !excluded { out.removeAll { $0.key.hasPrefix("d:") } }
                 out.append(MacSearchToken((excluded ? TokenQuery.minus : "") + TokenQuery.folderKey(name)))
                 merged = true
-            } else { out.append(t) }
+            } else {
+                out.append(t)
+            }
         }
         if merged {
-            let typing = (field.objectValue as? [Any])?.compactMap { $0 as? String } ?? []
-            field.objectValue = (out as [Any]) + (typing as [Any])
+            field.setContent(tokens: out, typed: field.typedText)
         }
-        exit.isHidden = out.isEmpty && (field.objectValue as? [Any])?.isEmpty != false
-        // once something is searched for, in the mascot mode (the field has no icon otherwise)
-        searchMascot.isHidden = exit.isHidden || !Mascot.isOn
-        updateExportVisibility()
-        exit.setAccessibilityValue(out.map { TokenQuery.spoken($0.key) }.joined(separator: L("list.separator")))
+        let nowActive = !out.isEmpty || !field.isEmpty
+        field.updateLeadingIcon(active: nowActive)
+        if nowActive != isActive {
+            isActive = nowActive
+            onActiveChanged?(nowActive)
+        }
         onChange?(TokenQuery(keys: out.map(\.key)))
     }
 
-    // MARK: Capsules
-
-    /// A finished word as a capsule: a condition word, a folder, or text to search for.
     private func token(for editingString: String) -> MacSearchToken? {
         let w = editingString.trimmingCharacters(in: .whitespaces)
         guard !w.isEmpty else { return nil }
@@ -626,7 +623,8 @@ final class MacTokenSearch: NSView {
     }
 }
 
-/// The grouped list shown under the search field (a popover), like the iOS suggestions list.
+// MARK: - Suggestion List (Photos-style rows with hairline footer divider)
+
 final class MacSuggestionList: NSView {
     struct Row {
         var id: String
@@ -651,7 +649,7 @@ final class MacSuggestionList: NSView {
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 2
-        stack.edgeInsets = NSEdgeInsets(top: 10, left: 10, bottom: 12, right: 10)
+        stack.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 10, right: 8)
         let doc = FlippedStackHost()
         doc.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -672,22 +670,19 @@ final class MacSuggestionList: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Height of the content (capped), at the given width — added up from the rows rather than
-    /// asked of Auto Layout, which measured the wrapping guide at the bottom far too tall (the
-    /// popover opened with an empty band above its rows).
     func fittingSize(width: CGFloat) -> NSSize {
         let headerH = ceil(NSFont.systemFont(ofSize: 11, weight: .semibold).boundingRectForFont.height)
         var h: CGFloat = stack.edgeInsets.top
         for sec in sections {
             if sec.title != nil { h += headerH + 4 }
-            h += CGFloat(sec.rows.count) * 28 + CGFloat(max(0, sec.rows.count - 1)) * stack.spacing + 12
+            h += CGFloat(sec.rows.count) * 28 + CGFloat(max(0, sec.rows.count - 1)) * stack.spacing + 10
         }
         if !footer.isEmpty {
             let f = NSTextField(wrappingLabelWithString: footer)
             f.font = .systemFont(ofSize: 11)
-            h += ceil(f.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: width - 20, height: .greatestFiniteMagnitude)).height)
+            h += 13 + ceil(f.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: width - 24, height: .greatestFiniteMagnitude)).height)
         } else if !sections.isEmpty {
-            h -= 12
+            h -= 10
         }
         h += stack.edgeInsets.bottom
         return NSSize(width: width, height: min(ceil(h), 520))
@@ -706,24 +701,30 @@ final class MacSuggestionList: NSView {
             for r in s.rows {
                 let v = MacSuggestionRow(r) { [weak self] in r.action?(); self?.onPick?() }
                 stack.addArrangedSubview(v)
-                v.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -20).isActive = true
+                v.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -16).isActive = true
             }
-            if let last = stack.arrangedSubviews.last { stack.setCustomSpacing(12, after: last) }
+            if let last = stack.arrangedSubviews.last { stack.setCustomSpacing(10, after: last) }
         }
         if !footer.isEmpty {
+            if !sections.isEmpty {
+                let sep = NSBox()
+                sep.boxType = .separator
+                stack.addArrangedSubview(sep)
+                sep.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -16).isActive = true
+                stack.setCustomSpacing(8, after: sep)
+            }
             let f = NSTextField(wrappingLabelWithString: footer)
             f.font = .systemFont(ofSize: 11)
             f.textColor = .secondaryLabelColor
             f.setAccessibilityIdentifier("statsLine")
             stack.addArrangedSubview(f)
-            f.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -20).isActive = true
+            f.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -16).isActive = true
         }
     }
 }
 
 private final class FlippedStackHost: NSView { override var isFlipped: Bool { true } }
 
-/// One suggestion: symbol, title and hint; highlighted under the pointer, chosen with a click.
 private final class MacSuggestionRow: NSView {
     private let pick: () -> Void
     private var area: NSTrackingArea?
@@ -732,26 +733,28 @@ private final class MacSuggestionRow: NSView {
         self.pick = pick
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = 6
+        layer?.cornerRadius = 7
         let icon = NSImageView(image: r.symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) } ?? NSImage())
         icon.contentTintColor = r.destructive ? .systemRed : r.tint
         icon.symbolConfiguration = .init(pointSize: 13, weight: .medium)
         let t = NSTextField(labelWithString: r.title)
         t.font = .systemFont(ofSize: 13)
         if r.destructive { t.textColor = .systemRed }
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let d = NSTextField(labelWithString: r.subtitle ?? "")
         d.font = .systemFont(ofSize: 12)
         d.textColor = .secondaryLabelColor
         d.lineBreakMode = .byTruncatingTail
         d.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let st = NSStackView(views: [icon, t, d])
+        let st = NSStackView(views: [icon, t, spacer, d])
         st.spacing = 8
         st.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
         st.translatesAutoresizingMaskIntoConstraints = false
         addSubview(st)
         NSLayoutConstraint.activate([
             st.topAnchor.constraint(equalTo: topAnchor), st.bottomAnchor.constraint(equalTo: bottomAnchor),
-            st.leadingAnchor.constraint(equalTo: leadingAnchor), st.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            st.leadingAnchor.constraint(equalTo: leadingAnchor), st.trailingAnchor.constraint(equalTo: trailingAnchor),
             heightAnchor.constraint(equalToConstant: 28), icon.widthAnchor.constraint(equalToConstant: 18),
         ])
         setAccessibilityElement(true)
@@ -771,40 +774,4 @@ private final class MacSuggestionRow: NSView {
     override func mouseExited(with event: NSEvent) { layer?.backgroundColor = nil }
     override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { pick() } }
     override func accessibilityPerformPress() -> Bool { pick(); return true }
-}
-
-/// A button of the search row: a round plate, filled while on. The symbol stays the same in both
-/// states and is never a filled or circled one: inside a round plate those read as a circle in a
-/// circle.
-final class MacRoundSearchButton: NSButton {
-    private static let side: CGFloat = 28
-    var isOn = false { didSet { update() } }
-
-    init(symbol: String, label: String) {
-        super.init(frame: .zero)
-        image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
-        title = ""
-        imagePosition = .imageOnly
-        isBordered = false
-        toolTip = label
-        wantsLayer = true
-        layer?.cornerRadius = Self.side / 2
-        widthAnchor.constraint(equalToConstant: Self.side).isActive = true
-        heightAnchor.constraint(equalToConstant: Self.side).isActive = true
-        update()
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    private func update() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = (isOn ? NSColor.controlAccentColor : NSColor.quaternaryLabelColor).cgColor
-        }
-        contentTintColor = isOn ? .white : .labelColor
-        setAccessibilityValue(isOn ? L("a11y.selected") : L("a11y.notSelected"))
-    }
-
-    // a symbol's own insets would stretch the plate, each symbol by a different amount
-    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
-
-    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); update() }
 }

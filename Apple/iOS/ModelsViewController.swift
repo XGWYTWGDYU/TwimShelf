@@ -71,26 +71,16 @@ final class ModelsViewController: FormViewController {
         let row = UIStackView(arrangedSubviews: [icon, label])
         row.alignment = .top
         row.spacing = 10
-        row.translatesAutoresizingMaskIntoConstraints = false
-        let box = UIView()
-        box.backgroundColor = .secondarySystemGroupedBackground
-        box.layer.cornerRadius = 12
-        box.layer.cornerCurve = .continuous
-        box.accessibilityIdentifier = "ai-mobile-banner"
-        box.addSubview(row)
-        NSLayoutConstraint.activate([
-            row.topAnchor.constraint(equalTo: box.topAnchor, constant: 12),
-            row.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -12),
-            row.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 14),
-            row.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -14),
-        ])
-        return box
+        row.isLayoutMarginsRelativeArrangement = true
+        row.directionalLayoutMargins = .init(top: 4, leading: 0, bottom: 4, trailing: 0)
+        row.accessibilityIdentifier = "ai-mobile-banner"
+        return row
     }()
 
     private func build() {
         let store = ModelStore.shared
         let counts = AutoTagger.shared.counts
-        var s: [Section] = [Section(id: "mobile", rows: [.banner("mobile", mobileBanner)])]
+        var s: [Section] = [Section(id: "mobile", rows: [.custom("mobile", mobileBanner)])]
         if !AIEngine.isSupported {
             s.append(Section(id: "sim", footer: L("models.simulator.footer"), rows: [
                 .value(L("models.simulator"), L("models.manageOnly"), icon: .init("exclamationmark.triangle.fill", .systemOrange))]))

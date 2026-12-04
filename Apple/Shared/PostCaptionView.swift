@@ -59,23 +59,26 @@ private struct PostCaptionContent: View {
     @State var expanded = false
     @State private var cut = false
 
-    private var isDark: Bool { colorScheme == .dark }
-    private var primaryInk: Color { isDark ? .white : Color(white: 0.08) }
-    private var secondaryInk: Color { isDark ? .white.opacity(0.68) : Color(white: 0.08).opacity(0.65) }
-    private var hintInk: Color { isDark ? .white.opacity(0.84) : Color(white: 0.08).opacity(0.82) }
-    private var dateInk: Color { isDark ? .white.opacity(0.62) : Color(white: 0.08).opacity(0.6) }
-    private var linkTint: Color { isDark ? Color(red: 0.45, green: 0.72, blue: 1) : .accentColor }
+    private var primaryInk: Color { .white }
+    private var secondaryInk: Color { .white.opacity(0.72) }
+    private var hintInk: Color { .white.opacity(0.88) }
+    private var dateInk: Color { .white.opacity(0.65) }
+    private var linkTint: Color { Color(red: 0.45, green: 0.72, blue: 1) }
 
     var body: some View { content(item) }
 
-    @ViewBuilder private var cardBackground: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        if #available(iOS 26.0, macOS 26.0, *) {
-            Color.clear.glassEffect(.regular, in: shape)
-        } else {
-            shape.fill(.regularMaterial)
-                .overlay(shape.strokeBorder(isDark ? Color.white.opacity(0.16) : Color.black.opacity(0.10), lineWidth: 0.5))
-        }
+    /// Tall, gentle bottom black scrim matching X's media caption overlay (no glass/card box).
+    private var scrimBackground: some View {
+        LinearGradient(
+            stops: [
+                .init(color: .clear, location: 0.0),
+                .init(color: .black.opacity(0.22), location: 0.38),
+                .init(color: .black.opacity(0.48), location: 1.0),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .allowsHitTesting(false)
     }
 
     private func content(_ item: FeedItem) -> some View {
@@ -115,10 +118,8 @@ private struct PostCaptionContent: View {
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background { cardBackground }
-        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .shadow(color: .black.opacity(0.45), radius: 3, x: 0, y: 1)
+        .contentShape(Rectangle())
         .onTapGesture {
             guard cut || expanded else { return }
             withAnimation(.snappy(duration: 0.28)) { expanded.toggle() }
@@ -127,9 +128,10 @@ private struct PostCaptionContent: View {
         .frame(maxWidth: 680, alignment: .leading)
         .padding(.leading, 16)
         .padding(.trailing, trailingInset)
-        .padding(.top, 12)
-        .padding(.bottom, 10)
+        .padding(.top, 56)
+        .padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background { scrimBackground }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("postCaption")
         .accessibilityValue(expanded ? L("caption.expanded") : L("caption.collapsed"))

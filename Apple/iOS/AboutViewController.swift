@@ -122,6 +122,13 @@ final class AboutViewController: FormViewController {
             .value("Claude · ChatGPT · Gemini", nil, icon: .init("sparkles", .systemPurple), id: "ack:ai"),
         ]))
         if extras {
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                s.append(Section(id: "ipad-nav", rows: [
+                    .toggle(L("about.ipadVerticalNav"), LibraryPrefs.iPadVerticalNav, icon: .init("sidebar.right", .systemBlue), id: "t:ipadVerticalNav") { on in
+                        LibraryPrefs.iPadVerticalNav = on
+                    },
+                ]))
+            }
             s.append(Section(id: "problems", header: L("settings.section.maintenance"), footer: L("settings.maintenance.footer"), rows: [
                 Core.verifyStatus()?.running == true
                     ? .button(L("settings.stopCheck"), icon: .init("stop.fill", .systemRed), destructive: true, id: "b:verify") { Core.cancelVerify() }

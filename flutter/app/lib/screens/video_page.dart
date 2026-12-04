@@ -864,9 +864,26 @@ class VideoPageState extends State<VideoPage> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (widget.caption != null)
+                      if (_scrubbing)
                         Padding(
-                          padding: EdgeInsets.fromLTRB(16 + pad.left, 0, 16 + pad.right, 10),
+                          padding: const EdgeInsets.only(bottom: 24),
+                          child: Center(
+                            child: Text(
+                              '${_time(at)} / ${_time(total)}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 22,
+                                fontWeight: FontWeight.w500,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                                shadows: [Shadow(color: Color(0xA6000000), blurRadius: 8, offset: Offset(0, 1))],
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (widget.caption != null)
+                        AnimatedOpacity(
+                          opacity: _scrubbing ? 0 : 1,
+                          duration: const Duration(milliseconds: 160),
                           child: widget.caption!,
                         ),
                       Stack(
@@ -876,7 +893,10 @@ class VideoPageState extends State<VideoPage> {
                             color: Colors.black,
                             child: Padding(
                               padding: EdgeInsets.fromLTRB(8 + pad.left, 6, 8 + pad.right, 4 + pad.bottom),
-                              child: Row(children: [
+                              child: AnimatedOpacity(
+                                opacity: _scrubbing ? 0.25 : 1,
+                                duration: const Duration(milliseconds: 160),
+                                child: Row(children: [
                                 _BarButton(key: const ValueKey('videoPlay'), icon: _playing ? Icons.pause : Icons.play_arrow, tooltip: _playing ? L('viewer.pause') : L('viewer.play'), onPressed: togglePlay),
                                 Text(
                                   '${_time(at)} / ${_time(total)}',
@@ -914,18 +934,21 @@ class VideoPageState extends State<VideoPage> {
                                     widget.onShare(box == null ? null : box.localToGlobal(Offset.zero) & box.size);
                                   }),
                                 ),
-                                _BarButton(key: const ValueKey('videoClose'), icon: Icons.close, tooltip: L('viewer.close'), onPressed: widget.onClose),
+                                if (!Prefs.instance.playerGesturesOff)
+                                  _BarButton(key: const ValueKey('videoClose'), icon: Icons.close, tooltip: L('viewer.close'), onPressed: widget.onClose),
                               ]),
+                              ),
                             ),
                           ),
                           Positioned(
                             left: 0,
                             right: 0,
-                            top: -20,
-                            height: 40,
+                            top: -30,
+                            height: 36,
                             child: _TopEdgeScrubBar(
                               value: total.inMilliseconds == 0 ? 0 : (at.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0),
                               enabled: total != Duration.zero,
+                              trackCenterY: 30,
                               onStart: () {
                                 _hide?.cancel();
                                 setState(() {
@@ -996,12 +1019,14 @@ class _TopEdgeScrubBar extends StatefulWidget {
     required this.onStart,
     required this.onChanged,
     required this.onEnd,
+    this.trackCenterY,
   });
   final double value;
   final bool enabled;
   final VoidCallback onStart;
   final ValueChanged<double> onChanged;
   final ValueChanged<double> onEnd;
+  final double? trackCenterY;
 
   @override
   State<_TopEdgeScrubBar> createState() => _TopEdgeScrubBarState();
@@ -1056,28 +1081,40 @@ class _TopEdgeScrubBarState extends State<_TopEdgeScrubBar> {
             }
           : null,
       child: CustomPaint(
-        painter: _TopEdgeScrubPainter(value: widget.value, dragging: _dragging),
+        painter: _TopEdgeScrubPainter(value: widget.value, dragging: _dragging, trackCenterY: widget.trackCenterY),
       ),
     );
   }
 }
 
 class _TopEdgeScrubPainter extends CustomPainter {
-  const _TopEdgeScrubPainter({required this.value, required this.dragging});
+  const _TopEdgeScrubPainter({required this.value, required this.dragging, this.trackCenterY});
   final double value;
   final bool dragging;
+  final double? trackCenterY;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final trackH = dragging ? 6.0 : 2.5;
-    final top = (size.height - trackH) / 2;
+    final trackH = dragging ? 11.0 : 2.5;
+    final radius = Radius.circular(dragging ? trackH / 2 : 0);
+    final centerY = trackCenterY ?? (size.height / 2);
+    final top = centerY - trackH / 2;
     final fillW = (size.width * value).clamp(0.0, size.width);
-    canvas.drawRect(Rect.fromLTWH(0, top, size.width, trackH), Paint()..color = Colors.white.withValues(alpha: 0.28));
-    canvas.drawRect(Rect.fromLTWH(0, top, fillW, trackH), Paint()..color = Colors.white);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Rect.fromLTWH(0, top, size.width, trackH), radius),
+      Paint()..color = Colors.white.withValues(alpha: 0.28),
+    );
+    if (fillW > 0) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(0, top, fillW, trackH), radius),
+        Paint()..color = Colors.white,
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(_TopEdgeScrubPainter old) => old.value != value || old.dragging != dragging;
+  bool shouldRepaint(_TopEdgeScrubPainter old) =>
+      old.value != value || old.dragging != dragging || old.trackCenterY != trackCenterY;
 }
 
 class _RoundButton extends StatelessWidget {

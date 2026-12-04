@@ -122,6 +122,9 @@ public sealed partial class SyncSettings : SettingsSubpage
         Header(L("sync.addDevice"));
         Action(L("sync.showCodeEllipsis"), L("sync.addDevice.footer"), "", () => _ = ShowCode());
 
+        Header(L("offload.title"));
+        Nav(L("offload.title"), null, "\uE753", () => new OptimizeStorageSettings(_library), "settings-offload");
+
         Header(L("sync.leaveEllipsis"));
         Action(L("sync.leaveEllipsis"), L("sync.leave.footer"), "", () => _ = Leave(), danger: true);
     }

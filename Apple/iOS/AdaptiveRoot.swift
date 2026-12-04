@@ -1,5 +1,16 @@
 import UIKit
 
+/// Common interface for the root navigation containers managed by `AdaptiveRootViewController`.
+@MainActor
+protocol RootNavigationHost: UIViewController {
+    var isShowingSearch: Bool { get }
+    func select(_ p: LibraryPlace)
+    func openDownloads(links: String)
+    func attachSearch(to home: HomeViewController)
+    func showSearchTab()
+    func showSearch(keys: [String])
+}
+
 /// The app's root. Which layout shows is decided by the window, never by the device model: an
 /// iPhone, a foldable iPhone folded or open, an iPad in Split View, Slide Over or a Stage Manager
 /// window are all just windows of some size, and the size can change at any moment.
@@ -14,12 +25,18 @@ final class AdaptiveRootViewController: UIViewController {
     let home = HomeViewController()
     let searchFeed = FeedViewController(role: .search)
     private var child: UIViewController?
-    private var wide: Bool?
-    /// Both layouts are kept once made: switching back shows the same one (its place, its stacks).
+    private var layoutKey: (wide: Bool, vertical: Bool)?
+    /// Layouts are kept once made: switching back shows the same one (its place, its stacks).
     private var tablet: TabletRootController?
+    private var vertical: VerticalRailRootController?
     private var bar: TabletRootController?
-    private var current: TabletRootController? { wide == true ? tablet : bar }
+    private var current: RootNavigationHost? {
+        guard let key = layoutKey else { return nil }
+        if key.vertical { return vertical }
+        return key.wide ? tablet : bar
+    }
     private var drops: DropImport?
+    private var observers: [NSObjectProtocol] = []
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -44,25 +61,43 @@ final class AdaptiveRootViewController: UIViewController {
         registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self]) { (self: Self, _) in
             DispatchQueue.main.async { self.update() }
         }
+        observers.append(NotificationCenter.default.addObserver(forName: LibraryPrefs.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.update() }
+        })
     }
+    deinit { observers.forEach(NotificationCenter.default.removeObserver) }
 
-    /// The sidebar layout needs room both ways: an iPhone turned sideways is wide but short.
+    /// The wide layout needs room both ways: an iPhone turned sideways is wide but short.
     private var wantsWide: Bool { traitCollection.horizontalSizeClass == .regular && traitCollection.verticalSizeClass == .regular }
+
+    /// Bottom-right vertical navigation rail applies only to wide iPad windows (leaving iPhone,
+    /// iPhone Duo, and narrow iPad windows on the native bottom tab bar).
+    private var wantsVerticalRail: Bool {
+        wantsWide && UIDevice.current.userInterfaceIdiom == .pad && LibraryPrefs.iPadVerticalNav
+    }
 
     private func update() {
         let w = wantsWide
-        guard w != wide else { return }
+        let v = wantsVerticalRail
+        if let prev = layoutKey, prev.wide == w, prev.vertical == v { return }
+        let switchedStyleInPlace = layoutKey?.wide == w && layoutKey?.vertical != v
         let previous = current
-        wide = w
+        layoutKey = (w, v)
         // whatever was presented over the old layout belongs to it
         let presented = presentedViewController
-        let next: TabletRootController
-        if w {
-            next = tablet ?? TabletRootController(home: home, searchFeed: searchFeed, barOnly: false)
-            tablet = next
+        let next: RootNavigationHost
+        if v {
+            let vc = vertical ?? VerticalRailRootController(home: home, searchFeed: searchFeed)
+            vertical = vc
+            next = vc
+        } else if w {
+            let vc = tablet ?? TabletRootController(home: home, searchFeed: searchFeed, barOnly: false)
+            tablet = vc
+            next = vc
         } else {
-            next = bar ?? TabletRootController(home: home, searchFeed: searchFeed, barOnly: true)
-            bar = next
+            let vc = bar ?? TabletRootController(home: home, searchFeed: searchFeed, barOnly: true)
+            bar = vc
+            next = vc
         }
         for page in home.pages {
             page.onShowBrowse = { [weak next] in next?.select(.browse) }
@@ -71,7 +106,11 @@ final class AdaptiveRootViewController: UIViewController {
         // the search tab stays the search tab in the other layout
         let wasSearching = previous?.isShowingSearch == true
         next.attachSearch(to: home)
-        if wasSearching { next.showSearchTab() }
+        if wasSearching {
+            next.showSearchTab()
+        } else if switchedStyleInPlace {
+            next.select(.settings)
+        }
         child?.willMove(toParent: nil)
         child?.view.removeFromSuperview()
         child?.removeFromParent()
@@ -105,7 +144,7 @@ final class AdaptiveRootViewController: UIViewController {
                     w.frame = CGRect(origin: .zero, size: size)
                     self.traitOverrides.horizontalSizeClass = size.width < 680 ? .compact : .regular
                 }
-                let line = "\(i) \(Int(size.width))x\(Int(size.height)) real=\(real) wide=\(self.wide == true) view=\(Int(self.view.bounds.width))x\(Int(self.view.bounds.height))\n"
+                let line = "\(i) \(Int(size.width))x\(Int(size.height)) real=\(real) wide=\(self.layoutKey?.wide == true) view=\(Int(self.view.bounds.width))x\(Int(self.view.bounds.height))\n"
                 try? line.write(toFile: log, atomically: true, encoding: .utf8)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 8) { step(i + 1) }
@@ -167,7 +206,7 @@ final class FeedHost: UIViewController {
 /// at the top (浏览, 整理, 文件夹 and 设置 are there; the media kinds and the special collections
 /// stay in the sidebar). The folders are listed one by one and follow the library. The narrow
 /// one (`railOnly`): 浏览, 文件夹 and 设置 in the tab bar. Both have the search tab.
-final class TabletRootController: UITabBarController, UITabBarControllerDelegate, UITabBarController.Sidebar.Delegate {
+final class TabletRootController: UITabBarController, UITabBarControllerDelegate, UITabBarController.Sidebar.Delegate, RootNavigationHost {
     private let home: HomeViewController
     /// The search tab's page (shared by both layouts).
     let searchFeed: FeedViewController
@@ -753,5 +792,296 @@ final class NavContainer: UIViewController {
         super.viewWillAppear(animated)
         // the stack around this one (if any) shows no bar of its own
         navigationController?.setNavigationBarHidden(true, animated: false)
+    }
+}
+
+// MARK: - iPad Wide-Screen Bottom-Right Vertical Navigation Rail
+
+private enum VerticalRailTab: Int, CaseIterable, Hashable {
+    case browse, search, folders, settings
+
+    var symbol: String {
+        switch self {
+        case .browse: LibraryPlace.browse.symbol
+        case .search: "magnifyingglass"
+        case .folders: "folder"
+        case .settings: LibraryPlace.settings.symbol
+        }
+    }
+
+    var accessibilityLabel: String {
+        switch self {
+        case .browse: LibraryPlace.browse.title
+        case .search: L("common.search")
+        case .folders: L("place.folders")
+        case .settings: LibraryPlace.settings.title
+        }
+    }
+}
+
+/// Wide-screen iPad root using a bottom-right vertical segmented navigation rail with the same
+/// four top-level tabs as iPhone (浏览, 搜索, 文件夹, 设置).
+final class VerticalRailRootController: UIViewController, RootNavigationHost {
+    private let home: HomeViewController
+    let searchFeed: FeedViewController
+    private var pages: [VerticalRailTab: UIViewController] = [:]
+    private var activeTab: VerticalRailTab?
+    private var pendingTab: VerticalRailTab = .browse
+    private weak var settingsController: SettingsViewController?
+    private let contentContainer = UIView()
+    private let rail = VerticalNavigationRail()
+
+    init(home: HomeViewController, searchFeed: FeedViewController) {
+        self.home = home
+        self.searchFeed = searchFeed
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+
+        contentContainer.frame = view.bounds
+        contentContainer.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(contentContainer)
+
+        rail.translatesAutoresizingMaskIntoConstraints = false
+        rail.onSelect = { [weak self] tab in self?.userSelected(tab) }
+        view.addSubview(rail)
+        NSLayoutConstraint.activate([
+            rail.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -15),
+            rail.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
+        ])
+
+        showTab(pendingTab, activateSearch: false)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        // Clear any left safe-area inset that the classic iPad sidebar may have applied.
+        for page in [searchFeed] + home.pages where page.isViewLoaded {
+            if page.additionalSafeAreaInsets.left != 0 { page.additionalSafeAreaInsets.left = 0 }
+        }
+    }
+
+    private func page(for tab: VerticalRailTab) -> UIViewController {
+        if let existing = pages[tab] { return existing }
+        let vc: UIViewController
+        switch tab {
+        case .browse:
+            vc = UINavigationController(rootViewController: HomeHost(home: home))
+        case .search:
+            vc = NavContainer(root: FeedHost(feed: searchFeed))
+        case .folders:
+            let v = FoldersViewController()
+            v.onShowInBrowse = { [weak self] f in self?.showInBrowse(f) }
+            v.onRevealPost = { [weak self] it in self?.reveal(it) }
+            let c = NavContainer(root: v)
+            c.nav.navigationBar.prefersLargeTitles = true
+            vc = c
+        case .settings:
+            let m = SettingsViewController()
+            m.onLibraryChanged = { [weak self] in self?.home.reload(keepPosition: true) }
+            settingsController = m
+            vc = NavContainer(root: m)
+        }
+        pages[tab] = vc
+        return vc
+    }
+
+    private func userSelected(_ tab: VerticalRailTab) {
+        if activeTab != tab { UISelectionFeedbackGenerator().selectionChanged() }
+        showTab(tab, activateSearch: tab == .search)
+    }
+
+    private func showTab(_ tab: VerticalRailTab, activateSearch: Bool) {
+        pendingTab = tab
+        rail.selected = tab
+        guard isViewLoaded else { return }
+        if activeTab != tab {
+            if let oldTab = activeTab, let oldVC = pages[oldTab] {
+                oldVC.willMove(toParent: nil)
+                oldVC.view.removeFromSuperview()
+                oldVC.removeFromParent()
+            }
+            let nextVC = page(for: tab)
+            addChild(nextVC)
+            nextVC.view.frame = contentContainer.bounds
+            nextVC.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            contentContainer.addSubview(nextVC.view)
+            nextVC.didMove(toParent: self)
+            activeTab = tab
+            view.bringSubviewToFront(rail)
+            setNeedsStatusBarAppearanceUpdate()
+            setNeedsUpdateOfHomeIndicatorAutoHidden()
+        }
+        if activateSearch { searchFeed.activateSearch() }
+    }
+
+    private var activeController: UIViewController? { activeTab.flatMap { pages[$0] } }
+    override var childForStatusBarHidden: UIViewController? { activeController }
+    override var childForHomeIndicatorAutoHidden: UIViewController? { activeController }
+
+    // MARK: RootNavigationHost
+
+    var isShowingSearch: Bool { (activeTab ?? pendingTab) == .search }
+
+    func select(_ p: LibraryPlace) {
+        switch p {
+        case .browse: showTab(.browse, activateSearch: false)
+        case .settings: showTab(.settings, activateSearch: false)
+        case .allFolders, .folder, .photos, .videos, .loose, .album, .favorites, .unreviewed, .reviewed, .bad, .trash:
+            showTab(.folders, activateSearch: false)
+        }
+    }
+
+    func openDownloads(links: String) {
+        showTab(.settings, activateSearch: false)
+        DispatchQueue.main.async { [weak self] in
+            guard let s = self?.settingsController else { return }
+            s.loadViewIfNeeded()
+            s.openDownloads(links: links)
+        }
+    }
+
+    func attachSearch(to home: HomeViewController) {
+        for feed in home.pages {
+            feed.searchHandoff = { [weak self] run in
+                guard let self else { return }
+                self.showSearchTab()
+                self.searchFeed.loadViewIfNeeded()
+                run(self.searchFeed)
+            }
+        }
+    }
+
+    func showSearchTab() {
+        showTab(.search, activateSearch: false)
+    }
+
+    func showSearch(keys: [String]) {
+        showSearchTab()
+        searchFeed.setSearch(keys: keys)
+    }
+
+    private func showInBrowse(_ f: FeedFilter) {
+        showSearchTab()
+        searchFeed.showInBrowse(f)
+    }
+
+    private func reveal(_ item: FeedItem) {
+        select(.browse)
+        home.reveal(item)
+    }
+}
+
+/// Pure UIKit vertical segmented navigation rail: hosts a 90°-rotated `UISegmentedControl`
+/// directly inside a Liquid Glass capsule (`UIGlassEffect`), using template images and
+/// `.selected` foreground tint so the active icon tints live with the sliding glass lens and
+/// trackpad tap-to-click reaches `UISegmentedControl` without SwiftUI gesture arbitration.
+private final class VerticalNavigationRail: UIView {
+    private static let itemWidth: CGFloat = 50
+    private static let itemHeight: CGFloat = 56
+    private static let pointSize: CGFloat = 18
+
+    var onSelect: ((VerticalRailTab) -> Void)?
+    var selected: VerticalRailTab = .browse {
+        didSet {
+            let idx = VerticalRailTab.allCases.firstIndex(of: selected) ?? 0
+            if control.selectedSegmentIndex != idx { control.selectedSegmentIndex = idx }
+        }
+    }
+
+    private let glassView: UIVisualEffectView
+    private let control: UISegmentedControl
+
+    override init(frame: CGRect) {
+        if #available(iOS 26.0, *) {
+            let effect = UIGlassEffect(style: .regular)
+            effect.isInteractive = false
+            glassView = UIVisualEffectView(effect: effect)
+        } else {
+            glassView = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
+        }
+        control = UISegmentedControl(items: VerticalRailTab.allCases.map { _ in "" })
+        super.init(frame: frame)
+
+        glassView.layer.cornerRadius = Self.itemWidth / 2
+        glassView.layer.cornerCurve = .continuous
+        glassView.clipsToBounds = true
+        glassView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(glassView)
+        NSLayoutConstraint.activate([
+            glassView.topAnchor.constraint(equalTo: topAnchor),
+            glassView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            glassView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            glassView.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ])
+
+        control.accessibilityIdentifier = "verticalNavRail"
+        control.selectedSegmentIndex = 0
+        control.setTitleTextAttributes([.foregroundColor: UIColor.label], for: .normal)
+        control.setTitleTextAttributes([.foregroundColor: UIColor.tintColor], for: .selected)
+        control.addTarget(self, action: #selector(valueChanged), for: .valueChanged)
+        control.transform = CGAffineTransform(rotationAngle: .pi / 2)
+        glassView.contentView.addSubview(control)
+
+        rebuildSegmentImages()
+        updateTint()
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitDisplayScale.self]) { (self: Self, _) in
+            self.rebuildSegmentImages()
+            self.updateTint()
+        }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: Self.itemWidth, height: CGFloat(VerticalRailTab.allCases.count) * Self.itemHeight)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let pickerHeight = CGFloat(VerticalRailTab.allCases.count) * Self.itemHeight
+        control.bounds = CGRect(x: 0, y: 0, width: pickerHeight, height: Self.itemWidth)
+        control.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        removeSegmentBackground()
+    }
+
+    override func tintColorDidChange() {
+        super.tintColorDidChange()
+        control.setTitleTextAttributes([.foregroundColor: tintColor ?? UIColor.systemBlue], for: .selected)
+    }
+
+    private func rebuildSegmentImages() {
+        let scale = max(traitCollection.displayScale, 1)
+        let config = UIImage.SymbolConfiguration(pointSize: Self.pointSize, weight: .regular)
+        for (idx, item) in VerticalRailTab.allCases.enumerated() {
+            guard let cgImage = UIImage(systemName: item.symbol)?.withConfiguration(config).cgImage else { continue }
+            let image = UIImage(cgImage: cgImage, scale: scale, orientation: .left).withRenderingMode(.alwaysTemplate)
+            image.accessibilityLabel = item.accessibilityLabel
+            control.setImage(image, forSegmentAt: idx)
+        }
+    }
+
+    private func updateTint() {
+        let dark = traitCollection.userInterfaceStyle == .dark
+        control.selectedSegmentTintColor = (dark ? UIColor.black : UIColor.systemGray).withAlphaComponent(0.35)
+    }
+
+    private func removeSegmentBackground() {
+        for subview in control.subviews {
+            if subview is UIImageView && subview != control.subviews.last {
+                subview.alpha = 0
+            }
+        }
+    }
+
+    @objc private func valueChanged() {
+        let all = VerticalRailTab.allCases
+        guard all.indices.contains(control.selectedSegmentIndex) else { return }
+        let next = all[control.selectedSegmentIndex]
+        selected = next
+        onSelect?(next)
     }
 }

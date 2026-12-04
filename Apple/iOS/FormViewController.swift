@@ -30,6 +30,8 @@ class FormViewController: UIViewController, UICollectionViewDelegate {
             case navigation(String, detail: String?, action: () -> Void)
             /// A card that opens in place: the tap or its arrow shows the rows that follow it.
             case expander(String, detail: String?, expanded: Bool, action: () -> Void)
+            /// A button row with an independent trailing chevron button to expand/collapse rows below.
+            case buttonExpander(String, expanded: Bool, action: () -> Void, toggle: () -> Void)
             case toggle(String, Bool, enabled: Bool, changed: (Bool) -> Void)
             case stepper(String, value: Double, range: ClosedRange<Double>, step: Double, format: (Double) -> String, changed: (Double) -> Void)
             /// A choice shown as the system pop-up button (current value + ⌃⌄), as in Settings.
@@ -56,6 +58,9 @@ class FormViewController: UIViewController, UICollectionViewDelegate {
         }
         static func expander(_ title: String, detail: String? = nil, expanded: Bool, icon: Icon? = nil, id: String, action: @escaping () -> Void) -> Row {
             Row(id: id, kind: .expander(title, detail: detail, expanded: expanded, action: action), icon: icon, signature: "\(title)|\(detail ?? "")|\(expanded)|\(icon?.symbol ?? "")")
+        }
+        static func buttonExpander(_ title: String, expanded: Bool, icon: Icon? = nil, id: String, action: @escaping () -> Void, toggle: @escaping () -> Void) -> Row {
+            Row(id: id, kind: .buttonExpander(title, expanded: expanded, action: action, toggle: toggle), icon: icon, signature: "\(title)|\(expanded)|\(icon?.symbol ?? "")")
         }
         static func toggle(_ title: String, _ on: Bool, enabled: Bool = true, icon: Icon? = nil, id: String? = nil, changed: @escaping (Bool) -> Void) -> Row {
             Row(id: id ?? "t:" + title, kind: .toggle(title, on, enabled: enabled, changed: changed), icon: icon, signature: "\(title)|\(on)|\(enabled)")
@@ -224,6 +229,19 @@ class FormViewController: UIViewController, UICollectionViewDelegate {
             let arrow = UIImageView(image: UIImage(systemName: expanded ? "chevron.up" : "chevron.down"))
             arrow.tintColor = .tertiaryLabel
             cell.accessories = [.customView(configuration: .init(customView: arrow, placement: .trailing()))]
+        case let .buttonExpander(title, expanded, _, toggle):
+            c = .cell()
+            Self.apply(row.icon, to: &c)
+            c.text = title
+            c.textProperties.color = .tintColor
+            var bc = UIButton.Configuration.plain()
+            bc.image = UIImage(systemName: expanded ? "chevron.up" : "chevron.down")
+            bc.preferredSymbolConfigurationForImage = .init(pointSize: 13, weight: .semibold)
+            bc.baseForegroundColor = .tertiaryLabel
+            bc.contentInsets = .init(top: 8, leading: 10, bottom: 8, trailing: 4)
+            let b = UIButton(configuration: bc)
+            b.addAction(UIAction { _ in UISelectionFeedbackGenerator().selectionChanged(); toggle() }, for: .touchUpInside)
+            cell.accessories = [.customView(configuration: .init(customView: b, placement: .trailing()))]
         case let .toggle(title, on, enabled, changed):
             c.text = title
             if !enabled { c.textProperties.color = .secondaryLabel }
@@ -316,7 +334,7 @@ class FormViewController: UIViewController, UICollectionViewDelegate {
 
     func collectionView(_ cv: UICollectionView, shouldHighlightItemAt ip: IndexPath) -> Bool {
         guard let id = dataSource.itemIdentifier(for: ip), let r = rowsById[id] else { return false }
-        switch r.kind { case .button(_, _, let enabled, _): return enabled; case .navigation, .expander: return true; default: return false }
+        switch r.kind { case .button(_, _, let enabled, _): return enabled; case .navigation, .expander, .buttonExpander: return true; default: return false }
     }
 
     /// The row that was just tapped, in this page's coordinates: a sheet opened by the tap (shown as
@@ -331,6 +349,7 @@ class FormViewController: UIViewController, UICollectionViewDelegate {
         case let .button(_, _, enabled, action): if enabled { UISelectionFeedbackGenerator().selectionChanged(); action() }
         case let .navigation(_, _, action): action()
         case let .expander(_, _, _, action): action()
+        case let .buttonExpander(_, _, action, _): UISelectionFeedbackGenerator().selectionChanged(); action()
         default: break
         }
     }

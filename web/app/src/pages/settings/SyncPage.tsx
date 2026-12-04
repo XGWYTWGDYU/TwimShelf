@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { L, type DiscoveredPeer, type DiscoveryStatus, type PeerInfo, type SyncStatus } from '@twimshelf/core';
 import {
-  ArrowUpCircle, Check, ClockAlert, Laptop, LogOut, Monitor,
+  ArrowUpCircle, Check, ClockAlert, CloudDownload, Laptop, LogOut, Monitor,
   Plus, RefreshCw, Scan, Smartphone, Tablet, TriangleAlert,
   UserCircle, UserPlus, Users, WifiOff,
 } from 'lucide-react';
@@ -14,8 +14,8 @@ import { useAsync, useInterval, useStore } from '../../lib/hooks';
 import { libraryChanged, stats } from '../../lib/library';
 import { info, size, updateSecrets } from './serverFiles';
 import {
-  ActivityRow, Banner, Card, CardRow, IconTile, Pill, RowDivider,
-  runWipeFlow, SectionGroup, SettingsScreen, StatsStrip,
+  ActivityRow, Banner, Card, CardRow, IconTile, NavRow, Pill, RowDivider,
+  runWipeFlow, SectionGroup, settings, SettingsScreen, StatsStrip,
 } from './settingsControls';
 
 async function start(key: string) {
@@ -426,6 +426,16 @@ export default function SyncPage() {
                   </Card>
                 )}
               </SectionGroup>
+
+              <Card spacing={12}>
+                <NavRow
+                  id="nav-offload"
+                  icon={<CloudDownload size={15} strokeWidth={2} />}
+                  color="blue"
+                  title={L('offload.title')}
+                  onClick={() => settings('optimize-storage')}
+                />
+              </Card>
 
               <Card tint="red" spacing={10}>
                 <CardRow

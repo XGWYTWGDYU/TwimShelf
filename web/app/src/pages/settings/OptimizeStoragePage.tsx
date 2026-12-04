@@ -85,7 +85,7 @@ export default function OptimizeStoragePage() {
   const peers = sync?.peers ?? [];
 
   return (
-    <SettingsScreen title={L('offload.title')}>
+    <SettingsScreen title={L('offload.title')} parent="sync">
       <SectionGroup footer={L('offload.footer')}>
         <Card spacing={12}>
           <CardRow

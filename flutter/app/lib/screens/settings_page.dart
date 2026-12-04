@@ -17,7 +17,6 @@ import 'settings/about_page.dart';
 import 'settings/ai_page.dart';
 import 'settings/downloads_page.dart';
 import 'settings/storage_page.dart';
-import 'settings/optimize_storage_page.dart';
 import 'settings/sync_page.dart';
 import 'settings/tags_page.dart';
 import 'settings/transfer_page.dart';
@@ -166,18 +165,18 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
               ]),
-              _Section(children: [
-                nav(const ValueKey('settings-display'), Icons.display_settings_outlined, L('settings.display'), null, () => const _DisplayPage()),
+              _Section(title: L('common.view'), children: [
+                nav(const ValueKey('settings-display'), Icons.visibility_outlined, L('settings.display'), null, () => const _DisplayPage()),
                 if (AppLock.offered || OS.isIOS)
                   nav(const ValueKey('settings-privacy'), Icons.shield_outlined, L('applock.section'), null, () => const _PrivacyPage()),
               ]),
               _Section(title: L('settings.section.smart'), children: [
-                nav(const ValueKey('settings-ai'), Icons.auto_awesome, L('models.tagging'),
+                nav(const ValueKey('settings-ai'), Icons.auto_awesome, L('common.aiModels'),
                     library.aiModels.activeTaggerId == null ? L('models.external') : library.aiModels.find(library.aiModels.activeTaggerId!)?.title ?? L('models.external'),
                     () => AiPage(models: library.aiModels, ai: library.ai, tagger: library.tagger, sync: library.sync),
                     mascot: library.tagger.running ? 'camera' : null),
                 nav(const ValueKey('settings-sync'), Icons.sync, L('common.lanSync'),
-                    library.sync.joined ? L('sync.state.on') : L('sync.state.notJoined'), () => SyncPage(sync: library.sync, onDeleteEverything: _wipe)),
+                    library.sync.joined ? L('sync.state.on') : L('sync.state.notJoined'), () => SyncPage(sync: library.sync, library: library, onDeleteEverything: _wipe)),
               ]),
               // GitHub builds only
               if (Updates.enabled)
@@ -192,7 +191,6 @@ class _SettingsPageState extends State<SettingsPage> {
               // last: what the app takes on this device, the app itself, and clearing everything
               _Section(children: [
                 nav(const ValueKey('settings-storage'), Icons.storage, L('storage.title'), null, () => StoragePage(library: library)),
-                nav(const ValueKey('settings-offload'), Icons.cloud_download_outlined, L('offload.title'), null, () => OptimizeStoragePage(library: library)),
                 nav(const ValueKey('settings-about'), Icons.info_outline, L('settings.about'), null, () => AboutPage(onExportDiagnostics: _exportDiagnostics, logFile: '${library.directory}${OS.pathSeparator}logs${OS.pathSeparator}diagnostics.log')),
               ]),
               _Section(footer: L('settings.wipe.footer'), children: [

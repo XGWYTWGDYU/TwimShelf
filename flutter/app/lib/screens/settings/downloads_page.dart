@@ -11,7 +11,6 @@ import '../../mascot/mascot.dart';
 import '../../services/downloads.dart';
 import '../settings_page.dart';
 import 'failed_downloads_page.dart';
-import '../../widgets/text_menu.dart';
 import '../../platform/files.dart';
 
 /// 下载帖子: links pasted one per line, a bookmarks JSON (Twitter Web Exporter), the download
@@ -29,7 +28,6 @@ class DownloadsPage extends StatefulWidget {
 }
 
 class _DownloadsPageState extends State<DownloadsPage> {
-  late final _links = TextEditingController(text: widget.initialLinks);
   DownloadService get d => widget.downloads;
   /// How many links failed (kept in the library until retried or deleted).
   int _failed = 0;
@@ -54,12 +52,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
 
   static const _json = XTypeGroup(label: 'JSON', extensions: ['json'], uniformTypeIdentifiers: ['public.json'], mimeTypes: ['application/json']);
 
-  @override
-  void dispose() {
-    _links.dispose();
-    super.dispose();
-  }
-
   void _toast(String s) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
 
   Future<void> _run(Future<void> Function() action) async {
@@ -72,20 +64,12 @@ class _DownloadsPageState extends State<DownloadsPage> {
     }
   }
 
-  Future<void> _downloadLinks() async {
-    final lines = _links.text.split(RegExp(r'\s+')).where((l) => l.isNotEmpty).toList();
-    if (lines.isEmpty) return _toast(L('settings.links.empty'));
-    await _run(() async {
-      await d.startLinks(lines);
-      _links.clear();
-    });
-  }
-
   /// The batch: a bookmarks JSON chosen first (how many posts it holds shows), then started with
   /// the concurrency and the interval set here, as native.
   String? _batchPath;
   String? _batchName;
   int _batchCount = 0;
+  bool _batchOptionsExpanded = false;
 
   Future<void> _pickBatch() async {
     final f = await openFile(acceptedTypeGroups: const [_json]);
@@ -157,7 +141,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
             WidgetsBinding.instance.addPostFrameCallback((_) => _loadFailed());
           }
           final busy = phase == DownloadPhase.running || phase == DownloadPhase.queued || phase == DownloadPhase.pausing;
-          final text = Theme.of(context).textTheme;
           return Scaffold(
             appBar: AppBar(title: Text(L('common.downloadPosts'))),
             body: SafeArea(
@@ -230,47 +213,46 @@ class _DownloadsPageState extends State<DownloadsPage> {
                     onTap: _chooseFolder,
                   ),
                 ]),
-                SettingsSection(title: L('common.download'), footer: L('settings.links.footer'), children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                    child: TextField(contextMenuBuilder: appTextMenu, 
-                      key: const ValueKey('download-links'),
-                      controller: _links,
-                      minLines: 3,
-                      maxLines: 8,
-                      keyboardType: TextInputType.multiline,
-                      style: text.bodyMedium,
-                      decoration: const InputDecoration(border: OutlineInputBorder()),
-                    ),
-                  ),
-                  ListTile(key: const ValueKey('download-start'), leading: const Icon(Icons.download), title: Text(L('common.download')), onTap: _downloadLinks),
-                ]),
                 SettingsSection(title: L('settings.batch'), children: [
                   ListTile(
                     key: const ValueKey('batch-pick'),
                     leading: const SettingsIcon(Icons.note_add),
-                    title: Text(_batchName == null ? L('settings.batch.pick') : L('settings.batch.loaded', [_batchName!])),
+                    title: Text(L('settings.batch.pick')),
+                    trailing: IconButton(
+                      key: const ValueKey('batch-options'),
+                      icon: Icon(_batchOptionsExpanded ? Icons.expand_less : Icons.expand_more),
+                      onPressed: () => setState(() => _batchOptionsExpanded = !_batchOptionsExpanded),
+                    ),
                     onTap: _pickBatch,
                   ),
-                  ListTile(
-                    leading: const SettingsIcon(Icons.numbers),
-                    title: Text(L('settings.batch.posts')),
-                    trailing: Text(_batchPath == null ? '—' : '$_batchCount'),
-                  ),
-                  _Stepper(
-                    icon: const SettingsIcon(Icons.call_split),
-                    title: L('settings.batch.concurrency'),
-                    value: '${d.concurrency}',
-                    onMinus: d.concurrency > 1 ? () => setState(() => d.concurrency--) : null,
-                    onPlus: d.concurrency < 16 ? () => setState(() => d.concurrency++) : null,
-                  ),
-                  _Stepper(
-                    icon: const SettingsIcon(Icons.timer),
-                    title: L('settings.batch.interval'),
-                    value: L('settings.batch.seconds', [d.intervalMs / 1000]),
-                    onMinus: d.intervalMs > 0 ? () => setState(() => d.intervalMs = (d.intervalMs - 250).clamp(0, 10000)) : null,
-                    onPlus: d.intervalMs < 10000 ? () => setState(() => d.intervalMs = (d.intervalMs + 250).clamp(0, 10000)) : null,
-                  ),
+                  if (_batchName != null)
+                    ListTile(
+                      key: const ValueKey('batch-file'),
+                      leading: const SettingsIcon(Icons.description, iconColor: Colors.green),
+                      title: Text(_batchName!, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      trailing: Text(L('mac.batch.count', [_batchCount])),
+                    ),
+                  if (_batchOptionsExpanded) ...[
+                    ListTile(
+                      leading: const SettingsIcon(Icons.numbers),
+                      title: Text(L('settings.batch.posts')),
+                      trailing: Text(_batchPath == null ? '—' : '$_batchCount'),
+                    ),
+                    _Stepper(
+                      icon: const SettingsIcon(Icons.call_split),
+                      title: L('settings.batch.concurrency'),
+                      value: '${d.concurrency}',
+                      onMinus: d.concurrency > 1 ? () => setState(() => d.concurrency--) : null,
+                      onPlus: d.concurrency < 16 ? () => setState(() => d.concurrency++) : null,
+                    ),
+                    _Stepper(
+                      icon: const SettingsIcon(Icons.timer),
+                      title: L('settings.batch.interval'),
+                      value: L('settings.batch.seconds', [d.intervalMs / 1000]),
+                      onMinus: d.intervalMs > 0 ? () => setState(() => d.intervalMs = (d.intervalMs - 250).clamp(0, 10000)) : null,
+                      onPlus: d.intervalMs < 10000 ? () => setState(() => d.intervalMs = (d.intervalMs + 250).clamp(0, 10000)) : null,
+                    ),
+                  ],
                   ListTile(
                     key: const ValueKey('batch-start'),
                     enabled: _batchCount > 0,

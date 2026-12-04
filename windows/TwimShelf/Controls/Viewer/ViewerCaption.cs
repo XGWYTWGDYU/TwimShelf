@@ -20,12 +20,8 @@ public sealed partial class ViewerCaption : UserControl
     readonly StackPanel _root = new() { Spacing = 4, MaxWidth = 680, HorizontalAlignment = HorizontalAlignment.Left };
     readonly Border _plate = new()
     {
-        CornerRadius = new CornerRadius(8),
-        BorderThickness = new Thickness(1),
-        Padding = new Thickness(12, 8, 12, 8),
-        Shadow = new ThemeShadow(),
-        Translation = new System.Numerics.Vector3(0, 0, 24),
-        HorizontalAlignment = HorizontalAlignment.Left,
+        Padding = new Thickness(16, 56, 16, 12),
+        HorizontalAlignment = HorizontalAlignment.Stretch,
     };
     readonly TextBlock _author = new() { FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 };
     readonly TextBlock _collapsed = new()
@@ -105,15 +101,17 @@ public sealed partial class ViewerCaption : UserControl
         _expandedText.Foreground = primary;
         _date.Foreground = secondary;
         _toggleHint.Foreground = hint;
-        // Explicit dark Acrylic so the card never picks up light-mode white Acrylic over the dark viewer.
-        _plate.Background = new AcrylicBrush
+        // Tall, gentle bottom black gradient scrim matching X's media caption overlay (no glass/card box).
+        var scrim = new LinearGradientBrush
         {
-            TintColor = Windows.UI.Color.FromArgb(0xFF, 0x20, 0x20, 0x20),
-            TintOpacity = 0.68,
-            TintLuminosityOpacity = 0.74,
-            FallbackColor = Windows.UI.Color.FromArgb(0xE0, 0x24, 0x24, 0x24),
+            StartPoint = new Windows.Foundation.Point(0, 0),
+            EndPoint = new Windows.Foundation.Point(0, 1),
         };
-        _plate.BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0x28, 255, 255, 255));
+        scrim.GradientStops.Add(new GradientStop { Color = Windows.UI.Color.FromArgb(0x00, 0, 0, 0), Offset = 0.0 });
+        scrim.GradientStops.Add(new GradientStop { Color = Windows.UI.Color.FromArgb(0x38, 0, 0, 0), Offset = 0.38 });
+        scrim.GradientStops.Add(new GradientStop { Color = Windows.UI.Color.FromArgb(0x7A, 0, 0, 0), Offset = 1.0 });
+        _plate.Background = scrim;
+        _plate.BorderBrush = null;
     }
 
     public static bool Shows(FeedItem? item)

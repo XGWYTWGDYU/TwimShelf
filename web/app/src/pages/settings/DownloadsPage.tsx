@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { L, type CookieCheck, type DownloadRequest, type DownloadStatus } from '@twimshelf/core';
 import {
   Check, ChevronDown, Download, FileText, Folder, Globe, Inbox, KeyRound,
-  Lock, LockOpen, Plus, TriangleAlert, WandSparkles,
+  Lock, LockOpen, Plus, WandSparkles,
 } from 'lucide-react';
 import { Button, TextField } from '../../components/ui';
 import { change, errorText, LoadState, useTask } from '../../components/libraryControls';
@@ -14,12 +14,12 @@ import { folders, libraryChanged } from '../../lib/library';
 import { removeFile, upload, writeText } from './serverFiles';
 import { FailedDownloads } from './FailedDownloads';
 import {
-  defaultDownloadOptions, downloadLinks, downloadOptionFile, downloadRoutes, parseLinks,
+  defaultDownloadOptions, downloadOptionFile, downloadRoutes,
   readDownloadOptionFile, type DownloadOptions,
 } from './downloadLinks';
 import {
   ActivityRow, Card, ChipButton, CustomSlider, IconTile, OptionCard,
-  Pill, PlaceholderEditor, RowDivider, SectionGroup, SettingsScreen,
+  Pill, RowDivider, SectionGroup, SettingsScreen,
 } from './settingsControls';
 
 type Options = DownloadOptions;
@@ -42,10 +42,9 @@ export default function DownloadsPage() {
   }, []);
   const [localConcurrency, setLocalConcurrency] = useState<number>();
   const [localInterval, setLocalInterval] = useState<number>();
-  const links = useStore(downloadLinks);
-  const setLinks = (text: string) => downloadLinks.set(text);
   const [batch, setBatch] = useState<{ name: string; urls: string[] }>();
   const [dropTargeted, setDropTargeted] = useState(false);
+  const [batchOptionsExpanded, setBatchOptionsExpanded] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const saveTimer = useRef<number | undefined>(undefined);
   const task = useTask();
@@ -97,10 +96,7 @@ export default function DownloadsPage() {
         mark_recent: bookmarks && !resume,
       };
       await change(core.read(resume ? core.b.tl_download_resume(JSON.stringify(request)) : core.b.tl_download_start(JSON.stringify(request))));
-      if (!resume) {
-        if (bookmarks) setBatch(undefined);
-        else setLinks('');
-      }
+      if (!resume && bookmarks) setBatch(undefined);
       status.reload();
     });
   }
@@ -130,7 +126,6 @@ export default function DownloadsPage() {
 
   const config = options.error ? undefined : options.data;
   const canConfigure = !!config && !task.busy;
-  const parsed = parseLinks(links);
   const concurrency = localConcurrency ?? config?.concurrency ?? defaults.concurrency;
   const intervalMs = localInterval ?? config?.intervalMs ?? defaults.intervalMs;
 
@@ -273,41 +268,6 @@ export default function DownloadsPage() {
         </Card>
       </SectionGroup>
 
-      <SectionGroup title={L('common.downloadPosts')} note={L('mac.links.footer')}>
-        <Card spacing={12}>
-          <PlaceholderEditor
-            value={links}
-            onChange={setLinks}
-            placeholder=""
-            label={L('mac.links.label')}
-            minHeight={120}
-            disabled={task.busy}
-          />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            {parsed.good > 0 && (
-              <Pill text={L('mac.links.good', parsed.good)} color="green" icon={<Check size={10} strokeWidth={3} />} />
-            )}
-            {parsed.bad > 0 && (
-              <Pill text={L('mac.links.bad', parsed.bad)} color="orange" icon={<TriangleAlert size={10} strokeWidth={2.5} />} />
-            )}
-            <div style={{ flex: 1 }} />
-            <Button
-              kind="primary"
-              disabled={!canConfigure || (parsed.good === 0 && parsed.bad === 0)}
-              onClick={() => {
-                if (parsed.bad > 0) {
-                  void alertMessage(L('settings.links.unrecognized'), parsed.badUrls.slice(0, 3).join('\n'));
-                  return;
-                }
-                download(parsed.goodUrls, false);
-              }}>
-              <Download size={14} strokeWidth={2.2} />
-              <span>{L('common.download')}</span>
-            </Button>
-          </div>
-        </Card>
-      </SectionGroup>
-
       <SectionGroup title={L('settings.batch')}>
         <Card spacing={16}>
           <input
@@ -321,82 +281,105 @@ export default function DownloadsPage() {
               if (file) loadBatchFile(file);
             }}
           />
-          <button
-            type="button"
-            className={`batch-dropzone${dropTargeted ? ' targeted' : ''}`}
-            disabled={task.busy}
-            onClick={() => fileInput.current?.click()}
-            onDragEnter={(e) => { e.preventDefault(); e.stopPropagation(); setDropTargeted(true); }}
-            onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDropTargeted(true); }}
-            onDragLeave={(e) => { e.preventDefault(); e.stopPropagation(); setDropTargeted(false); }}
-            onDrop={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setDropTargeted(false);
-              const file = e.dataTransfer?.files?.[0];
-              if (file) loadBatchFile(file);
-            }}>
-            <IconTile
-              icon={batch ? <FileText size={20} strokeWidth={2} /> : <Inbox size={20} strokeWidth={2} />}
-              color={batch ? 'green' : 'indigo'}
-              size={42}
-            />
-            <div className="card-row-texts">
-              <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--fg)' }}>
-                {batch ? batch.name : L('mac.batch.drop')}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              type="button"
+              className={`batch-dropzone${dropTargeted ? ' targeted' : ''}`}
+              style={{ flex: 1 }}
+              disabled={task.busy}
+              onClick={() => fileInput.current?.click()}
+              onDragEnter={(e) => { e.preventDefault(); e.stopPropagation(); setDropTargeted(true); }}
+              onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDropTargeted(true); }}
+              onDragLeave={(e) => { e.preventDefault(); e.stopPropagation(); setDropTargeted(false); }}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDropTargeted(false);
+                const file = e.dataTransfer?.files?.[0];
+                if (file) loadBatchFile(file);
+              }}>
+              <IconTile
+                icon={batch ? <FileText size={20} strokeWidth={2} /> : <Inbox size={20} strokeWidth={2} />}
+                color={batch ? 'green' : 'indigo'}
+                size={42}
+              />
+              <div className="card-row-texts">
+                <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--fg)' }}>
+                  {batch ? batch.name : L('mac.batch.drop')}
+                </div>
+                <div className="card-row-detail">
+                  {batch ? L('mac.batch.loaded', batch.urls.length) : L('mac.batch.drop.detail')}
+                </div>
               </div>
-              <div className="card-row-detail">
-                {batch ? L('mac.batch.loaded', batch.urls.length) : L('mac.batch.drop.detail')}
-              </div>
-            </div>
-            {batch && (
-              <Pill text={L('mac.batch.count', batch.urls.length)} color="green" icon={<Check size={10} strokeWidth={3} />} />
-            )}
-          </button>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div className="slider-row">
-              <div className="slider-row-meta">
-                <div className="slider-row-title">{L('mac.batch.concurrency')}</div>
-                <div className="slider-row-note">{L('mac.batch.concurrency.detail')}</div>
-              </div>
-              <CustomSlider
-                label={L('mac.batch.concurrency')}
-                value={concurrency}
-                min={1}
-                max={16}
-                step={1}
-                disabled={!canConfigure}
-                onChange={(v) => {
-                  setLocalConcurrency(v);
-                  scheduleSave({ concurrency: v });
+              {batch && (
+                <Pill text={L('mac.batch.count', batch.urls.length)} color="green" icon={<Check size={10} strokeWidth={3} />} />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setBatchOptionsExpanded((open) => !open)}
+              aria-expanded={batchOptionsExpanded}
+              style={{
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                width: 32, height: 32, borderRadius: 8, background: 'none', border: 'none',
+                cursor: 'pointer', color: 'var(--fg-2)', flexShrink: 0,
+              }}>
+              <ChevronDown
+                size={15}
+                strokeWidth={2}
+                style={{
+                  transform: batchOptionsExpanded ? 'rotate(180deg)' : 'rotate(0deg)',
+                  transition: 'transform 160ms ease',
                 }}
               />
-              <div className="slider-row-value">{config ? concurrency : '–'}</div>
-            </div>
-
-            <div className="slider-row">
-              <div className="slider-row-meta">
-                <div className="slider-row-title">{L('settings.batch.interval')}</div>
-                <div className="slider-row-note">{L('mac.batch.interval.detail')}</div>
-              </div>
-              <CustomSlider
-                label={L('settings.batch.interval')}
-                value={intervalMs}
-                min={0}
-                max={10000}
-                step={250}
-                disabled={!canConfigure}
-                onChange={(v) => {
-                  setLocalInterval(v);
-                  scheduleSave({ intervalMs: v });
-                }}
-              />
-              <div className="slider-row-value">
-                {config ? L('settings.batch.seconds', (intervalMs / 1000).toFixed(2)) : '–'}
-              </div>
-            </div>
+            </button>
           </div>
+
+          {batchOptionsExpanded && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="slider-row">
+                <div className="slider-row-meta">
+                  <div className="slider-row-title">{L('mac.batch.concurrency')}</div>
+                  <div className="slider-row-note">{L('mac.batch.concurrency.detail')}</div>
+                </div>
+                <CustomSlider
+                  label={L('mac.batch.concurrency')}
+                  value={concurrency}
+                  min={1}
+                  max={16}
+                  step={1}
+                  disabled={!canConfigure}
+                  onChange={(v) => {
+                    setLocalConcurrency(v);
+                    scheduleSave({ concurrency: v });
+                  }}
+                />
+                <div className="slider-row-value">{config ? concurrency : '–'}</div>
+              </div>
+
+              <div className="slider-row">
+                <div className="slider-row-meta">
+                  <div className="slider-row-title">{L('settings.batch.interval')}</div>
+                  <div className="slider-row-note">{L('mac.batch.interval.detail')}</div>
+                </div>
+                <CustomSlider
+                  label={L('settings.batch.interval')}
+                  value={intervalMs}
+                  min={0}
+                  max={10000}
+                  step={250}
+                  disabled={!canConfigure}
+                  onChange={(v) => {
+                    setLocalInterval(v);
+                    scheduleSave({ intervalMs: v });
+                  }}
+                />
+                <div className="slider-row-value">
+                  {config ? L('settings.batch.seconds', (intervalMs / 1000).toFixed(2)) : '–'}
+                </div>
+              </div>
+            </div>
+          )}
 
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <Button

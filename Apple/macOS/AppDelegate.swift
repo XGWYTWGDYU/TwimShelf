@@ -208,11 +208,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             self.searchTerms = q.terms
             if q != TokenQuery(), self.root.content.place != .browse { self.root.go(.browse) }
         }
-        tokenSearch.onDownload = { [weak self] button in self?.showQuickDownload(from: button) }
-        tokenSearch.onExport = { [weak self] button in self?.showSearchExport(from: button) }
-        tokenSearch.onSortByAdded = { [weak self] on in self?.feed.setByAdded(on) }
-        feed.onByAddedChanged = { [weak self] on in self?.tokenSearch.sortByAdded = on; self?.tokenSearch.shuffleShown = !on }
-        tokenSearch.onShuffle = { [weak self] in self?.feed.reshuffle() }
+        tokenSearch.onActiveChanged = { [weak self] _ in self?.refreshChrome() }
+        feed.onByAddedChanged = { [weak self] _ in self?.refreshChrome() }
         feed.onReading = { [weak self] down in
             guard let self, self.searchNarrow != down else { return }
             self.searchNarrow = down
@@ -223,8 +220,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             self.searchEditing = on
             self.fitSearchWidth(animated: true)
         }
-        tokenSearch.grouped = feed.grouped
-        tokenSearch.onGrouped = { [weak self] on in self?.feed.grouped = on; self?.refreshChrome() }
         feed.onSearchKeys = { [weak self] keys, replacing in self?.tokenSearch.search(keys: keys, replacing: replacing) }
         feed.currentKeys = { [weak self] in self?.tokenSearch.keys ?? [] }
         // a tag chosen on the tags page: its media are shown in 浏览
@@ -389,7 +384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         // after the page has come in, so the card hangs from where the button is
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.showQuickDownload(from: self.tokenSearch.quickDownloadAnchor)
+            self.showQuickDownload(from: self.toolbarItem(ID.quickDownload))
         }
     }
 
@@ -885,11 +880,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
                 self.root.go(.browse)
                 self.window.makeFirstResponder(self.tokenSearch.field)
                 self.tokenSearch.debugType("标签 猫 ")
-                log.append("export button hidden before? \(self.tokenSearch.debugExportButton.isHidden)")
+                log.append("export button hidden before? \(!self.tokenSearch.isActive)")
             }),
             ("E2-search-export-popover", {
-                log.append("export button hidden: \(self.tokenSearch.debugExportButton.isHidden); current: \(self.feed.resultsAreCurrent); results: \(self.feed.resultMediaIds.count)")
-                self.showSearchExport(from: self.tokenSearch.debugExportButton)
+                log.append("export button hidden: \(!self.tokenSearch.isActive); current: \(self.feed.resultsAreCurrent); results: \(self.feed.resultMediaIds.count)")
+                self.showSearchExport(from: self.toolbarItem(ID.searchExport))
             }),
             ("E3-search-export-run", {
                 self.exportPopover?.close()
@@ -908,7 +903,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     NotificationCenter.default.post(name: MacFeedViewController.showLabelNote, object: "猫")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                        log.append("after tag card click: place=\(self.root.content.place) search=\(self.tokenSearch.keys) exportShown=\(!self.tokenSearch.debugExportButton.isHidden) results=\(self.feed.resultMediaIds.count)")
+                        log.append("after tag card click: place=\(self.root.content.place) search=\(self.tokenSearch.keys) exportShown=\(self.tokenSearch.isActive) results=\(self.feed.resultMediaIds.count)")
                     }
                 }
             }),
@@ -918,7 +913,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
                 self.tokenSearch.debugType("视频 ")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
                     let items = (try? Core.feed(FeedRequest())) ?? []
-                    log.append("视频: results=\(self.feed.resultMediaIds.count) of \(items.count); expected videos=\(items.filter { $0.kind == .video }.count); exportShown=\(!self.tokenSearch.debugExportButton.isHidden)")
+                    log.append("视频: results=\(self.feed.resultMediaIds.count) of \(items.count); expected videos=\(items.filter { $0.kind == .video }.count); exportShown=\(self.tokenSearch.isActive)")
                 }
             }),
             ("K2-kind-photo", {
@@ -1082,8 +1077,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             }),
             ("SR1-search-row-off", {
                 self.main.setPanel(open: false, animated: false); self.root.go(.browse); self.feed.setByAdded(false)
-                self.feed.grouped = false; self.tokenSearch.grouped = false }),
-            ("SR2-search-row-on", { self.feed.setByAdded(true); self.feed.grouped = true; self.tokenSearch.grouped = true }),
+                self.feed.grouped = false; self.refreshChrome() }),
+            ("SR2-search-row-on", { self.feed.setByAdded(true); self.feed.grouped = true; self.refreshChrome() }),
             ("SR3-storage", { self.main.setPanel(open: true, animated: false); self.main.panel.push(MacSettingsPages.storage(), title: L("storage.title")); NSApp.activate(ignoringOtherApps: true) }),
             // clearing, on a test home only: nothing of this runs where the real caches are
             ("SR4-clear", {
@@ -1263,6 +1258,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
 
     private enum ID {
         static let search = NSToolbarItem.Identifier("search")
+        static let sortByAdded = NSToolbarItem.Identifier("sortByAdded")
+        static let groupByPost = NSToolbarItem.Identifier("groupByPost")
+        static let quickDownload = NSToolbarItem.Identifier("quickDownload")
+        static let reshuffle = NSToolbarItem.Identifier("reshuffle")
+        static let searchExport = NSToolbarItem.Identifier("searchExport")
         static let manage = NSToolbarItem.Identifier("manage")
         static let zoom = NSToolbarItem.Identifier("zoom")
         static let select = NSToolbarItem.Identifier("select")
@@ -1288,8 +1288,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
     // MARK: Export of a search
 
     private var downloadPopover: NSPopover?
+    private weak var searchToolbarItem: NSSearchToolbarItem?
 
-    private func showQuickDownload(from button: NSView) {
+    private func toolbarItem(_ id: NSToolbarItem.Identifier) -> NSToolbarItem? {
+        window.toolbar?.items.first { $0.itemIdentifier == id }
+    }
+
+    private func showQuickDownload(from item: NSToolbarItem?) {
         downloadPopover?.close()
         let pop = NSPopover()
         pop.behavior = .transient
@@ -1307,14 +1312,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         host.sizingOptions = .preferredContentSize
         pop.contentViewController = host
         downloadPopover = pop
-        pop.show(relativeTo: button.bounds, of: button, preferredEdge: .maxY)
+        if let item { pop.show(relativeTo: item) }
+        else { pop.show(relativeTo: tokenSearch.field.bounds, of: tokenSearch.field, preferredEdge: .maxY) }
     }
 
     private var exportPopover: NSPopover?
 
     /// The export button next to the search field: a small popover (two switches and the plain
     /// media switch, then 导出) for exactly the media the search shows now.
-    private func showSearchExport(from button: NSView) {
+    private func showSearchExport(from item: NSToolbarItem?) {
         exportPopover?.close()
         guard feed.resultsAreCurrent else { return macAlert(window, L("search.busy.title"), L("search.busy.message")) }
         let ids = feed.resultMediaIds
@@ -1328,7 +1334,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         host.sizingOptions = .preferredContentSize
         pop.contentViewController = host
         exportPopover = pop
-        pop.show(relativeTo: button.bounds, of: button, preferredEdge: .maxY)
+        if let item { pop.show(relativeTo: item) }
+        else { pop.show(relativeTo: tokenSearch.field.bounds, of: tokenSearch.field, preferredEdge: .maxY) }
     }
 
     private func exportSearchResult(_ ids: [String]) {
@@ -1435,8 +1442,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
     private var searchNarrow = false
     private var searchEditing = false
     private func fitSearchWidth(animated: Bool = false) {
-        let narrow = searchNarrow && !searchEditing
-        tokenSearch.setWidth(narrow ? 200 : window.frame.width * 0.42, animated: animated)
+        let narrow = searchNarrow && !searchEditing && !tokenSearch.isActive
+        let width = min(max(narrow ? 200 : window.frame.width * 0.36, 180), 480).rounded()
+        guard let item = searchToolbarItem, abs(item.preferredWidthForSearchField - width) > 0.5 else { return }
+        if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.28
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.16, 1, 0.3, 1)
+                item.preferredWidthForSearchField = width
+                window.contentView?.superview?.layoutSubtreeIfNeeded()
+            }
+        } else {
+            item.preferredWidthForSearchField = width
+        }
+    }
+
+    private func styleToggleItem(_ item: NSToolbarItem, symbol: String, label: String, on: Bool) {
+        if #available(macOS 26.0, *) {
+            item.style = on ? .prominent : .plain
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        } else {
+            let base = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+            item.image = on ? base?.withSymbolConfiguration(.init(paletteColors: [.controlAccentColor])) : base
+        }
     }
 
     private func updateToolbarStates() {
@@ -1444,6 +1472,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         guard let items = window.toolbar?.items else { return }
         for it in items {
             switch it.itemIdentifier {
+            case ID.sortByAdded: styleToggleItem(it, symbol: "clock", label: L("feed.sortByAdded"), on: LibraryPrefs.feedByAdded)
+            case ID.groupByPost: styleToggleItem(it, symbol: "rectangle.stack", label: L("feed.groupByPost"), on: feed.grouped)
             case ID.zoom:
                 (it as? NSToolbarItemGroup)?.subitems.first?.isEnabled = page?.canZoomOut ?? false
                 (it as? NSToolbarItemGroup)?.subitems.last?.isEnabled = page?.canZoomIn ?? false
@@ -1460,13 +1490,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
 
     /// Every page's items, in one fixed order; a page shows its own (`visibleItems`).
     private static let pageItems: [NSToolbarItem.Identifier] = [ID.back, ID.zoom, ID.select, ID.more, ID.newFolder,
-                                                               ID.selectAll, ID.share, ID.addTo, ID.takeOut, ID.unfavorite, ID.trash, ID.restore, ID.purge, ID.done, ID.search]
+                                                               ID.selectAll, ID.share, ID.addTo, ID.takeOut, ID.unfavorite, ID.trash, ID.restore, ID.purge, ID.done,
+                                                               ID.search, ID.searchExport, ID.sortByAdded, ID.groupByPost, ID.quickDownload, ID.reshuffle]
 
     /// What a page shows. Search belongs to 浏览 (results show there); elsewhere the toolbar
     /// has only the view's own controls.
     private func visibleItems(_ mode: ToolbarMode) -> [NSToolbarItem.Identifier] {
         switch mode {
-        case .browse: return [ID.search]
+        case .browse:
+            if tokenSearch.isActive { return [ID.search, ID.searchExport] }
+            return [ID.search, ID.sortByAdded, ID.groupByPost, ID.quickDownload] + (LibraryPrefs.feedByAdded ? [] : [ID.reshuffle])
         case .grid: return [ID.zoom, ID.select, ID.more]
         case .folderGrid: return [ID.back, ID.zoom, ID.select, ID.more]
         case .selecting where page?.bin == true: return [ID.selectAll, ID.restore, ID.purge, ID.done]
@@ -1534,10 +1567,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             if #available(macOS 26.0, *) { item.isBordered = false }   // plain text, no capsule around it
             return item
         case ID.search:
-            let item = NSToolbarItem(itemIdentifier: id)
-            item.view = tokenSearch
+            let item = NSSearchToolbarItem(itemIdentifier: id)
+            item.searchField = tokenSearch.field
             item.label = L("common.search")
             item.visibilityPriority = .high
+            item.resignsFirstResponderWithCancel = true
+            item.preferredWidthForSearchField = min(max(window.frame.width * 0.36, 180), 480).rounded()
+            searchToolbarItem = item
+            return item
+        case ID.sortByAdded:
+            let item = button("clock", L("feed.sortByAdded"), #selector(toggleSortByAdded))
+            item.isBordered = true
+            styleToggleItem(item, symbol: "clock", label: L("feed.sortByAdded"), on: LibraryPrefs.feedByAdded)
+            return item
+        case ID.groupByPost:
+            let item = button("rectangle.stack", L("feed.groupByPost"), #selector(toggleGrouped))
+            item.isBordered = true
+            styleToggleItem(item, symbol: "rectangle.stack", label: L("feed.groupByPost"), on: feed.grouped)
+            return item
+        case ID.quickDownload:
+            let item = button("arrow.down", L("search.download"), #selector(quickDownloadToolbarTapped(_:)))
+            item.isBordered = true
+            return item
+        case ID.reshuffle:
+            let item = button("shuffle", L("feed.reshuffle"), #selector(reshuffle))
+            item.isBordered = true
+            return item
+        case ID.searchExport:
+            let item = button("square.and.arrow.up", L("search.export"), #selector(searchExportToolbarTapped(_:)))
+            item.isBordered = true
             return item
         case ID.manage: return button("square.stack.3d.down.right", L("feed.manage"), #selector(openSettings))
         case ID.zoom:
@@ -1615,8 +1673,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
     @objc private func goBack() {
         if root.content.place.folderName != nil { root.go(.allFolders) } else { main.panel.pop() }
     }
-    @objc private func toggleGrouped() { feed.grouped.toggle(); tokenSearch.grouped = feed.grouped; refreshChrome() }
+    @objc private func toggleSortByAdded() { tokenSearch.closeList(); feed.setByAdded(!LibraryPrefs.feedByAdded) }
+    @objc private func toggleGrouped() { tokenSearch.closeList(); feed.grouped.toggle(); refreshChrome() }
     @objc private func reshuffle() { feed.reshuffle() }
+    @objc private func quickDownloadToolbarTapped(_ sender: Any?) { tokenSearch.closeList(); showQuickDownload(from: sender as? NSToolbarItem ?? toolbarItem(ID.quickDownload)) }
+    @objc private func searchExportToolbarTapped(_ sender: Any?) { tokenSearch.closeList(); showSearchExport(from: sender as? NSToolbarItem ?? toolbarItem(ID.searchExport)) }
     @objc func openSettings() { main.togglePanel() }
     @objc private func zoomClicked(_ g: NSToolbarItemGroup) { g.selectedIndex == 0 ? page?.zoomOut() : page?.zoomIn() }
     @objc private func zoomInMenu() { page?.zoomIn() }

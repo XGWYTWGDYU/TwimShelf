@@ -6,17 +6,20 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/services.dart';
 import 'package:tl_core/tl_core.dart';
 
+import '../../app/library.dart';
 import '../../app/sync_model.dart';
 import '../../l10n/l10n.dart';
 import '../../mascot/mascot.dart';
 import '../settings_page.dart';
+import 'optimize_storage_page.dart';
 import '../../widgets/text_menu.dart';
 import '../../platform/os.dart';
 
 /// 局域网同步: the account, the account's devices, pairing — the native apps' 同步 page.
 class SyncPage extends StatefulWidget {
-  const SyncPage({super.key, required this.onDeleteEverything, required this.sync});
+  const SyncPage({super.key, required this.onDeleteEverything, required this.sync, this.library});
   final SyncModel sync;
+  final LibraryModel? library;
   final Future<void> Function() onDeleteEverything;
 
   @override
@@ -235,6 +238,16 @@ class _SyncPageState extends State<SyncPage> {
               SettingsSection(title: L('sync.addDevice'), footer: L('sync.addDevice.footer'), children: [
                 ListTile(key: const ValueKey('sync-show-code'), leading: const Icon(Icons.pin_outlined), title: Text(L('sync.showCodeEllipsis')), onTap: _showCode),
               ]),
+              if (widget.library != null)
+                SettingsSection(children: [
+                  ListTile(
+                    key: const ValueKey('settings-offload'),
+                    leading: const SettingsIcon(Icons.cloud_download_outlined),
+                    title: Text(L('offload.title')),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => OptimizeStoragePage(library: widget.library!))),
+                  ),
+                ]),
               SettingsSection(footer: L('sync.leave.footer'), children: [
                 ListTile(
                   key: const ValueKey('sync-leave'),

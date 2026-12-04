@@ -108,11 +108,22 @@ public sealed partial class Viewer : UserControl
     // Bottom chrome: caption in media area + Twitter-style black video dock (top-edge scrubber) +
     // Fluent 2 photo card (landscape) / black photo dock (portrait)
     readonly Grid _bottom;
-    readonly ViewerCaption _caption = new() { VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Left };
+    readonly ViewerCaption _caption = new() { VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Stretch };
     readonly Grid _videoDock = new() { VerticalAlignment = VerticalAlignment.Bottom, RequestedTheme = ElementTheme.Dark };
     readonly Grid _scrubHit = new() { Height = 36, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -18, 0, 0), Background = new SolidColorBrush(Colors.Transparent) };
     readonly Border _scrubTrack = new() { Height = 2.5, VerticalAlignment = VerticalAlignment.Center, Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x47, 255, 255, 255)) };
     readonly Border _scrubFill = new() { Height = 2.5, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Background = new SolidColorBrush(Colors.White), Width = 0 };
+    readonly TextBlock _scrubTimeText = new()
+    {
+        FontSize = 22,
+        FontWeight = FontWeights.Medium,
+        Foreground = new SolidColorBrush(Colors.White),
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Bottom,
+        Margin = new Thickness(0, 0, 0, 88),
+        Visibility = Visibility.Collapsed,
+        IsHitTestVisible = false,
+    };
     readonly Grid _videoRow = new() { ColumnSpacing = 8, Padding = new Thickness(18, 0, 18, 0), Height = 52 };
     readonly Button _play, _speed, _mute, _videoFavorite, _videoShare, _videoClose;
     readonly TextBlock _timeText = TimeText();
@@ -358,6 +369,7 @@ public sealed partial class Viewer : UserControl
         // Bottom container holding caption (in media region) + video dock / photo card / portrait photo dock
         _bottom = new Grid { VerticalAlignment = VerticalAlignment.Bottom };
         _bottom.Children.Add(_caption);
+        _bottom.Children.Add(_scrubTimeText);
         _bottom.Children.Add(_videoDock);
         _bottom.Children.Add(_photoCard);
         _bottom.Children.Add(_photoDock);
@@ -1004,11 +1016,18 @@ public sealed partial class Viewer : UserControl
     void UpdateScrubVisuals()
     {
         var w = _scrubHit.ActualWidth;
-        var trackH = _scrubbing ? 6.0 : (_scrubHover ? 4.5 : 2.5);
+        var trackH = _scrubbing ? 11.0 : (_scrubHover ? 4.5 : 2.5);
+        var radius = _scrubbing ? new CornerRadius(trackH / 2) : new CornerRadius(0);
         _scrubTrack.Height = trackH;
+        _scrubTrack.CornerRadius = radius;
         _scrubFill.Height = trackH;
+        _scrubFill.CornerRadius = radius;
         var fillW = Math.Max(0, Math.Min(w, w * _scrubFraction));
         _scrubFill.Width = fillW;
+        _videoRow.Opacity = _scrubbing ? 0.25 : 1.0;
+        _caption.Opacity = _scrubbing ? 0.0 : 1.0;
+        _scrubTimeText.Visibility = _scrubbing ? Visibility.Visible : Visibility.Collapsed;
+        if (_scrubbing) _scrubTimeText.Text = _timeText.Text;
     }
 
     string? _heldMediaId;

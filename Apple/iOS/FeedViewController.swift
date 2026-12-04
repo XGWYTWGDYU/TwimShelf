@@ -586,8 +586,8 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         collectionView.backgroundColor = .clear
         collectionView.contentInsetAdjustmentBehavior = .never
         collectionView.automaticallyAdjustsScrollIndicatorInsets = false
-        // 浏览's pages pass under the navigation bar, which keeps its edge effect over them
-        if #available(iOS 26.0, *) { collectionView.topEdgeEffect.isHidden = role == .search }
+        // HomeHost draws a top blur ending flush with HomeTabs' underline instead of iOS 26's taller edge effect.
+        if #available(iOS 26.0, *) { collectionView.topEdgeEffect.isHidden = true }
         collectionView.dataSource = self
         collectionView.delegate = self
         collectionView.keyboardDismissMode = .onDrag

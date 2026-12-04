@@ -16,16 +16,15 @@ public sealed partial class DownloadsSettings : SettingsSubpage
 {
     readonly LibraryModel _library;
     DownloadService D => _library.Downloads;
-    readonly TextBox _links;
     string? _batchPath, _batchName;
     int _batchCount;
+    bool _batchOptionsExpanded;
 
     public override string Title => L("common.downloadPosts");
 
     public DownloadsSettings(LibraryModel library, string initialLinks)
     {
         _library = library;
-        _links = new TextBox { Text = initialLinks, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 96, MaxHeight = 220 };
         D.Changed += OnChanged;
     }
 
@@ -37,8 +36,7 @@ public sealed partial class DownloadsSettings : SettingsSubpage
     /// The download's progress redraws the page, but never under someone typing in it.
     void OnChanged() => DispatcherQueue.TryEnqueue(() =>
     {
-        if (_links.FocusState != FocusState.Unfocused
-            || _cookieEditors.Values.Any(e => e.HasFocus)
+        if (_cookieEditors.Values.Any(e => e.HasFocus)
             || (_newCookieEditor?.HasFocus ?? false)) return;
         Build();
     });
@@ -115,25 +113,31 @@ public sealed partial class DownloadsSettings : SettingsSubpage
         Card(L("settings.intoFolder"), null, "", folder);
         Footer(L("settings.method.footer"));
 
-        Header(L("common.download"));
-        var start = Btn(L("common.download"), async () =>
-        {
-            var lines = _links.Text.Split((char[])[' ', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries);
-            if (lines.Length == 0) { Dialogs.Toast(W, L("settings.links.empty")); return; }
-            await Run(async () => { await D.StartLinks(lines); _links.Text = ""; });
-        }, accent: true);
-        Add(new SettingsCard { Header = L("mac.links.label"), HeaderIcon = Icon(""), Content = start });
-        Detach.From(_links);
-        Add(_links);
-        Footer(L("settings.links.footer"));
-
         Header(L("settings.batch"));
-        Action(_batchName == null ? L("settings.batch.pick") : L("settings.batch.loaded", _batchName), L("mac.batch.drop.detail"), "", () => _ = PickBatch());
-        Card(L("settings.batch.posts"), null, "", new TextBlock { Text = _batchPath == null ? "—" : _batchCount.ToString() });
-        Card(L("settings.batch.concurrency"), L("mac.batch.concurrency.detail"), "", Stepper(D.Concurrency.ToString(), D.Concurrency > 1 ? () => { D.Concurrency--; Build(); } : null, D.Concurrency < 16 ? () => { D.Concurrency++; Build(); } : null));
-        Card(L("settings.batch.interval"), L("mac.batch.interval.detail"), "", Stepper(L("settings.batch.seconds", D.IntervalMs / 1000.0),
-            D.IntervalMs > 0 ? () => { D.IntervalMs = Math.Clamp(D.IntervalMs - 250, 0, 10000); Build(); } : null,
-            D.IntervalMs < 10000 ? () => { D.IntervalMs = Math.Clamp(D.IntervalMs + 250, 0, 10000); Build(); } : null));
+        var pickBtn = new Button { Content = L("settings.batch.pick") };
+        pickBtn.Click += (_, _) => _ = PickBatch();
+        var batchOptions = new SettingsExpander
+        {
+            Header = _batchName ?? L("settings.batch.pick"),
+            Description = _batchName != null ? L("mac.batch.count", _batchCount) : L("mac.batch.drop.detail"),
+            HeaderIcon = Icon(_batchName != null ? "\uE8A5" : ""),
+            Content = pickBtn,
+            IsExpanded = _batchOptionsExpanded,
+        };
+        batchOptions.Expanded += (_, _) => _batchOptionsExpanded = true;
+        batchOptions.Collapsed += (_, _) => _batchOptionsExpanded = false;
+        batchOptions.Items.Add(new SettingsCard { Header = L("settings.batch.posts"), HeaderIcon = Icon(""), Content = new TextBlock { Text = _batchPath == null ? "—" : _batchCount.ToString() } });
+        batchOptions.Items.Add(new SettingsCard { Header = L("settings.batch.concurrency"), Description = L("mac.batch.concurrency.detail"), HeaderIcon = Icon(""), Content = Stepper(D.Concurrency.ToString(), D.Concurrency > 1 ? () => { D.Concurrency--; Build(); } : null, D.Concurrency < 16 ? () => { D.Concurrency++; Build(); } : null) });
+        batchOptions.Items.Add(new SettingsCard
+        {
+            Header = L("settings.batch.interval"),
+            Description = L("mac.batch.interval.detail"),
+            HeaderIcon = Icon(""),
+            Content = Stepper(L("settings.batch.seconds", D.IntervalMs / 1000.0),
+                D.IntervalMs > 0 ? () => { D.IntervalMs = Math.Clamp(D.IntervalMs - 250, 0, 10000); Build(); } : null,
+                D.IntervalMs < 10000 ? () => { D.IntervalMs = Math.Clamp(D.IntervalMs + 250, 0, 10000); Build(); } : null),
+        });
+        Add(batchOptions);
         var batch = Btn(L("settings.batch.start"), () => _ = StartBatch(), accent: true);
         batch.IsEnabled = _batchCount > 0;
         Card(L("settings.batch.start"), null, "", batch);
