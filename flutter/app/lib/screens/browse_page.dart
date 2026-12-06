@@ -8,6 +8,7 @@ import 'package:tl_core/tl_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
+import '../services/offload_support.dart';
 import '../platform/apple_platform.dart';
 import '../platform/quick_action.dart';
 import '../actions/media_actions.dart';
@@ -475,10 +476,11 @@ class FeedCardsState extends State<FeedCards> with AutomaticKeepAliveClientMixin
     final initialRect = _CardMediaState.rectOf(item.media_id);
     if (item.kind == MediaKind.photo) {
       final px = (MediaQuery.sizeOf(context).longestSide * MediaQuery.devicePixelRatioOf(context)).ceil().clamp(512, 4096);
-      unawaited(precacheImage(mediaImage(item.path, cacheWidth: px, maxSide: 4096), context, onError: (_, _) {}));
+      unawaited(precacheImage(mediaImage(_shownPath(item), cacheWidth: px, maxSide: 4096), context, onError: (_, _) {}));
     }
     try {
-      unawaited(VideoSession.beginViewer(openingPath: item.kind == MediaKind.video ? item.path : null));
+      // (an offloaded video's file is on other devices: the viewer fetches it first)
+      unawaited(VideoSession.beginViewer(openingPath: item.kind == MediaKind.video && !item.offloaded ? item.path : null));
       if (!mounted) return;
       await ViewerPage.push(
         context,
@@ -883,14 +885,15 @@ class _CardMediaState extends State<_CardMedia> {
   @override
   Widget build(BuildContext context) {
     if (widget.current) _contexts[widget.item.media_id] = context;
-    if (widget.item.kind == MediaKind.video) {
+    // an offloaded video shows its poster (it plays in the viewer, once fetched)
+    if (widget.item.kind == MediaKind.video && !widget.item.offloaded) {
       return _FeedVideo(item: widget.item, library: widget.library, current: widget.current);
     }
     final Widget photo = LayoutBuilder(builder: (context, c) {
       final px = (c.maxWidth * MediaQuery.devicePixelRatioOf(context)).ceil().clamp(256, 2048);
       _cacheWidths[widget.item.media_id] = px;
       return Image(
-        image: mediaImage(widget.item.path, cacheWidth: px, maxSide: 2048),
+        image: mediaImage(_shownPath(widget.item), cacheWidth: px, maxSide: 2048),
         fit: BoxFit.contain,
         gaplessPlayback: true,
         errorBuilder: (_, _, _) => Center(
@@ -1203,4 +1206,11 @@ class SearchRoundButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What a card shows of a media: its file, or for an offloaded one (the file is on other devices)
+/// its preview or poster (`tl_media_view_path`).
+String _shownPath(FeedItem item) {
+  if (!item.offloaded) return item.path;
+  return OffloadSupport.viewPath(item.media_id)?.path ?? item.path;
 }

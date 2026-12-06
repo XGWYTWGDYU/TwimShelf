@@ -464,6 +464,8 @@ export interface OffloadStatus {
   full_apps: number;
   full_server: boolean;
   can_switch_on: boolean;
+  /** this device is the server: it keeps every original and has no switch */
+  server?: boolean;
 }
 
 export interface OffloadSwitchResult {
@@ -512,6 +514,8 @@ export interface Transfer {
 
 export interface SyncStatus {
   account_id?: string | null;
+  /** the identity this install had, if another device turned out to have the same one */
+  renewed_from?: string | null;
   device_id: string;
   device_name: string;
   port?: number | null;

@@ -108,6 +108,8 @@ pub struct Discovery {
     handled_failures: Mutex<Vec<String>>,
     /// The address each device was last reached at (tried first next time).
     reached: Mutex<HashMap<String, Ipv4Addr>>,
+    /// The device id this device last published (its identity may be renewed: published again).
+    published: Mutex<String>,
 }
 
 fn now_ms() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) }
@@ -136,6 +138,7 @@ impl Discovery {
             force: AtomicBool::new(false),
             handled_failures: Mutex::new(Vec::new()),
             reached: Mutex::new(HashMap::new()),
+            published: Mutex::new(String::new()),
         });
         let me = d.clone();
         std::thread::Builder::new().name("tl-discovery-found".into()).spawn(move || {
@@ -171,6 +174,7 @@ impl Discovery {
         let st = self.node.status();
         let port = st.port.ok_or_else(|| anyhow::anyhow!("sync listener not running"))?;
         let dev = st.device_id.clone();
+        *self.published.lock().unwrap() = dev.clone();
         let short: String = dev.chars().take(4).collect();
         // a DNS-SD instance name is one label of at most 63 bytes: a long device name is cut (at a
         // character), or the registration fails and nobody finds this device
@@ -193,7 +197,11 @@ impl Discovery {
 
     fn resolved(&self, key: String, port: u16, txt: &HashMap<String, String>, v4: Vec<Ipv4Addr>) {
         let Some(dev) = txt.get("dev").filter(|d| !d.is_empty()).cloned() else { return };
-        if dev == self.node.status().device_id { return; }
+        // this device's own publication (its listener's port); one with this id at another port
+        // is either an old publication of its own (nothing answers there) or another install with
+        // the same identity, which the session's Hello then tells apart (`sync_with`)
+        let st = self.node.status();
+        if dev == st.device_id && st.port == Some(port) { return; }
         let rev = txt.get("rev").cloned().unwrap_or_default();
         let mut peers = self.peers.lock().unwrap();
         // the same publication seen on another interface (or again): add its addresses; a new
@@ -274,6 +282,8 @@ impl Discovery {
                 if self.advertise().is_ok() { let _ = self.browse(); }
             }
             self.drop_failed();
+            // the identity was renewed (another install had the same one): published anew
+            if *self.published.lock().unwrap() != self.node.status().device_id { self.readvertise(); }
             // a device that joined or left an account announces itself again under the same name:
             // a browse alone may never report it anew, so its old TXT (no account) would stay.
             // Look everyone up again every minute (one mDNS query), sooner while a device is seen

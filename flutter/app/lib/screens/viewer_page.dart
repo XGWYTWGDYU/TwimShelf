@@ -218,6 +218,9 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
 
   FeedItem get _item => widget.items[_index];
   bool get _isVideo => _item.kind == MediaKind.video;
+  /// A video with its player: an offloaded one still fetching (or that could not be) shows its
+  /// poster with the photo's bars (close, share, favorite) and turns like a photo until it plays.
+  bool get _videoPlays => _isVideo && (!_item.offloaded || _ensuredPaths.containsKey(_item.media_id));
   bool _isFavorited(FeedItem i) => _favoriteOverrides[i.media_id] ?? i.favorite;
 
   Future<void> _toggleFavorite() async {
@@ -428,7 +431,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
   /// vertical drag is the video's brightness or volume.
   bool _downAllowedAt(Offset global) {
     if (_dismissBlocked) return false;
-    if (_isVideo && !Prefs.instance.playerGesturesOff) return false;
+    if (_videoPlays && !Prefs.instance.playerGesturesOff) return false;
     return !_inExpandedCaption(global);
   }
 
@@ -596,7 +599,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
   }
 
   /// A video page's drags hold the sideways swipe (its arrows turn the page instead).
-  bool get _pagingLocked => _zoomed || (_isVideo && !Prefs.instance.playerGesturesOff);
+  bool get _pagingLocked => _zoomed || (_videoPlays && !Prefs.instance.playerGesturesOff);
 
   @override
   Widget build(BuildContext context) {
@@ -871,14 +874,14 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                     ),
                   ),
                 ),
-              if (!_isVideo && !landscape)
+              if (!_videoPlays && !landscape)
                 Positioned(
                   left: 0,
                   right: 0,
                   bottom: 0,
                   child: fadeChrome(portraitPhotoChrome),
                 ),
-              if (!_isVideo && landscape && widget.items.length > 1)
+              if (!_videoPlays && landscape && widget.items.length > 1)
                 Positioned(
                   left: 16 + pad.left,
                   top: 12 + pad.top,
@@ -899,7 +902,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                     ),
                   ),
                 ),
-              if (!_isVideo && landscape && _hasCaption(_item))
+              if (!_videoPlays && landscape && _hasCaption(_item))
                 Positioned(
                   left: 0,
                   right: 0,
@@ -912,7 +915,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                     onExpandedChanged: _setExpandedCaption,
                   )),
                 ),
-              if (!_isVideo && landscape)
+              if (!_videoPlays && landscape)
                 Positioned(
                   right: 16 + pad.right,
                   bottom: 12 + pad.bottom,
@@ -1235,7 +1238,8 @@ class _PhotoPageState extends State<_PhotoPage> with SingleTickerProviderStateMi
                   if (cardPx != null) {
                     return SizedBox.expand(
                       child: Image(
-                        image: mediaImage(widget.item.path, cacheWidth: cardPx, maxSide: 2048),
+                        // (an offloaded photo's file is gone: its preview, as `image` reads it)
+                        image: mediaImage((widget.item.offloaded ? OffloadSupport.viewPath(widget.item.media_id)?.path : null) ?? widget.item.path, cacheWidth: cardPx, maxSide: 2048),
                         fit: BoxFit.contain,
                         gaplessPlayback: true,
                       ),

@@ -1338,6 +1338,7 @@
   "sync.first.footer": "Create the sync account on the first device, then show codes from it for the others.",
   "sync.found": "Found",
   "sync.found.confirming": "Found, confirming the connection",
+  "sync.identityRenewed.note": "This device had the same identity as another device (its library was restored from that device’s backup, or copied), so it now syncs under a new one. A device of the same name may show as offline for a while.",
   "sync.idle": "Idle",
   "sync.join": "Join",
   "sync.joinEllipsis": "Join…",

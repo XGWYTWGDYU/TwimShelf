@@ -320,6 +320,7 @@ export default function SyncPage() {
 
                 <div style={{ fontSize: 11, color: 'var(--fg-2)', lineHeight: 1.45 }}>
                   {L('sync.devices.footer.mac')}
+                  {status?.renewed_from && <><br /><br />{L('sync.identityRenewed.note')}</>}
                 </div>
               </div>
 

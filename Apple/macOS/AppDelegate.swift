@@ -1755,7 +1755,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
 }
 
 extension AppDelegate: NSSharingServicePickerToolbarItemDelegate {
-    func items(for pickerToolbarItem: NSSharingServicePickerToolbarItem) -> [Any] { page?.selectedURLs ?? [] }
+    func items(for pickerToolbarItem: NSSharingServicePickerToolbarItem) -> [Any] { page?.shareURLsFetchingTheRest() ?? [] }
 }
 
 #if DEBUG

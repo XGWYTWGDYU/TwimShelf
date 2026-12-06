@@ -1,5 +1,8 @@
 import { L, type MediaEnsureStatus, type MediaViewPath, type OffloadStatus, type OffloadSwitchResult, type PeerInfo } from '@twimshelf/core';
 import { core } from './core';
+import { posterFrame } from './thumbs';
+import { libraryVersion } from './library';
+import { info, removeFile, serverFetch, upload } from '../pages/settings/serverFiles';
 import { size } from '../pages/settings/serverFiles';
 
 // decimal GB, as systems show disk sizes (shown as 5 GB, not 5.37 GB)
@@ -92,4 +95,42 @@ export async function ensureOriginal(
   }
   void core.b.tl_media_ensure_cancel(mediaId);
   return { kind: 'cancelled' };
+}
+
+let postersRunning = false;
+
+/** While this device removes originals: a poster for every video here that has none. The core
+ *  makes photos' previews itself; a video's frame needs a decoder, here the browser's, and a video
+ *  without its poster is never removed. The frame is uploaded and handed to `tl_store_poster`. */
+export async function ensureVideoPosters(): Promise<number> {
+  if (postersRunning) return 0;
+  postersRunning = true;
+  let made = 0;
+  try {
+    const status = await core.read<OffloadStatus>(core.b.tl_offload_status()).catch(() => null);
+    if (!status?.offloading) return 0;
+    const library = (await info()).library;
+    for (const item of await core.feed({})) {
+      if (item.kind !== 'video' || item.offloaded || item.media_id.length < 2) continue;
+      const poster = `${library}/previews/${item.media_id.slice(0, 2)}/${item.media_id}.poster.jpg`;
+      const there = await serverFetch(core.fileUrl(poster), { method: 'HEAD' }).then((r) => r.ok).catch(() => false);
+      if (there) continue;
+      try {
+        const frame = await posterFrame(item.path, 1280);
+        const uploaded = await upload(new File([frame], `poster-${item.media_id.slice(0, 16)}.jpg`, { type: 'image/jpeg' }));
+        try { await core.read(core.b.tl_store_poster(item.media_id, uploaded)); made++; } finally { void removeFile(uploaded).catch(() => {}); }
+      } catch { /* not playable here: tried again next time */ }
+    }
+  } finally {
+    postersRunning = false;
+  }
+  return made;
+}
+
+/** Makes posters as the library changes (a download, a sync), while optimizing storage. */
+export function watchVideoPosters(): () => void {
+  let timer = 0;
+  const later = () => { window.clearTimeout(timer); timer = window.setTimeout(() => void ensureVideoPosters(), 5000); };
+  later();
+  return libraryVersion.subscribe(later);
 }

@@ -1,0 +1,114 @@
+// Optimize storage, as the pages of this app meet it: a media whose original was removed here
+// (offloaded) shows its preview, and its original is fetched from another device of the account
+// when it is needed (to view, play, share or save). The core does the work (`tl_media_ensure`);
+// this waits on it with progress and a way to stop.
+using TwimShelf.Core;
+using static TwimShelf.Services.Strings;
+
+namespace TwimShelf.Services;
+
+public enum EnsureOutcome { Done, Unavailable, Failed, Cancelled }
+
+/// A page that may be waiting for an original: the viewer shows its banner (progress, or why it
+/// could not be fetched, with Retry).
+public interface IFetchingPage
+{
+    /// Fetching now (with progress 0…1), or the reason it could not be (then Retry), or neither.
+    bool Fetching { get; }
+    double FetchProgress { get; }
+    string? FetchError { get; }
+    event Action? FetchChanged;
+    void RetryFetch();
+}
+
+public static class Offload
+{
+    /// What to show of a media: its original when it is here, else the preview the core kept
+    /// (null when neither is known: the caller keeps its own path).
+    public static string? ShownPath(FeedItem item)
+    {
+        if (File.Exists(item.Path)) return item.Path;
+        try { return TlCore.MediaViewPath(item.MediaId)?.Path; } catch { return null; }
+    }
+
+    /// Whether the original is here (an offloaded one is not, until fetched).
+    public static bool OriginalHere(FeedItem item) => File.Exists(item.Path);
+
+    /// Fetches the original of `mediaId` from another device; it lands at its usual path.
+    public static async Task<EnsureOutcome> Ensure(string mediaId, Action<double>? progress, CancellationToken ct)
+    {
+        try
+        {
+            if (await TlCore.Run(() => TlCore.MediaViewPath(mediaId)) is { Original: true }) return EnsureOutcome.Done;
+            await TlCore.Run(() => TlCore.MediaEnsure(mediaId));
+        }
+        catch { return EnsureOutcome.Failed; }
+        while (true)
+        {
+            if (ct.IsCancellationRequested)
+            {
+                try { TlCore.MediaEnsureCancel(mediaId); } catch { }
+                return EnsureOutcome.Cancelled;
+            }
+            try
+            {
+                if (await TlCore.Run(() => TlCore.MediaViewPath(mediaId)) is { Original: true }) return EnsureOutcome.Done;
+                var st = await TlCore.Run(() => TlCore.MediaEnsureStatus(mediaId));
+                switch (st?.State)
+                {
+                    case "running":
+                        if (st.Size > 0) progress?.Invoke(Math.Clamp((double)st.Done / st.Size, 0.05, 1));
+                        break;
+                    case "done":
+                        return await TlCore.Run(() => TlCore.MediaViewPath(mediaId)) is { Original: true } ? EnsureOutcome.Done : EnsureOutcome.Failed;
+                    case "unavailable": return EnsureOutcome.Unavailable;
+                    case "cancelled": return EnsureOutcome.Cancelled;
+                    default: return EnsureOutcome.Failed;   // (no fetch known, or failed)
+                }
+            }
+            catch { return EnsureOutcome.Failed; }
+            try { await Task.Delay(200, ct); } catch (TaskCanceledException) { }
+        }
+    }
+
+    /// The words for an outcome that is not Done (null for Done and Cancelled).
+    public static string? Message(EnsureOutcome o) => o switch
+    {
+        EnsureOutcome.Unavailable => L("offload.unavailable"),
+        EnsureOutcome.Failed => L("offload.failed"),
+        _ => null,
+    };
+
+    static bool _postersRunning;
+
+    /// While this device removes originals: a poster for every video here that has none. The core
+    /// makes photos' previews itself; a video's frame needs Windows' decoder, and a video without
+    /// its poster is never removed. Returns how many were made; safe to call often.
+    public static async Task<int> EnsureVideoPosters()
+    {
+        if (_postersRunning) return 0;
+        _postersRunning = true;
+        var made = 0;
+        try
+        {
+            var status = await TlCore.Run(() => { try { return TlCore.OffloadStatus(); } catch { return null; } });
+            if (status is not { Offloading: true }) return 0;
+            var items = await TlCore.Run(() => TlCore.Feed(new FeedRequest()));
+            var library = TwimShelf.Models.LibraryModel.Current.Directory;
+            foreach (var item in items)
+            {
+                if (!item.IsVideo || item.Offloaded || item.MediaId.Length < 2 || !File.Exists(item.Path)) continue;
+                var poster = System.IO.Path.Combine(library, "previews", item.MediaId[..2], item.MediaId + ".poster.jpg");
+                if (File.Exists(poster) && new FileInfo(poster).Length > 0) continue;
+                // the shell's frame (kept in the grid's cache anyway); the core scales and stores it
+                var frame = await Thumbnails.VideoPosterPath(item.Path, 1024, CancellationToken.None);
+                if (frame == null) continue;
+                try { await TlCore.Run(() => TlCore.StorePoster(item.MediaId, frame)); made++; }
+                catch { }
+            }
+        }
+        catch (Exception e) { Diagnostics.Log("video posters: " + e.Message); }
+        finally { _postersRunning = false; }
+        return made;
+    }
+}

@@ -1707,7 +1707,8 @@ class SyncStatus implements JsonModel {
       required this.join,
       this.receiving,
       required Map<String, String> failed,
-      List<String> in_session = const []})
+      List<String> in_session = const [],
+      this.renewed_from})
       : in_session = List<String>.unmodifiable(in_session),
         peers = List<PeerInfo>.unmodifiable(peers.map((v) => v)),
         failed = Map<String, String>.unmodifiable(
@@ -1726,6 +1727,8 @@ class SyncStatus implements JsonModel {
   final Map<String, String> failed;
   /// Devices with a session running now.
   final List<String> in_session;
+  /// The identity this install had, if another device turned out to have the same one.
+  final String? renewed_from;
   factory SyncStatus.fromJson(Map<String, dynamic> json) => SyncStatus(
         account_id:
             json['account_id'] == null ? null : json['account_id'] as String,
@@ -1752,6 +1755,7 @@ class SyncStatus implements JsonModel {
         in_session: ((json['in_session'] as List?) ?? const [])
             .map((v) => v as String)
             .toList(),
+        renewed_from: json['renewed_from'] as String?,
       );
   @override
   Map<String, dynamic> toJson() => {
@@ -1769,6 +1773,7 @@ class SyncStatus implements JsonModel {
         'receiving': receiving == null ? null : receiving!.toJson(),
         'failed': failed.map((k, v) => MapEntry(k, v)),
         'in_session': in_session,
+        'renewed_from': renewed_from,
       };
 }
 

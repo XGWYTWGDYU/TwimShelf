@@ -147,7 +147,8 @@ final class SyncViewController: FormViewController {
                 rows.append(.value(k.name, detail, icon: .init(symbol, .systemGray, mascot: Mascot.name(forDevice: symbol)), id: "peer-\(k.device)"))
             }
             if rows.isEmpty { rows = [.value(L("sync.noOthers"), nil, icon: .init("wifi", .systemGray))] }
-            s.append(Section(id: "peers", header: L("sync.devices"), footer: L("sync.devices.footer"), rows: rows))
+            let footer = [L("sync.devices.footer"), svc.status?.renewedFrom == nil ? nil : L("sync.identityRenewed.note")].compactMap { $0 }.joined(separator: "\n\n")
+            s.append(Section(id: "peers", header: L("sync.devices"), footer: footer, rows: rows))
             s.append(Section(id: "offload", rows: [offloadRow()]))
             s.append(Section(id: "leave", footer: L("sync.leave.footer"), rows: [
                 .button(L("sync.leave"), icon: .init("rectangle.portrait.and.arrow.right", .systemRed), destructive: true) { [weak self] in self?.confirmLeave() }]))

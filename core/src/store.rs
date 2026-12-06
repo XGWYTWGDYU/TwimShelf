@@ -1648,6 +1648,21 @@ impl Store {
         Ok(d)
     }
 
+    /// A new identity for this install, when another device turned out to have the same one (a
+    /// library restored from its backup, or copied): every later record is this device's own,
+    /// those before stay under the old id (which then shows as a device that went offline).
+    /// The old one is kept for the sync page's note.
+    pub fn renew_device_id(&self) -> rusqlite::Result<String> {
+        let old = self.device_id()?;
+        let d = hex::encode(rand::random::<[u8; 8]>());
+        self.meta_set("device", &d)?;
+        self.meta_set("device_renewed_from", &old)?;
+        Ok(d)
+    }
+
+    /// The identity this install had before `renew_device_id`, if it was renewed.
+    pub fn device_renewed_from(&self) -> rusqlite::Result<Option<String>> { self.meta_get("device_renewed_from") }
+
     pub fn next_hlc(&self) -> rusqlite::Result<u64> {
         let last: u64 = self.meta_get("hlc")?.and_then(|v| v.parse().ok()).unwrap_or(0);
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);

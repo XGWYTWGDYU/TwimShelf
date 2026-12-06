@@ -16,6 +16,7 @@ import '../ai/local_models.dart';
 import '../ai/external_models.dart';
 import '../services/downloads.dart';
 import 'jobs.dart';
+import '../services/offload_support.dart';
 import 'sync_model.dart';
 import '../platform/os.dart';
 
@@ -142,6 +143,9 @@ class LibraryModel extends ChangeNotifier {
     folders = f;
     _epoch = Core.epoch();
     unawaited(shares.publishFolders([for (final x in f.folders) x.name]).catchError((_) {}));
+    // new videos (a download, a sync) get the poster that lets them be offloaded
+    final thumbStore = thumbsIfReady;
+    if (thumbStore != null) unawaited(OffloadSupport.ensureVideoPosters(directory, thumbStore.cacheDir));
     revision++;
     notifyListeners();
   }

@@ -93,6 +93,13 @@ public sealed partial class Viewer : UserControl
     // Top chrome: window drag strip + counter
     readonly Grid _top;
     readonly Border _drag = new() { Background = new SolidColorBrush(Colors.Transparent), Margin = new Thickness(90, 0, 0, 0) };
+    // optimize storage: the original of the page on screen being fetched (a thin bar), or why it
+    // could not be (with Retry)
+    readonly ProgressBar _fetchBar = new() { Height = 3, Minimum = 0, Maximum = 1, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Stretch, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+    readonly TextBlock _fetchText = new() { Foreground = new SolidColorBrush(Microsoft.UI.Colors.White), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 420 };
+    readonly Button _fetchRetry = new();
+    Border? _fetchBanner;
+
     readonly TextBlock _counter = new()
     {
         FontSize = 13,
@@ -378,6 +385,25 @@ public sealed partial class Viewer : UserControl
         _chromeLayer.Children.Add(_prev);
         _chromeLayer.Children.Add(_next);
         _chromeLayer.Children.Add(_bottom);
+        _fetchRetry.Content = L("offload.retry");
+        _fetchRetry.Click += (_, _) => (ActivePage as IFetchingPage)?.RetryFetch();
+        var fetchRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        fetchRow.Children.Add(_fetchText);
+        fetchRow.Children.Add(_fetchRetry);
+        _fetchBanner = new Border
+        {
+            Child = fetchRow,
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0xD0, 0x14, 0x14, 0x16)),
+            CornerRadius = new CornerRadius(16),
+            Padding = new Thickness(14, 8, 10, 8),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 52, 0, 0),
+            Visibility = Visibility.Collapsed,
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_fetchBanner, "offloadBanner");
+        _chromeLayer.Children.Add(_fetchBar);
+        _chromeLayer.Children.Add(_fetchBanner);
 
         ActualThemeChanged += (_, _) => ApplyTheme();
         ApplyTheme();
@@ -422,6 +448,20 @@ public sealed partial class Viewer : UserControl
     }
 
     FeedItem Current => _items[_index];
+    FrameworkElement? ActivePage => _pages.TryGetValue(_index, out var el) ? el : null;
+
+    /// The banner and bar of the page on screen (fetching its original, or why it could not be).
+    void SyncFetchBanner()
+    {
+        if (_fetchBanner == null) return;
+        var f = ActivePage as IFetchingPage;
+        _fetchBar.Visibility = f is { Fetching: true } ? Visibility.Visible : Visibility.Collapsed;
+        if (f is { Fetching: true }) _fetchBar.Value = f.FetchProgress;
+        var error = f?.FetchError;
+        _fetchText.Text = error ?? "";
+        _fetchBanner.Visibility = error != null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     ViewerPhotoPage? ActivePhoto => _pages.TryGetValue(_index, out var el) ? el as ViewerPhotoPage : null;
     ViewerVideoPage? ActiveVideo => _pages.TryGetValue(_index, out var el) ? el as ViewerVideoPage : null;
     bool IsolatingCurrentPage => _flight != null || _dismiss.IsActive || _springBack != null;
@@ -809,12 +849,14 @@ public sealed partial class Viewer : UserControl
                 var vp = new ViewerVideoPage(item, previewImg, squarePreview, useSquarePreview);
                 vp.StateChanged += () => { if (ReferenceEquals(ActiveVideo, vp)) SyncVideoControls(); };
                 vp.UserActivity += WakeVideoChrome;
+                vp.FetchChanged += () => { if (ReferenceEquals(ActivePage, vp)) { SyncFetchBanner(); UpdateChrome(); } };
                 vp.UpdatePosterSize(_viewW, _viewH);
                 page = vp;
             }
             else
             {
                 var pp = new ViewerPhotoPage(item, previewImg, squarePreview, useSquarePreview);
+                pp.FetchChanged += () => { if (ReferenceEquals(ActivePage, pp)) SyncFetchBanner(); };
                 pp.UpdateLayoutSize(_viewW, _viewH);
                 page = pp;
             }
@@ -842,7 +884,9 @@ public sealed partial class Viewer : UserControl
         else
         {
             _videoIdle = false;
+            ActivePhoto?.BecameCurrent();
         }
+        SyncFetchBanner();
     }
 
     void LayoutStrip()
@@ -1046,7 +1090,7 @@ public sealed partial class Viewer : UserControl
 
     void UpdateChrome()
     {
-        var item = Current;
+        var item = PlayingCurrent;
         HoldMedia(item.MediaId);
         var multi = _items.Count > 1;
         var portrait = IsPortraitLayout;
@@ -1070,6 +1114,24 @@ public sealed partial class Viewer : UserControl
         if (item.IsVideo) SyncVideoControls();
         if (_flight == null)
             ApplyTransitionVisual(CurrentRestFrame());
+    }
+
+    /// The current media as the chrome treats it: a video whose original is not here yet (being
+    /// fetched, or it could not be) has no player, and gets the photo's bars (close, share, favorite).
+    FeedItem PlayingCurrent
+    {
+        get
+        {
+            var item = Current;
+            if (!item.IsVideo || Offload.OriginalHere(item)) return item;
+            return new FeedItem
+            {
+                MediaId = item.MediaId, PostId = item.PostId, Ordinal = item.Ordinal, Kind = MediaKind.Photo, Path = item.Path,
+                Text = item.Text, AuthorName = item.AuthorName, ScreenName = item.ScreenName, Url = item.Url, Tags = item.Tags,
+                CreatedAt = item.CreatedAt, Bad = item.Bad, Recent = item.Recent, Album = item.Album, Favorite = item.Favorite,
+                Offloaded = item.Offloaded, Width = item.Width, Height = item.Height,
+            };
+        }
     }
 
     void SetUnderlayCovered(bool covered)

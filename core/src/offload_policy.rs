@@ -155,12 +155,15 @@ pub enum SwitchRefused {
     WouldNotFit { needed: u64, free: u64 },
     /// Already in that role.
     Unchanged,
+    /// This is the server: it keeps every original (the account relies on it).
+    Server,
 }
 
 /// Switches this device to removing originals (`on`) or back to keeping every one.
 pub fn switch(lib: &Library, on: bool) -> anyhow::Result<Result<(), SwitchRefused>> {
     let (role, _) = lib.db().offload_role()?;
     if (role == Role::Offloading) == on { return Ok(Err(SwitchRefused::Unchanged)); }
+    if on && crate::sync::is_server() { return Ok(Err(SwitchRefused::Server)); }
     if on {
         let (full_apps, full_server) = lib.db().full_peers(now_ms())?;
         if !crate::offloader::switch_role_now(lib, Role::Offloading)? { return Ok(Err(SwitchRefused::NotEnoughFullDevices { full_apps, full_server })); }
@@ -186,6 +189,8 @@ pub struct Status {
     pub full_server: bool,
     /// Switching on would be allowed now.
     pub can_switch_on: bool,
+    /// This device is the server: it keeps every original, and has no switch.
+    pub server: bool,
 }
 
 pub fn status(lib: &Library) -> anyhow::Result<Status> {
@@ -196,7 +201,8 @@ pub fn status(lib: &Library) -> anyhow::Result<Status> {
     drop(db);
     Ok(Status {
         offloading: role == Role::Offloading, policy: policy(lib)?, offloaded, offloaded_bytes, full_apps, full_server,
-        can_switch_on: role == Role::Full && (full_apps >= offload::FULL_COPIES_REQUIRED || full_server),
+        can_switch_on: role == Role::Full && !crate::sync::is_server() && (full_apps >= offload::FULL_COPIES_REQUIRED || full_server),
+        server: crate::sync::is_server(),
     })
 }
 

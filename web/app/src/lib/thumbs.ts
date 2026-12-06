@@ -117,6 +117,11 @@ async function make(item: FeedItem, side: number, kind: PictureKind): Promise<st
   return poster(item.path, side, false);
 }
 
+/** A video's frame as a JPEG, its long edge at most `longSide` (for the poster the core keeps). */
+export async function posterFrame(path: string, longSide: number): Promise<Blob> {
+  return resized(await videoStill(path), longSide, true);
+}
+
 /** A video's frame, taken here from the video itself and kept in this browser: `whole` has `side`
  *  as its long edge, otherwise a centred square of `side`. The video is opened once for all sizes. */
 export async function poster(path: string, side: number, whole = true): Promise<string> {

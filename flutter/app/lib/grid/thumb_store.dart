@@ -170,7 +170,8 @@ class ThumbStore {
     final side = large ? largeSide : smallSide;
     try {
       final video = _videoItems[id];
-      final r = video == null
+      // an offloaded video's file is on other devices: the core makes its square from its poster
+      final r = video == null || video.offloaded
           ? await w.run(id, side, _cacheDir)
           : await videoPoster(video, side, _cacheDir, together: [smallSide, largeSide]);
       if (_disposed || generation != _generation) return;

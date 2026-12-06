@@ -1175,6 +1175,12 @@
   "zh-Hans": "对方没有这个模型",
   "zh-Hant": "對方沒有這個模型"
  },
+ "sync.identityRenewed": {
+  "en": "Another device had this device's identity (a library restored from its backup, or copied): this device now syncs under a new one",
+  "ja": "別のデバイスがこのデバイスと同じ識別子を持っていました（バックアップから復元、またはコピーされたライブラリ）。このデバイスは新しい識別子で同期します",
+  "zh-Hans": "另一台设备与这台设备的标识相同（从它的备份恢复或复制的资料库）：这台设备已改用新的标识同步",
+  "zh-Hant": "另一台裝置與這台裝置的識別碼相同（從它的備份還原或複製的資料庫）：這台裝置已改用新的識別碼同步"
+ },
  "sync.notJoined": {
   "en": "Not in a sync account yet",
   "ja": "同期アカウントにまだ参加していません",

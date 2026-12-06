@@ -194,6 +194,8 @@ public sealed partial class OptimizeStorageSettings(LibraryModel library) : Sett
         Build();
         try
         {
+            // videos first get their posters (without one a video is never removed)
+            await Offload.EnsureVideoPosters();
             var r = await TlCore.Run(TlCore.OffloadRun);
             _lastNote = r.Removed > 0
                 ? L("offload.policy.done", r.Removed, Format.Bytes((long)r.FreedBytes))

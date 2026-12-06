@@ -98,6 +98,8 @@ public sealed class LibraryModel
         catch { }
         Revision++;
         Changed?.Invoke();
+        // new videos (a download, a sync) get the poster that lets them be offloaded
+        _ = Offload.EnsureVideoPosters();
     }
 
     public Task<List<FeedItem>> Feed(FeedRequest request) => TlCore.Run(() => TlCore.Feed(request));

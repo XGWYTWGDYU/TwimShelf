@@ -23,10 +23,18 @@ using Windows.Media.Playback;
 
 namespace TwimShelf.Controls.ViewerEngine;
 
-public sealed partial class ViewerVideoPage : Grid
+public sealed partial class ViewerVideoPage : Grid, IFetchingPage
 {
     public FeedItem Item { get; }
     public event Action? StateChanged;
+
+    // optimize storage: an offloaded video shows its poster while its original is fetched, then plays
+    public bool Fetching { get; private set; }
+    public double FetchProgress { get; private set; }
+    public string? FetchError { get; private set; }
+    public event Action? FetchChanged;
+    CancellationTokenSource? _fetch;
+    bool _fetchFromStart;
     public event Action? UserActivity;
 
     public static double SavedRate { get; set; } = 1.0;
@@ -144,6 +152,17 @@ public sealed partial class ViewerVideoPage : Grid
         var cancel = _posterLoading = new CancellationTokenSource();
         try
         {
+            // an offloaded video: the poster the core kept
+            if (!Offload.OriginalHere(Item))
+            {
+                var shown = await Task.Run(() => Offload.ShownPath(Item));
+                if (!cancel.IsCancellationRequested && shown != null && _poster.Source == null)
+                {
+                    _poster.Stretch = Stretch.Uniform;
+                    _poster.Source = new BitmapImage(new Uri(shown));
+                }
+                return;
+            }
             var src = await Thumbnails.VideoPoster(Item.Path, 1024, cancel.Token);
             if (!cancel.IsCancellationRequested && src != null && _poster.Source == null)
             {
@@ -199,6 +218,13 @@ public sealed partial class ViewerVideoPage : Grid
         _revealNearStart = false;
         if (_active) return;
         _active = true;
+        // an offloaded video plays once its original is here (it arrives at its usual path)
+        if (lent == null && !Offload.OriginalHere(Item))
+        {
+            _fetchFromStart = fromStart;
+            StartFetch();
+            return;
+        }
         _preparedClose = false;
         _boosting = false;
 
@@ -505,10 +531,47 @@ public sealed partial class ViewerVideoPage : Grid
         if (_media != null) InlineVideo.PrepareReturn(_media, Item.Path);
     }
 
+    void StartFetch()
+    {
+        _fetch?.Cancel();
+        var cancel = _fetch = new CancellationTokenSource();
+        Fetching = true; FetchProgress = 0.05; FetchError = null;
+        FetchChanged?.Invoke();
+        var ui = DispatcherQueue;
+        _ = Task.Run(async () =>
+        {
+            var outcome = await Offload.Ensure(Item.MediaId, p => ui.TryEnqueue(() =>
+            {
+                if (cancel.IsCancellationRequested) return;
+                FetchProgress = p;
+                FetchChanged?.Invoke();
+            }), cancel.Token);
+            ui.TryEnqueue(() =>
+            {
+                if (cancel.IsCancellationRequested) return;
+                Fetching = false;
+                FetchError = Offload.Message(outcome);
+                FetchChanged?.Invoke();
+                if (outcome == EnsureOutcome.Done && _active)
+                {
+                    _active = false;
+                    Activate(null, _fetchFromStart);
+                    StateChanged?.Invoke();
+                }
+            });
+        });
+    }
+
+    public void RetryFetch() { if (!Fetching && _active) StartFetch(); }
+
     /// Leaves screen (paged away or viewer finished closing).
     public void Deactivate(bool closing)
     {
         _active = false;
+        // (a fetch for this page stops: turned away from, it is fetched again when shown)
+        _fetch?.Cancel();
+        _fetch = null;
+        if (Fetching || FetchError != null) { Fetching = false; FetchError = null; FetchChanged?.Invoke(); }
         CancelHold();
         _clock?.Stop();
         _hudTimer?.Stop();

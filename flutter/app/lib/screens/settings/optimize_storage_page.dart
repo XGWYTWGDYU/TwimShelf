@@ -94,6 +94,9 @@ class _OptimizeStoragePageState extends State<OptimizeStoragePage> {
     if (_running) return;
     setState(() { _running = true; _lastNote = null; });
     try {
+      // videos first get their posters (without one a video is never removed)
+      final thumbs = widget.library.thumbsIfReady;
+      if (thumbs != null) await OffloadSupport.ensureVideoPosters(widget.library.directory, thumbs.cacheDir);
       final r = await Core.offloadRunAsync();
       widget.library.refresh();
       if (!mounted) return;

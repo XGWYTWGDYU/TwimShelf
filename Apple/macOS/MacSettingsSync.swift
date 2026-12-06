@@ -79,6 +79,7 @@ struct SyncPageView: View {
             }
             StatsStrip(stats: ActivityCenter.shared.stats)
             if let n = svc.note { Banner(text: n, symbol: "info.circle.fill", color: .blue) }
+            if st?.renewedFrom != nil { Banner(text: L("sync.identityRenewed.note"), symbol: "info.circle.fill", color: .blue) }
             Text(L("sync.devices.footer.mac"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }

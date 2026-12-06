@@ -90,6 +90,8 @@ final class SyncService: NSObject, NetServiceDelegate {
         struct Transfer: Decodable, Equatable { let received: UInt64; let total: UInt64; let totalBytes: UInt64; let bytes: UInt64; let currentSize: UInt64; let currentDone: UInt64; let lastPath: String? }
         let accountId: String?
         let deviceId: String
+        /// The identity this install had, if another device turned out to have the same one.
+        var renewedFrom: String? = nil
         let deviceName: String
         let port: UInt16?
         let pairingCode: String?
@@ -467,7 +469,10 @@ final class SyncService: NSObject, NetServiceDelegate {
         let grew = s.changes > lastChanges
         lastChanges = s.changes
         guard s != status else { updateNote(s); return }   // only notify on real changes
+        // the identity was renewed (another install had the same one): published under the new one
+        let renewed = status != nil && status?.deviceId != s.deviceId
         status = s
+        if renewed, let port = s.port { advertise(port: port) }
         post()
         // a failed address may be stale (the other app restarted on a new port): look it up again
         // a failure that is gone (the address worked again) counts as new if it comes back
@@ -628,7 +633,11 @@ final class SyncService: NSObject, NetServiceDelegate {
         var seen = Set<String>()
         var byDevice: [String: [NWBrowser.Result]] = [:]
         for r in results {
-            guard case .service = r.endpoint, case let .bonjour(txt) = r.metadata, let dev = txt["dev"], dev != me else { continue }
+            // this device's own publication is left out; another with this device's id (renamed by
+            // Bonjour, as names must differ) is another install with the same identity: the
+            // session's Hello tells them apart and both take a new one (core, `sync_with`)
+            guard case let .service(serviceName, _, _, _) = r.endpoint, case let .bonjour(txt) = r.metadata, let dev = txt["dev"],
+                  dev != me || serviceName != service?.name else { continue }
             byDevice[dev, default: []].append(r)
         }
         for (dev, all) in byDevice {

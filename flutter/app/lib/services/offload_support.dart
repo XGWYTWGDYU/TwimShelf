@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:tl_core/tl_core.dart';
 
 import '../l10n/l10n.dart';
+import '../platform/video.dart';
 
 enum EnsureOutcomeKind { done, unavailable, cancelled, failed }
 
@@ -82,6 +83,36 @@ class OffloadSupport {
       default:
         return null;
     }
+  }
+
+  static bool _postersRunning = false;
+
+  /// While this device removes originals: a poster for every video here that has none (the core
+  /// makes photos' previews itself, but a video's frame needs the app's decoder, and a video
+  /// without its poster is never removed). Returns how many were made; safe to call often.
+  static Future<int> ensureVideoPosters(String libraryDir, String cacheDir) async {
+    if (_postersRunning || status()?.offloading != true) return 0;
+    _postersRunning = true;
+    var made = 0;
+    try {
+      final items = await coreRunAsync(() => Core.feed(FeedRequest()));
+      for (final item in items) {
+        if (item.kind != MediaKind.video || item.offloaded || item.media_id.length < 2) continue;
+        final poster = File('$libraryDir/previews/${item.media_id.substring(0, 2)}/${item.media_id}.poster.jpg');
+        if (poster.existsSync() && poster.lengthSync() > 0) continue;
+        if (!File(item.path).existsSync()) continue;
+        final frame = await videoCardPoster(item, 1280, cacheDir);
+        if (frame == null) continue;
+        try {
+          await coreRunAsync(() => Core.storePoster(item.media_id, frame));
+          made++;
+        } catch (_) {}
+      }
+    } catch (_) {
+    } finally {
+      _postersRunning = false;
+    }
+    return made;
   }
 
   /// Resolves the best path to display a media (original if present, else preview).

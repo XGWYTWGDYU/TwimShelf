@@ -13,6 +13,7 @@ import { installAppMenu } from './lib/commands';
 import { core, desktop } from './lib/core';
 import { useStore } from './lib/hooks';
 import { folders } from './lib/library';
+import { watchVideoPosters } from './lib/offload';
 import { checkExtensionUpdate, checkForUpdate, requestExtensionAutoCheck } from './lib/update';
 import { enableAutoTagging } from './pages/settings/aiTagging';
 import { closeViewerImmediately, ViewerHost } from './viewer/Viewer';
@@ -59,7 +60,10 @@ export default function App() {
         }).catch(() => {});
       }, 1200)
       : 0;
+    // videos get the posters that let them be offloaded (while this device optimizes storage)
+    const stopPosters = watchVideoPosters();
     return () => {
+      stopPosters();
       window.clearTimeout(t);
       if (tExt) window.clearTimeout(tExt);
       if (poll) window.clearInterval(poll);

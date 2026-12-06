@@ -18,9 +18,27 @@ public static class ShareMenu
         return m;
     }
 
+    /// The original here before it is saved or copied: an offloaded one is fetched from another
+    /// device first (with Cancel). False when it could not be (said) or was cancelled.
+    static async Task<bool> OriginalHere(Core.FeedItem item)
+    {
+        if (Services.Offload.OriginalHere(item)) return true;
+        var w = MainWindow.Current!;
+        using var cancel = new CancellationTokenSource();
+        var progress = 0.0;
+        var outcome = await Dialogs.Progress(w, L("offload.share.fetching"),
+            () => Services.Offload.Ensure(item.MediaId, p => progress = p, cancel.Token).GetAwaiter().GetResult(),
+            () => progress > 0 ? $"{(int)Math.Round(progress * 100)}%" : null,
+            () => cancel.Cancel());
+        if (outcome == Services.EnsureOutcome.Done && Services.Offload.OriginalHere(item)) return true;
+        if (outcome != Services.EnsureOutcome.Cancelled) Dialogs.Toast(w, L("offload.share.unavailable"));
+        return false;
+    }
+
     static async Task SaveAs(Core.FeedItem item)
     {
         var w = MainWindow.Current!;
+        if (!await OriginalHere(item)) return;
         var ext = Path.GetExtension(item.Path);
         // named after the post (the library keeps files by their contents' hash)
         var name = string.Concat($"{(item.ScreenName is { Length: > 0 } sn ? sn + "_" : "")}{item.PostId}_{item.Ordinal + 1}".Split(Path.GetInvalidFileNameChars()));
@@ -37,6 +55,7 @@ public static class ShareMenu
     public static async Task Copy(Core.FeedItem item)
     {
         var w = MainWindow.Current!;
+        if (!await OriginalHere(item)) return;
         try
         {
             var file = await StorageFile.GetFileFromPathAsync(Path.GetFullPath(item.Path));

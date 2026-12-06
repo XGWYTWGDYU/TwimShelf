@@ -8,7 +8,7 @@ import { toast } from '../../components/toast';
 import { core } from '../../lib/core';
 import { useAsync, useInterval, useStore } from '../../lib/hooks';
 import { libraryChanged, libraryVersion } from '../../lib/library';
-import { LOW_DISK_PRESETS, refusalMessage, roleText, TARGET_PRESETS } from '../../lib/offload';
+import { ensureVideoPosters, LOW_DISK_PRESETS, refusalMessage, roleText, TARGET_PRESETS } from '../../lib/offload';
 import { size } from './serverFiles';
 import { Card, CardRow, RowDivider, SectionGroup, SettingsScreen } from './settingsControls';
 
@@ -37,6 +37,8 @@ export default function OptimizeStoragePage() {
     setRunning(true);
     setLastNote(null);
     try {
+      // videos first get their posters (without one a video is never removed)
+      await ensureVideoPosters();
       const r = await core.read<OffloadRunResult>(core.b.tl_offload_run());
       setLastNote(r.removed > 0 ? L('offload.policy.done', r.removed, size(r.freed_bytes)) : L('offload.policy.doneNone'));
       libraryChanged();
@@ -83,6 +85,19 @@ export default function OptimizeStoragePage() {
     : LOW_DISK_PRESETS[1];
   const presets = isTarget ? TARGET_PRESETS : LOW_DISK_PRESETS;
   const peers = sync?.peers ?? [];
+
+  // the server keeps every original (the other devices rely on it): no switch, only what it is
+  if (status?.server) {
+    return (
+      <SettingsScreen title={L('offload.title')} parent="sync">
+        <SectionGroup footer={L('offload.devices.footer')}>
+          <Card spacing={12}>
+            <CardRow icon={<Server size={15} strokeWidth={2} />} color="green" title={L('offload.server.note')} />
+          </Card>
+        </SectionGroup>
+      </SettingsScreen>
+    );
+  }
 
   return (
     <SettingsScreen title={L('offload.title')} parent="sync">

@@ -24966,6 +24966,35 @@
         }
       }
     },
+    "offload.share.readyAgain" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The originals are here now: share again to include them."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オリジナルを取得しました。含めるにはもう一度共有してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原图已取回：再分享一次即可包含它们。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原圖已取回：再分享一次即可包含它們。"
+          }
+        }
+      }
+    },
     "offload.share.someUnavailable" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -36008,6 +36037,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已發現，正在確認連線"
+          }
+        }
+      }
+    },
+    "sync.identityRenewed.note" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device had the same identity as another device (its library was restored from that device’s backup, or copied), so it now syncs under a new one. A device of the same name may show as offline for a while."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスは別のデバイスと同じ識別子を持っていたため（そのデバイスのバックアップから復元、またはコピーされたライブラリ）、新しい識別子で同期するようになりました。同じ名前のデバイスがしばらくオフラインと表示されることがあります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台设备曾与另一台设备的标识相同（资料库是从那台设备的备份恢复或复制的），现已改用新的标识同步。同名设备可能会暂时显示为离线。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這台裝置曾與另一台裝置的識別碼相同（資料庫是從那台裝置的備份還原或複製的），現已改用新的識別碼同步。同名裝置可能會暫時顯示為離線。"
           }
         }
       }

@@ -120,6 +120,7 @@ public sealed partial class SyncSettings : SettingsSubpage
             if (Clawd.On && Clawd.ForDevice(p.Kind) is { } crab) card.HeaderIcon = Clawd.Icon(crab, 24);
         }
         Footer(L("sync.devices.footer"));
+        if (s.RenewedFrom != null) Footer(L("sync.identityRenewed.note"));
 
         Header(L("sync.addDevice"));
         Action(L("sync.showCodeEllipsis"), L("sync.addDevice.footer"), "", () => _ = ShowCode());

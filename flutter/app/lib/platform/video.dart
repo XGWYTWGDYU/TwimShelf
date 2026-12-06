@@ -1095,7 +1095,18 @@ Uint8List? _squareJpeg(Uint8List bytes, int side) {
 }
 
 final _posters = VideoPosters();
-Future<String?> videoCardPoster(FeedItem item, int longSide, String cacheDir) =>
-    _posters.whole(item, longSide, cacheDir);
+/// A video's picture in its own shape: a frame of its file, or for an offloaded one the poster
+/// the core keeps (`tl_media_view_path`).
+Future<String?> videoCardPoster(FeedItem item, int longSide, String cacheDir) async {
+  if (item.offloaded) {
+    try {
+      final vp = Core.mediaViewPath(item.media_id);
+      if (vp != null && !vp.original) return vp.path;
+      if (vp != null) return await _posters.whole(FeedItem.fromJson({...item.toJson(), 'path': vp.path}), longSide, cacheDir);
+    } catch (_) {}
+    return null;
+  }
+  return _posters.whole(item, longSide, cacheDir);
+}
 Future<String?> videoPoster(FeedItem item, int side, String cacheDir, {List<int> together = const []}) =>
     _posters.poster(item, side, cacheDir, together: together);

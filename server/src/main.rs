@@ -111,7 +111,12 @@ async fn main() -> anyhow::Result<()> {
     // the account's always-on device: its Hello says so, and one confirmation from it is enough
     // for another device to remove an original (optimize storage). Not the desktop app's server:
     // that is a computer like the others (two of them must confirm).
-    if config.desktop.is_none() { tl_core::sync::set_device_kind(tl_core::offload::DeviceKind::Server); }
+    if config.desktop.is_none() {
+        tl_core::sync::set_device_kind(tl_core::offload::DeviceKind::Server);
+        // a library that removed originals elsewhere (a desktop app's data folder brought here):
+        // the server keeps every one, so they are asked for again
+        let _ = wire::take(tl_core::ffi::tl_offload_switch(false));
+    }
     wire::take(tl_core::ffi::tl_set_models_dir(c(&config.dir("models")).as_ptr()));
     // (the core runs its own async runtime: called from a plain thread)
     { let cfg = config.clone(); tokio::task::spawn_blocking(move || { apply_cookies(&cfg); start_sync(&cfg); gate::refresh_extension_options(&cfg); }).await?; }

@@ -1227,6 +1227,7 @@
   "sync.first.footer": "在第一台设备上创建同步账户，然后用它给其他设备显示验证码。",
   "sync.found": "已发现",
   "sync.found.confirming": "已发现，正在确认连接",
+  "sync.identityRenewed.note": "这台设备曾与另一台设备的标识相同（资料库是从那台设备的备份恢复或复制的），现已改用新的标识同步。同名设备可能会暂时显示为离线。",
   "sync.idle": "空闲",
   "sync.join": "加入",
   "sync.joinEllipsis": "加入…",

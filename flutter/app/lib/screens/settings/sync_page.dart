@@ -239,7 +239,7 @@ class _SyncPageState extends State<SyncPage> {
                 ?_networkProblem(d),
                 ListTile(key: const ValueKey('sync-now'), leading: const Icon(Icons.sync), title: Text(L('sync.now')), onTap: sync.syncNow),
               ]),
-              SettingsSection(title: L('sync.devices'), footer: L('sync.devices.footer'), children: [
+              SettingsSection(title: L('sync.devices'), footer: [L('sync.devices.footer'), if (s.renewed_from != null) L('sync.identityRenewed.note')].join('\n\n'), children: [
                 if (peers.isEmpty) ListTile(title: Text(L('sync.noOthers'))),
                 for (final p in peers)
                   ListTile(

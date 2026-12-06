@@ -177,6 +177,15 @@ impl Store {
         Ok(offload::enough_copies(&valid))
     }
 
+    /// A device that took a new identity (another install had the same one): its old id is no
+    /// device any more. Its confirmations and its place among the full devices go at once, or
+    /// the old and the new id would count as two devices keeping an original (they are one).
+    pub fn forget_copy_peer(&self, device: &str) -> rusqlite::Result<()> {
+        self.conn().execute("DELETE FROM remote_copy WHERE device=?1", [device])?;
+        self.conn().execute("DELETE FROM copy_peer WHERE device=?1", [device])?;
+        Ok(())
+    }
+
     /// Drops every confirmation (after a role switch they can never count again; kept small).
     pub fn forget_copies(&self) -> rusqlite::Result<()> {
         self.conn().execute("DELETE FROM remote_copy", []).map(|_| ())

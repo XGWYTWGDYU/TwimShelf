@@ -107,10 +107,17 @@ pub struct SyncStatus {
     /// Devices with a session running now (the schedulers do not start another one with them).
     #[serde(default)]
     pub in_session: Vec<String>,
+    /// This install's identity was renewed (another device had the same one): the id it had,
+    /// which other devices may still show as an offline device.
+    #[serde(default)]
+    pub renewed_from: Option<String>,
 }
 
 pub struct SyncNode {
     lib: Arc<Library>,
+    /// This running node (random): the same device id with another instance in a Hello is
+    /// another install with this identity, not this one connecting to itself.
+    instance: String,
     account_revision: tokio::sync::watch::Sender<u64>,
     account: Mutex<Option<Account>>,
     device_name: Mutex<String>,
@@ -272,6 +279,11 @@ impl Channel {
 #[serde(tag = "m", rename_all = "snake_case")]
 enum Msg {
     Hello { device: String, name: String, vv: VersionVector, #[serde(default)] now_ms: u64,
+        /// This running app (random per process): the same device id with another instance is
+        /// another install with this identity, not this app (absent from older versions).
+        #[serde(default, skip_serializing_if = "Option::is_none")] instance: Option<String>,
+        /// The identity this device had before it took a new one: the others forget it.
+        #[serde(default, skip_serializing_if = "Option::is_none")] replaces: Option<String>,
         /// Optimize storage: this device's role and kind. Absent from older versions, which then
         /// neither ask nor answer `Have` and never count as a copy (S5).
         #[serde(default, skip_serializing_if = "Option::is_none")] offload: Option<OffloadHello> },
@@ -318,6 +330,8 @@ static IS_SERVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 /// Says what this process is: the server (an always-on device the account trusts with every
 /// original; one confirmation from it is enough) or an app. The server sets it at startup.
 pub fn set_device_kind(kind: crate::offload::DeviceKind) { IS_SERVER.store(kind == crate::offload::DeviceKind::Server, Ordering::SeqCst); }
+/// Whether this process is the server (it never removes originals: the others rely on it).
+pub fn is_server() -> bool { IS_SERVER.load(Ordering::SeqCst) }
 fn process_kind() -> crate::offload::DeviceKind {
     if IS_SERVER.load(Ordering::SeqCst) { crate::offload::DeviceKind::Server } else { crate::offload::DeviceKind::App }
 }
@@ -351,6 +365,7 @@ impl SyncNode {
             lib, account: Mutex::new(None), device_name: Mutex::new(tr!("sync.defaultName").into()), port: Mutex::new(None),
             pairing: Mutex::new(None), peers: Mutex::new(BTreeMap::new()), active: Mutex::new(HashSet::new()), peer_sessions: Mutex::new(HashSet::new()), claimed: Mutex::new(HashSet::new()), failed: Mutex::new(BTreeMap::new()), transfer: Mutex::new(None),
             join: Mutex::new(JoinState::default()), changes: AtomicU64::new(0), shutdown: Mutex::new(None), kind: Mutex::new(None), recent_addrs: Mutex::new(Vec::new()), passing: std::sync::atomic::AtomicBool::new(false), last_pass: Mutex::new(None), ensures: Mutex::new(BTreeMap::new()),
+            instance: hex::encode(rand::random::<[u8; 8]>()),
         })
     }
 
@@ -389,6 +404,7 @@ impl SyncNode {
             join: self.join.lock().unwrap().clone(),
             failed: self.failed.lock().unwrap().clone(),
             in_session,
+            renewed_from: self.lib.db().device_renewed_from().ok().flatten(),
         }
     }
 
@@ -803,15 +819,29 @@ impl SyncNode {
         let me = self.device_id();
         let name = self.device_name.lock().unwrap().clone();
         let my_offload = OffloadHello { full: self.lib.db().offload_role()?.0 == crate::offload::Role::Full, server: self.device_kind() == crate::offload::DeviceKind::Server };
-        ch.send(&Msg::Hello { device: me.clone(), name, vv: my_vv, now_ms: now_ms(), offload: Some(my_offload) }).await?;
-        let Msg::Hello { device: peer, name: peer_name, vv: their_vv, now_ms: their_now, offload: their_offload } = ch.recv().await? else { bail!("protocol: hello") };
+        let my_old_id = self.lib.db().device_renewed_from()?;
+        ch.send(&Msg::Hello { device: me.clone(), name, vv: my_vv, now_ms: now_ms(), instance: Some(self.instance.clone()), replaces: my_old_id, offload: Some(my_offload) }).await?;
+        let Msg::Hello { device: peer, name: peer_name, vv: their_vv, now_ms: their_now, instance: their_instance, replaces: their_old_id, offload: their_offload } = ch.recv().await? else { bail!("protocol: hello") };
         let my_now = now_ms();
         // Prefer the causally RTT-bounded reading from the HMAC handshake (immune to DB scans and
         // iOS background suspension between handshake and Hello). Fall back to Msg::Hello for older
         // peers only when the elapsed time since handshake stayed within MAX_CLOCK_RTT_MS.
         let measured_skew_ms = ch.handshake_skew_ms
             .or_else(|| crate::rules::measure_clock_skew(ch.handshake_done_ms, my_now, their_now));
-        if peer == me { bail!("connected to self"); }
+        if peer == me {
+            // another install of this account with this very identity (a library restored from
+            // this device's backup, or copied): its records and this one's would collide under one
+            // id. Both sides take a new one; what each wrote before stays under the old id.
+            if their_instance.as_deref().is_some_and(|t| t != self.instance) {
+                let _account = self.account.lock().unwrap();
+                ch.check()?;
+                let new = self.lib.db_at(ch.epoch)?.renew_device_id()?;
+                self.lib.diag("sync_identity_renewed", serde_json::json!({ "old": &me[..me.len().min(4)], "new": &new[..4] }));
+                self.changes.fetch_add(1, Ordering::SeqCst);
+                bail!(tr!("sync.identityRenewed"));
+            }
+            bail!("connected to self");
+        }
         // One session per peer: a second concurrent session would fetch the same files twice.
         // Both sides check, and the side that finds a duplicate tells the other (two devices may
         // start a session with each other at the same moment; then both end, without an error,
@@ -823,6 +853,13 @@ impl SyncNode {
         struct Release<'a>(&'a Mutex<HashSet<String>>, String);
         impl Drop for Release<'_> { fn drop(&mut self) { self.0.lock().unwrap().remove(&self.1); } }
         let _release = Release(&self.peer_sessions, peer.clone());
+        // a peer that took a new identity: its old one is no device any more (its confirmations
+        // must not count beside the new id's, as two devices)
+        if let Some(old) = their_old_id.filter(|o| *o != me && *o != peer) {
+            let _account = self.account.lock().unwrap();
+            ch.check()?;
+            self.lib.db_at(ch.epoch)?.forget_copy_peer(&old)?;
+        }
         // what this authenticated peer is (its kind and role count for confirmations and switches)
         if let Some(o) = their_offload {
             let _account = self.account.lock().unwrap();
@@ -1333,6 +1370,44 @@ mod pairing_tests {
         let d = std::env::temp_dir().join(format!("tl-pair-{}-{}", name, std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         SyncNode::new(Arc::new(Library::open(&d).unwrap()))
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn two_installs_with_one_identity_both_take_a_new_one_then_sync() {
+        let (a, b) = (node("dup-a"), node("dup-b"));
+        // b's library is a copy of a's (restored from its backup): the same device id
+        let shared = a.device_id();
+        b.lib.db().meta_set("device", &shared).unwrap();
+        let acct = Account::generate();
+        let port = a.start(Some(acct.clone()), "Phone".into()).await.unwrap();
+        b.start(Some(acct.clone()), "Phone".into()).await.unwrap();
+        let first = b.sync_with("127.0.0.1", port).await;
+        assert!(first.is_err(), "the first session stops: {first:?}");
+        // both sides saw it in the Hello and renewed (the other side as it answered)
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while a.device_id() == shared || b.device_id() == shared { tokio::time::sleep(Duration::from_millis(20)).await; }
+        }).await.expect("both renewed");
+        assert_ne!(a.device_id(), b.device_id());
+        assert_eq!(a.status().renewed_from.as_deref(), Some(shared.as_str()));
+        assert_eq!(b.status().renewed_from.as_deref(), Some(shared.as_str()));
+        b.sync_with("127.0.0.1", port).await.expect("then they sync as two devices");
+        // a third device held a confirmation from the old id: it is forgotten as soon as one of
+        // them says it replaced that id (old and new must never count as two copies)
+        let c = node("dup-c");
+        let now = now_ms();
+        c.lib.db().copy_peer_seen(&shared, crate::offload::DeviceKind::App, now).unwrap();
+        c.lib.db().set_peer_full(&shared, true).unwrap();
+        c.lib.db().record_copy(&"e".repeat(64), &shared, 1, 0, now).unwrap();
+        let c_port = c.start(Some(acct.clone()), "Mac".into()).await.unwrap();
+        b.sync_with("127.0.0.1", c_port).await.expect("c syncs with b");
+        assert!(c.lib.db().copies(&"e".repeat(64)).unwrap().is_empty(), "the old id's confirmation is gone");
+        assert_eq!(c.lib.db().full_peers(now).unwrap().0, 1, "only b counts, once");
+        c.stop();
+        // the same app connecting to itself is not taken for another install
+        let mine = a.device_id();
+        let _ = a.sync_with("127.0.0.1", port).await;
+        assert_eq!(a.device_id(), mine, "a self-connection renews nothing");
+        a.stop(); b.stop();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1915,7 +1990,7 @@ mod chatgpt_fault_tests {
   let (i2r,r2i)=session_keys(&[7;32],&[1;32],&[2;32]);
   let mut peer=Channel{s:Box::new(a),tx:i2r,rx:r2i,tx_n:0,rx_n:0,epoch:0,revoked:node.account_revision.subscribe(),handshake_skew_ms:None,handshake_done_ms:0};
   let n=node.clone();let task=tokio::spawn(async move {n.simulated_session(b,false).await});
-  peer.send(&Msg::Hello{device:"peer".into(),name:"peer".into(),vv:Default::default(),now_ms:now_ms(),offload:None}).await.unwrap();
+  peer.send(&Msg::Hello{device:"peer".into(),name:"peer".into(),vv:Default::default(),now_ms:now_ms(),instance: None, replaces: None, offload:None}).await.unwrap();
   let _=peer.recv().await.unwrap();
   peer.send(&Msg::Ops{ops:vec![LoggedOp{device:"peer".into(),seq:1,op:crate::oplog::Op::Setting{key:"x".into(),value:Some("new".into()),hlc:now_ms()<<16}}]}).await.unwrap();
   drop(peer);assert!(task.await.unwrap().is_err());
@@ -2001,7 +2076,7 @@ mod chatgpt_fault_tests {
   let local_ch = Channel { s: Box::new(b), tx: session_keys(&[7; 32], &[1; 32], &[2; 32]).0, rx: session_keys(&[7; 32], &[1; 32], &[2; 32]).1,
       tx_n: 0, rx_n: 0, epoch: lib.epoch(), revoked: node.account_revision.subscribe(), handshake_skew_ms: None, handshake_done_ms: now - eight_min };
   let peer_task = tokio::spawn(async move {
-      peer_ch.send(&Msg::Hello { device: "mac-peer".into(), name: "Mac".into(), vv: Default::default(), now_ms: now - eight_min, offload: None }).await.unwrap();
+      peer_ch.send(&Msg::Hello { device: "mac-peer".into(), name: "Mac".into(), vv: Default::default(), now_ms: now - eight_min, instance: None, replaces: None, offload: None }).await.unwrap();
       let _ = peer_ch.recv().await.unwrap(); // Hello
       let _ = peer_ch.recv().await.unwrap(); // OpsEnd
       peer_ch.send(&Msg::OpsEnd).await.unwrap();
@@ -2035,7 +2110,7 @@ mod chatgpt_fault_tests {
   let local_ch = Channel { s: Box::new(b), tx: session_keys(&[7; 32], &[1; 32], &[2; 32]).0, rx: session_keys(&[7; 32], &[1; 32], &[2; 32]).1,
       tx_n: 0, rx_n: 0, epoch: lib.epoch(), revoked: node.account_revision.subscribe(), handshake_skew_ms: None, handshake_done_ms: now };
   let peer_task = tokio::spawn(async move {
-      peer_ch.send(&Msg::Hello { device: "mac-peer".into(), name: "Mac".into(), vv: Default::default(), now_ms: now - eight_min, offload: None }).await.unwrap();
+      peer_ch.send(&Msg::Hello { device: "mac-peer".into(), name: "Mac".into(), vv: Default::default(), now_ms: now - eight_min, instance: None, replaces: None, offload: None }).await.unwrap();
       let _ = peer_ch.recv().await.unwrap(); // Hello
       let _ = peer_ch.recv().await.unwrap(); // OpsEnd
       peer_ch.send(&Msg::OpsEnd).await.unwrap();
@@ -2219,7 +2294,7 @@ mod offload_sync_tests {
         let mut peer = Channel { s: Box::new(w1), tx: i2r, rx: r2i, tx_n: 0, rx_n: 0, epoch: 0, revoked: node.account_revision.subscribe(), handshake_skew_ms: None, handshake_done_ms: 0 };
         let n = node.clone();
         let task = tokio::spawn(async move { n.simulated_session(w2, false).await });
-        peer.send(&Msg::Hello { device: "old".into(), name: "Old".into(), vv: Default::default(), now_ms: now_ms(), offload: None }).await.unwrap();
+        peer.send(&Msg::Hello { device: "old".into(), name: "Old".into(), vv: Default::default(), now_ms: now_ms(), instance: None, replaces: None, offload: None }).await.unwrap();
         let Msg::Hello { offload, .. } = peer.recv().await.unwrap() else { panic!("hello") };
         assert_eq!(offload, Some(OffloadHello { full: false, server: false }), "a new device says what it is");
         peer.send(&Msg::OpsEnd).await.unwrap();
@@ -2245,7 +2320,7 @@ mod offload_sync_tests {
         let mut peer = Channel { s: Box::new(w1), tx: i2r, rx: r2i, tx_n: 0, rx_n: 0, epoch: 0, revoked: node.account_revision.subscribe(), handshake_skew_ms: None, handshake_done_ms: 0 };
         let n = node.clone();
         let task = tokio::spawn(async move { n.simulated_session(w2, false).await });
-        peer.send(&Msg::Hello { device: "liar".into(), name: "Liar".into(), vv: Default::default(), now_ms: now_ms(), offload: Some(OffloadHello { full: true, server: true }) }).await.unwrap();
+        peer.send(&Msg::Hello { device: "liar".into(), name: "Liar".into(), vv: Default::default(), now_ms: now_ms(), instance: None, replaces: None, offload: Some(OffloadHello { full: true, server: true }) }).await.unwrap();
         peer.recv().await.unwrap();
         peer.send(&Msg::OpsEnd).await.unwrap();
         loop { if matches!(peer.recv().await.unwrap(), Msg::OpsEnd) { break; } }

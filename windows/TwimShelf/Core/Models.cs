@@ -546,6 +546,8 @@ public sealed class Transfer
 public sealed class SyncStatus
 {
     public string? AccountId { get; init; }
+    /// The identity this install had, if another device turned out to have the same one.
+    public string? RenewedFrom { get; init; }
     public string DeviceId { get; init; } = "";
     public string DeviceName { get; init; } = "";
     public int? Port { get; init; }

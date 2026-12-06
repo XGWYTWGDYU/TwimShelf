@@ -388,6 +388,28 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
     var selecting: Bool { grid.selecting }
     var isFavorites: Bool { filter.favoriteOnly }
     var selectedURLs: [URL] { selectedMedia.map(\.fileURL).filter { FileManager.default.fileExists(atPath: $0.path) } }
+
+    /// What the toolbar's Share hands over now (it cannot wait): the originals here. Offloaded ones
+    /// are fetched meanwhile, and the toast says when sharing again includes them.
+    func shareURLsFetchingTheRest() -> [URL] {
+        let missing = selectedMedia.filter { !FileManager.default.fileExists(atPath: $0.fileURL.path) }.map(\.mediaId)
+        if !missing.isEmpty {
+            toast.show(L("offload.share.fetching"))
+            Task { [weak self] in
+                var unavailable = 0
+                for id in missing {
+                    if case .done = await OffloadSupport.ensureOriginal(id) { _ in } { continue }
+                    unavailable += 1
+                }
+                await MainActor.run {
+                    guard let self else { return }
+                    NotificationCenter.default.post(name: .libraryChanged, object: nil)
+                    self.toast.show(unavailable > 0 ? L("offload.share.someUnavailable", unavailable) : L("offload.share.readyAgain"))
+                }
+            }
+        }
+        return selectedURLs
+    }
     var hasSelection: Bool { !selectedMedia.isEmpty }
     var allSelected: Bool { !entries.isEmpty && grid.selected.count == entries.count }
     var canZoomIn: Bool { grid.level < grid.levelCount - 1 }

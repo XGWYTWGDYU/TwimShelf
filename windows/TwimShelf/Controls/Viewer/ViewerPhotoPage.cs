@@ -16,12 +16,27 @@ using Windows.Foundation;
 
 namespace TwimShelf.Controls.ViewerEngine;
 
-public sealed partial class ViewerPhotoPage : Grid
+public sealed partial class ViewerPhotoPage : Grid, IFetchingPage
 {
     public FeedItem Item { get; }
     public event Action<bool>? ZoomChanged;
     public event Action? PreviewReady;
     public bool IsPreviewReady { get; private set; }
+
+    // optimize storage: an offloaded photo shows its preview while its original is fetched
+    public bool Fetching { get; private set; }
+    public double FetchProgress { get; private set; }
+    public string? FetchError { get; private set; }
+    public event Action? FetchChanged;
+    CancellationTokenSource? _fetch;
+    bool _needsFetch, _current;
+
+    /// It became the page on screen: an offloaded photo's original is fetched now.
+    public void BecameCurrent()
+    {
+        _current = true;
+        if (_needsFetch && !Fetching && FetchError == null) StartFetch();
+    }
 
     readonly Grid _frame = new()
     {
@@ -111,8 +126,19 @@ public sealed partial class ViewerPhotoPage : Grid
         _loading?.Cancel();
         var cancel = _loading = new CancellationTokenSource();
         var ct = cancel.Token;
+        // an offloaded photo: its preview now, and the original once fetched
+        var source = Item.Path;
+        if (!Offload.OriginalHere(Item))
+        {
+            var shown = await Task.Run(() => Offload.ShownPath(Item));
+            if (ct.IsCancellationRequested) return;
+            if (shown != null) source = shown;
+            // fetched once it is the page on screen (a neighbour made ahead waits)
+            _needsFetch = true;
+            if (_current) StartFetch();
+        }
         string path;
-        try { path = await Thumbnails.Displayable(Item.Path, 8192); }
+        try { path = await Thumbnails.Displayable(source, 8192); }
         catch { return; }
         if (ct.IsCancellationRequested) return;
 
@@ -139,6 +165,35 @@ public sealed partial class ViewerPhotoPage : Grid
         }
         catch { MarkPreviewReady(); }
     }
+
+    void StartFetch()
+    {
+        _fetch?.Cancel();
+        var cancel = _fetch = new CancellationTokenSource();
+        Fetching = true; FetchProgress = 0.05; FetchError = null;
+        FetchChanged?.Invoke();
+        var ui = DispatcherQueue;
+        _ = Task.Run(async () =>
+        {
+            var outcome = await Offload.Ensure(Item.MediaId, p => ui.TryEnqueue(() =>
+            {
+                if (cancel.IsCancellationRequested) return;
+                FetchProgress = p;
+                FetchChanged?.Invoke();
+            }), cancel.Token);
+            ui.TryEnqueue(() =>
+            {
+                if (cancel.IsCancellationRequested) return;
+                Fetching = false;
+                FetchError = Offload.Message(outcome);
+                FetchChanged?.Invoke();
+                // here now: shown in place of the preview
+                if (outcome == EnsureOutcome.Done) { _needsFetch = false; _fullLoaded = false; _ = LoadFullAsync(); }
+            });
+        });
+    }
+
+    public void RetryFetch() { if (!Fetching) StartFetch(); }
 
     void MarkPreviewReady()
     {
@@ -272,6 +327,8 @@ public sealed partial class ViewerPhotoPage : Grid
         _animating = false;
         _loading?.Cancel();
         _loading = null;
+        _fetch?.Cancel();
+        _fetch = null;
         _full.Source = null;
         _preview.Source = null;
     }

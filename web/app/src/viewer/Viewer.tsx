@@ -439,6 +439,20 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
     };
   }, [items, index, retryTick]);
 
+  // the neighbours' previews too, so turning to an offloaded photo never asks for its gone file
+  useEffect(() => {
+    let active = true;
+    for (const i of [index - 1, index + 1]) {
+      const it = items[i];
+      if (!it || it.kind !== 'photo' || !it.offloaded || previewPaths[it.media_id]) continue;
+      void mediaViewPath(it.media_id).then((vp) => {
+        if (active && vp && !vp.original) setPreviewPaths((m) => (m[it.media_id] ? m : { ...m, [it.media_id]: vp.path }));
+      });
+    }
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, index]);
+
   // (after every hook: the item can go while the viewer is open, synced away or deleted)
   if (!item) return null;
   const multi = items.length > 1;
@@ -451,7 +465,9 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
   const towards = items[index + (offset < 0 ? 1 : -1)];
   const leaving = offset !== 0 && towards && towards.post_id !== item.post_id;
   const captionOpacity = leaving ? Math.max(0, 1 - Math.abs(offset) / Math.max(1, stride * 0.4)) : 1;
-  const video = item.kind === 'video';
+  // a video with its player: an offloaded one waiting for its file shows its poster with the
+  // photo's buttons (close, share, favorite) until it plays
+  const video = item.kind === 'video' && !(item.offloaded && !ensuredPaths[item.media_id]);
   const portrait = size.w > 0 && size.h >= size.w;
   const initialVideoPreview = video && index === start && squarePreview
     ? fitMedia(new DOMRectReadOnly(0, 0, size.w, size.h), item.size?.[0] ?? 0, item.size?.[1] ?? 0)
@@ -470,7 +486,9 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
             const waitingVideo = pItem.kind === 'video' && pItem.offloaded && !readyPath;
             return (
               <div key={pItem.media_id} ref={i === index ? currentPage : undefined} className="viewer-page" style={{ transform: `translateX(${(i - index) * stride + offset}px)`, width: size.w }}>
-                {pItem.kind === 'photo'
+                {pItem.kind === 'photo' && pItem.offloaded && !readyPath && !previewPath
+                  ? <Poster item={pItem} />
+                  : pItem.kind === 'photo'
                   ? <PhotoPage ref={(h) => { if (h) photos.current.set(i, h); else photos.current.delete(i); }} item={resolvedItem} width={size.w} height={size.h} squarePreview={i === start ? squarePreview : undefined} />
                   : i === index
                     ? (waitingVideo

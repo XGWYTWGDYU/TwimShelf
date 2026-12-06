@@ -443,7 +443,8 @@ public sealed partial class PostCard : UserControl
         var cancel = _loading = new CancellationTokenSource();
         _image.Source = null;
         _video.Stop();
-        _video.BindPath(item.IsVideo ? item.Path : null, OnScreen);
+        // an offloaded video (its file is on other devices) shows its poster and does not play here
+        _video.BindPath(Plays(item) ? item.Path : null, OnScreen);
         if (item.IsVideo)
         {
             _ = Poster(item, cancel.Token);
@@ -453,9 +454,15 @@ public sealed partial class PostCard : UserControl
         _ = Photo(item, cancel.Token);
     }
 
+    /// A video that plays in the card: its file is here (an offloaded one shows its poster).
+    static bool Plays(FeedItem item) => item.IsVideo && Offload.OriginalHere(item);
+
     async Task Photo(FeedItem item, CancellationToken cancel)
     {
-        var path = await Thumbnails.Displayable(item.Path, 2048);
+        // an offloaded photo: the preview the core kept
+        var source = Offload.OriginalHere(item) ? item.Path : await Task.Run(() => Offload.ShownPath(item)) ?? item.Path;
+        if (cancel.IsCancellationRequested) return;
+        var path = await Thumbnails.Displayable(source, 2048);
         if (cancel.IsCancellationRequested) return;
         var px = (int)Math.Clamp(_width * (XamlRoot?.RasterizationScale ?? 1), 256, 2048);
         try
@@ -467,6 +474,15 @@ public sealed partial class PostCard : UserControl
 
     async Task Poster(FeedItem item, CancellationToken cancel)
     {
+        if (!Offload.OriginalHere(item))
+        {
+            var shown = await Task.Run(() => Offload.ShownPath(item));
+            if (!cancel.IsCancellationRequested && shown != null)
+            {
+                try { _image.Source = new BitmapImage { DecodePixelWidth = (int)Math.Min(1024, _width * 2), DecodePixelType = DecodePixelType.Physical, UriSource = new Uri(shown) }; } catch { }
+            }
+            return;
+        }
         var src = await Thumbnails.VideoPoster(item.Path, (uint)Math.Min(1024, _width * 2), cancel).ConfigureAwait(true);
         if (!cancel.IsCancellationRequested && src != null) _image.Source = src;
     }
@@ -536,8 +552,8 @@ public sealed partial class PostCard : UserControl
     {
         if (Media.Count == 0) return;
         var item = Media[Page];
-        _video.BindPath(item.IsVideo ? item.Path : null, InView);
-        if (item.IsVideo && !Viewer.IsOpen)
+        _video.BindPath(Plays(item) ? item.Path : null, InView);
+        if (Plays(item) && !Viewer.IsOpen)
         {
             if (OnScreen)
             {

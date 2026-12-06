@@ -1223,6 +1223,7 @@
   "sync.first.footer": "在第一台裝置上建立同步帳戶，然後用它給其他裝置顯示驗證碼。",
   "sync.found": "已發現",
   "sync.found.confirming": "已發現，正在確認連線",
+  "sync.identityRenewed.note": "這台裝置曾與另一台裝置的識別碼相同（資料庫是從那台裝置的備份還原或複製的），現已改用新的識別碼同步。同名裝置可能會暫時顯示為離線。",
   "sync.idle": "閒置",
   "sync.join": "加入",
   "sync.joinEllipsis": "加入…",
