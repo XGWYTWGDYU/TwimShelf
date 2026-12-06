@@ -845,7 +845,8 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                     Center(
                       child: Material(
                         color: Colors.black87,
-                        shape: const StadiumBorder(),
+                        // outlined: on a black letterbox the fill alone loses its shape
+                        shape: const StadiumBorder(side: BorderSide(color: Colors.white24)),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                           child: Row(
