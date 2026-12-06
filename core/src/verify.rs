@@ -98,8 +98,10 @@ pub fn start(lib: Arc<Library>) -> anyhow::Result<usize> {
 pub struct IntegritySummary { pub total: i64, pub unchecked: i64, pub bad: i64, pub last: Option<VerifyStatus> }
 pub fn summary(lib: &Library) -> anyhow::Result<IntegritySummary> {
     let db = lib.db();
-    let total = db.conn().query_row(&format!("SELECT count(*) FROM media m WHERE {}", crate::store::LIVE_SQL), [], |r| r.get(0))?;
-    let unchecked = db.conn().query_row(&format!("SELECT count(*) FROM media m WHERE {} AND NOT EXISTS(SELECT 1 FROM verified_media v WHERE v.media_id=m.id AND v.path=m.path)", crate::store::LIVE_SQL), [], |r| r.get(0))?;
+    // what a check looks at (`live_media_paths`): offloaded originals are not here to check
+    let here = "NOT EXISTS(SELECT 1 FROM offload o WHERE o.media_id=m.id)";
+    let total = db.conn().query_row(&format!("SELECT count(*) FROM media m WHERE {} AND {here}", crate::store::LIVE_SQL), [], |r| r.get(0))?;
+    let unchecked = db.conn().query_row(&format!("SELECT count(*) FROM media m WHERE {} AND {here} AND NOT EXISTS(SELECT 1 FROM verified_media v WHERE v.media_id=m.id AND v.path=m.path)", crate::store::LIVE_SQL), [], |r| r.get(0))?;
     let mut last: Option<VerifyStatus> = db.meta_get("verification_status")?.and_then(|v| serde_json::from_str(&v).ok());
     if status().running { last = Some(status()); }
     else if let Some(s) = &mut last { if s.running { s.running = false; s.outcome = "interrupted".into(); s.finished = false; } }

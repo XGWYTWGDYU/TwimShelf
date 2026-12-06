@@ -420,8 +420,16 @@ fn offer(format: &str, repo: &HubRepo, tree: &[TreeEntry], vision: Option<bool>,
     let enough = |bytes: u64| d.free_bytes.map_or(true, |f| f >= bytes.saturating_add(SPARE_BYTES));
     let mut skipped = vec![];
     let mut variants = vec![];
+    // only the repo's top level is installed (a listing that also gives the files of folders,
+    // as ModelScope's, would otherwise mix a folder's projector in): folders are skipped
+    let top = |e: &&TreeEntry| e.kind == "file" && !e.path.contains('/');
+    let mut folders: Vec<String> = tree.iter().filter(|e| e.kind == "directory" && !e.path.contains('/')).map(|e| e.path.clone()).collect();
+    for e in tree.iter().filter(|e| e.path.contains('/')) {
+        let dir = e.path.split('/').next().unwrap_or_default().to_string();
+        if !folders.contains(&dir) { folders.push(dir); }
+    }
     if format == "gguf" {
-        let ggufs: Vec<&TreeEntry> = tree.iter().filter(|e| e.kind == "file" && is_gguf(&e.path)).collect();
+        let ggufs: Vec<&TreeEntry> = tree.iter().filter(top).filter(|e| is_gguf(&e.path)).collect();
         // the smallest projector: it only reads the picture, and takes little from the result
         let projector = ggufs.iter().filter(|e| is_projector(&e.path)).min_by_key(|e| e.size);
         for e in &ggufs {
@@ -434,14 +442,14 @@ fn offer(format: &str, repo: &HubRepo, tree: &[TreeEntry], vision: Option<bool>,
                 folder: format!("{}--{}", slug(&repo.repo), e.path.trim_end_matches(".gguf")),
             });
         }
-        for e in tree.iter().filter(|e| e.kind == "directory") { skipped.push(HubSkipped { name: e.path.clone(), reason: tr!("hub.skipped.folder") }); }
+        for name in folders { skipped.push(HubSkipped { name, reason: tr!("hub.skipped.folder") }); }
         variants.sort_by_key(|v| v.bytes);
         suggest(&mut variants);
         let problem = if projector.is_none() { Some(tr!("hub.hidden.noVision")) } else if variants.is_empty() { Some(tr!("hub.hidden.split")) } else { None };
         return (variants, skipped, problem);
     }
     if vision != Some(true) { return (vec![], skipped, Some(tr!("hub.hidden.noVision"))); }
-    let files: Vec<&TreeEntry> = tree.iter().filter(|e| e.kind == "file" && crate::models::is_wanted_file(&e.path)).collect();
+    let files: Vec<&TreeEntry> = tree.iter().filter(top).filter(|e| crate::models::is_wanted_file(&e.path)).collect();
     if !files.iter().any(|e| e.path.ends_with(".safetensors")) { return (vec![], skipped, Some(tr!("models.noWeights"))); }
     let bytes = files.iter().fold(0u64, |a, e| a.saturating_add(e.size));
     let name = repo.repo.to_ascii_lowercase();
@@ -695,6 +703,19 @@ mod tests {
         assert!(v[0].suggested && !v[1].suggested && !v[2].suggested);
         assert_eq!(v[0].folder, "a--m--m-Q4_K_M", "the folder the download makes");
         assert_eq!(skipped.len(), 2, "what is not offered is listed");
+    }
+
+    #[test]
+    fn files_inside_folders_of_a_recursive_listing_are_not_offered() {
+        // ModelScope lists with Recursive=true: a folder's files come with their path
+        let d = device_with(16, false);
+        let tree = vec![entry("m-Q4_K_M.gguf", 2_000_000_000), entry("mmproj-m-f16.gguf", 900_000_000),
+            entry("alt/mmproj-tiny.gguf", 10), entry("alt/m-Q2_K.gguf", 1_000_000_000)];
+        let (v, skipped, problem) = offer("gguf", &info("a/m", "gguf"), &tree, None, &d);
+        assert!(problem.is_none());
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].projector.as_deref(), Some("mmproj-m-f16.gguf"), "not the folder's smaller one");
+        assert_eq!(skipped.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["alt"]);
     }
 
     #[test]

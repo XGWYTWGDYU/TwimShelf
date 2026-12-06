@@ -16,10 +16,9 @@ import '../../platform/files.dart';
 /// 下载帖子: links pasted one per line, a bookmarks JSON (Twitter Web Exporter), the download
 /// method, and the running job with pause / resume / cancel — the native 下载 page.
 class DownloadsPage extends StatefulWidget {
-  const DownloadsPage({super.key, required this.downloads, this.library, this.initialLinks = ''});
+  const DownloadsPage({super.key, required this.downloads, this.library});
   final DownloadService downloads;
   /// What the quick download card held, carried over to this page's field.
-  final String initialLinks;
   /// For the folders 放入文件夹 offers (and making a new one).
   final LibraryModel? library;
 

@@ -46,10 +46,9 @@ Future<void> showQuickDownload(BuildContext button, {required DownloadService do
             child: QuickDownloadCard(
               downloads: downloads,
               openSettings: () {
-                final links = _draft;
-                _draft = '';
+                // the card keeps its links (下载帖子 has no box for them)
                 Navigator.of(context).pop();
-                navigator.push(MaterialPageRoute(builder: (_) => DownloadsPage(downloads: downloads, library: library, initialLinks: links)));
+                navigator.push(MaterialPageRoute(builder: (_) => DownloadsPage(downloads: downloads, library: library)));
               },
             ),
           ),

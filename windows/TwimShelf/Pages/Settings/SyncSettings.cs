@@ -95,6 +95,8 @@ public sealed partial class SyncSettings : SettingsSubpage
             if (groups.Count > 1)
                 foreach (var g in groups) { Header(GroupTitle(g)); foreach (var p in g.Peers) JoinCard(p); }
             Footer(L("sync.joinExisting.footer"));
+            // left an account with originals elsewhere: still shown (and switched off from here)
+            if (OptimizeStorageSettings.MattersOutsideAccount) OffloadEntry();
             return;
         }
         Header(L("sync.status"));
@@ -122,8 +124,7 @@ public sealed partial class SyncSettings : SettingsSubpage
         Header(L("sync.addDevice"));
         Action(L("sync.showCodeEllipsis"), L("sync.addDevice.footer"), "", () => _ = ShowCode());
 
-        Header(L("offload.title"));
-        Nav(L("offload.title"), null, "\uE753", () => new OptimizeStorageSettings(_library), "settings-offload");
+        OffloadEntry();
 
         Header(L("sync.leaveEllipsis"));
         Action(L("sync.leaveEllipsis"), L("sync.leave.footer"), "", () => _ = Leave(), danger: true);
@@ -178,9 +179,16 @@ public sealed partial class SyncSettings : SettingsSubpage
         catch (Exception e) { Dialogs.Toast(W, L("sync.error", e.Message)); }
     }
 
+    void OffloadEntry()
+    {
+        Header(L("offload.title"));
+        Nav(L("offload.title"), OptimizeStorageSettings.EntryDetail(), "\uE753", () => new OptimizeStorageSettings(_library), "settings-offload");
+    }
+
     async Task Leave()
     {
-        var c = await Dialogs.Choose(W, L("sync.leave.title"), L("sync.leave.message"), L("sync.leave.keep"), L("sync.leave.deleteAll"));
+        var message = string.Join("\n\n", new[] { L("sync.leave.message"), OptimizeStorageSettings.LeaveWarning() }.Where(t => t != null));
+        var c = await Dialogs.Choose(W, L("sync.leave.title"), message, L("sync.leave.keep"), L("sync.leave.deleteAll"));
         if (c == 0) await Sync.Leave();
         // the same as 清除所有数据 in 设置, with its confirmation: it leaves the account too
         if (c == 1) await SettingsRoot.Wipe(_library);

@@ -72,7 +72,10 @@ struct Mlx { describe: MlxDescribe, free: MlxFree }
 
 /// Where the app keeps `tl_llama` and its backends (empty: next to the program, or found by name).
 static DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
-static LLAMA: OnceLock<Option<Llama>> = OnceLock::new();
+/// The engine once loaded. Not finding it is not kept: the app may set where it is (`set_dir`)
+/// after something asked already.
+static LLAMA: OnceLock<Llama> = OnceLock::new();
+static LLAMA_LOADING: Mutex<()> = Mutex::new(());
 static MLX: Mutex<Option<Mlx>> = Mutex::new(None);
 
 pub fn set_dir(dir: &str) { *DIR.lock().unwrap_or_else(|e| e.into_inner()) = (!dir.is_empty()).then(|| PathBuf::from(dir)); }
@@ -99,7 +102,16 @@ fn candidates() -> Vec<PathBuf> {
 }
 
 fn llama() -> Option<&'static Llama> {
-    LLAMA.get_or_init(|| unsafe {
+    if let Some(l) = LLAMA.get() { return Some(l); }
+    let _one = LLAMA_LOADING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(l) = LLAMA.get() { return Some(l); }
+    let found = unsafe { load_llama() }?;
+    let _ = LLAMA.set(found);
+    LLAMA.get()
+}
+
+unsafe fn load_llama() -> Option<Llama> {
+    unsafe {
         // Windows on ARM: its GPUs are Qualcomm's, which this app does not run models on (and
         // llama.cpp's backends there are untried): no on-device AI; services still tag
         if cfg!(all(target_os = "windows", target_arch = "aarch64")) { return None; }
@@ -122,7 +134,7 @@ fn llama() -> Option<&'static Llama> {
             return Some(Llama { devices, load, describe, describe_ex, unload, free });
         }
         None
-    }).as_ref()
+    }
 }
 
 unsafe fn take(l: &Llama, p: *mut c_char) -> Option<String> {
@@ -171,7 +183,7 @@ fn state() -> &'static Mutex<State> {
     S.get_or_init(|| {
         std::thread::spawn(|| loop {
             std::thread::sleep(Duration::from_secs(5));
-            let Some(l) = LLAMA.get().and_then(Option::as_ref) else { continue };
+            let Some(l) = LLAMA.get() else { continue };
             let Ok(mut g) = state().lock() else { continue };
             if g.loaded.is_some() && g.last_used.elapsed() >= Duration::from_secs(30) {
                 if let Some(m) = g.loaded.take() { unsafe { (l.unload)(m.handle) }; }
@@ -252,7 +264,7 @@ pub fn describe_mlx(dir: &Path, image: &Path, system: &str, question: &str, max_
 
 /// Frees the loaded model now (the app goes to the background, the library closes).
 pub fn unload() {
-    let Some(l) = LLAMA.get().and_then(Option::as_ref) else { return };
+    let Some(l) = LLAMA.get() else { return };
     let mut g = state().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(m) = g.loaded.take() { unsafe { (l.unload)(m.handle) }; }
 }

@@ -21,6 +21,9 @@ pub struct Stats { pub posts: i64, pub photos: i64, pub videos: i64, pub tags: i
     pub newer_ops: i64 }
 
 /// SQL condition: media `m` is live (not in the recycle bin, not deleted).
+/// An AI attempt's earlier reason and time, held from `ai_attempt_begin` to `ai_attempt_undo`.
+static AI_BEFORE: std::sync::Mutex<std::collections::BTreeMap<(String, String), (String, i64)>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
 pub const LIVE_SQL: &str = "NOT EXISTS(SELECT 1 FROM trash x WHERE x.media_id=m.id AND x.state!=0)";
 
 /// One folder on the folders page (`cover_path` is relative to the library until the library
@@ -636,6 +639,16 @@ impl Store {
     }) }
 
     /// Records a claim inside the caller's transaction without changing the trash state.
+    /// Records that a media already here also belongs to another post (no file comes with it: an
+    /// offloaded or missing original stays so). Logged like a new file's claim.
+    pub(crate) fn record_claim(&self, id: &str, post_id: &str, ordinal: i64, kind: &MediaKind, path: &str) -> rusqlite::Result<()> {
+        if self.conn.prepare_cached("SELECT 1 FROM media_claim WHERE media_id=?1 AND post_id=?2 AND ordinal=?3")?.exists(params![id, post_id, ordinal])? { return Ok(()); }
+        self.add_claim(id, post_id, ordinal)?;
+        self.refresh_owner(id)?;
+        let ext = path.rsplit('.').next().unwrap_or("bin").to_string();
+        self.record(&crate::oplog::Op::Media { id: id.into(), post_id: post_id.into(), ordinal, kind: kind.clone(), ext })
+    }
+
     pub(crate) fn record_stored_media(&self, id: &str, post_id: &str, ordinal: i64, kind: &MediaKind, path: &str) -> rusqlite::Result<()> {
         // Log every new claim (a file seen in another post too), not only new files, so all
         // devices see the same set of claims and pick the same owner.
@@ -669,7 +682,8 @@ impl Store {
     /// Applies a local recycle-bin action (see `rules::trash_step`); false when it does not apply.
     /// A restore is refused here while the media's original is removed on purpose (optimize
     /// storage, `offload::restore_allowed`): a restore wins over a concurrent permanent deletion
-    /// elsewhere, so the device restoring must hold the original. It is fetched first.
+    /// elsewhere, so the device restoring must hold the original. It is fetched first. (A file
+    /// missing for another reason restores as before this feature: S11, plan §7.)
     pub fn trash_action(&self, media_id: &str, a: crate::rules::TrashAction) -> rusqlite::Result<bool> { self.atomic(|| {
         if a == crate::rules::TrashAction::Restore && self.conn.prepare_cached("SELECT 1 FROM offload WHERE media_id=?1")?.exists([media_id])? {
             return Ok(false);
@@ -931,7 +945,14 @@ impl Store {
         match reason {
             Some(_) if self.conn.prepare_cached("SELECT 1 FROM offload WHERE media_id=?1")?.exists([media_id])? => 0,
             Some(r) => self.conn.execute("INSERT OR REPLACE INTO bad_media VALUES(?1,?2,unixepoch())", params![media_id, r])?,
-            None => self.conn.execute("DELETE FROM bad_media WHERE media_id=?1", [media_id])?,
+            None => {
+                // the file is good again: a size that could not be read while it was missing or
+                // damaged (0×0) is read again
+                if self.conn.execute("DELETE FROM media_size WHERE media_id=?1 AND (w=0 OR h=0)", [media_id])? > 0 {
+                    self.sized.store(false, std::sync::atomic::Ordering::SeqCst);
+                }
+                self.conn.execute("DELETE FROM bad_media WHERE media_id=?1", [media_id])?
+            }
         };
         Ok(())
     }
@@ -1009,9 +1030,17 @@ impl Store {
                 Ok(true)
             }
             Some(c) => {
-                // the file is here again (an import of it): an offloaded original has arrived
+                // the file was just stored here again (an import of it; a claim alone goes through
+                // `record_claim`): an offloaded original has arrived, a missing one is back, and it
+                // may be under another extension (as `blob_arrived` does for a fetched one)
                 self.conn.execute("DELETE FROM offload WHERE media_id=?1 AND state=3", [id])?;
                 if owner != c { self.conn.execute("UPDATE media SET post_id=?2, ordinal=?3 WHERE id=?1", params![id, owner.0, owner.1])?; }
+                if self.conn.execute("UPDATE media SET path=?2 WHERE id=?1 AND path IS NOT ?2", params![id, path])? > 0 {
+                    self.conn.execute("DELETE FROM verified_media WHERE media_id=?1", [id])?;
+                }
+                if self.conn.execute("DELETE FROM bad_media WHERE media_id=?1 AND reason='missing'", [id])? > 0 {
+                    self.set_bad(id, None)?;
+                }
                 Ok(false)
             }
         }
@@ -1178,17 +1207,22 @@ impl Store {
     /// be analysed never blocks the rest of the queue (`rules::ai_skip`).
     pub fn media_needing_ai_for(&self, model: &str, since: i64, limit: i64) -> rusqlite::Result<Vec<MediaRef>> {
         let mut st = self.conn.prepare(&format!("SELECT m.id, m.path, m.kind, p.text FROM media m JOIN post p ON p.id=m.post_id WHERE m.id NOT IN (SELECT media_id FROM ai_done) AND NOT EXISTS(SELECT 1 FROM trash x WHERE x.media_id=m.id AND x.state!=0)
-            AND NOT EXISTS(SELECT 1 FROM ai_fail f WHERE f.media_id=m.id AND f.model=?2 AND (f.attempts>={} OR (?3>0 AND f.at>=?3))) ORDER BY m.rowid LIMIT ?1", crate::rules::MAX_AI_ATTEMPTS))?;
+            AND NOT EXISTS(SELECT 1 FROM ai_fail f WHERE f.media_id=m.id AND f.model=?2 AND (f.attempts>={} OR (?3>0 AND f.attempts>0 AND f.at>=?3))) ORDER BY m.rowid LIMIT ?1", crate::rules::MAX_AI_ATTEMPTS))?;
         let v = st.query_map(params![limit, model, since], |r| Ok(MediaRef { media_id: r.get(0)?, path: r.get(1)?, kind: r.get(2)?, text: r.get(3)? }))?.collect();
         v
     }
 
     /// Counts an attempt before the model runs (so a crash during it counts too); `reason` is
     /// what is shown if nothing else is recorded. Local only.
-    pub fn ai_attempt_begin(&self, media_id: &str, model: &str, now: i64) -> rusqlite::Result<()> {
+    pub fn ai_attempt_begin(&self, media_id: &str, model: &str, now: i64) -> rusqlite::Result<()> { self.atomic(|| {
+        use rusqlite::OptionalExtension;
+        // what it was, for `ai_attempt_undo` (begin and undo come from the same run of the app)
+        let before: Option<(String, i64)> = self.conn.query_row("SELECT reason, at FROM ai_fail WHERE media_id=?1 AND model=?2", params![media_id, model], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        let mut held = AI_BEFORE.lock().unwrap_or_else(|e| e.into_inner());
+        match before { Some(b) => { held.insert((media_id.to_string(), model.to_string()), b); } None => { held.remove(&(media_id.to_string(), model.to_string())); } }
         self.conn.execute("INSERT INTO ai_fail VALUES(?1,?2,1,'@ai.crashed',?3) ON CONFLICT(media_id, model) DO UPDATE SET attempts=attempts+1, reason='@ai.crashed', at=?3",
             params![media_id, model, now]).map(|_| ())
-    }
+    }) }
 
     /// The attempt failed with an error (already counted by `ai_attempt_begin`).
     pub fn ai_attempt_failed(&self, media_id: &str, model: &str, reason: &str) -> rusqlite::Result<()> {
@@ -1197,10 +1231,15 @@ impl Store {
 
     /// The attempt did not count against the media (the run stopped for a reason of its own:
     /// cancelled, the model could not load): back to how it was before `ai_attempt_begin`.
-    pub fn ai_attempt_undo(&self, media_id: &str, model: &str) -> rusqlite::Result<()> {
+    pub fn ai_attempt_undo(&self, media_id: &str, model: &str) -> rusqlite::Result<()> { self.atomic(|| {
+        let before = AI_BEFORE.lock().unwrap_or_else(|e| e.into_inner()).remove(&(media_id.to_string(), model.to_string()));
         self.conn.execute("UPDATE ai_fail SET attempts=attempts-1 WHERE media_id=?1 AND model=?2", params![media_id, model])?;
+        // the reason and time it had (not "crashed" and now, which would also pass it over in this run)
+        if let Some((reason, at)) = before {
+            self.conn.execute("UPDATE ai_fail SET reason=?3, at=?4 WHERE media_id=?1 AND model=?2", params![media_id, model, reason, at])?;
+        }
         self.conn.execute("DELETE FROM ai_fail WHERE media_id=?1 AND model=?2 AND attempts<=0", params![media_id, model]).map(|_| ())
-    }
+    }) }
 
     /// Media this device gave up on (live, not analysed by any device yet), with the reason.
     pub fn ai_failures(&self) -> rusqlite::Result<Vec<AiFailure>> {

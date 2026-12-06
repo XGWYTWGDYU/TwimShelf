@@ -106,6 +106,7 @@ public sealed class LibraryModel
     {
         MediaId = t.MediaId, PostId = t.PostId, Ordinal = t.Ordinal, Kind = t.Kind, Path = t.Path,
         Text = t.Text, AuthorName = t.AuthorName, ScreenName = t.ScreenName, Url = t.Url, Tags = t.Tags,
+        CreatedAt = t.CreatedAt, Bad = t.Bad, Album = t.Album, Favorite = t.Favorite, Offloaded = t.Offloaded,
     }).ToList());
 
     bool _downloadingBeforeMove;

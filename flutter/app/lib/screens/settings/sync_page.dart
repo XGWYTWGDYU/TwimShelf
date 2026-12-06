@@ -11,6 +11,7 @@ import '../../app/sync_model.dart';
 import '../../l10n/l10n.dart';
 import '../../mascot/mascot.dart';
 import '../settings_page.dart';
+import '../../services/offload_support.dart';
 import 'optimize_storage_page.dart';
 import '../../widgets/text_menu.dart';
 import '../../platform/os.dart';
@@ -122,12 +123,22 @@ class _SyncPageState extends State<SyncPage> {
     }
   }
 
+  Widget _offloadSection() => SettingsSection(children: [
+        ListTile(
+          key: const ValueKey('settings-offload'),
+          leading: const SettingsIcon(Icons.cloud_download_outlined),
+          title: Text(L('offload.title')),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => OptimizeStoragePage(library: widget.library!))),
+        ),
+      ]);
+
   Future<void> _leave() async {
     final choice = await showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
         title: Text(L('sync.leave.title')),
-        content: Text(L('sync.leave.message')),
+        content: Text([L('sync.leave.message'), ?OffloadSupport.leaveWarning()].join('\n\n')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c), child: Text(L('common.cancel'))),
           TextButton(
@@ -213,6 +224,8 @@ class _SyncPageState extends State<SyncPage> {
               if (groups.length > 1)
                 for (final (i, g) in groups.indexed)
                   SettingsSection(title: groupTitle(g), footer: i == groups.length - 1 ? L('sync.joinExisting.footer') : null, children: [for (final p in g.$2) joinTile(p)]),
+              // left an account with originals elsewhere: still shown (and switched off from here)
+              if (widget.library != null && OffloadSupport.mattersOutsideAccount) _offloadSection(),
             ]);
           } else {
             final peers = sync.accountPeers;
@@ -238,16 +251,7 @@ class _SyncPageState extends State<SyncPage> {
               SettingsSection(title: L('sync.addDevice'), footer: L('sync.addDevice.footer'), children: [
                 ListTile(key: const ValueKey('sync-show-code'), leading: const Icon(Icons.pin_outlined), title: Text(L('sync.showCodeEllipsis')), onTap: _showCode),
               ]),
-              if (widget.library != null)
-                SettingsSection(children: [
-                  ListTile(
-                    key: const ValueKey('settings-offload'),
-                    leading: const SettingsIcon(Icons.cloud_download_outlined),
-                    title: Text(L('offload.title')),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => OptimizeStoragePage(library: widget.library!))),
-                  ),
-                ]),
+              if (widget.library != null) _offloadSection(),
               SettingsSection(footer: L('sync.leave.footer'), children: [
                 ListTile(
                   key: const ValueKey('sync-leave'),

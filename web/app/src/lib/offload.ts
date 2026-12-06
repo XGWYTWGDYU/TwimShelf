@@ -1,10 +1,35 @@
-import { L, type MediaEnsureStatus, type MediaViewPath, type OffloadSwitchResult, type PeerInfo } from '@twimshelf/core';
+import { L, type MediaEnsureStatus, type MediaViewPath, type OffloadStatus, type OffloadSwitchResult, type PeerInfo } from '@twimshelf/core';
 import { core } from './core';
 import { size } from '../pages/settings/serverFiles';
 
 // decimal GB, as systems show disk sizes (shown as 5 GB, not 5.37 GB)
 export const LOW_DISK_PRESETS = [2, 5, 10, 20, 50].map((g) => g * 1e9);
 export const TARGET_PRESETS = [1, 5, 10, 20, 50, 100].map((g) => g * 1e9);
+
+/** Too few devices keeping every original were seen in the last 10 days: nothing more is removed
+ *  here (the core asks for 2 such apps or a server), and what was removed is only on them. */
+export function fewFullWarning(st: OffloadStatus | null | undefined): string | null {
+  if (!st || !st.offloading || st.full_server || st.full_apps >= 2) return null;
+  return L('offload.fewFull.warning', st.full_apps);
+}
+
+/** For the leave-account question: originals that are only on the account's other devices. */
+export function leaveWarning(st: OffloadStatus | null | undefined): string | null {
+  if (!st || st.offloaded === 0) return null;
+  return L('offload.leave.warning', st.offloaded, size(st.offloaded_bytes));
+}
+
+/** Outside an account Optimize Storage is shown only while it matters (on, or originals elsewhere). */
+export function mattersOutsideAccount(st: OffloadStatus | null | undefined): boolean {
+  return !!st && (st.offloading || st.offloaded > 0);
+}
+
+/** The 局域网同步 row's detail: off, on, or what was saved. */
+export function entryDetail(st: OffloadStatus | null | undefined): string {
+  if (!st || !st.offloading) return L('offload.status.off');
+  const text = st.offloaded > 0 ? size(st.offloaded_bytes) : L('offload.status.on');
+  return fewFullWarning(st) ? '⚠︎ ' + text : text;
+}
 
 export function roleText(p: PeerInfo): string {
   if (p.server) return L('offload.role.server');

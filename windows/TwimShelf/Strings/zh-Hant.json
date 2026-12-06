@@ -851,6 +851,8 @@
   "offload.summary.saved": "已移走 %1$lld 項 · 節省 %2$@",
   "offload.thisDevice": "本機",
   "offload.thisDeviceNamed": "%@（本機）",
+  "offload.leave.warning": "這台裝置有 %1$lld 項原圖（%2$@）只保存在這個帳戶的其他裝置上。離開後只能看到預覽，重新加入這個帳戶之前無法取回原圖。如需先取回，請先關閉最佳化儲存。",
+  "offload.fewFull.warning": "最近 10 天只見到 %lld 台其他保留全部原圖的裝置（需要 2 台，或 1 台伺服器）。在足夠的裝置回來之前，不會再從這台裝置移走原圖；已移走的原圖只在那些裝置上。請在那些裝置上打開應用程式，或關閉最佳化儲存。",
   "offload.title": "最佳化儲存空間",
   "offload.toggle": "最佳化儲存空間",
   "offload.unavailable": "原圖在其他裝置上，附近暫時無法連線",

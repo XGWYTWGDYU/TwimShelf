@@ -19,7 +19,8 @@ pub enum Route { #[default] Auto, Fx, Cookie }
 
 #[derive(Debug, Deserialize)]
 pub struct DownloadRequest {
-    pub urls: Vec<String>,
+    /// (none for a resume: it goes on with the queue)
+    #[serde(default)] pub urls: Vec<String>,
     #[serde(default = "one")] pub concurrency: usize,
     #[serde(default)] pub interval_ms: u64,
     #[serde(default)] pub route: Route,
@@ -460,6 +461,9 @@ pub async fn repair(lib: &Library, media_id: &str) -> anyhow::Result<Repair> {
     // where the old one was shown, the new one is shown
     let folders = db.folders_of(media_id)?;
     for f in &folders { db.add_to_folder(f, std::slice::from_ref(&sha))?; }
+    // and what it was marked as: a favorite, from the photo library
+    if db.favorite_reg(media_id)?.is_some_and(|r| r.origin == 1) { db.set_favorite(&sha, true)?; }
+    if db.conn().prepare_cached("SELECT 1 FROM album WHERE media_id=?1")?.exists([media_id])? { db.mark_album(&sha)?; }
     db.trash_action(media_id, crate::rules::TrashAction::Trash)?;
     tx.commit()?;
     Ok(Repair::ReplacedNew)

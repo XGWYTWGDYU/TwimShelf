@@ -115,13 +115,14 @@ enum ModelPrompts {
 
 /// Services as the core reaches them (core/src/ai/external.rs): the app keeps their list and keys.
 enum ExternalAI {
-    /// "https://api.x.ai" / ".../v1" / ".../v1/chat/completions" all lead to the endpoint.
+    /// "https://api.x.ai" / ".../v1" / ".../v1/chat/completions" all lead to the endpoint (as the core).
     static func endpoint(_ base: String, _ path: String) -> URL? {
         var s = base.trimmingCharacters(in: .whitespacesAndNewlines)
         if !s.contains("://") { s = "http://" + s }
         while s.hasSuffix("/") { s.removeLast() }
         for tail in ["/chat/completions", "/models"] where s.hasSuffix(tail) { s.removeLast(tail.count) }
-        if !s.hasSuffix("/v1") { s += "/v1" }
+        // a bare host gets /v1; a base with its own path is kept (/v1beta/openai, /api/paas/v4)
+        if let rest = s.components(separatedBy: "://").last, !rest.contains("/") { s += "/v1" }
         return URL(string: s + "/" + path)
     }
 

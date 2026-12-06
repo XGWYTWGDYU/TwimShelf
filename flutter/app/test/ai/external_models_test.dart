@@ -222,6 +222,11 @@ void main() {
       ExternalAI.endpoint('localhost:11434', 'chat/completions').toString(),
       'http://localhost:11434/v1/chat/completions',
     );
+    // a base with its own path (OpenAI-compatible services that are not at /v1) is kept
+    expect(
+      ExternalAI.endpoint('https://synthetic.invalid/v1beta/openai/', 'models').toString(),
+      'https://synthetic.invalid/v1beta/openai/models',
+    );
     for (final url in [
       'file:///tmp/a',
       'https://',

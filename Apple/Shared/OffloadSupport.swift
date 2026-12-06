@@ -33,6 +33,33 @@ enum OffloadSupport {
         }
     }
 
+    /// Too few devices keeping every original were seen in the last 10 days: nothing more is
+    /// removed here (the core asks for 2 such apps or a server), and what was removed is only on them.
+    static func fewFullWarning(_ st: Core.OffloadStatus?) -> String? {
+        guard let st, st.offloading, !st.fullServer, st.fullApps < 2 else { return nil }
+        return L("offload.fewFull.warning", st.fullApps)
+    }
+
+    /// For the leave-account question: originals that are only on the account's other devices.
+    static func leaveWarning() -> String? {
+        guard let st = Core.offloadStatus(), st.offloaded > 0 else { return nil }
+        return L("offload.leave.warning", st.offloaded, formatBytes(st.offloadedBytes))
+    }
+
+    /// Optimize Storage is reached from 局域网同步; outside an account only while it matters
+    /// (switched on, or originals still elsewhere).
+    static var mattersOutsideAccount: Bool {
+        guard let st = Core.offloadStatus() else { return false }
+        return st.offloading || st.offloaded > 0
+    }
+
+    /// The 局域网同步 row's detail: off, on, or what was saved.
+    static var entryDetail: String {
+        guard let st = Core.offloadStatus(), st.offloading else { return L("offload.status.off") }
+        if fewFullWarning(st) != nil { return "⚠︎ " + (st.offloaded > 0 ? formatBytes(st.offloadedBytes) : L("offload.status.on")) }
+        return st.offloaded > 0 ? formatBytes(st.offloadedBytes) : L("offload.status.on")
+    }
+
     static func roleText(keepsOriginals: Bool?, server: Bool?) -> String {
         if server == true { return L("offload.role.server") }
         switch keepsOriginals {
@@ -85,6 +112,14 @@ enum OffloadSupport {
                     made += 1
                 }
             }
+            // photos the core cannot decode (it is built without libheif here): their display
+            // preview comes from ImageIO, or they could never be offloaded
+            for it in items where it.kind != .video && heifExtensions.contains(it.fileURL.pathExtension.lowercased()) {
+                guard it.mediaId.count >= 2, fm.fileExists(atPath: it.path) else { continue }
+                let preview = libDir.appendingPathComponent("previews/\(it.mediaId.prefix(2))/\(it.mediaId).display.jpg")
+                if let size = (try? fm.attributesOfItem(atPath: preview.path))?[.size] as? NSNumber, size.intValue > 0 { continue }
+                if storePreviewForPhoto(mediaId: it.mediaId, photoURL: it.fileURL) { made += 1 }
+            }
             if thenRunPolicy {
                 _ = try? Core.offloadRun()
                 DispatchQueue.main.async {
@@ -94,6 +129,26 @@ enum OffloadSupport {
             }
             completion?(made)
         }
+    }
+
+    private static let heifExtensions: Set<String> = ["heic", "heif", "avif", "hif"]
+
+    /// The display preview of a photo, decoded by ImageIO (upright, at most the core's 1280 px).
+    @discardableResult
+    static func storePreviewForPhoto(mediaId: String, photoURL: URL) -> Bool {
+        guard let src = CGImageSourceCreateWithURL(photoURL as CFURL, nil) else { return false }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 1280,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) else { return false }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("tl-preview-\(UUID().uuidString).jpg")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        guard let dst = CGImageDestinationCreateWithURL(tmp as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return false }
+        CGImageDestinationAddImage(dst, cg, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+        guard CGImageDestinationFinalize(dst) else { return false }
+        return (try? Core.storePoster(mediaId: mediaId, picturePath: tmp.path)) != nil
     }
 
     @discardableResult

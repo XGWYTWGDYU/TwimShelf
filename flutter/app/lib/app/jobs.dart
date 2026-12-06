@@ -26,10 +26,12 @@ Future<List<FeedItem>> loadBin() async {
     ..clear()
     ..addAll({for (final t in list) t.media_id: t.trashed_at_ms});
   return [
+    // as the feed has it (offloaded, favorite, size: what the bin's grid and viewer need)
     for (final t in list)
-      FeedItem(
-          media_id: t.media_id, post_id: t.post_id, ordinal: t.ordinal, kind: t.kind, path: t.path,
-          text: t.text, author_name: t.author_name, screen_name: t.screen_name, url: t.url, tags: t.tags),
+      t.item ??
+          FeedItem(
+              media_id: t.media_id, post_id: t.post_id, ordinal: t.ordinal, kind: t.kind, path: t.path,
+              text: t.text, author_name: t.author_name, screen_name: t.screen_name, url: t.url, tags: t.tags),
   ];
 }
 

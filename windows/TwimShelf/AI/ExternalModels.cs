@@ -251,7 +251,8 @@ public sealed class ExternalAI(ExternalModels models)
         v = v.TrimEnd('/');
         foreach (var tail in new[] { "/chat/completions", "/models" })
             if (v.EndsWith(tail)) v = v[..^tail.Length];
-        if (!v.EndsWith("/v1")) v += "/v1";
+        // a bare host gets /v1; a base with its own path is kept (/v1beta/openai, /api/paas/v4)
+        if (!v[(v.IndexOf("://") + 3)..].Contains('/')) v += "/v1";
         if (!Uri.TryCreate($"{v}/{path}", UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")
             || uri.Host.Length == 0 || uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0)
             throw new ExternalFailure(ExternalFailureKind.BadUrl);

@@ -86,18 +86,18 @@ pub fn make_photo_preview(lib: &Library, media_id: &str) -> anyhow::Result<bool>
     Ok(true)
 }
 
-/// Stores the poster a front end made of a video (a picture file it wrote anywhere), and the
-/// video's size from its original if missing.
+/// Stores the picture a front end made of a media (a picture file it wrote anywhere): a video's
+/// poster, or the display preview of a photo the core cannot decode (HEIC/AVIF where the core is
+/// built without libheif, as in the Apple apps). Also the media's size from its original if missing.
 pub fn store_poster(lib: &Library, media_id: &str, picture: &Path) -> anyhow::Result<()> {
-    let rel = {
+    let (rel, kind) = {
         let db = lib.db();
         let Some((_, _, kind, rel)) = db.media_row(media_id)? else { anyhow::bail!(crate::thumbs::ThumbError::NotFound) };
-        anyhow::ensure!(kind == "video", "a poster is for a video");
-        rel
+        (rel, Kind::for_media(&kind))
     };
     let poster = crate::thumbs::upright(picture)?;
-    let size = crate::media_size::read(&lib.dir.join(rel), true);
-    save(lib, media_id, Kind::Poster, poster)?;
+    let size = crate::media_size::read(&lib.dir.join(rel), kind == Kind::Poster);
+    save(lib, media_id, kind, poster)?;
     if let Some((w, h)) = size { fill_size(&lib.db(), media_id, w, h)?; }
     Ok(())
 }
@@ -223,8 +223,12 @@ mod tests {
         assert!(!previews_complete(&lib, &lib.db(), &id).unwrap());
         lib.db().set_media_sizes(&[(&id, 1920, 1080)]).unwrap();
         assert!(previews_complete(&lib, &lib.db(), &id).unwrap());
-        let photo = add(&lib, &jpeg(10, 10), "jpg", MediaKind::Photo, 1);
-        assert!(store_poster(&lib, &photo, &poster).is_err(), "posters are for videos");
+        // a photo's picture from the front end (one the core cannot decode) is its display preview
+        let photo = add(&lib, b"\0\0\0\x18ftypheicnot really a picture", "heic", MediaKind::Photo, 1);
+        assert!(make_photo_preview(&lib, &photo).is_err(), "not decodable here");
+        store_poster(&lib, &photo, &poster).unwrap();
+        assert!(stored(&lib, &lib.db(), &photo, Kind::Display).unwrap().is_some());
+        assert!(stored(&lib, &lib.db(), &photo, Kind::Poster).unwrap().is_none());
     }
 
     #[test]

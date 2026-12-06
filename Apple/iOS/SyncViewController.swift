@@ -148,14 +148,7 @@ final class SyncViewController: FormViewController {
             }
             if rows.isEmpty { rows = [.value(L("sync.noOthers"), nil, icon: .init("wifi", .systemGray))] }
             s.append(Section(id: "peers", header: L("sync.devices"), footer: L("sync.devices.footer"), rows: rows))
-            let offloadDetail: String = {
-                guard let ost = Core.offloadStatus(), ost.offloading else { return L("offload.status.off") }
-                return ost.offloaded > 0 ? OffloadSupport.formatBytes(ost.offloadedBytes) : L("offload.status.on")
-            }()
-            s.append(Section(id: "offload", rows: [
-                .navigation(L("offload.title"), detail: offloadDetail, icon: .init("icloud.and.arrow.down", .systemBlue), id: "n:offload") { [weak self] in
-                    self?.navigationController?.pushViewController(OptimizeStorageViewController(), animated: true) },
-            ]))
+            s.append(Section(id: "offload", rows: [offloadRow()]))
             s.append(Section(id: "leave", footer: L("sync.leave.footer"), rows: [
                 .button(L("sync.leave"), icon: .init("rectangle.portrait.and.arrow.right", .systemRed), destructive: true) { [weak self] in self?.confirmLeave() }]))
         } else {
@@ -174,9 +167,16 @@ final class SyncViewController: FormViewController {
                     s.append(Section(id: "join-\(g.account)", header: g.title, footer: i == groups.count - 1 ? L("sync.joinExisting.footer") : nil, rows: g.peers.map(joinRow)))
                 }
             }
+            // left an account with originals elsewhere: still shown (and switched off from here)
+            if OffloadSupport.mattersOutsideAccount { s.append(Section(id: "offload", rows: [offloadRow()])) }
         }
         sections = s
         reloadForm()
+    }
+
+    private func offloadRow() -> Row {
+        .navigation(L("offload.title"), detail: OffloadSupport.entryDetail, icon: .init("icloud.and.arrow.down", .systemBlue), id: "n:offload") { [weak self] in
+            self?.navigationController?.pushViewController(OptimizeStorageViewController(), animated: true) }
     }
 
     private func joinRow(_ p: SyncService.Peer) -> Row {
@@ -197,7 +197,8 @@ final class SyncViewController: FormViewController {
     }
 
     private func confirmLeave() {
-        let a = UIAlertController(title: L("sync.leave.title"), message: L("sync.leave.message"), preferredStyle: .alert)
+        let message = [L("sync.leave.message"), OffloadSupport.leaveWarning()].compactMap { $0 }.joined(separator: "\n\n")
+        let a = UIAlertController(title: L("sync.leave.title"), message: message, preferredStyle: .alert)
         a.addAction(UIAlertAction(title: L("sync.leave.keep"), style: .default) { _ in SyncService.shared.leaveAccount() })
         // the same as 清除所有数据 in 设置, with its confirmation: it leaves the account too
         a.addAction(UIAlertAction(title: L("sync.leave.deleteAll"), style: .destructive) { [weak self] _ in

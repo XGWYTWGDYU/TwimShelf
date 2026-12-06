@@ -524,7 +524,9 @@ fn base64url(b: &[u8]) -> String {
 /// mobile., fxtwitter…, /i/web/status/…), as the apps store it; None for anything else.
 pub fn canonical_post(url: &str) -> Option<String> {
     let url = url.trim();
-    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")).unwrap_or(url);
+    // (the scheme in any case: HTTPS://x.com/… too)
+    let scheme_len = ["https://", "http://"].iter().find(|p| url.get(..p.len()).is_some_and(|h| h.eq_ignore_ascii_case(p))).map_or(0, |p| p.len());
+    let rest = &url[scheme_len..];
     let (host, path) = rest.split_once('/')?;
     let host = host.to_ascii_lowercase();
     let host = ["www.", "mobile.", "m."].iter().fold(host.as_str(), |h, p| h.strip_prefix(p).unwrap_or(h)).to_string();

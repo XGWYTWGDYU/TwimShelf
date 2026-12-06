@@ -67,8 +67,21 @@ fn present(lib: &Library) -> anyhow::Result<Vec<(String, String, String, u64)>> 
     Ok(v)
 }
 
-/// Live photos whose original is here and that have no display preview recorded (at most `limit`).
+/// Photos whose preview could not be made in this run of the app (an undecodable or damaged
+/// file): passed over until the app starts again, so they do not hold back the photos after them.
+static PREVIEW_FAILED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Live photos whose original is here and that have no display preview recorded (at most `limit`,
+/// those that failed in this run left out).
 fn photos_without_preview(lib: &Library, limit: usize) -> anyhow::Result<Vec<String>> {
+    let failed = PREVIEW_FAILED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut v = photos_without_preview_sql(lib, limit + failed.len())?;
+    v.retain(|id| !failed.contains(id));
+    v.truncate(limit);
+    Ok(v)
+}
+
+fn photos_without_preview_sql(lib: &Library, limit: usize) -> anyhow::Result<Vec<String>> {
     let db = lib.db();
     let mut st = db.conn().prepare(&format!(
         "SELECT m.id FROM media m WHERE m.kind!='video' AND {} AND NOT EXISTS(SELECT 1 FROM offload o WHERE o.media_id=m.id) \
@@ -95,7 +108,12 @@ pub fn run_pass_at(lib: &Library, now: u64) -> anyhow::Result<PassReport> {
     // previews first: without them nothing may go. Photos without one, found by the store (a
     // pass must not look at every file of a large library; posters come from the front ends)
     for id in photos_without_preview(lib, PREVIEWS_PER_PASS)? {
-        if crate::previews::make_photo_preview(lib, &id).unwrap_or(false) { report.previews_made += 1; }
+        match crate::previews::make_photo_preview(lib, &id) {
+            Ok(true) => report.previews_made += 1,
+            Ok(false) => {}
+            // (an Apple app then makes it, `store_poster`, if its system can decode the file)
+            Err(_) => PREVIEW_FAILED.lock().unwrap_or_else(|e| e.into_inner()).push(id),
+        }
     }
     let p = policy(lib)?;
     // a disk with room enough: nothing to free, and nothing more to look at
@@ -117,7 +135,8 @@ pub fn run_pass_at(lib: &Library, now: u64) -> anyhow::Result<PassReport> {
         }).collect::<anyhow::Result<_>>()?
     };
     for i in offload::choose_evictions(&candidates, need) {
-        if crate::offloader::offload_one_at(lib, &list[i].0, now)? {
+        // one file that cannot be removed now (open elsewhere) does not stop the others
+        if crate::offloader::offload_one_at(lib, &list[i].0, now).unwrap_or(false) {
             report.removed += 1;
             report.freed_bytes += candidates[i].bytes;
         }
@@ -216,6 +235,28 @@ mod tests {
         db.set_peer_full("srv", true).unwrap();
     }
     fn size(lib: &Library, id: &str) -> u64 { fs::metadata(lib.dir.join(lib.db().media_row(id).unwrap().unwrap().3)).unwrap().len() }
+
+    #[test]
+    fn a_photo_whose_preview_fails_does_not_hold_back_the_others() {
+        let (_d, lib) = library();
+        let now = now_ms();
+        // first (lowest rowid) a photo the core cannot decode, then a good one
+        let (bad, rel) = lib.put_blob(b"\0\0\0\x18ftypheicnot really a picture", "heic").unwrap();
+        {
+            let db = lib.db();
+            db.upsert_post(&PostMeta { id: "pb".into(), ..Default::default() }).unwrap();
+            db.add_media(&bad, "pb", 0, &MediaKind::Photo, &rel, false).unwrap();
+        }
+        let good = photo(&lib, 9, 40);
+        lib.db().copy_peer_seen("srv", DeviceKind::Server, now).unwrap();
+        lib.db().set_peer_full("srv", true).unwrap();
+        assert_eq!(switch(&lib, true).unwrap(), Ok(()));
+        assert_eq!(photos_without_preview(&lib, 1).unwrap(), vec![bad.clone()]);
+        assert_eq!(run_pass_at(&lib, now).unwrap().previews_made, 1);
+        // the failed one is passed over (until the app starts again): nothing waits behind it
+        assert!(photos_without_preview(&lib, 1).unwrap().is_empty());
+        assert!(crate::previews::previews_complete(&lib, &lib.db(), &good).unwrap());
+    }
 
     #[test]
     fn a_pass_makes_previews_then_removes_the_least_recently_used_until_under_the_target() {

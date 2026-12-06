@@ -506,7 +506,10 @@ final class SyncService: NSObject, NetServiceDelegate {
         service?.delegate = nil
         service?.stop()
         let dev = status?.deviceId ?? UUID().uuidString
-        let svc = NetService(domain: "local.", type: Self.serviceType + ".", name: "\(Self.deviceName)·\(dev.prefix(4))", port: Int32(port))
+        // a DNS-SD instance name is one label of at most 63 bytes: a long device name is cut
+        var shortName = Self.deviceName
+        while ("\(shortName)·\(dev.prefix(4))").utf8.count > 63 { shortName.removeLast() }
+        let svc = NetService(domain: "local.", type: Self.serviceType + ".", name: "\(shortName)·\(dev.prefix(4))", port: Int32(port))
         let role = Core.offloadStatus()?.offloading == true ? "offloading" : "full"
         var txt: [String: Data] = ["dev": Data(dev.utf8), "name": Data(Self.deviceName.utf8), "kind": Data(Self.deviceKind.utf8), "role": Data(role.utf8), "rev": Data(UUID().uuidString.utf8)]
         if let a = status?.accountId { txt["acct"] = Data(a.utf8) }

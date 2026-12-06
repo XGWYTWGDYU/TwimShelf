@@ -24328,6 +24328,35 @@
         }
       }
     },
+    "offload.fewFull.warning" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only %lld other devices keeping all originals were seen in the last 10 days (2 are needed, or a server). No more originals are moved off this device until enough are back, and the ones already moved are only on those devices: open the app on them, or turn off Optimize Storage."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "過去10日以内に確認できた、オリジナルをすべて保持する他のデバイスは %lld 台だけです（2台、またはサーバー1台が必要）。十分なデバイスが戻るまで、このデバイスからオリジナルはこれ以上移動されません。すでに移動したオリジナルはそれらのデバイスにしかありません。それらのデバイスでアプリを開くか、ストレージの最適化をオフにしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近 10 天只见到 %lld 台其他保留全部原图的设备（需要 2 台，或 1 台服务器）。在足够的设备回来之前，不会再从这台设备移走原图；已移走的原图只在那些设备上。请在那些设备上打开应用，或关闭优化存储。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近 10 天只見到 %lld 台其他保留全部原圖的裝置（需要 2 台，或 1 台伺服器）。在足夠的裝置回來之前，不會再從這台裝置移走原圖；已移走的原圖只在那些裝置上。請在那些裝置上打開應用程式，或關閉最佳化儲存。"
+          }
+        }
+      }
+    },
     "offload.footer" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -24353,6 +24382,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在本機保留顯示預覽，將完整原圖留在同步帳戶的其他裝置上。檢視、分享或匯出時會自動透過區域網路拉回原圖。"
+          }
+        }
+      }
+    },
+    "offload.leave.warning" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld originals (%2$@) are kept only on other devices of this account. After leaving, this device shows their previews but can’t fetch them until it joins this account again. To bring them back first, turn off Optimize Storage."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスのオリジナル %1$lld 件（%2$@）は、このアカウントの他のデバイスにのみ保存されています。退出後はプレビューのみ表示され、このアカウントに再び参加するまでオリジナルを取得できません。先に取り戻すには、ストレージの最適化をオフにしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台设备有 %1$lld 项原图（%2$@）只保存在这个账户的其他设备上。离开后只能看到预览，重新加入这个账户之前无法取回原图。如需先取回，请先关闭优化存储。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這台裝置有 %1$lld 項原圖（%2$@）只保存在這個帳戶的其他裝置上。離開後只能看到預覽，重新加入這個帳戶之前無法取回原圖。如需先取回，請先關閉最佳化儲存。"
           }
         }
       }

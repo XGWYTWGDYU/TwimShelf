@@ -89,20 +89,12 @@ struct SyncPageView: View {
         devices(svc, st, acct)
         addDevice(svc, st)
 
-        Card(spacing: 12) {
-            NavRow(symbol: "icloud.and.arrow.down", color: .blue, title: L("offload.title"),
-                   detail: {
-                       guard let ost = Core.offloadStatus(), ost.offloading else { return L("offload.status.off") }
-                       return ost.offloaded > 0 ? OffloadSupport.formatBytes(ost.offloadedBytes) : L("offload.status.on")
-                   }(), id: "nav-offload") {
-                env.open(L("offload.title"), MacSettingsPages.optimizeStorage())
-            }
-        }
+        offloadCard()
 
         Card(tint: .red, spacing: 10) {
             CardRow(symbol: "rectangle.portrait.and.arrow.right", color: .red, title: L("sync.leave"), detail: L("sync.leave.footer.mac")) {
                 Button(L("sync.leaveEllipsis"), role: .destructive) {
-                    macChoose(env.window, title: L("sync.leave.title"), message: L("sync.leave.message"), options: [L("sync.leave.keep"), L("sync.leave.deleteAll")]) { choice in
+                    macChoose(env.window, title: L("sync.leave.title"), message: [L("sync.leave.message"), OffloadSupport.leaveWarning()].compactMap { $0 }.joined(separator: "\n\n"), options: [L("sync.leave.keep"), L("sync.leave.deleteAll")]) { choice in
                         if choice == 0 { svc.leaveAccount() } else { MacWipeFlow.start(env.window) }
                     }
                 }
@@ -211,6 +203,17 @@ struct SyncPageView: View {
                         }
                     }
                 }
+            }
+        }
+        // left an account with originals elsewhere: still shown (and switched off from here)
+        if OffloadSupport.mattersOutsideAccount { offloadCard() }
+    }
+
+    private func offloadCard() -> some View {
+        Card(spacing: 12) {
+            NavRow(symbol: "icloud.and.arrow.down", color: .blue, title: L("offload.title"),
+                   detail: OffloadSupport.entryDetail, id: "nav-offload") {
+                env.open(L("offload.title"), MacSettingsPages.optimizeStorage())
             }
         }
     }

@@ -109,6 +109,12 @@ async function startServer() {
   // its standard input stays open while this app lives: the server ends when it closes
   server = spawn(serverBinary(), [], { env, stdio: ['pipe', log, log] });
   fs.closeSync(log);
+  // the binary missing or blocked (an antivirus): said, instead of an uncaught error
+  server.on('error', (e) => {
+    console.error(`server could not start: ${e.message}`);
+    server = null;
+    if (!app.isQuitting) { dialog.showErrorBox('TwimShelf', e.message); app.isQuitting = true; app.quit(); }
+  });
   server.on('exit', (code) => {
     server = null;
     if (!app.isQuitting) { console.error(`server ended (${code})`); app.quit(); }
@@ -443,7 +449,9 @@ ipcMain.handle('install-update', async (e, serverFile) => {
 // 立即重新打开 after an update: the (replaced) AppImage starts again
 ipcMain.handle('relaunch', (e) => {
   if (!fromPage(e)) return;
-  app.relaunch(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE, args: process.argv.slice(1) } : undefined);
+  // (not --autostart, from a start at login: the window opens this time)
+  const args = process.argv.slice(1).filter((a) => a !== '--autostart');
+  app.relaunch(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE, args } : { args });
   app.isQuitting = true;
   app.quit();
 });

@@ -33,6 +33,35 @@ class OffloadSupport {
     return '${v >= 10 ? v.toStringAsFixed(0) : v.toStringAsFixed(1)} ${units[i]}';
   }
 
+  static OffloadStatus? status() {
+    try {
+      return Core.offloadStatus();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Too few devices keeping every original were seen in the last 10 days: nothing more is
+  /// removed here (the core asks for 2 such apps or a server), and what was removed is only on them.
+  static String? fewFullWarning(OffloadStatus? st) {
+    if (st == null || !st.offloading || st.fullServer || st.fullApps >= 2) return null;
+    return L('offload.fewFull.warning', [st.fullApps]);
+  }
+
+  /// For the leave-account question: originals that are only on the account's other devices.
+  static String? leaveWarning() {
+    final st = status();
+    if (st == null || st.offloaded == 0) return null;
+    return L('offload.leave.warning', [st.offloaded, formatBytes(st.offloadedBytes)]);
+  }
+
+  /// Optimize Storage is reached from 局域网同步; outside an account only while it matters
+  /// (switched on, or originals still elsewhere).
+  static bool get mattersOutsideAccount {
+    final st = status();
+    return st != null && (st.offloading || st.offloaded > 0);
+  }
+
   static String roleText(PeerInfo p) {
     if (p.server) return L('offload.role.server');
     if (p.keeps_originals == true) return L('offload.role.full');

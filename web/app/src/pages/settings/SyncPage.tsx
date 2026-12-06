@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { L, type DiscoveredPeer, type DiscoveryStatus, type PeerInfo, type SyncStatus } from '@twimshelf/core';
+import { L, type DiscoveredPeer, type DiscoveryStatus, type OffloadStatus, type PeerInfo, type SyncStatus } from '@twimshelf/core';
 import {
   ArrowUpCircle, Check, ClockAlert, CloudDownload, Laptop, LogOut, Monitor,
   Plus, RefreshCw, Scan, Smartphone, Tablet, TriangleAlert,
@@ -12,6 +12,7 @@ import { alertMessage, choose, prompt } from '../../components/pickers';
 import { core } from '../../lib/core';
 import { useAsync, useInterval, useStore } from '../../lib/hooks';
 import { libraryChanged, stats } from '../../lib/library';
+import { entryDetail, leaveWarning, mattersOutsideAccount } from '../../lib/offload';
 import { info, size, updateSecrets } from './serverFiles';
 import {
   ActivityRow, Banner, Card, CardRow, IconTile, NavRow, Pill, RowDivider,
@@ -112,20 +113,35 @@ export default function SyncPage() {
   const counts = useStore(stats);
   const task = useTask();
   const state = useAsync(async () => {
-    const [status, discovery] = await Promise.all([
+    const [status, discovery, offload] = await Promise.all([
       core.read<SyncStatus>(core.b.tl_sync_status()),
       core.read<DiscoveryStatus>(core.b.tl_discovery_status()),
+      core.read<OffloadStatus>(core.b.tl_offload_status()).catch(() => null),
     ]);
-    return { status, discovery };
+    return { status, discovery, offload };
   }, []);
   const handledJoin = useRef<string | null>(null);
   const status = state.data?.status;
   const discovery = state.data?.discovery;
+  const offload = state.data?.offload;
   const account = status?.account_id;
   const changes = status?.changes;
   const joinKey = status?.join.account_key;
 
   useInterval(state.reload, state.loading ? null : 1200);
+
+  const offloadCard = (
+    <Card spacing={12}>
+      <NavRow
+        id="nav-offload"
+        icon={<CloudDownload size={15} strokeWidth={2} />}
+        color="blue"
+        title={L('offload.title')}
+        detail={entryDetail(offload)}
+        onClick={() => settings('optimize-storage')}
+      />
+    </Card>
+  );
   useEffect(() => { if (changes !== undefined) libraryChanged(); }, [changes]);
 
   useEffect(() => {
@@ -173,7 +189,7 @@ export default function SyncPage() {
   async function leaveFlow() {
     const idx = await choose(
       L('sync.leave.title'),
-      L('sync.leave.message'),
+      [L('sync.leave.message'), leaveWarning(offload)].filter(Boolean).join('\n\n'),
       [L('sync.leave.keep'), L('sync.leave.deleteAll')],
       { destructive: true },
     );
@@ -427,15 +443,7 @@ export default function SyncPage() {
                 )}
               </SectionGroup>
 
-              <Card spacing={12}>
-                <NavRow
-                  id="nav-offload"
-                  icon={<CloudDownload size={15} strokeWidth={2} />}
-                  color="blue"
-                  title={L('offload.title')}
-                  onClick={() => settings('optimize-storage')}
-                />
-              </Card>
+              {offloadCard}
 
               <Card tint="red" spacing={10}>
                 <CardRow
@@ -524,6 +532,8 @@ export default function SyncPage() {
                   )}
                 </Card>
               </SectionGroup>
+              {/* left an account with originals elsewhere: still shown (and switched off from here) */}
+              {mattersOutsideAccount(offload) && offloadCard}
             </>
           )}
         </>

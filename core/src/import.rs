@@ -372,7 +372,7 @@ mod consume_tests {
     }
 
     #[test]
-    fn consume_preserves_the_source_when_the_registered_copy_is_missing() {
+    fn a_reimport_replaces_a_missing_registered_copy_before_the_source_goes() {
         let root = std::env::temp_dir().join(format!("tl-consume-missing-{}", std::process::id()));
         let lib = Library::open(root.join("library")).unwrap();
         let share = root.join("share");
@@ -386,11 +386,17 @@ mod consume_tests {
             db.upsert_post(&crate::model::PostMeta { id: "p".into(), ..Default::default() }).unwrap();
             db.add_media(&id, "p", 0, &MediaKind::Photo, &rel, false).unwrap();
         }
-        fs::remove_file(lib.dir.join(rel)).unwrap();
+        fs::remove_file(lib.dir.join(&rel)).unwrap();
 
         let report = import_loose_dir(&lib, &share, None, true).unwrap();
         assert_eq!(report.duplicate_media, 1);
-        assert_eq!(fs::read(path).unwrap(), bytes);
+        // the media now points at the copy just stored (under the new extension), verified, so
+        // the source could go; before, the row kept the missing file and the source had to stay
+        let (_, _, _, now_rel) = lib.db().media_row(&id).unwrap().unwrap();
+        assert_ne!(now_rel, rel);
+        assert!(lib.check_file(&id, &now_rel).is_none(), "an intact copy is in the library");
+        assert_eq!(fs::read(lib.dir.join(&now_rel)).unwrap(), bytes);
+        assert!(!path.exists());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -487,9 +493,11 @@ pub fn import_loose_dir_keep(lib: &Library, dir: &Path, folder: Option<&str>, co
     let mut src = DirSource { root: dir.to_path_buf(), files: vec![], consumed: consume.then(Vec::new) };
     let _g = begin_in(lib, "loose_share")?;
     lib.diag_import_start("loose_share");
-    let rep = finish_files(run_loose(lib, &mut src, folder))?;
+    let result = run_loose(lib, &mut src, folder);
     // what was shared from another app is 从相册导入; what was dropped on a window is only loose
-    if album { lib.mark_album(&rep)?; }
+    // (also what came in before a cancel: `finish_files` then reports the cancel)
+    if album { if let Ok(rep) = &result { lib.mark_album(rep)?; } }
+    let rep = finish_files(result)?;
     if rep.incomplete.is_some() { return Ok(rep); }
     if consume { src.consume_stored(lib)?; }
     let mut rep = rep;
@@ -933,22 +941,31 @@ pub fn export_issues(report: &Path, out: &Path) -> anyhow::Result<usize> {
         readme += &tr!("import.readme.item", category = category_title(&i.category), path = i.path, reason = i.reason);
         if let Some(s) = &i.same_as { readme += &tr!("import.readme.match", s = s); }
     }
+    // one entry at a time through a temporary file: a problem file that cannot be read (damaged,
+    // encrypted, gone) is listed as not taken instead of ending the export or leaving half an entry
+    let staged = out.with_extension("zip.entry");
+    let _staged_cleanup = crate::library::TempFile(staged.clone());
     for i in wanted {
         if crate::archive::safe_relative(&i.path).is_none() { continue; }
         let name = format!("{}/{}", category_title(&i.category), i.path);
-        let copied = match zip_src.as_mut() {
-            Some(z) => match index.get(&i.path) {
-                // no more than an import would ever take of one file
-                Some(&k) if z.by_index_raw(k)?.size() <= crate::archive::MAX_MEDIA_BYTES => { zw.start_file(&name, opts)?; std::io::copy(&mut z.by_index(k)?.take(crate::archive::MAX_MEDIA_BYTES), &mut zw)?; true }
-                Some(_) => false,
-                None => false,
-            },
-            None => match open_report_file(&src_path, &i.path) {
-                Ok(mut f) => { zw.start_file(&name, opts)?; std::io::copy(&mut f, &mut zw)?; true }
-                Err(_) => false,
-            },
-        };
-        if copied { n += 1; } else { readme += &tr!("import.readme.notTaken", error = i.path); }
+        let read = (|| -> anyhow::Result<bool> {
+            let mut tmp = File::create(&staged)?;
+            match zip_src.as_mut() {
+                Some(z) => match index.get(&i.path) {
+                    // no more than an import would ever take of one file
+                    Some(&k) if z.by_index_raw(k)?.size() <= crate::archive::MAX_MEDIA_BYTES => { std::io::copy(&mut z.by_index(k)?.take(crate::archive::MAX_MEDIA_BYTES), &mut tmp)?; }
+                    _ => return Ok(false),
+                },
+                None => { std::io::copy(&mut open_report_file(&src_path, &i.path)?, &mut tmp)?; }
+            }
+            Ok(true)
+        })();
+        let copied = matches!(read, Ok(true));
+        if copied {
+            zw.start_file(&name, opts)?;
+            std::io::copy(&mut File::open(&staged)?, &mut zw)?;
+            n += 1;
+        } else { readme += &tr!("import.readme.notTaken", error = i.path); }
     }
     zw.start_file(tr!("readme.name"), zip::write::SimpleFileOptions::default())?;
     zw.write_all(readme.as_bytes())?;

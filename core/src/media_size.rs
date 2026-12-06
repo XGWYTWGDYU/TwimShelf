@@ -49,6 +49,10 @@ pub fn fill_in_background(lib: Arc<Library>) {
     if FILLING.swap(true, Ordering::SeqCst) { return; }
     let epoch = lib.epoch();
     let spawned = std::thread::Builder::new().name("tl-media-sizes".into()).spawn(move || {
+        // (also if a file makes the reading panic: the next pass can start)
+        struct Done;
+        impl Drop for Done { fn drop(&mut self) { FILLING.store(false, Ordering::SeqCst); } }
+        let _done = Done;
         loop {
             // the library was replaced or wiped: this pass is over
             if lib.db_at(epoch).is_err() { break; }

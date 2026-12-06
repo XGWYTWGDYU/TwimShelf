@@ -172,6 +172,8 @@ class LibraryModel extends ChangeNotifier {
     if (!await sync.forgetAccount()) problems.add(L('secrets.unavailable'));
     await Prefs.instance.wipe(keepAI: !includeModels);
     LocalModels.instance.refresh();
+    // the pictures held in memory were of the library that is gone
+    thumbsIfReady?.clear();
     await refresh(local: false);
     return problems.toSet().toList();
   }

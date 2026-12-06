@@ -140,6 +140,12 @@ class _OptimizeStoragePageState extends State<OptimizeStoragePage> {
                       ? L('offload.summary.saved', [st.offloaded, OffloadSupport.formatBytes(st.offloadedBytes)])
                       : L('offload.summary.none')),
                 ),
+              if (OffloadSupport.fewFullWarning(st) case final warning?)
+                ListTile(
+                  key: const ValueKey('offload-few-full'),
+                  leading: const Icon(Icons.warning_amber_rounded, color: Colors.orange),
+                  title: Text(warning),
+                ),
             ]),
           ),
           Padding(

@@ -103,7 +103,10 @@ impl Job {
 
 impl Drop for Job {
     fn drop(&mut self) {
-        if !self.name.is_empty() { jobs().lock().unwrap_or_else(|e| e.into_inner()).remove(&self.name); }
+        // only its own entry (another job of the same name may have taken the name since)
+        if self.name.is_empty() { return; }
+        let mut jobs = jobs().lock().unwrap_or_else(|e| e.into_inner());
+        if jobs.get(&self.name).is_some_and(|c| Arc::ptr_eq(&c.0, &self.cancel.0)) { jobs.remove(&self.name); }
     }
 }
 

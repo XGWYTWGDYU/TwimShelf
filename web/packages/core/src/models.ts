@@ -257,10 +257,10 @@ export interface HubDetail {
 export interface CookieAccount {
   id: string;
   label: string;
-  authToken: string;
+  auth_token: string;
   ct0: string;
-  screenName?: string | null;
-  createdAt: number;
+  screen_name?: string | null;
+  created_at: number;
 }
 
 export interface UpdateInfo {

@@ -34,7 +34,9 @@ fn client() -> &'static reqwest::Client {
 }
 
 /// The address of `path` (`chat/completions`, `models`) of the service at `base`, however the user
-/// wrote it (with or without the scheme, `/v1`, or the path itself).
+/// wrote it (with or without the scheme, or the path itself). A bare host gets `/v1`; a base with a
+/// path of its own is kept, as OpenAI-compatible services name theirs (`/v1beta/openai` at Google,
+/// `/api/paas/v4` at Zhipu, `/api/v3` at Volcano Ark).
 pub fn endpoint(base: &str, path: &str) -> AiResult<reqwest::Url> {
     let mut v = base.trim().to_string();
     if !v.contains("://") { v = format!("http://{v}"); }
@@ -42,7 +44,8 @@ pub fn endpoint(base: &str, path: &str) -> AiResult<reqwest::Url> {
     for tail in ["/chat/completions", "/models"] {
         if let Some(s) = v.strip_suffix(tail) { v = s.to_string(); }
     }
-    if !v.ends_with("/v1") { v += "/v1"; }
+    let has_path = v.split_once("://").is_some_and(|(_, rest)| rest.contains('/'));
+    if !has_path { v += "/v1"; }
     let url = reqwest::Url::parse(&format!("{v}/{path}")).map_err(|_| AiError::new(Kind::BadUrl))?;
     let ok = matches!(url.scheme(), "http" | "https") && url.host_str().is_some_and(|h| !h.is_empty())
         && url.username().is_empty() && url.password().is_none() && url.query().is_none() && url.fragment().is_none();
@@ -167,6 +170,10 @@ mod tests {
     fn endpoints() {
         assert_eq!(endpoint("localhost:11434", "models").unwrap().as_str(), "http://localhost:11434/v1/models");
         assert_eq!(endpoint("https://api.x.ai/v1/chat/completions/", "models").unwrap().as_str(), "https://api.x.ai/v1/models");
+        assert_eq!(endpoint("https://api.deepseek.com", "chat/completions").unwrap().as_str(), "https://api.deepseek.com/v1/chat/completions");
+        assert_eq!(endpoint("https://generativelanguage.googleapis.com/v1beta/openai/", "chat/completions").unwrap().as_str(), "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+        assert_eq!(endpoint("https://open.bigmodel.cn/api/paas/v4", "models").unwrap().as_str(), "https://open.bigmodel.cn/api/paas/v4/models");
+        assert_eq!(endpoint("https://ark.cn-beijing.volces.com/api/v3/chat/completions", "models").unwrap().as_str(), "https://ark.cn-beijing.volces.com/api/v3/models");
         assert!(endpoint("https://u:p@host", "models").is_err());
         assert!(endpoint("ftp://host", "models").is_err());
     }

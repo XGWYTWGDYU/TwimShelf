@@ -160,7 +160,10 @@ actor AIEngine {
         _ = registered
         var picture = path
         var frame: URL?
-        if kind == "video" {
+        // a video's frame, and photos the core cannot decode (it is built without libheif here):
+        // through the system's decoders
+        let heif = ["heic", "heif", "hif", "avif"].contains((path as NSString).pathExtension.lowercased())
+        if kind == "video" || heif {
             guard let img = ModelInput.stillImage(path: path, kind: kind), let jpg = ExternalAI.jpeg(img) else { throw Core.AIFailure(kind: "unreadable", status: nil, detail: "") }
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("tl-frame-\(UUID().uuidString).jpg")
             try jpg.write(to: url)

@@ -781,6 +781,9 @@ struct OptimizeStoragePageView: View {
                     }
                 }
             }
+            if let warning = OffloadSupport.fewFullWarning(status) {
+                Banner(text: warning, symbol: "exclamationmark.triangle.fill", color: .orange)
+            }
             Text(L("offload.footer"))
                 .font(.caption)
                 .foregroundStyle(.secondary)

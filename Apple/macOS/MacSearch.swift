@@ -391,7 +391,6 @@ private final class SuggestionsDropdownWindow: NSWindow {
 
 /// Coordinates `TokenSearchField` (hosted in a native `NSSearchToolbarItem`) and the Photos-style
 /// suggestions dropdown window. Action buttons live independently as native `NSToolbarItem`s.
-@MainActor
 final class MacTokenSearch: NSObject {
     let field = TokenSearchField()
     var onChange: ((TokenQuery) -> Void)?
@@ -544,7 +543,9 @@ final class MacTokenSearch: NSObject {
             }
         }
         list.sections = suggestionSections()
-        list.footer = (ActivityCenter.shared.statsLine.isEmpty ? "" : ActivityCenter.shared.statsLine + "\n") + SearchHighlight.guide
+        // (shown from the search field's events, always on the main thread)
+        let stats = MainActor.assumeIsolated { ActivityCenter.shared.statsLine }
+        list.footer = (stats.isEmpty ? "" : stats + "\n") + SearchHighlight.guide
         guard field.window != nil, !field.isHiddenOrHasHiddenAncestor else { return }
         let size = list.fittingSize(width: max(field.bounds.width, 360))
         list.setFrameSize(size)

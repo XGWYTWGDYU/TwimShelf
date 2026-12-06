@@ -172,7 +172,12 @@ impl Discovery {
         let port = st.port.ok_or_else(|| anyhow::anyhow!("sync listener not running"))?;
         let dev = st.device_id.clone();
         let short: String = dev.chars().take(4).collect();
-        let instance = format!("{}·{}", self.device_name, short);
+        // a DNS-SD instance name is one label of at most 63 bytes: a long device name is cut (at a
+        // character), or the registration fails and nobody finds this device
+        let room = 63 - "·".len() - short.len();
+        let mut name = self.device_name.clone();
+        while name.len() > room { name.pop(); }
+        let instance = format!("{name}·{short}");
         let mut props: Vec<(&str, String)> = vec![("dev", dev.clone()), ("name", self.device_name.clone()), ("rev", format!("{:x}", rand::random::<u64>()))];
         if let Some(a) = &st.account_id { props.push(("acct", a.clone())); }
         if !self.device_kind.is_empty() { props.push(("kind", self.device_kind.clone())); }
@@ -183,7 +188,7 @@ impl Discovery {
     /// Publishes this device again (its role changed). The others show the new one at their next
     /// look-up (every minute); their sync status has it at the next session (the Hello).
     pub fn readvertise(&self) {
-        if self.advertise().is_err() { *self.error.lock().unwrap() = Some("sync.err.paused".into()); }
+        self.note(self.advertise());
     }
 
     fn resolved(&self, key: String, port: u16, txt: &HashMap<String, String>, v4: Vec<Ipv4Addr>) {
@@ -223,20 +228,25 @@ impl Discovery {
         }
     }
 
+    /// The outcome of publishing or looking up: a failure shows as paused until one succeeds.
+    fn note(&self, r: anyhow::Result<()>) {
+        *self.error.lock().unwrap() = r.is_err().then(|| "sync.err.paused".into());
+    }
+
     /// A local change: sync in 3 s (more changes meanwhile push it back).
     pub fn changed(&self) { self.change_at.store(now_ms() + 3000, Ordering::Relaxed); }
 
     /// 立即同步: every device of the account, whichever side would normally start.
     pub fn sync_now(self: &Arc<Self>) {
         // look everyone up again: a restarted app has a new port
-        if self.browse().is_err() { *self.error.lock().unwrap() = Some("sync.err.paused".into()); }
+        self.note(self.browse());
         self.force.store(true, Ordering::Relaxed);
     }
 
     /// The network changed (wake from sleep, back to the foreground): advertise and look up again.
     pub fn rediscover(self: &Arc<Self>) {
         for p in self.peers.lock().unwrap().values_mut() { p.host = None; p.port = None; p.addrs.clear(); }
-        if self.advertise().is_err() { *self.error.lock().unwrap() = Some("sync.err.paused".into()); }
+        self.note(self.advertise());
         self.sync_now();
     }
 

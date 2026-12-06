@@ -168,6 +168,8 @@ class _StoragePageState extends State<StoragePage> {
     setState(() => _clearing = true);
     final places = await storagePlaces(widget.library.thumbs.cacheDir);
     final skipped = await clearStorageFiles(keys, places, recentReason: L('storage.clear.recent'));
+    // thumbnails held in memory point at files that may be gone now: made again when shown
+    widget.library.thumbs.clear();
     if (keys.contains('bin')) {
       try {
         await emptyTrashOff();

@@ -213,9 +213,17 @@ fn list_items(c: &str, cut_off: bool) -> Result<Vec<String>, ReplyError> {
                     else if e == 'u' {
                         let v = (j + 5 < c.len()).then(|| c[j + 2..j + 6].iter().collect::<String>()).and_then(|h| u32::from_str_radix(&h, 16).ok());
                         let Some(v) = v else { return Err(ReplyError::Bad) };
-                        // (a lone surrogate half, as in Dart, becomes the replacement character)
-                        word.push(char::from_u32(v).unwrap_or('\u{FFFD}'));
-                        j += 6;
+                        // a pair of surrogate halves (\uD83D\uDE00) is one character (an emoji); a
+                        // lone half becomes the replacement character
+                        let low = (0xD800..=0xDBFF).contains(&v) && j + 11 < c.len() && c[j + 6] == '\\' && c[j + 7] == 'u';
+                        let low = low.then(|| c[j + 8..j + 12].iter().collect::<String>()).and_then(|h| u32::from_str_radix(&h, 16).ok()).filter(|l| (0xDC00..=0xDFFF).contains(l));
+                        if let Some(l) = low {
+                            word.push(char::from_u32(0x10000 + ((v - 0xD800) << 10) + (l - 0xDC00)).unwrap_or('\u{FFFD}'));
+                            j += 12;
+                        } else {
+                            word.push(char::from_u32(v).unwrap_or('\u{FFFD}'));
+                            j += 6;
+                        }
                     } else { word.push(e); j += 2; }
                     continue;
                 }
@@ -276,6 +284,14 @@ mod local_reply {
     fn v2_accepts_the_observed_fragments() {
         assert_eq!(parse_tags("[\"興\",\"潔\",\"隆\",\"藍色t 隆\",\"藍色t 潔\",\"潔潔\",\"瞧\"]").unwrap().len(), 7);
         assert_eq!(parse_tags("[\"藍色T恤\",\"貓\",\"興").unwrap(), ["藍色t恤", "貓"]);
+    }
+
+    #[test]
+    fn an_escaped_surrogate_pair_is_one_character() {
+        // a reply cut off inside the list goes through the hand-written reader
+        let got = parse_tags("[\"\\ud83d\\ude00 cat\", \"\\u732b\", \"do").unwrap();
+        assert!(got.iter().any(|t| t.contains('\u{1F600}')), "{got:?}");
+        assert!(got.iter().all(|t| !t.contains('\u{FFFD}')), "{got:?}");
     }
 
     // ---- 1. complete JSON with bad words ----

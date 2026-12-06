@@ -356,6 +356,12 @@ public sealed class TrashItem
     public string? Url { get; init; }
     public List<TagView> Tags { get; init; } = [];
     public long TrashedAtMs { get; init; }
+    // the rest of the media as the feed has it (the core flattens its FeedItem in)
+    public string? CreatedAt { get; init; }
+    public string? Bad { get; init; }
+    public bool Album { get; init; }
+    public bool Favorite { get; init; }
+    public bool Offloaded { get; init; }
 }
 
 public sealed class VerifyStatus

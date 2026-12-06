@@ -104,6 +104,8 @@ export async function call(device, method, path, body) {
     try {
       const r = await request(base, method, path, { token: device.token, body });
       if (r.json?.app === undefined && r.status === 404 && path === "/ext/hello") continue; // something else lives there
+      // a gateway or another program at an old address (no JSON answer of ours): the next address
+      if ([404, 502, 503].includes(r.status) && Object.keys(r.json || {}).length === 0) continue;
       if (base !== device.current) {
         device.current = base;
         const { devices } = await load();
@@ -131,7 +133,8 @@ export async function discoverLocal(devices) {
     const h = await hello(base);
     return h ? { ...h, base } : null;
   }));
-  const bound = new Set(devices.map((d) => d.id));
+  // a device whose binding was withdrawn (unbound) is found again, to be bound anew
+  const bound = new Set(devices.filter((d) => !d.unbound).map((d) => d.id));
   return found.filter((f) => f && !bound.has(f.id));
 }
 

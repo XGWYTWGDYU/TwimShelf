@@ -24,9 +24,15 @@ pub struct StorageGroup {
 #[derive(Debug, Clone, Serialize)]
 pub struct StorageUsage { pub groups: Vec<StorageGroup>, pub total: u64 }
 
-/// Free space for this user on the volume `p` is on; None when the system does not say.
-#[cfg(unix)]
+/// Free space for this user on the volume `p` is on, or of its nearest folder that exists (a folder
+/// not made yet, as the models folder before the first download, is on the disk of its parent);
+/// None when the system does not say.
 pub fn free_space(p: &Path) -> Option<u64> {
+    p.ancestors().find(|a| !a.as_os_str().is_empty() && a.exists()).and_then(free_space_at)
+}
+
+#[cfg(unix)]
+fn free_space_at(p: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
     let path = std::ffi::CString::new(p.as_os_str().as_bytes()).ok()?;
     let mut v: libc::statvfs = unsafe { std::mem::zeroed() };
@@ -35,7 +41,7 @@ pub fn free_space(p: &Path) -> Option<u64> {
 }
 
 #[cfg(windows)]
-pub fn free_space(p: &Path) -> Option<u64> {
+fn free_space_at(p: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     extern "system" { fn GetDiskFreeSpaceExW(path: *const u16, free: *mut u64, total: *mut u64, all_free: *mut u64) -> i32; }
     let path: Vec<u16> = p.as_os_str().encode_wide().chain(Some(0)).collect();
@@ -135,6 +141,7 @@ mod free_space_tests {
     #[test]
     fn free_space_of_a_real_folder_and_of_nothing() {
         assert!(super::free_space(&std::env::temp_dir()).unwrap() > 0);
-        assert_eq!(super::free_space(std::path::Path::new("/no/such/place/at/all")), None);
+        // a folder not made yet: the disk it will be on
+        assert!(super::free_space(&std::env::temp_dir().join("not-made-yet/models")).unwrap() > 0);
     }
 }

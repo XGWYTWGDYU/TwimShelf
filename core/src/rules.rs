@@ -334,7 +334,8 @@ pub fn parse_post_date(raw: &str) -> Option<u64> {
     let s = raw.trim();
     if s.is_empty() { return None }
     if let Ok(n) = s.parse::<f64>() {
-        if n > 1e9 { return Some(if n > 1e12 { n as u64 } else { (n * 1000.0) as u64 }) }
+        // (finite and before the year 9999: "inf" or "1e300" is no date)
+        if n.is_finite() && n > 1e9 && n < 253_402_300_800_000.0 { return Some(if n > 1e12 { n as u64 } else { (n * 1000.0) as u64 }) }
         return None;
     }
     fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
@@ -353,7 +354,7 @@ pub fn parse_post_date(raw: &str) -> Option<u64> {
         Some(sign * (digits[..2].parse::<i64>().ok()? * 3600 + digits[2..].parse::<i64>().ok()? * 60))
     }
     fn at(y: i64, mo: i64, d: i64, h: i64, mi: i64, sec: i64, ms: i64, off: i64) -> Option<u64> {
-        if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || sec > 60 { return None }
+        if !(1..=9999).contains(&y) || !(1..=12).contains(&mo) || !(1..=31).contains(&d) || !(0..=23).contains(&h) || !(0..=59).contains(&mi) || !(0..=60).contains(&sec) || !(0..=999).contains(&ms) { return None }
         let t = (days_from_civil(y, mo, d) * 86_400 + h * 3600 + mi * 60 + sec - off) * 1000 + ms;
         u64::try_from(t).ok()
     }
@@ -662,6 +663,10 @@ mod tests {
         assert_eq!(parse_post_date("Fri Oct 24 08:13:11 +0000 2025"), Some(t));
         assert_eq!(parse_post_date("Fri Oct 24 16:13:11 +0800 2025"), Some(t));
         assert_eq!(parse_post_date("2025-10-24T08:13:11Z"), Some(t));
+        // nothing that is not a date (from imports and other devices: any text)
+        for bad in ["inf", "1e300", "NaN", "Fri Oct 24 -1:13:11 +0000 2025", "Fri Oct 24 08:-5:11 +0000 2025", "Fri Oct 24 08:13:11 +0000 999999999999999"] {
+            assert_eq!(parse_post_date(bad), None, "{bad}");
+        }
         assert_eq!(parse_post_date("2025-10-24T08:13:11.250Z"), Some(t + 250));
         assert_eq!(parse_post_date("2025-10-24T10:13:11+02:00"), Some(t));
         assert_eq!(parse_post_date("2025-10-24 08:13:11"), Some(t));

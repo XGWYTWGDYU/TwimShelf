@@ -212,6 +212,11 @@ impl Store {
                     // imported as .mov on one device and .mp4 on another): only the owner changes
                     let stored: bool = self.conn().prepare_cached("SELECT 1 FROM media WHERE id=?1")?.exists([id])?;
                     let owner = self.known_owner(id)?;
+                    // already deleted for good (its purge came first, and its removal ran with
+                    // nothing here): a file of it on disk (left from an interrupted import) is
+                    // removed again by the next settle, with its row
+                    let purged = self.trash_reg(id)?.state == crate::rules::PURGED;
+                    if purged && blob_exists(id, ext) { self.conn().execute("INSERT OR IGNORE INTO gc VALUES(?1)", [id])?; }
                     if stored {
                         self.refresh_owner(id)?;
                     } else if let (Some(o), true) = (owner, blob_exists(id, ext)) {

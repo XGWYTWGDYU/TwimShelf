@@ -22,7 +22,8 @@ export function endpoint(url: string, path: string): URL {
       throw new Error();
     }
     address.pathname = address.pathname.replace(/\/+$/, '').replace(/\/(models|chat\/completions)$/, '');
-    if (!address.pathname.endsWith('/v1')) address.pathname += '/v1';
+    // a bare host gets /v1; a base with its own path is kept (/v1beta/openai, /api/paas/v4)
+    if (address.pathname === '' || address.pathname === '/') address.pathname = '/v1';
     address.pathname += '/' + path;
     return address;
   } catch {

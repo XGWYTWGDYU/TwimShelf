@@ -389,8 +389,9 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
     pendingClick.current = window.setTimeout(() => setChromeHidden((h) => !h), 300);
   };
 
-  if (!item) return null;
   const [ensuredPaths, setEnsuredPaths] = useState<Record<string, string>>({});
+  // an offloaded original's preview, shown while it is fetched (or when it cannot be)
+  const [previewPaths, setPreviewPaths] = useState<Record<string, string>>({});
   const [ensureState, setEnsureState] = useState<{ running: boolean; progress: number; error: string | null }>({ running: false, progress: 0, error: null });
   const [retryTick, setRetryTick] = useState(0);
 
@@ -410,6 +411,7 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
         setEnsuredPaths((m) => (m[id] === vp.path ? m : { ...m, [id]: vp.path }));
         return;
       }
+      if (vp?.path) setPreviewPaths((m) => (m[id] === vp.path ? m : { ...m, [id]: vp.path }));
       setEnsureState({ running: true, progress: 0.05, error: null });
       const res = await ensureOriginal(id, {
         signal: ac.signal,
@@ -437,6 +439,8 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
     };
   }, [items, index, retryTick]);
 
+  // (after every hook: the item can go while the viewer is open, synced away or deleted)
+  if (!item) return null;
   const multi = items.length > 1;
   // the position within the current post
   let lo = index, hi = index;
@@ -461,7 +465,8 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
           {pages.map((i) => {
             const pItem = items[i];
             const readyPath = ensuredPaths[pItem.media_id];
-            const resolvedItem = readyPath ? { ...pItem, path: readyPath, offloaded: false } : pItem;
+            const previewPath = pItem.kind === 'photo' ? previewPaths[pItem.media_id] : undefined;
+            const resolvedItem = readyPath ? { ...pItem, path: readyPath, offloaded: false } : previewPath ? { ...pItem, path: previewPath } : pItem;
             const waitingVideo = pItem.kind === 'video' && pItem.offloaded && !readyPath;
             return (
               <div key={pItem.media_id} ref={i === index ? currentPage : undefined} className="viewer-page" style={{ transform: `translateX(${(i - index) * stride + offset}px)`, width: size.w }}>

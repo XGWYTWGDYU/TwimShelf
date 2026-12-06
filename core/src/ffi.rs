@@ -576,8 +576,18 @@ pub extern "C" fn tl_media_page(after: *const c_char, limit: i64) -> *mut c_char
     with(|l| Ok(abs(&l, l.db().media_page(&s(after), limit)?)))
 }
 
+/// The media to tag with the picture each can be read from: its original, or for an offloaded one
+/// its preview (`tl_media_view_path`); one with neither (a video without its poster yet) waits.
 fn abs(l: &Library, v: Vec<crate::store::MediaRef>) -> Vec<crate::store::MediaRef> {
-    v.into_iter().map(|mut m| { m.path = l.dir.join(&m.path).to_string_lossy().into_owned(); m }).collect()
+    v.into_iter().filter_map(|mut m| {
+        let original = l.dir.join(&m.path);
+        if original.is_file() { m.path = original.to_string_lossy().into_owned(); return Some(m); }
+        let view = crate::previews::view_path(l, &m.media_id).ok().flatten()?;
+        m.path = view.path;
+        // a preview is a picture, whatever the media is: the app reads it as a photo
+        if !view.original { m.kind = "photo".into(); }
+        Some(m)
+    }).collect()
 }
 
 /// Media not analysed yet that this device should try with `model`: leaves out media that

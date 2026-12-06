@@ -2798,7 +2798,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
                     guard let self else { return }
                     switch outcome {
                     case .done(let url):
-                        self.markOriginalArrived(at: self.index)
+                        if let i = self.items.firstIndex(where: { $0.mediaId == item.mediaId }) { self.markOriginalArrived(at: i) }
                         self.presentShareSheet(for: url)
                     case .unavailable, .failed:
                         let err = UIAlertController(title: L("common.notDone"), message: L("offload.share.unavailable"), preferredStyle: .alert)

@@ -124,6 +124,7 @@ impl FeedFilter {
     }
     /// Only the filters on the media themselves (type, place, state), not the search.
     fn media_filters(&self) -> FeedFilter {
+        // (exclusions stay: an excluded media is left out of its whole post too)
         FeedFilter { author: None, labels: vec![], review: crate::rules::Review::Any, origins: None, require: None, ..self.clone() }
     }
 }
@@ -681,6 +682,8 @@ impl Library {
             let at = |post: &str| added.get(post).copied().unwrap_or(0);
             items.sort_by(|a, b| at(&b.post_id).cmp(&at(&a.post_id)).then_with(|| a.post_id.cmp(&b.post_id)).then(a.ordinal.cmp(&b.ordinal)));
         } else if let Some(seed) = req.seed {
+            // from a fixed order (the database's is not one), so a seed always gives the same feed
+            items.sort_by(|a, b| a.post_id.cmp(&b.post_id).then(a.ordinal.cmp(&b.ordinal)).then_with(|| a.media_id.cmp(&b.media_id)));
             let mut rng: rand::rngs::StdRng = rand::SeedableRng::seed_from_u64(seed);
             items.shuffle(&mut rng);
         }
@@ -701,12 +704,18 @@ impl Library {
 
     /// The folders page: folders with counts and covers (paths resolved), plus photo and video totals.
     pub fn folder_overview(&self) -> anyhow::Result<serde_json::Value> {
-        let db = self.db();
-        let mut folders = db.folder_overview()?;
+        let mut folders = self.db().folder_overview()?;
         for f in &mut folders {
-            // a cover path that is not a library file is dropped, never resolved
-            f.cover_path = f.cover_path.take().filter(|p| crate::rules::is_blob_path(p.as_bytes())).map(|p| self.dir.join(p).to_string_lossy().into_owned());
+            // a cover path that is not a library file is dropped, never resolved; an offloaded
+            // original's cover is its preview (what `tl_media_view_path` gives)
+            let blob = f.cover_path.take().filter(|p| crate::rules::is_blob_path(p.as_bytes()));
+            f.cover_path = match (&blob, &f.cover_id) {
+                (Some(p), Some(id)) if !self.dir.join(p).is_file() => crate::previews::view_path(self, id)?.map(|v| v.path),
+                (Some(p), _) => Some(self.dir.join(p).to_string_lossy().into_owned()),
+                (None, _) => None,
+            };
         }
+        let db = self.db();
         let (photos, videos) = db.kind_counts()?;
         Ok(serde_json::json!({ "folders": folders, "photos": photos, "videos": videos }))
     }

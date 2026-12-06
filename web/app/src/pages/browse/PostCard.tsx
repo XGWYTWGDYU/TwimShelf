@@ -110,7 +110,8 @@ export const PostCard = memo(function PostCard({ post, width, onOpen, onContext,
         )}
         <div key={m.media_id} className={`card-page${leaving ? ' in-' + leaving.dir : ''}${shake ? ' shake' + (shake % 2) : ''}`} data-current-media>
           <Picture item={m} width={width} />
-          {m.kind === 'video' && <CardVideo item={m} />}
+          {/* an offloaded video's card shows its poster (Picture): the file is on other devices */}
+          {m.kind === 'video' && !m.offloaded && <CardVideo item={m} />}
         </div>
         {m.bad && <span className="card-bad">{L('card.badge.damaged')}</span>}
         {many && <span className="card-counter">{page + 1}/{post.media.length}</span>}

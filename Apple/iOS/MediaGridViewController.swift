@@ -351,9 +351,11 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
                     else { unavailable += 1 }
                     await MainActor.run { alert.message = "\(doneCount + unavailable) / \(offloadedIds.count)" }
                 }
+                // (read here: the dismissal's completion runs outside this task, where it is never set)
+                let cancelled = Task.isCancelled
                 await MainActor.run {
                     alert.dismiss(animated: true) {
-                        guard let self, !Task.isCancelled else { return }
+                        guard let self, !cancelled else { return }
                         do {
                             let fresh = try Core.binSnapshot(media: ids)
                             let result = try Core.action(.restore, snapshot: fresh)
@@ -559,9 +561,11 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
                 }
                 await MainActor.run { alert.message = "\(fetched.count + unavailable) / \(toFetch.count)" }
             }
+            // (read here: the dismissal's completion runs outside this task, where it is never set)
+            let cancelled = Task.isCancelled
             await MainActor.run {
                 alert.dismiss(animated: true) {
-                    guard let self, !Task.isCancelled else { return }
+                    guard let self, !cancelled else { return }
                     let all = ready + fetched
                     if !fetched.isEmpty { NotificationCenter.default.post(name: .libraryChanged, object: nil) }
                     if all.isEmpty {

@@ -254,6 +254,10 @@ async function saveFrame(key: string, frame: Blob): Promise<void> {
 
 /** Forgets the frames kept in this browser (Settings, Storage). */
 export async function clearVideoFrames(): Promise<void> {
+  // the thumbnails known here point at files that are being removed: made again when shown
+  done.clear();
+  failed.clear();
+  stills.clear();
   const db = await frames();
   try { db?.transaction('frames', 'readwrite').objectStore('frames').clear(); } catch { /* nothing to clear */ }
 }

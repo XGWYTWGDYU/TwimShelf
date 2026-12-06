@@ -160,7 +160,7 @@ public sealed partial class SettingsPage : UserControl, IShellPage
     public void Open(string name)
     {
         while (_stack.Count > 1) Pop();
-        if (name == "downloads") Push(new DownloadsSettings(_library, QuickDownload.TakeDraft()));
+        if (name == "downloads") Push(new DownloadsSettings(_library)); // (the card keeps its links)
         else if (name == "extension") Push(new ExtensionSettings(_library));
         else if (name == "extension-update") Push(new ExtensionSettings(_library, autoCheckUpdate: true));
     }
@@ -261,7 +261,7 @@ public sealed partial class SettingsRoot(LibraryModel library) : SettingsSubpage
         }
 
         Header(L("settings.section.content"));
-        var downloads = Nav(L("common.downloadPosts"), library.Downloads.Phase == DownloadPhase.Running ? L("settings.downloading") : null, "", () => new DownloadsSettings(library, ""), "settings-downloads");
+        var downloads = Nav(L("common.downloadPosts"), library.Downloads.Phase == DownloadPhase.Running ? L("settings.downloading") : null, "", () => new DownloadsSettings(library), "settings-downloads");
         // the mascot mode: the crab with its bag while posts download
         if (Clawd.On && library.Downloads.Phase == DownloadPhase.Running) downloads.HeaderIcon = Clawd.Icon("bag", 24);
         Nav(L("common.importAndBackup"), null, "", () => new TransferSettings(library));

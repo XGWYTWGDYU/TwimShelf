@@ -123,7 +123,7 @@ static EXPORT_CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 static EXPORT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub fn export_progress() -> ExportProgress { EXPORT_PROGRESS.lock().unwrap().clone().unwrap_or_default() }
 pub fn cancel_export() { EXPORT_CANCEL.store(true, std::sync::atomic::Ordering::SeqCst); }
-fn set_export(f: impl FnOnce(&mut ExportProgress)) { f(EXPORT_PROGRESS.lock().unwrap().get_or_insert_with(Default::default)) }
+fn set_export(f: impl FnOnce(&mut ExportProgress)) { f(EXPORT_PROGRESS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default)) }
 
 /// The archive file, shared with the export loop so a cut-out entry can be truncated away.
 #[derive(Clone)]
@@ -252,8 +252,11 @@ fn write_pack(lib: &Library, live: Vec<FeedItem>, bin: Vec<FeedItem>, opts: Expo
     let _one = EXPORT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     EXPORT_CANCEL.store(false, std::sync::atomic::Ordering::SeqCst);
     *EXPORT_PROGRESS.lock().unwrap() = Some(ExportProgress { running: true, total: live.len() + bin.len(), ..Default::default() });
+    // (also if writing panics: the next export is not refused as running)
+    struct Done;
+    impl Drop for Done { fn drop(&mut self) { set_export(|p| p.running = false); } }
+    let _done = Done;
     let r = write_pack_inner(lib, live, bin, opts, extras, snap, out);
-    set_export(|p| p.running = false);
     if r.is_err() { let _ = fs::remove_file(out.with_extension("tlpack.partial")); }
     r
 }
@@ -270,6 +273,8 @@ fn write_pack_inner(lib: &Library, live: Vec<FeedItem>, bin: Vec<FeedItem>, opts
     let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored).large_file(true);
     let mut rep = ExportReport::default();
     let mut posts = vec![];
+    // a plain zip's names (cut, with characters replaced) could meet: never twice the same one
+    let mut names: std::collections::HashSet<String> = std::collections::HashSet::new();
     for (_, mut group) in by_post {
         if EXPORT_CANCEL.load(std::sync::atomic::Ordering::SeqCst) { bail!(tr!("export.cancelled")); }
         group.sort_by_key(|(it, _)| it.ordinal);
@@ -280,7 +285,12 @@ fn write_pack_inner(lib: &Library, live: Vec<FeedItem>, bin: Vec<FeedItem>, opts
         for (index, (it, trashed)) in group.iter().enumerate() {
             set_export(|p| p.done += 1);
             let ext = Path::new(&it.path).extension().and_then(|e| e.to_str()).unwrap_or("bin");
-            let file = if opts.media_only { plain_entry(it, index, ext) } else { format!("media/{}.{}", it.media_id, ext) };
+            let mut file = if opts.media_only { plain_entry(it, index, ext) } else { format!("media/{}.{}", it.media_id, ext) };
+            if opts.media_only {
+                let stem = file.strip_suffix(&format!(".{ext}")).unwrap_or(&file).to_string();
+                let mut n = 2;
+                while !names.insert(file.to_lowercase()) { file = format!("{stem} ({n}).{ext}"); n += 1; }
+            }
             let opened = if crate::rules::is_blob_path(it.path.as_bytes()) { File::open(lib.dir.join(&it.path)) } else { Err(std::io::Error::other("not a library file")) };
             let mut src = match opened {
                 Ok(f) => f,
@@ -480,7 +490,7 @@ fn import_pack_inner(lib: &Library, path: &Path, folder: Option<&str>) -> anyhow
         let tx = db.conn().unchecked_transaction()?;
         let (meta, _) = c.post.clamped();
         db.upsert_post_checked(&meta, |id, ext| lib.dir.join(crate::oplog::blob_rel(id, ext)).exists())?;
-            db.record_stored_media(&c.media, &meta.id, c.ordinal, &kind, &rel)?;
+            db.record_claim(&c.media, &meta.id, c.ordinal, &kind, &rel)?;
         tx.commit()?;
     }
     {

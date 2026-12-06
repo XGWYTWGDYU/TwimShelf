@@ -941,6 +941,8 @@
   "offload.summary.saved": "%1$lld items · %2$@ saved",
   "offload.thisDevice": "This Device",
   "offload.thisDeviceNamed": "%@ (This Device)",
+  "offload.leave.warning": "%1$lld originals (%2$@) are kept only on other devices of this account. After leaving, this device shows their previews but can’t fetch them until it joins this account again. To bring them back first, turn off Optimize Storage.",
+  "offload.fewFull.warning": "Only %lld other devices keeping all originals were seen in the last 10 days (2 are needed, or a server). No more originals are moved off this device until enough are back, and the ones already moved are only on those devices: open the app on them, or turn off Optimize Storage.",
   "offload.title": "Optimize Storage",
   "offload.toggle": "Optimize Storage",
   "offload.unavailable": "Original is on another device and not reachable nearby",

@@ -207,7 +207,10 @@ impl Transport for ReqwestTransport {
             .collect();
         // (no answer here is anywhere near this long)
         let mut bytes = Vec::new();
-        let _ = std::io::Read::read_to_end(&mut std::io::Read::take(response, 32 << 20), &mut bytes);
+        // a connection cut in the middle is an error, not a shorter answer
+        std::io::Read::read_to_end(&mut std::io::Read::take(response, 32 << 20), &mut bytes).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::TimedOut { HttpError::Timeout } else { HttpError::Other(e.to_string()) }
+        })?;
         let body = String::from_utf8_lossy(&bytes).into_owned();
         Ok(HttpResponse {
             status,

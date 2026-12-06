@@ -126,7 +126,8 @@ pub fn slug(repo: &str) -> String { repo.replace('/', "--") }
 /// Hugging Face's own tools read; also how the tests stand a local server in for it).
 pub fn hf_endpoint() -> String {
     std::env::var("HF_ENDPOINT").ok().map(|e| e.trim().trim_end_matches('/').to_string())
-        .filter(|e| e.starts_with("https://") || e.starts_with("http://")).unwrap_or_else(|| "https://huggingface.co".into())
+        .filter(|e| (e.starts_with("https://") || e.starts_with("http://")) && url::Url::parse(e).is_ok_and(|u| u.host_str().is_some()))
+        .unwrap_or_else(|| "https://huggingface.co".into())
 }
 
 /// The client for Hugging Face: the shared one (HTTPS only), or for a mirror that `HF_ENDPOINT`

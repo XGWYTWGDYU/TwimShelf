@@ -103,7 +103,7 @@ void main() {
     await finish(t);
   });
 
-  testWidgets('closing keeps the links; the settings button carries them over', (t) async {
+  testWidgets('closing keeps the links; so does the settings button (下载帖子 has no box for them)', (t) async {
     await pump(t);
     await open(t);
     await t.enterText(find.byKey(_links), _link);
@@ -116,8 +116,12 @@ void main() {
     await t.tap(find.byKey(const ValueKey('quickDownloadSettings')));
     await t.pumpAndSettle();
     expect(find.byType(QuickDownloadCard), findsNothing);
-    expect(t.widget<TextField>(find.byKey(const ValueKey('download-links'))).controller!.text, _link);
+    expect(find.byType(DownloadsPage), findsOneWidget);
     expect(core.starts, isEmpty);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await open(t);
+    expect(t.widget<TextField>(find.byKey(_links)).controller!.text, _link);
     await finish(t);
   });
 

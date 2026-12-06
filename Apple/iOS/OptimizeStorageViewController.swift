@@ -53,6 +53,9 @@ final class OptimizeStorageViewController: FormViewController {
                 : L("offload.summary.none")
             mainRows.append(.value(summary, nil, icon: .init("internaldrive", .systemTeal), id: "v:offloadSummary"))
         }
+        if let warning = OffloadSupport.fewFullWarning(status) {
+            mainRows.append(.value(warning, nil, icon: .init("exclamationmark.triangle.fill", .systemOrange), id: "v:fewFull"))
+        }
         s.append(Section(id: "main", footer: L("offload.footer"), rows: mainRows))
 
         if let status, isOn {

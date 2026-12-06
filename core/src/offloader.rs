@@ -97,7 +97,12 @@ pub fn offload_one_at(lib: &Library, media_id: &str, now: u64) -> anyhow::Result
     let bytes = fs::metadata(lib.dir.join(&rel)).map_or(0, |m| m.len());
     db.set_residency(media_id, offload::residency_next(res, offload::ResEvent::Mark).expect("allowed only when present"), now)?;
     db.set_offload_bytes(media_id, bytes)?;
-    remove_file(lib, &rel)?;
+    if let Err(e) = remove_file(lib, &rel) {
+        // (Windows: a file open elsewhere cannot be deleted) not removed after all: present again
+        // rather than marked until the next start
+        db.set_residency(media_id, Residency::Present, now)?;
+        return Err(e);
+    }
     db.conn().execute("DELETE FROM verified_media WHERE media_id=?1", [media_id])?;
     db.set_residency(media_id, Residency::Offloaded, now)?;
     Ok(true)
@@ -114,8 +119,10 @@ pub fn reconcile_at_startup(lib: &Library) -> anyhow::Result<usize> {
         for id in db.media_in(r)? {
             let Some((_, _, _, rel)) = db.media_row(&id)? else { db.set_residency(&id, Residency::Present, now)?; continue };
             let file = file_state(lib, &rel);
-            // a marked removal goes on only if it would be decided again now
-            let allowed = r == Residency::Marked && removal_allowed(lib, &db, &id, Residency::Present, now)?;
+            // a marked removal goes on only if it would be decided again now (as `offload_one_at`)
+            let allowed = r == Residency::Marked && db.trash_reg(&id)?.state == crate::rules::LIVE
+                && db.bad_reason(&id)?.as_deref() != Some("hash")
+                && removal_allowed(lib, &db, &id, Residency::Present, now)?;
             let (next, action) = offload::reconcile(r, file, allowed);
             if action == FileAction::Remove { remove_file(lib, &rel)?; }
             let next = if action == FileAction::Remove && next == Residency::Marked { Residency::Offloaded } else { next };

@@ -81,7 +81,10 @@ async function pump() {
         const sent = await call(device, "POST", "/ext/download", { url: x.url });
         if (sent.status === 200) await updateTasks((all) => { const cur = all[x.key]; if (cur) { cur.unsent = false; cur.url = sent.json.url || cur.url; cur.state = "queued"; cur.error = ""; cur.updated = Date.now(); } });
         else if (sent.status === 0 && Date.now() - x.created > GIVE_UP_MS) await updateTasks((all) => { const cur = all[x.key]; if (cur) { cur.unsent = false; cur.state = "failed"; cur.updated = Date.now(); } });
-        else if (sent.status !== 0) await updateTasks((all) => { const cur = all[x.key]; if (cur) { cur.unsent = false; cur.state = "failed"; cur.error = sent.json.message || sent.json.error || `HTTP ${sent.status}`; cur.updated = Date.now(); } });
+        // not reached: still unsent, and asked again only after OFFLINE_MS like any offline task
+        else if (sent.status === 0) await updateTasks((all) => { const cur = all[x.key]; if (cur) { cur.state = "offline"; cur.updated = Date.now(); } });
+        else if (sent.status === 401) { await updateTasks((all) => { const cur = all[x.key]; if (cur) { cur.unsent = false; cur.state = "failed"; cur.error = t("errorUnbound"); cur.updated = Date.now(); } }); await markUnbound(device); }
+        else await updateTasks((all) => { const cur = all[x.key]; if (cur) { cur.unsent = false; cur.state = "failed"; cur.error = sent.json.message || sent.json.error || `HTTP ${sent.status}`; cur.updated = Date.now(); } });
       }
       // (a device answers about 200 links at a time)
       const asked = mine.filter((x) => !x.unsent).map((x) => x.url);

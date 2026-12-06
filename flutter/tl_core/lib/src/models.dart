@@ -1025,8 +1025,11 @@ class TrashItem implements JsonModel {
       this.screen_name,
       this.url,
       List<TagView> tags = const [],
-      required this.trashed_at_ms})
+      required this.trashed_at_ms,
+      this.item})
       : tags = List<TagView>.unmodifiable(tags.map((v) => v));
+  /// The whole media as the feed has it (the core flattens it in: offloaded, favorite, size…).
+  final FeedItem? item;
   final String media_id;
   final String post_id;
   final int ordinal;
@@ -1056,6 +1059,7 @@ class TrashItem implements JsonModel {
                 .map((v) => TagView.fromJson(v as Map<String, dynamic>))
                 .toList(),
         trashed_at_ms: (json['trashed_at_ms'] as num).toInt(),
+        item: FeedItem.fromJson(json),
       );
   @override
   Map<String, dynamic> toJson() => {

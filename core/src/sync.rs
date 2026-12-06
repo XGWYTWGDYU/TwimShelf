@@ -467,6 +467,12 @@ impl SyncNode {
         *self.pairing.lock().unwrap() = None;
         self.peers.lock().unwrap().clear();
         *self.join.lock().unwrap() = JoinState::default();
+        // what belonged to the account that is gone: its devices' addresses and failures, the
+        // fetches from them (called off), the time of the last pass
+        self.recent_addrs.lock().unwrap().clear();
+        self.failed.lock().unwrap().clear();
+        for e in std::mem::take(&mut *self.ensures.lock().unwrap()).into_values() { e.progress.cancel.store(true, Ordering::SeqCst); }
+        *self.last_pass.lock().unwrap() = None;
     }
 
     /// Shows a fresh 6-digit pairing code on this (already paired) device.
@@ -999,6 +1005,8 @@ impl SyncNode {
     }
 
     async fn receive_blobs(&self, ch: &mut Channel, asked: &HashSet<String>, got: &mut bool, since_notice: &mut u32, last_notice: &mut Instant) -> anyhow::Result<()> {
+        // a peer that sent its plan counted only the files it has: its NoBlobs are already out
+        let mut planned = false;
         loop {
             match ch.recv().await? {
                 Msg::Blob { id, ext, size } => {
@@ -1068,10 +1076,12 @@ impl SyncNode {
                     }
                 }
                 Msg::Plan { files, bytes } => {
+                    planned = true;
                     // the files this peer has of the ones asked (another session's share stays counted)
                     if let Some(t) = self.transfer.lock().unwrap().as_mut() { t.total = t.total.saturating_sub(asked.len() as u64).saturating_add(files); t.total_bytes = t.total_bytes.saturating_add(bytes); }
                 }
-                Msg::NoBlob { .. } => { if let Some(t) = self.transfer.lock().unwrap().as_mut() { t.total = t.total.saturating_sub(1); } }
+                Msg::NoBlob { .. } if !planned => { if let Some(t) = self.transfer.lock().unwrap().as_mut() { t.total = t.total.saturating_sub(1); } }
+                Msg::NoBlob { .. } => {}
                 Msg::BlobsEnd => return Ok(()),
                 Msg::Busy => bail!(ALREADY_SYNCING),
                 _ => bail!("protocol: blobs"),
@@ -1248,7 +1258,7 @@ impl SyncNode {
     async fn fetch_from(&self, id: &str, ext: &str, host: &str, port: u16, progress: &FetchProgress) -> anyhow::Result<bool> {
         let mut ch = self.connect_auth(host, port, "fetch").await?;
         ch.send(&Msg::FetchBlob { id: id.into(), ext: ext.into() }).await?;
-        let size = match ch.recv().await? {
+        let size = match serde_json::from_slice(&fetch_recv(&mut ch, progress).await?)? {
             Msg::Blob { id: got, size, .. } if got == id => size,
             Msg::NoBlob { .. } => { let _ = ch.send(&Msg::Bye).await; return Ok(false); }
             _ => bail!("protocol: fetch"),
@@ -1262,8 +1272,7 @@ impl SyncNode {
         let mut head: Vec<u8> = Vec::with_capacity(16);
         let mut left = size;
         while left > 0 {
-            if progress.cancel.load(Ordering::SeqCst) { bail!(tr!("common.cancelled")); }
-            let c = ch.recv_raw().await?;
+            let c = fetch_recv(&mut ch, progress).await?;
             if c.is_empty() || c.len() as u64 > left { bail!("protocol: invalid blob chunk"); }
             if head.len() < 16 { head.extend_from_slice(&c[..c.len().min(16 - head.len())]); }
             h.update(&c);
@@ -1292,6 +1301,27 @@ impl SyncNode {
         drop(db);
         self.changes.fetch_add(1, Ordering::SeqCst);
         Ok(true)
+    }
+}
+
+/// No answer for this long while fetching an original: the device is given up for this attempt
+/// (the next address, or "could not fetch" with Retry), instead of waiting on a dead connection.
+const FETCH_STALL: Duration = Duration::from_secs(30);
+
+/// One frame of an on-demand fetch, given up on cancel or after `FETCH_STALL` of silence. The read
+/// is kept (not restarted) while waiting, so a frame is never cut; on giving up the channel goes.
+async fn fetch_recv(ch: &mut Channel, progress: &FetchProgress) -> anyhow::Result<Vec<u8>> {
+    let started = std::time::Instant::now();
+    let read = ch.recv_raw();
+    tokio::pin!(read);
+    loop {
+        if progress.cancel.load(Ordering::SeqCst) { bail!(tr!("common.cancelled")); }
+        tokio::select! {
+            r = &mut read => return r,
+            _ = tokio::time::sleep(Duration::from_millis(250)) => {
+                if started.elapsed() > FETCH_STALL { bail!(tr!("sync.timeout")); }
+            }
+        }
     }
 }
 

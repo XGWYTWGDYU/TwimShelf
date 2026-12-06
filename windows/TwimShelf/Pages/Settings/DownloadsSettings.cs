@@ -22,7 +22,7 @@ public sealed partial class DownloadsSettings : SettingsSubpage
 
     public override string Title => L("common.downloadPosts");
 
-    public DownloadsSettings(LibraryModel library, string initialLinks)
+    public DownloadsSettings(LibraryModel library)
     {
         _library = library;
         D.Changed += OnChanged;

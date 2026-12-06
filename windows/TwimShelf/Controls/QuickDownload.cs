@@ -92,11 +92,4 @@ public static class QuickDownload
         flyout.ShowAt(anchor);
     }
 
-    /// The links typed in the card (settings › 下载帖子 takes them over).
-    public static string TakeDraft()
-    {
-        var d = _draft;
-        _draft = "";
-        return d;
-    }
 }

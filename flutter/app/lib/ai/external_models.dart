@@ -427,7 +427,8 @@ class ExternalAI {
     for (final tail in ['/chat/completions', '/models']) {
       if (value.endsWith(tail)) value = value.substring(0, value.length - tail.length);
     }
-    if (!value.endsWith('/v1')) value += '/v1';
+    // a bare host gets /v1; a base with its own path is kept (/v1beta/openai, /api/paas/v4)
+    if (!value.split('://').last.contains('/')) value += '/v1';
     final uri = Uri.tryParse('$value/$path');
     if (uri == null || !['http', 'https'].contains(uri.scheme) || uri.host.isEmpty || uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment) {
       throw const ExternalFailure(ExternalFailureKind.badUrl);

@@ -461,6 +461,8 @@ public sealed partial class Viewer : UserControl
         }
         _wheelEndTimer?.Stop();
         _singleClickTimer?.Stop();
+        // (closed some other way than Close: the media shown is no longer in use)
+        HoldMedia(null);
     }
 
     void InitComposition()

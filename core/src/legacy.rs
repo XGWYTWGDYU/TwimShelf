@@ -13,7 +13,9 @@ pub fn parse_sidecar(txt: &str) -> PostMeta {
         None => (txt, None),
     };
     for line in head.lines() {
-        let Some((k, v)) = line.split_once(':').or_else(|| line.split_once('：')) else { continue };
+        // the first colon, half- or full-width ("原帖链接：https://…" has a ':' in its value)
+        let Some(at) = line.find([':', '：']) else { continue };
+        let (k, v) = (&line[..at], &line[at + line[at..].chars().next().map_or(1, char::len_utf8)..]);
         let v = v.trim();
         if v.is_empty() { continue; }   // an empty value is no value
         match k.trim() {
@@ -41,6 +43,14 @@ pub fn meta_from_folder_name(name: &str) -> PostMeta {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn full_width_colons_with_a_colon_in_the_value() {
+        let m = parse_sidecar("推文 ID：1900000000000000002\n发布时间：2025-10-24 08:13:11\n原帖链接：https://x.com/a/status/1900000000000000002\n");
+        assert_eq!(m.id, "1900000000000000002");
+        assert_eq!(m.created_at.as_deref(), Some("2025-10-24 08:13:11"));
+        assert_eq!(m.url.as_deref(), Some("https://x.com/a/status/1900000000000000002"));
+    }
+
     #[test]
     fn parses_user_sample() {
         let t = "作者: テスト (@example_user)\n推文 ID: 1900000000000000001\n发布时间: Fri Oct 24 08:13:11 +0000 2025\n原帖链接: https://x.com/example_user/status/1900000000000000001\nFxTwitter 链接: https://fxtwitter.com/example_user/status/1900000000000000001\n媒体数量: 1\n----------------------------------------\n【推文完整正文】\n#Eve家\n";

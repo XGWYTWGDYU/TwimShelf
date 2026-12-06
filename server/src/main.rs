@@ -11,8 +11,6 @@
 //! * `GET /gfonts/<path>` — the fonts the web app falls back on for scripts and emoji its own
 //!   font lacks (Chinese, Japanese, …): fetched once from Google Fonts and kept in
 //!   `cache/fonts`, so browsers on a LAN without internet show them once the server has.
-//! * `POST /api/proxy` — an HTTPS request on the browser's behalf (external AI services, which a
-//!   page cannot call itself across origins).
 //!
 //! * `/ext/…` — the browser extension (token of its own, see the core's `extension.rs`).
 //!
@@ -111,15 +109,15 @@ async fn main() -> anyhow::Result<()> {
     tl_core::ffi::tl_set_app_name(c(Path::new("TwimShelf")).as_ptr());
     if !tl_core::ffi::tl_open(c(&config.dir("library")).as_ptr()) { anyhow::bail!("cannot open the library in {}", config.dir("library").display()); }
     // the account's always-on device: its Hello says so, and one confirmation from it is enough
-    // for another device to remove an original (optimize storage)
-    tl_core::sync::set_device_kind(tl_core::offload::DeviceKind::Server);
+    // for another device to remove an original (optimize storage). Not the desktop app's server:
+    // that is a computer like the others (two of them must confirm).
+    if config.desktop.is_none() { tl_core::sync::set_device_kind(tl_core::offload::DeviceKind::Server); }
     wire::take(tl_core::ffi::tl_set_models_dir(c(&config.dir("models")).as_ptr()));
     // (the core runs its own async runtime: called from a plain thread)
     { let cfg = config.clone(); tokio::task::spawn_blocking(move || { apply_cookies(&cfg); start_sync(&cfg); gate::refresh_extension_options(&cfg); }).await?; }
 
     let api = file_routes()
         .route("/api/info", get(info))
-        .route("/api/proxy", post(proxy).layer(DefaultBodyLimit::max(64 << 20)))
         .route("/api/scaled", get(scaled))
         .route("/api/ai/tag", post(ai_tag).layer(DefaultBodyLimit::max(32 << 20)))
         .route("/api/ai/unload", post(ai_unload))
@@ -214,6 +212,11 @@ async fn call(State(cfg): State<Shared>, UrlPath(name): UrlPath<String>, body: a
     };
     // the library was opened at start-up: opening it again would replace it under running work
     if name == "tl_open" { return Json(json!({ "r": true })).into_response(); }
+    // what the server itself sets (the AI engine's folder is loaded as code; the extension
+    // listener's options include the folder an extension update replaces): never a client's
+    if matches!(name.as_str(), "tl_ai_set_engine_dir" | "tl_ext_serve") { return (StatusCode::FORBIDDEN, "set by the server").into_response(); }
+    // the app-hosted extension is the desktop app's (it writes a folder of the app)
+    if matches!(name.as_str(), "tl_ext_managed_check" | "tl_ext_managed_install") && cfg.desktop.is_none() { return (StatusCode::FORBIDDEN, "desktop app only").into_response(); }
     if !paths_allowed(&cfg, &name, &args) { return (StatusCode::FORBIDDEN, "outside the data folder").into_response(); }
     let models = cfg.dir("models").to_string_lossy().into_owned();
     let storage_paths = (name == "tl_storage_usage").then(|| {
@@ -343,6 +346,7 @@ fn paths_allowed(cfg: &Config, name: &str, args: &[Value]) -> bool {
                 core_path_allowed(cfg, dir)
             }
         }
+        "tl_ai_tag" => json(0)["image"].as_str().is_some_and(|p| core_path_allowed(cfg, p)),
         "tl_storage_usage" => json(0).as_array().is_none_or(|a| a.iter().all(|e|
             e["path"].as_str().filter(|p| !p.is_empty()).is_none_or(|p| core_path_allowed(cfg, p)))),
         "tl_delete_import_reports" => json(0)["reports"].as_array().is_some_and(|reports|
@@ -378,7 +382,9 @@ async fn file(State(cfg): State<Shared>, UrlPath(path): UrlPath<String>, req: Re
     res.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("sandbox"));
     res.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     // media files are named by their hash: they never change under the same name
-    if p.starts_with(cfg.dir("library").join("blobs")) || p.starts_with(cfg.dir("cache")) {
+    // (both sides resolved: `p` is, and a data folder behind a symbolic link would never match)
+    let real = |d: PathBuf| std::fs::canonicalize(&d).unwrap_or(d);
+    if p.starts_with(real(cfg.dir("library").join("blobs"))) || p.starts_with(real(cfg.dir("cache"))) {
         res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=31536000, immutable"));
     }
     res
@@ -564,11 +570,16 @@ struct TagBody {
 
 async fn ai_tag(State(cfg): State<Shared>, Json(body): Json<TagBody>) -> Response {
     let cache = cfg.dir("cache");
+    let cfg = cfg.clone();
     let res = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
         struct Cleanup(Option<PathBuf>);
         impl Drop for Cleanup { fn drop(&mut self) { if let Some(p) = &self.0 { let _ = std::fs::remove_file(p); } } }
         let mut request = body.request;
         let mut guard = Cleanup(None);
+        // a picture of the library (or one the page uploaded), never any file of the server
+        if body.frame_b64.is_none() && !core_path_allowed(&cfg, request["image"].as_str().unwrap_or("")) {
+            anyhow::bail!("outside the data folder");
+        }
         if let Some(b64) = body.frame_b64 {
             let bytes = base64::engine::general_purpose::STANDARD.decode(b64)?;
             let tmp = cache.join(format!("ai-frame-{:016x}.jpg", rand::random::<u64>()));
@@ -625,15 +636,6 @@ async fn upload(State(cfg): State<Shared>, Query(q): Query<UploadQuery>, body: B
     }
 }
 
-#[derive(Deserialize)]
-struct ProxyRequest {
-    url: String,
-    #[serde(default = "get_method")] method: String,
-    #[serde(default)] headers: Vec<(String, String)>,
-    /// base64
-    #[serde(default)] body: Option<String>,
-}
-fn get_method() -> String { "GET".into() }
 
 /// A response's body, refused when it grows past `max` bytes (it is held in memory).
 async fn read_capped(mut resp: reqwest::Response, max: usize) -> anyhow::Result<Vec<u8>> {
@@ -677,29 +679,6 @@ async fn gfont(State(cfg): State<Shared>, UrlPath(path): UrlPath<String>) -> Res
     };
     let kind = if path.ends_with(".woff2") { "font/woff2" } else if path.ends_with(".ttf") { "font/ttf" } else { "application/octet-stream" };
     ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "public, max-age=31536000, immutable")], bytes).into_response()
-}
-
-/// An HTTPS request for the page (external AI services cannot be called from another origin).
-async fn proxy(Json(r): Json<ProxyRequest>) -> Response {
-    let res: anyhow::Result<Value> = async {
-        let url = reqwest::Url::parse(&r.url)?;
-        anyhow::ensure!(matches!(url.scheme(), "https" | "http"), "only web addresses");
-        let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(600)).build()?;
-        let mut req = client.request(r.method.parse()?, url);
-        for (k, v) in &r.headers {
-            if !matches!(k.to_ascii_lowercase().as_str(), "host" | "content-length" | "connection") { req = req.header(k, v); }
-        }
-        if let Some(b) = &r.body { req = req.body(base64::engine::general_purpose::STANDARD.decode(b)?); }
-        let resp = req.send().await?;
-        let status = resp.status().as_u16();
-        let headers: Vec<(String, String)> = resp.headers().iter().filter_map(|(k, v)| Some((k.to_string(), v.to_str().ok()?.to_string()))).collect();
-        let body = read_capped(resp, 128 << 20).await?;
-        Ok(json!({ "status": status, "headers": headers, "body": base64::engine::general_purpose::STANDARD.encode(&body) }))
-    }.await;
-    match res {
-        Ok(v) => Json(v).into_response(),
-        Err(e) => (StatusCode::BAD_GATEWAY, format!("{e:#}")).into_response(),
-    }
 }
 
 #[cfg(test)]

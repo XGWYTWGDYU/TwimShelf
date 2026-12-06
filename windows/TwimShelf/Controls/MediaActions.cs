@@ -67,18 +67,17 @@ public static class MediaActions
                 foreach (var id in toFetch)
                 {
                     try { await TlCore.Run(() => TlCore.MediaEnsure(id)); } catch { unavailable++; continue; }
+                    // here, or given up on (no fetch running, or a minute without it arriving)
+                    var arrived = false;
                     for (var i = 0; i < 400; i++)
                     {
                         var vp = await TlCore.Run(() => TlCore.MediaViewPath(id));
-                        if (vp?.Original == true) break;
+                        if (vp?.Original == true) { arrived = true; break; }
                         var st = await TlCore.Run(() => TlCore.MediaEnsureStatus(id));
-                        if (st != null && st.State != "running")
-                        {
-                            if (st.State != "done") unavailable++;
-                            break;
-                        }
+                        if (st == null || st.State != "running") { arrived = st?.State == "done"; break; }
                         await Task.Delay(150);
                     }
+                    if (!arrived) unavailable++;
                 }
                 if (unavailable > 0) Dialogs.Toast(W, L("offload.restore.unavailable", unavailable));
             }

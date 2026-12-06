@@ -110,8 +110,9 @@ Future<void> runMediaAction(BuildContext context, LibraryModel library, ActionKi
           unavailable++;
         }
       }
+      // the dialog is on the root navigator (showDialog's default), not the tab's
       if (!cancelled.value && context.mounted) {
-        Navigator.of(context, rootNavigator: false).pop();
+        Navigator.of(context, rootNavigator: true).pop();
       }
       if (cancelled.value) return;
       if (unavailable > 0 && context.mounted) {

@@ -11,7 +11,7 @@ import { alertMessage, choose, prompt } from '../../components/pickers';
 import { ClawdIcon, mascotEnabled, type MascotName } from '../../components/Mascot';
 import { core } from '../../lib/core';
 import { useStore } from '../../lib/hooks';
-import { poster } from '../../lib/thumbs';
+import { clearVideoFrames, poster } from '../../lib/thumbs';
 import { folders } from '../../lib/library';
 import { go } from '../../lib/router';
 import { selectTagger, setAuto, stopTagging } from './aiTagging';
@@ -466,6 +466,8 @@ export async function runWipeFlow(): Promise<boolean> {
     removeFile(server.uploads),
     removeFile(server.exports),
     removeFile(server.cache),
+    // and what this page holds of the library that is gone (thumbnails, video frames)
+    clearVideoFrames(),
   ]);
   await alertMessage(L('settings.wipe.done'), L('settings.wipe.doneMessage'));
   settings();

@@ -869,7 +869,9 @@ final class MacPhotoView: NSView, MacViewerChrome {
     private func updateChrome() {
         let it = current
         holdMedia(it.mediaId)
-        let isVideo = it.kind == .video
+        // a video still being fetched (or that could not be) has no player and its controls yet:
+        // the photo's buttons (close, share, favorite) until it plays
+        let isVideo = it.kind == .video && page?.player != nil
         let hidden = isVideo ? !videoControlsVisible : chromeHidden
         let portrait = isPortraitLayout
         let multi = items.count > 1
@@ -1142,7 +1144,8 @@ final class MacPhotoView: NSView, MacViewerChrome {
                 guard let self else { return }
                 switch outcome {
                 case .done(let url):
-                    self.items[self.index].offloaded = false
+                    // (the media it fetched: the page may have been turned meanwhile)
+                    if let i = self.items.firstIndex(where: { $0.mediaId == item.mediaId }) { self.items[i].offloaded = false }
                     NotificationCenter.default.post(name: .libraryChanged, object: nil)
                     NSSharingServicePicker(items: [url]).show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
                 case .unavailable, .failed:
@@ -1157,8 +1160,11 @@ final class MacPhotoView: NSView, MacViewerChrome {
     @objc func copy(_ sender: Any?) {
         let pb = NSPasteboard.general
         pb.clearContents()
-        var objs: [NSPasteboardWriting] = [current.fileURL as NSURL]
+        // the original when it is here (an offloaded one: only the picture shown, for a photo)
+        var objs: [NSPasteboardWriting] = []
+        if let vp = Core.mediaViewPath(current.mediaId), vp.original { objs.append(vp.url as NSURL) }
         if current.kind == .photo, let img = page?.image.image { objs.append(img) }
+        guard !objs.isEmpty else { NSSound.beep(); return }
         pb.writeObjects(objs)
     }
     override func keyDown(with event: NSEvent) {
@@ -1341,6 +1347,8 @@ final class MacViewerPage: NSView {
             p.autoresizingMask = [.width, .height]
             self.addSubview(p)
             self.player = p
+            // the window shows the video's controls now instead of the photo's buttons
+            onControlsVisible?(true)
         }
         if let vp = Core.mediaViewPath(item.mediaId), vp.original {
             startPlayer(vp.url)
