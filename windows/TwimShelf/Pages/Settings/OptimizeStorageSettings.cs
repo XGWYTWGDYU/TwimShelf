@@ -144,7 +144,7 @@ public sealed partial class OptimizeStorageSettings(LibraryModel library) : Sett
                 Card(p.Name, RoleText(p), p.Server ? "\uE977" : "\uE7F8", null);
             }
         }
-        Note(L("offload.devices.footer"));
+        Footer(L("offload.devices.footer"));
     }
 
     async Task SwitchRole(bool on)

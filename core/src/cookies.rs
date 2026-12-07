@@ -10,7 +10,7 @@ use crate::download::{fail, FailReason, Route};
 use crate::library::Library;
 use crate::net::{self, RemotePost};
 use crate::protected::{Credentials, ProtectedError};
-use anyhow::{anyhow, bail};
+use anyhow::bail;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
 
@@ -360,6 +360,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::anyhow;
     use crate::model::{MediaKind, PostMeta};
     use crate::net::RemoteMedia;
     use std::sync::{Arc, Mutex};
