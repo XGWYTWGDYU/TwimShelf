@@ -16,6 +16,15 @@ export async function refreshLibrary(): Promise<void> {
   if (f.status === 'fulfilled') folders.set(f.value);
 }
 
+/** The first counts and folders, once the first page's feed is read (or 2 s after start): asked
+ *  for before it, they made the first cards wait for the core. */
+let firstCountsPending = true;
+export function loadFirstCounts(): void {
+  if (!firstCountsPending) return;
+  firstCountsPending = false;
+  void refreshLibrary();
+}
+
 /** After a change to the library: counts, folders and every open list are read again. */
 export function libraryChanged(): void {
   libraryVersion.set((v) => v + 1);

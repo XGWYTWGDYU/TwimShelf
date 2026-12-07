@@ -171,7 +171,19 @@ pub extern "C" fn tl_download_start(request_json: *const c_char) -> *mut c_char 
 }
 
 #[no_mangle]
-pub extern "C" fn tl_download_status() -> *mut c_char { with(|l| { let mut s = download::status(); s.paused = l.db().paused_jobs()?; Ok(s) }) }
+pub extern "C" fn tl_download_status() -> *mut c_char {
+    // polled from the apps' main thread: while the store is busy (a feed being read at startup) the
+    // last paused count is given rather than waited for (it changes only on pause and resume)
+    static PAUSED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    with(|l| {
+        let mut s = download::status();
+        s.paused = match l.try_db() {
+            Some(db) => { let n = db.paused_jobs()?; PAUSED.store(n, std::sync::atomic::Ordering::Relaxed); n }
+            None => PAUSED.load(std::sync::atomic::Ordering::Relaxed),
+        };
+        Ok(s)
+    })
+}
 
 #[no_mangle]
 pub extern "C" fn tl_download_cancel() { let p = tl_download_stop(false); tl_string_free(p); }

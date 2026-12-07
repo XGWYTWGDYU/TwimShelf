@@ -13,7 +13,7 @@ import { cardMenu, favoriteMenu, tagMenu } from './cardMenu';
 import { core } from '../../lib/core';
 import { onCommand, setMenuState } from '../../lib/commands';
 import { useAsync, useStore } from '../../lib/hooks';
-import { libraryVersion } from '../../lib/library';
+import { libraryVersion, loadFirstCounts } from '../../lib/library';
 import { go, type Route } from '../../lib/router';
 import { openViewer } from '../../viewer/Viewer';
 import { fitMedia, intersect } from '../../viewer/transition';
@@ -63,7 +63,9 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
   useEffect(() => setPref('feed.seed', String(seed)), [seed]);
   const query = useMemo(() => queryFor(route, { newest: byAdded, seed: byAdded ? null : seed }, grouped),
     [route.q, route.kind, route.folder, route.view, byAdded, seed, grouped]);
-  const feed = useAsync(async () => (query ? core.feed(query) : []), [query, version]);
+  const feed = useAsync(async () => {
+    try { return query ? await core.feed(query) : []; } finally { loadFirstCounts(); }
+  }, [query, version]);
   const marks = useMemo(() => {
     const pattern = markPattern(query?.terms ?? []);
     if (!query || !pattern) return;

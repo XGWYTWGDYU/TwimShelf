@@ -188,15 +188,13 @@ enum OffloadSupport {
     static func startObserving() {
         guard !started else { return }
         started = true
+        // (it looks whether this device offloads on its own queue: never the main thread, which
+        // would wait for the store while a feed is read)
         NotificationCenter.default.addObserver(forName: .libraryChanged, object: nil, queue: .main) { _ in
-            if Core.offloadStatus()?.offloading == true {
-                ensureVideoPosters(thenRunPolicy: false)
-            }
+            ensureVideoPosters(thenRunPolicy: false)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-            if Core.offloadStatus()?.offloading == true {
-                ensureVideoPosters(thenRunPolicy: false)
-            }
+            ensureVideoPosters(thenRunPolicy: false)
         }
     }
 

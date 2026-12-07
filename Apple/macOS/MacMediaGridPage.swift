@@ -101,6 +101,7 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
                 }
                 return (items, dates)
             }.value
+            ActivityCenter.shared.firstFeedRead()
             guard isCurrent(), gen == self.generation else { return }
             self.items = result.0
             self.trashedAt = result.1

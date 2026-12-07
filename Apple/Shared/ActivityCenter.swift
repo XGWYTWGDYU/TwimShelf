@@ -59,7 +59,10 @@ final class ActivityCenter {
         NotificationCenter.default.addObserver(forName: .libraryChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshStats() }
         }
-        refreshStats()
+        // the first statistics once the first feed is read (or in 2 s): read before it, they made
+        // the first cards wait for the store
+        firstStatsPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.firstFeedRead() }
         tick()
         resumeInterruptedDownloads()
     }
@@ -77,6 +80,14 @@ final class ActivityCenter {
             let req = DownloadRequest(urls: [], concurrency: d.object(forKey: "dl.concurrency") as? Int ?? 3, intervalMs: UInt64(d.object(forKey: "dl.interval") as? Int ?? 500))
             if (try? Core.startDownload(req)) != nil { AppLog.info("download", L("activity.resume", n)); self.refreshNow() }
         }
+    }
+
+    private var firstStatsPending = false
+    /// A page has read its feed: the first statistics may be read now.
+    func firstFeedRead() {
+        guard firstStatsPending else { return }
+        firstStatsPending = false
+        refreshStats()
     }
 
     func refreshStats() {

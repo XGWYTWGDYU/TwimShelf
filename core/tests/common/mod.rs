@@ -28,6 +28,9 @@ pub fn synced_state(s: &Store) -> Vec<String> {
 
 /// Opens the library and checks every invariant; panics with the round on a violation.
 pub fn check(dir: &std::path::Path, round: usize) {
+    // the file checks (orphans, offloaded originals back) run at most once a day: as on the day
+    // they do, so a file left unreferenced by the kill must be gone after this open
+    Library::open(dir).unwrap_or_else(|e| panic!("round {round}: the library does not open after a kill: {e:#}")).file_checks_due();
     let lib = Library::open(dir).unwrap_or_else(|e| panic!("round {round}: the library does not open after a kill: {e:#}"));
     let db = lib.db();
     let ok: String = db.conn().query_row("PRAGMA integrity_check", [], |r| r.get(0)).unwrap();

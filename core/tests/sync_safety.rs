@@ -155,6 +155,8 @@ fn orphan_files_are_swept_at_startup() {
         std::fs::create_dir_all(dir.join("blobs/ee")).unwrap();
         std::fs::write(dir.join(format!("blobs/ee/{orphan}.jpg")), b"x").unwrap();
         std::fs::write(dir.join("blobs/ee/notes.txt"), b"x").unwrap();
+        // the sweep runs at most once a day (tests/startup_checks.rs): as on the day it is due
+        lib.file_checks_due();
     }
     let lib = Library::open(&dir).unwrap();
     assert!(!dir.join(format!("blobs/ee/{}.jpg", "e".repeat(64))).exists(), "orphan removed");

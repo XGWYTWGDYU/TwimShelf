@@ -3,6 +3,14 @@ use crate::library::{FeedItem, TagView};
 use crate::model::{MediaKind, Origin, PostMeta, SearchScope};
 use rusqlite::{params, Connection};
 
+/// Every media has its size (`meta`): kept with `Store::sized`.
+const ALL_SIZED: &str = "all_sized";
+fn all_sized(conn: &Connection) -> std::sync::atomic::AtomicBool {
+    use rusqlite::OptionalExtension;
+    let v: Option<String> = conn.query_row("SELECT v FROM meta WHERE k=?1", [ALL_SIZED], |r| r.get(0)).optional().ok().flatten();
+    std::sync::atomic::AtomicBool::new(v.as_deref() == Some("1"))
+}
+
 pub struct Store {
     conn: Connection,
     /// Every media had its size the last time that was asked (`media_without_size`), and no
@@ -177,7 +185,7 @@ impl Store {
                 Some(tr!("store.tooOld", version = version))));
         }
         // up to date: opening writes nothing (a full disk must not keep the library from opening)
-        if existed && version == VERSION { return Ok((Store { conn, sized: Default::default() }, false)); }
+        if existed && version == VERSION { let sized = all_sized(&conn); return Ok((Store { conn, sized }, false)); }
         conn.execute_batch("BEGIN IMMEDIATE;")?;
         let r: rusqlite::Result<()> = (|| {
             // every table and index of the current format (a new library, and tables added since 14)
@@ -195,7 +203,8 @@ impl Store {
             Ok(()) => conn.execute_batch("COMMIT;")?,
             Err(e) => { let _ = conn.execute_batch("ROLLBACK;"); return Err(e); }
         }
-        Ok((Store { conn, sized: Default::default() }, false))
+        let sized = all_sized(&conn);
+        Ok((Store { conn, sized }, false))
     }
 
     /// Local import/download of a post: present fields are written with a fresh clock, so the
@@ -912,13 +921,21 @@ impl Store {
 
     // ---------- verification ----------
 
+    /// A media without a size may exist again (one arrived, or a size was dropped).
+    fn not_all_sized(&self) -> rusqlite::Result<()> {
+        if self.sized.swap(false, std::sync::atomic::Ordering::SeqCst) { self.conn.execute("DELETE FROM meta WHERE k=?1", [ALL_SIZED])?; }
+        Ok(())
+    }
+
     /// Media whose size has not been read yet: (id, path, kind).
     pub fn media_without_size(&self, limit: usize) -> rusqlite::Result<Vec<(String, String, String)>> {
         use std::sync::atomic::Ordering;
         if self.sized.load(Ordering::SeqCst) { return Ok(vec![]); }
         let mut st = self.conn.prepare_cached("SELECT m.id, m.path, m.kind FROM media m WHERE NOT EXISTS(SELECT 1 FROM media_size s WHERE s.media_id=m.id) LIMIT ?1")?;
         let rows: Vec<(String, String, String)> = st.query_map([limit as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
-        if rows.is_empty() { self.sized.store(true, Ordering::SeqCst); }
+        // remembered in the library too: the first feed after a start then needs no look at every
+        // media (cleared, with the flag, whenever a media arrives or a size is dropped)
+        if rows.is_empty() && !self.sized.swap(true, Ordering::SeqCst) { let _ = self.meta_set(ALL_SIZED, "1"); }
         Ok(rows)
     }
 
@@ -949,7 +966,7 @@ impl Store {
                 // the file is good again: a size that could not be read while it was missing or
                 // damaged (0×0) is read again
                 if self.conn.execute("DELETE FROM media_size WHERE media_id=?1 AND (w=0 OR h=0)", [media_id])? > 0 {
-                    self.sized.store(false, std::sync::atomic::Ordering::SeqCst);
+                    self.not_all_sized()?;
                 }
                 self.conn.execute("DELETE FROM bad_media WHERE media_id=?1", [media_id])?
             }
@@ -1024,7 +1041,7 @@ impl Store {
             None => {
                 self.conn.execute("DELETE FROM offload WHERE media_id=?1", [id])?;
                 self.conn.execute("DELETE FROM verified_media WHERE media_id=?1", [id])?;
-                self.sized.store(false, std::sync::atomic::Ordering::SeqCst);
+                self.not_all_sized()?;
                 self.conn.execute("INSERT INTO media VALUES(?1,?2,?3,?4,?5)", params![id, owner.0, owner.1, k, path])?;
                 self.conn.execute("DELETE FROM want_blob WHERE media_id=?1", [id])?;
                 Ok(true)

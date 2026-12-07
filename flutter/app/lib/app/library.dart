@@ -99,17 +99,24 @@ class LibraryModel extends ChangeNotifier {
     m.tagger = AutoTagger(models: m.aiModels, ai: m.ai, cacheDirectory: '$dir${OS.pathSeparator}.ai',
         // the tags it wrote show, and reach the other devices; tagging itself is already going
         onChanged: () => unawaited(m.refresh(startTagging: false)));
-    // on-device models (MLX on Apple devices, llama.cpp elsewhere): a missing engine only hides them
-    try {
-      await LocalModels.instance.start();
-      // a tagger is chosen when one is installed and none is, or the chosen one has gone
-      // and a model that came in (downloaded, imported, pulled) tags what waits, when tagging is on
-      void adopt() => unawaited(m.aiModels.adoptInstalled(LocalModels.instance).then((_) => m.tagger.startIfEnabled()).catchError((Object _) {}));
-      LocalModels.instance.addListener(adopt);
-      adopt();
-    } catch (_) {}
-    // the first counts (opening is no change to announce)
-    await m.refresh(local: false);
+    // on-device models (MLX on Apple devices, llama.cpp elsewhere): a missing engine only hides
+    // them; started beside the first screen, not before it
+    unawaited(() async {
+      try {
+        await LocalModels.instance.start();
+        // a tagger is chosen when one is installed and none is, or the chosen one has gone
+        // and a model that came in (downloaded, imported, pulled) tags what waits, when tagging is on
+        void adopt() => unawaited(m.aiModels.adoptInstalled(LocalModels.instance).then((_) => m.tagger.startIfEnabled()).catchError((Object _) {}));
+        LocalModels.instance.addListener(adopt);
+        adopt();
+      } catch (_) {}
+    }());
+    // the first counts (opening is no change to announce) once the first feed is read, or in 2 s:
+    // read before it, they made the first cards wait for the store
+    m._countsPending = true;
+    Timer(const Duration(seconds: 2), m._loadFirstCounts);
+    // (the wipe counter now: the poll below must not take the counts' later arrival for a wipe)
+    m._epoch = Core.epoch();
     m.downloads = await DownloadService.create(libraryDirectory: Directory(dir), libraryPath: dir, onFinished: (_) => m.refresh());
     // shared links go into the download queue durably before the share is acknowledged
     await m.downloads.attachShareInbox(m.shares);
@@ -183,7 +190,21 @@ class LibraryModel extends ChangeNotifier {
   }
 
   /// The media a grid or 浏览 shows.
-  Future<List<FeedItem>> feed(FeedRequest request) => loadFeed(request);
+  Future<List<FeedItem>> feed(FeedRequest request) async {
+    try {
+      return await loadFeed(request);
+    } finally {
+      _loadFirstCounts();
+    }
+  }
+
+  /// The first counts and folders are still to be read (see `open`).
+  bool _countsPending = false;
+  void _loadFirstCounts() {
+    if (!_countsPending) return;
+    _countsPending = false;
+    unawaited(refresh(local: false));
+  }
 
   @override
   void dispose() {

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import { loadMascotPreference } from './components/Mascot';
 import { loadLanguage } from './lib/core';
-import { refreshLibrary } from './lib/library';
+import { loadFirstCounts } from './lib/library';
 import './theme.css';
 
 const html = document.documentElement;
@@ -32,6 +32,6 @@ window.addEventListener('drop', (e) => e.preventDefault());
 
 Promise.allSettled([loadLanguage(), loadMascotPreference()])
   .finally(() => {
-    refreshLibrary();
+    setTimeout(loadFirstCounts, 2000);
     createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
   });

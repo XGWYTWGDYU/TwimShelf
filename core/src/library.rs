@@ -49,6 +49,10 @@ pub struct Library {
 }
 
 
+/// When the daily file checks of `open` last ran (ms), and how often they run.
+const FILE_CHECKS_AT: &str = "file_checks_at";
+const FILE_CHECKS_EVERY_MS: u64 = 24 * 3600 * 1000;
+
 #[derive(Debug, Deserialize)]
 pub struct FeedRequest {
     #[serde(default)] pub terms: Vec<String>,
@@ -287,6 +291,9 @@ pub fn kind_for(path: &Path) -> Option<(MediaKind, &'static str)> {
 }
 
 impl Library {
+    /// Forgets when the daily file checks last ran: the next open runs them (tests, repair).
+    pub fn file_checks_due(&self) { let _ = self.db().conn().execute("DELETE FROM meta WHERE k=?1", [FILE_CHECKS_AT]); }
+
     pub fn open(dir: impl Into<PathBuf>) -> anyhow::Result<Library> {
         let dir = dir.into();
         fs::create_dir_all(dir.join("blobs"))?;
@@ -323,15 +330,23 @@ impl Library {
         // Housekeeping below writes to the database; on a full disk it fails, and the library must
         // still open (so media can be deleted to make room). Each step is retried at the next start.
         if let Err(e) = lib.settle() { lib.diag("maintenance_skipped", serde_json::json!({ "step": "settle", "error": crate::diagnostics::scrub(&format!("{e:#}")) })); } // finish file removals interrupted by a quit
+        // The slow checks that look at every file (orphans, offloaded originals back on disk) run at
+        // most once a day: what they find is only a little space or a stale mark, and the library
+        // opens (and its first cards show) without them. They stay here, where nothing is writing
+        // files yet; done in the background they could take a file a download is about to record.
+        let now = crate::store::now_ms();
+        let last = lib.db().meta_get(FILE_CHECKS_AT).ok().flatten().and_then(|v| v.parse::<u64>().ok());
+        let file_checks = last.map_or(true, |at| at > now || now - at >= FILE_CHECKS_EVERY_MS);
         // removals of originals interrupted by a quit (optimize storage): finished or cancelled
-        match crate::offloader::reconcile_at_startup(&lib) {
+        match crate::offloader::reconcile_at_startup(&lib, file_checks) {
             Ok(n) if n > 0 => lib.diag("offload_reconciled", serde_json::json!({ "media": n })),
             Ok(_) => {}
             Err(e) => lib.diag("maintenance_skipped", serde_json::json!({ "step": "offload", "error": crate::diagnostics::scrub(&format!("{e:#}")) })),
         }
-        if !recovering {
+        if !recovering && file_checks {
             if let Ok(n) = lib.sweep_orphan_blobs() { if n > 0 { lib.diag("orphan_files_removed", serde_json::json!({ "files": n })); } }
         }
+        if file_checks { let _ = lib.db().meta_set(FILE_CHECKS_AT, &now.to_string()); }
         lib.keep_reserve();
         let _ = lib.db().prune_recent(crate::store::now_ms());
         let _ = lib.db().gc_dead_tags();
@@ -527,6 +542,16 @@ impl Library {
     /// Exclusive access to the metadata store.
     pub fn db(&self) -> MutexGuard<'_, Store> { self.store.lock().unwrap_or_else(|e| e.into_inner()) }
 
+    /// The store if no one else holds it now (for status a screen polls: it must never wait for a
+    /// feed being read).
+    pub fn try_db(&self) -> Option<MutexGuard<'_, Store>> {
+        match self.store.try_lock() {
+            Ok(g) => Some(g),
+            Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        }
+    }
+
     /// The current library generation (see `epoch`).
     pub fn epoch(&self) -> u64 { self.epoch.load(std::sync::atomic::Ordering::SeqCst) }
 
@@ -592,7 +617,8 @@ impl Library {
         let dst = self.dir.join(&rel);
         if !dst.exists() {
             fs::create_dir_all(dst.parent().unwrap())?;
-            let tmp = dst.with_extension("partial");
+            // written in tmp/ (emptied at every start): a quit midway leaves nothing in blobs/
+            let tmp = self.tmp_path();
             let mut f = fs::File::create(&tmp)?;
             f.write_all(bytes)?;
             f.sync_all()?;
@@ -654,7 +680,11 @@ impl Library {
     pub fn import_legacy_dir(&self, root: &Path) -> anyhow::Result<ImportReport> { crate::import::import_dir(self, root, None) }
 
     /// Media matching every term (substring on tag labels within scope), shuffled by seed.
-    pub fn feed(&self, req: &FeedRequest) -> anyhow::Result<Vec<FeedItem>> {
+    pub fn feed(&self, req: &FeedRequest) -> anyhow::Result<Vec<FeedItem>> { self.feed_with_paths(req, true) }
+
+    /// The feed; with `absolute` each path is joined to the library folder (`feed_packed` keeps them
+    /// relative: the packed form strips the folder off again anyway).
+    fn feed_with_paths(&self, req: &FeedRequest, absolute: bool) -> anyhow::Result<Vec<FeedItem>> {
         let terms: Vec<String> = req.terms.iter().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()).collect();
         let sets: Vec<Vec<String>> = if terms.is_empty() || (!req.fields.tags && !req.fields.text && req.fields.author) {
             vec![]
@@ -679,8 +709,10 @@ impl Library {
             items = keyed.into_iter().map(|(_, it)| it).collect();
         } else if req.newest_first {
             let added = self.db().posts_added()?;
-            let at = |post: &str| added.get(post).copied().unwrap_or(0);
-            items.sort_by(|a, b| at(&b.post_id).cmp(&at(&a.post_id)).then_with(|| a.post_id.cmp(&b.post_id)).then(a.ordinal.cmp(&b.ordinal)));
+            // each item's time looked up once (not twice in every comparison), then the same order
+            let mut keyed: Vec<(i64, FeedItem)> = items.into_iter().map(|it| (added.get(&it.post_id).copied().unwrap_or(0), it)).collect();
+            keyed.sort_by(|(ta, a), (tb, b)| tb.cmp(ta).then_with(|| a.post_id.cmp(&b.post_id)).then(a.ordinal.cmp(&b.ordinal)));
+            items = keyed.into_iter().map(|(_, it)| it).collect();
         } else if let Some(seed) = req.seed {
             // from a fixed order (the database's is not one), so a seed always gives the same feed
             items.sort_by(|a, b| a.post_id.cmp(&b.post_id).then(a.ordinal.cmp(&b.ordinal)).then_with(|| a.media_id.cmp(&b.media_id)));
@@ -690,7 +722,7 @@ impl Library {
         crate::media_size::read_few(self)?;
         let sizes = self.db().media_sizes()?;
         for it in &mut items {
-            it.path = self.dir.join(&it.path).to_string_lossy().into_owned();
+            if absolute { it.path = self.dir.join(&it.path).to_string_lossy().into_owned(); }
             it.size = sizes.get(&it.media_id).copied();
         }
         Ok(items)
@@ -698,7 +730,7 @@ impl Library {
 
     /// The feed in the compact form the apps read (`PackedFeed`).
     pub fn feed_packed(&self, req: &FeedRequest) -> anyhow::Result<PackedFeed> {
-        let items = self.feed(req)?;
+        let items = self.feed_with_paths(req, false)?;
         Ok(PackedFeed::pack(&items, &self.dir.join("").to_string_lossy()))
     }
 

@@ -13,7 +13,7 @@ import { onCommand, setMenuState } from '../../lib/commands';
 import { core } from '../../lib/core';
 import { deleteFolder, renameFolder } from '../../lib/folderActions';
 import { useAsync, useStore } from '../../lib/hooks';
-import { folders, libraryChanged, libraryVersion } from '../../lib/library';
+import { folders, libraryChanged, libraryVersion, loadFirstCounts } from '../../lib/library';
 import { folderRoute, go, type GridPlace } from '../../lib/router';
 import { cachedThumb } from '../../lib/thumbs';
 import { openViewer } from '../../viewer/Viewer';
@@ -99,7 +99,7 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
       loose_only: place === 'loose', album_only: place === 'album', favorite_only: place === 'favorites', bad_only: place === 'bad',
       review: place === 'unreviewed' ? 'unreviewed' as const : place === 'reviewed' ? 'reviewed' as const : 'any' as const,
     };
-    return { items: await core.feed({ filter, sort }), trashedAt: new Map<string, number>(), keep: 0 };
+    try { return { items: await core.feed({ filter, sort }), trashedAt: new Map<string, number>(), keep: 0 }; } finally { loadFirstCounts(); }
   }, [place, folder, loadedVersion, sort]);
 
   // media past the retention period leave the bin when it is opened

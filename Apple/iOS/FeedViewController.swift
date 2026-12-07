@@ -34,8 +34,16 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     var isPageActive = true {
         didSet {
             guard isPageActive != oldValue, isViewLoaded else { return }
-            if isPageActive { updateInlinePlayback() } else { detachInline() }
+            if isPageActive { loadIfWaiting(); updateInlinePlayback() } else { detachInline() }
         }
+    }
+    /// The home page not shown at start: its feed waits (the shown page's first cards come sooner),
+    /// until it is shown or `loadIfWaiting` (a moment later). Set before its view loads.
+    var waitsForFirstLoad = false
+    func loadIfWaiting() {
+        guard waitsForFirstLoad else { return }
+        waitsForFirstLoad = false
+        if isViewLoaded { reload() }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -847,6 +855,8 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     private let reloadWork = LatestWork()
 
     func reload(keepPosition: Bool = false) {
+        // (the page waiting for its first load loads everything then)
+        if waitsForFirstLoad { return }
         // every change of the search comes here: the bar folds or stays with what is searched
         if isViewLoaded { syncSearchFold(animated: true) }
         reloadGeneration += 1
@@ -861,6 +871,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
             let items = contradictory ? [] : await Task.detached(priority: .userInitiated) { () -> [FeedItem] in
                 do { return try Core.feed(req) } catch { AppLog.error("feed", "\(error)"); return [] }
             }.value
+            ActivityCenter.shared.firstFeedRead()
             guard gen == self.reloadGeneration else { return }
             self.shownGeneration = gen
             self.apply(items, keepPosition: keepPosition)

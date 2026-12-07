@@ -754,6 +754,7 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         reloadWork.submit { [weak self] isCurrent in
             guard let self, isCurrent() else { return }
             let items = contradictory ? [] : await Task.detached(priority: .userInitiated) { (try? Core.feed(req)) ?? [] }.value
+            ActivityCenter.shared.firstFeedRead()
             guard gen == self.generation else { return }
             self.shownGeneration = gen
             self.sizesWatcher.watch(items) { [weak self] in self?.reload(keepPosition: true) }

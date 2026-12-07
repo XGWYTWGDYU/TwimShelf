@@ -38,6 +38,9 @@ final class HomeViewController: UIViewController, UIScrollViewDelegate {
         pager.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(pager)
         for (i, page) in pages.enumerated() {
+            // only the page shown loads at once: the other waits a moment (two whole feeds at once
+            // made the first cards wait for both)
+            page.waitsForFirstLoad = i != current
             addChild(page)
             pager.addSubview(page.view)
             page.didMove(toParent: self)
@@ -57,6 +60,12 @@ final class HomeViewController: UIViewController, UIScrollViewDelegate {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(false, animated: false)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // the other page, once the first cards are on their way (so a swipe finds it ready)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.pages.forEach { $0.loadIfWaiting() } }
     }
 
     override func viewDidLayoutSubviews() {
