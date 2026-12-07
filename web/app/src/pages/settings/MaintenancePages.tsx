@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { L, type IntegritySummary, type StorageGroup, type StorageUsage } from '@twimshelf/core';
-import { AlertTriangle, Check, CheckCircle2, ChevronDown, FileArchive, Globe, RefreshCw, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, FileArchive, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import { Button, Empty, Row, Section, TextField, Toggle } from '../../components/ui';
 import { change, LoadState, useTask } from '../../components/libraryControls';
 import { alertMessage, choose } from '../../components/pickers';
@@ -13,7 +13,7 @@ import { libraryChanged, libraryVersion } from '../../lib/library';
 import { clearSecrets, dateStamp, exportFile, info, readText, removeFile, size } from './serverFiles';
 import { setAuto, selectTagger, stopTagging } from './aiTagging';
 import {
-  Card, CardRow, Pill, RowDivider, SectionHeading, SettingsScreen, SlimBar, settings,
+  Card, CardRow, NavRow, Pill, RowDivider, SectionHeading, SettingsScreen, SlimBar, settings,
   type TileColor,
 } from './settingsControls';
 
@@ -334,34 +334,22 @@ export function AboutPage() {
         <img src={window.twimshelf?.appIcon || './icons/Icon-512.png'} alt="" width="128" height="128" />
       </button>
       <div className="about-title">{L('web.appName')}</div>
-      <div className="about-tagline">{L('about.tagline')}</div>
       {server.data && <Pill text={L('about.version', server.data.version)} color="secondary" />}
-      <div style={{ marginTop: 10 }}>
-        <Button onClick={showWelcomeModal}>{L('menu.welcome').replace('{app}', L('web.appName'))}</Button>
-      </div>
     </div>
 
     <div className="section-group">
-      {/* the welcome opens from the button above at once (no "show it next time" switch) */}
+      {/* the welcome opens at once (no "show it next time" switch), and the project's page */}
       <Card>
-        <CardRow
-          icon={<Globe size={17} />}
-          color="gray"
-          title="GitHub"
-          trailing={<a className="about-link" href={PROJECT_URL} target="_blank" rel="noreferrer">{PROJECT_URL.replace('https://github.com/', '')}</a>}
-        />
+        <NavRow id="about-welcome" title={L('menu.welcome').replace('{app}', L('web.appName'))} onClick={showWelcomeModal} />
+        <RowDivider />
+        <NavRow id="about-github" title="GitHub" onClick={() => window.open(PROJECT_URL, '_blank', 'noopener,noreferrer')} />
       </Card>
     </div>
 
     <div className="section-group">
       <SectionHeading title={L('about.acknowledgments')} />
       <Card>
-        <CardRow
-          icon={<Sparkles size={17} />}
-          color="purple"
-          title="Claude · ChatGPT · Gemini"
-          detail={L('about.acknowledgments.ai')}
-        />
+        <CardRow title="Claude · ChatGPT · Gemini" />
       </Card>
     </div>
 

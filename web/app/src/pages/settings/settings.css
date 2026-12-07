@@ -1045,13 +1045,6 @@
   color: var(--fg);
   margin: 0;
 }
-.about-link { color: var(--accent); text-decoration: none; font-size: 13px; }
-.about-link:hover { text-decoration: underline; }
-.about-tagline {
-  font-size: 13px;
-  color: var(--fg-2);
-  margin: 0;
-}
 .about-version-pill {
   margin-top: 8px;
   padding: 4px 10px;

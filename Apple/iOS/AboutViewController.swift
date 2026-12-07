@@ -39,13 +39,6 @@ final class AboutViewController: FormViewController {
         name.text = L10n.appName
         name.font = UIFontMetrics(forTextStyle: .title1).scaledFont(for: .systemFont(ofSize: 28, weight: .bold))
         name.adjustsFontForContentSizeCategory = true
-        let tagline = UILabel()
-        tagline.text = L("about.tagline")
-        tagline.font = .preferredFont(forTextStyle: .subheadline)
-        tagline.adjustsFontForContentSizeCategory = true
-        tagline.textColor = .secondaryLabel
-        tagline.numberOfLines = 0
-        tagline.textAlignment = .center
         let info = Bundle.main.infoDictionary ?? [:]
         let version = PaddedLabel()
         version.text = L("about.version", info["CFBundleShortVersionString"] as? String ?? "") + " · " + L("about.build", info["CFBundleVersion"] as? String ?? "")
@@ -57,12 +50,12 @@ final class AboutViewController: FormViewController {
         version.layer.cornerCurve = .continuous
         version.clipsToBounds = true
         version.accessibilityIdentifier = "aboutVersion"
-        [icon, name, tagline, version].forEach(header.addArrangedSubview)
+        [icon, name, version].forEach(header.addArrangedSubview)
         header.axis = .vertical
         header.alignment = .center
         header.spacing = 6
         header.setCustomSpacing(20, after: icon)
-        header.setCustomSpacing(14, after: tagline)
+        header.setCustomSpacing(14, after: name)
         header.isLayoutMarginsRelativeArrangement = true
         header.layoutMargins = UIEdgeInsets(top: 28, left: 0, bottom: 12, right: 0)
         NSLayoutConstraint.activate([
@@ -110,16 +103,16 @@ final class AboutViewController: FormViewController {
         ]
         // the welcome opens from here at once (no "show it next time" switch), and the project's page
         s.append(Section(id: "welcome", rows: [
-            .button(L("menu.welcome"), icon: .init("hand.wave.fill", .systemBlue), id: "b:welcome") { [weak self] in
+            .navigation(L("menu.welcome"), id: "b:welcome") { [weak self] in
                 guard let self else { return }
                 IOSWelcomeController.present(on: self)
             },
-            .button("GitHub", icon: .init("globe", .systemGray), id: "b:github") {
+            .navigation("GitHub", id: "b:github") {
                 UIApplication.shared.open(UpdateCheck.projectURL)
             },
         ]))
-        s.append(Section(id: "acknowledgments", header: L("about.acknowledgments"), footer: L("about.acknowledgments.ai"), rows: [
-            .value("Claude · ChatGPT · Gemini", nil, icon: .init("sparkles", .systemPurple), id: "ack:ai"),
+        s.append(Section(id: "acknowledgments", header: L("about.acknowledgments"), rows: [
+            .value("Claude · ChatGPT · Gemini", nil, id: "ack:ai"),
         ]))
         if extras {
             s.append(Section(id: "problems", header: L("settings.section.maintenance"), footer: L("settings.maintenance.footer"), rows: [

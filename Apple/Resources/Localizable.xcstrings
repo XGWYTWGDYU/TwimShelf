@@ -89,36 +89,6 @@
         }
       }
     },
-    "about.acknowledgments.ai" : {
-      "comment" : "Acknowledgment note for AI assistants on the About page",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Built with the assistance of Claude, ChatGPT, and Gemini."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本プロジェクトの開発を支援してくれた Claude、ChatGPT、Gemini に感謝します。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "感谢 Claude、ChatGPT 和 Gemini 对本项目开发提供的协助。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "感謝 Claude、ChatGPT 與 Gemini 對本專案開發提供的協助。"
-          }
-        }
-      }
-    },
     "about.build" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -232,35 +202,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下次開啟應用程式時顯示歡迎頁面"
-          }
-        }
-      }
-    },
-    "about.tagline" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your posts and media, kept on your own devices."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "お気に入りの投稿とメディアを、自分のデバイスに。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "把喜欢的帖子和媒体，留在自己的设备上。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "把喜歡的貼文和媒體，留在自己的裝置上。"
           }
         }
       }

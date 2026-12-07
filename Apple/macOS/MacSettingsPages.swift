@@ -931,34 +931,28 @@ struct AboutPageView: View {
                     .accessibilityIdentifier("aboutIcon")
                     .padding(.bottom, 12)
                 Text(L10n.appName).font(.system(size: 26, weight: .bold))
-                Text(L("about.tagline")).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 Text(version).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Color.primary.opacity(0.06), in: Capsule())
                     .accessibilityIdentifier("aboutVersion")
                     .padding(.top, 8)
-                Button(L("menu.welcome")) {
-                    MacWelcomeController.shared.show(relativeTo: env.window)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.regular)
-                .padding(.top, 10)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 32)
             VStack(alignment: .leading, spacing: 10) {
                 Card {
-                    CardRow(symbol: "globe", color: .gray, title: "GitHub") {
-                        Button(UpdateCheck.projectURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))) {
-                            NSWorkspace.shared.open(UpdateCheck.projectURL)
-                        }
-                        .buttonStyle(.link)
+                    NavRow(title: L("menu.welcome"), id: "aboutWelcome") {
+                        MacWelcomeController.shared.show(relativeTo: env.window)
+                    }
+                    RowDivider(inset: 0)
+                    NavRow(title: "GitHub", id: "aboutGitHub") {
+                        NSWorkspace.shared.open(UpdateCheck.projectURL)
                     }
                 }
             }
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading(L("about.acknowledgments"))
                 Card {
-                    CardRow(symbol: "sparkles", color: .purple, title: "Claude · ChatGPT · Gemini", detail: L("about.acknowledgments.ai")) { EmptyView() }
+                    CardRow(title: "Claude · ChatGPT · Gemini") { EmptyView() }
                 }
             }
             if extras {

@@ -136,11 +136,6 @@ class _AboutPageState extends State<AboutPage> {
           ),
           const SizedBox(height: 20),
           Center(child: Text(appName, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700))),
-          const SizedBox(height: 6),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Text(L('about.tagline'), textAlign: TextAlign.center, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-          ),
           const SizedBox(height: 14),
           FutureBuilder<PackageInfo>(
             future: _info,
@@ -162,22 +157,20 @@ class _AboutPageState extends State<AboutPage> {
           SettingsSection(children: [
             ListTile(
               key: const ValueKey('about-welcome'),
-              leading: const SettingsIcon(Icons.waving_hand_outlined),
               title: Text(L('menu.welcome')),
+              trailing: const Icon(Icons.chevron_right),
               onTap: () => Welcome.show(context),
             ),
             // the welcome opens here at once (no "show it next time" switch); the project's page
             ListTile(
               key: const ValueKey('about-github'),
-              leading: const SettingsIcon(Icons.public),
               title: const Text('GitHub'),
-              subtitle: Text(Updates.projectUrl.replaceFirst('https://github.com/', '')),
+              trailing: const Icon(Icons.chevron_right),
               onTap: () => launchUrl(Uri.parse(Updates.projectUrl), mode: LaunchMode.externalApplication),
             ),
           ]),
-          SettingsSection(title: L('about.acknowledgments'), footer: L('about.acknowledgments.ai'), children: [
+          SettingsSection(title: L('about.acknowledgments'), children: [
             const ListTile(
-              leading: SettingsIcon(Icons.auto_awesome),
               title: Text('Claude · ChatGPT · Gemini'),
             ),
           ]),
