@@ -6,6 +6,8 @@
 .search input { flex: 1; min-width: 60px; height: 22px; border: 0; outline: 0; background: none; padding: 0 2px; font-size: 13px; }
 .search input::placeholder { color: var(--fg-2); }
 .search-clear { display: none; }
+/* 搜索: what Enter does, a round button (BrowsePage.css .round-btn) after the text while a search is typed */
+.search .search-go { margin-left: 2px; }
 .capsule { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 4px 0 8px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 500; white-space: nowrap; }
 .capsule.excluded { background: var(--danger); text-decoration: line-through; }
 .capsule button { border: 0; background: none; color: inherit; width: 13px; height: 13px; border-radius: 50%; display: grid; place-items: center; padding: 0; opacity: 0.8; }

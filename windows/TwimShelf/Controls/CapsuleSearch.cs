@@ -23,6 +23,12 @@ public sealed partial class CapsuleSearch : UserControl
     readonly ScrollViewer _chipScroll;
     readonly TextBox _text;
     readonly Button _clear;
+    /// 搜索: what Enter does, a round button beside the field while a search is typed in it.
+    readonly Button _go;
+    /// The field itself (its capsule): the suggestions hang under it, as wide as it.
+    readonly Border _field;
+    /// The search just ran (Enter or 搜索): the button waits for the next change.
+    bool _ran;
     readonly Border _searchIcon = new() { Width = 18, Margin = new Thickness(12, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
     readonly Popup _popup = new() { IsLightDismissEnabled = false };
     readonly StackPanel _rows = new();
@@ -50,7 +56,8 @@ public sealed partial class CapsuleSearch : UserControl
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
             VerticalAlignment = VerticalAlignment.Center,
             MinWidth = 80,
-            Padding = new Thickness(4, 5, 4, 5),
+            // a point lower than centred: the text lines up with the capsules' words
+            Padding = new Thickness(4, 6, 4, 4),
         };
         // the field's own focus look would draw a box inside the capsule
         _text.Resources["TextControlBackgroundFocused"] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
@@ -75,6 +82,24 @@ public sealed partial class CapsuleSearch : UserControl
             Visibility = Visibility.Collapsed,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        _go = new Button
+        {
+            // a round button as 浏览's others beside the field (36 × 34, the glyph in it)
+            Content = new FontIcon { Glyph = "\uE721", FontSize = 14 },
+            Width = 36,
+            Height = 34,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(17),
+            Margin = new Thickness(6, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed,
+            // a click leaves the focus in the field (taking it would hide the button mid-click)
+            AllowFocusOnInteraction = false,
+        };
+        ToolTipService.SetToolTip(_go, L("common.search"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_go, L("common.search"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_go, "searchGo");
+        _go.Click += (_, _) => Submit();
         ToolTipService.SetToolTip(_clear, L("common.clear"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_clear, L("common.clear"));
         _clear.Click += (_, _) => Clear();
@@ -96,7 +121,7 @@ public sealed partial class CapsuleSearch : UserControl
         grid.Children.Add(_text);
         Grid.SetColumn(_clear, 3);
         grid.Children.Add(_clear);
-        Content = new Border
+        _field = new Border
         {
             Child = grid,
             MinHeight = 34,
@@ -105,6 +130,12 @@ public sealed partial class CapsuleSearch : UserControl
             BorderBrush = (Brush)Application.Current.Resources["ControlStrokeColorDefaultBrush"],
             BorderThickness = new Thickness(1),
         };
+        // the field, then (while a search is typed) the round 搜索 button outside it
+        var row = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
+        row.Children.Add(_field);
+        Grid.SetColumn(_go, 1);
+        row.Children.Add(_go);
+        Content = row;
         _panel = new Border
         {
             Child = new ScrollViewer { Content = _rows, MaxHeight = 420, Padding = new Thickness(0, 4, 0, 8) },
@@ -144,9 +175,29 @@ public sealed partial class CapsuleSearch : UserControl
         };
         // the chips may take most of the field: kept to its width as it grows and shrinks (浏览's bar)
         SizeChanged += (_, _) => { _chipScroll.MaxWidth = Math.Max(120, ActualWidth * 0.6); if (_popup.IsOpen) Reposition(); };
+        _text.GotFocus += (_, _) => UpdateGo();
+        _text.LostFocus += (_, _) => UpdateGo();
+        // the text box's own clear button: this control has one for the whole search (capsules too)
+        _text.Loaded += (_, _) => HideOwnClearButton(_text);
         _text.LostFocus += (_, _) => DispatcherQueue.TryEnqueue(async () => { await Task.Delay(180); if (FocusManager.GetFocusedElement(XamlRoot) is not FrameworkElement f || !IsInPanel(f)) _popup.IsOpen = false; });
-        SizeChanged += (_, _) => _panel.Width = ActualWidth;
-        _popup.Loaded += (_, _) => _panel.Width = ActualWidth;
+        _field.SizeChanged += (_, _) => _panel.Width = _field.ActualWidth;
+        _popup.Loaded += (_, _) => _panel.Width = _field.ActualWidth;
+    }
+
+    /// Shown while the field has the focus and something to search, until the search runs.
+    void UpdateGo() =>
+        _go.Visibility = !_ran && _text.FocusState != FocusState.Unfocused && (_keys.Count > 0 || _text.Text.Trim().Length > 0)
+            ? Visibility.Visible : Visibility.Collapsed;
+
+    static void HideOwnClearButton(DependencyObject d)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+        {
+            var c = VisualTreeHelper.GetChild(d, i);
+            // (its visual states set Visibility: a width of 0 stays)
+            if (c is FrameworkElement { Name: "DeleteButton" } b) { b.MaxWidth = 0; b.Margin = new Thickness(0); b.IsHitTestVisible = false; b.Opacity = 0; return; }
+            HideOwnClearButton(c);
+        }
     }
 
     bool IsInPanel(DependencyObject d)
@@ -208,6 +259,7 @@ public sealed partial class CapsuleSearch : UserControl
 
     void Typed()
     {
+        _ran = false;
         // a condition followed by a space becomes a capsule; words to search for stay text
         if (TokenQuery.Split(_text.Text, _keys) is { } split)
         {
@@ -216,6 +268,7 @@ public sealed partial class CapsuleSearch : UserControl
             BuildChips();
         }
         _clear.Visibility = _keys.Count > 0 || _text.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateGo();
         BuildRows();
         Changed?.Invoke(Query);
     }
@@ -253,6 +306,8 @@ public sealed partial class CapsuleSearch : UserControl
         if (written.Count > 0) SearchHistory.Add(string.Join(' ', written));
         BuildChips();
         _popup.IsOpen = false;
+        _ran = true;
+        UpdateGo();
         Changed?.Invoke(Query);
     }
 
@@ -289,14 +344,15 @@ public sealed partial class CapsuleSearch : UserControl
         {
             var excluded = TokenQuery.IsExcluded(k);
             var key = k;
-            var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-            if (excluded) label.Children.Add(new FontIcon { Glyph = "", FontSize = 10 });
-            label.Children.Add(new TextBlock { Text = TokenQuery.Title(k), FontSize = 13 });
-            label.Children.Add(new FontIcon { Glyph = "", FontSize = 9, Margin = new Thickness(2, 0, 0, 0), Opacity = 0.7 });
+            var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+            if (excluded) label.Children.Add(new FontIcon { Glyph = "", FontSize = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) });   // (level with the word's letters)
+            label.Children.Add(new TextBlock { Text = TokenQuery.Title(k), FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
+            label.Children.Add(new FontIcon { Glyph = "", FontSize = 9, Margin = new Thickness(2, 0, 0, 0), Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center });
             var chip = new Button
             {
                 Content = label,
-                Padding = new Thickness(10, 2, 8, 2),
+                // (the label's glyphs sit low in their line: a point more below than above centres them)
+                Padding = new Thickness(10, 1, 8, 3),
                 CornerRadius = new CornerRadius(12),
                 MinHeight = 24,
                 BorderThickness = new Thickness(0),
@@ -312,13 +368,14 @@ public sealed partial class CapsuleSearch : UserControl
             }
             ToolTipService.SetToolTip(chip, TokenQuery.Spoken(k));
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(chip, TokenQuery.Spoken(k));
-            chip.Click += (_, _) => { _keys.Remove(key); _keys = [.. _keys]; BuildChips(); Changed?.Invoke(Query); FocusText(); };
+            chip.Click += (_, _) => { _keys.Remove(key); _keys = [.. _keys]; _ran = false; BuildChips(); Changed?.Invoke(Query); FocusText(); };
             _chips.Children.Add(chip);
         }
         _chipScroll.MaxWidth = Math.Max(120, ActualWidth * 0.6);
         _chipScroll.Visibility = _keys.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         _text.PlaceholderText = _keys.Count == 0 ? Placeholder : "";
         _clear.Visibility = _keys.Count > 0 || _text.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateGo();
         DispatcherQueue.TryEnqueue(() => _chipScroll.ChangeView(_chipScroll.ScrollableWidth, null, null, true));
         BuildRows();
     }
@@ -354,7 +411,7 @@ public sealed partial class CapsuleSearch : UserControl
         var p = TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, ActualHeight + 6));
         _popup.HorizontalOffset = p.X;
         _popup.VerticalOffset = p.Y;
-        _panel.Width = ActualWidth;
+        _panel.Width = _field.ActualWidth;
     }
 
     void BuildRows()
@@ -406,6 +463,7 @@ public sealed partial class CapsuleSearch : UserControl
 
     void Pick(Suggestion r)
     {
+        _ran = false;
         switch (r.Kind)
         {
             case SuggestionKind.ClearHistory: SearchHistory.Clear(); break;

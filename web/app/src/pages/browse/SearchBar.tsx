@@ -159,6 +159,7 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
   const [keys, setKeys] = useState<string[]>(() => shown(value).keys);
   const [text, setText] = useState(() => shown(value).rest);
   const [open, setOpen] = useState(false);
+  const [focused, setFocused] = useState(false);
   const [pick, setPick] = useState(-1);
   const [tags, setTags] = useState<TagCount[]>([]);
   const [, redraw] = useState(0);
@@ -219,6 +220,14 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
     search(ks, words);
   };
 
+  /** Enter or the 搜索 button: a last condition becomes a capsule, the search runs, the list closes. */
+  const submit = () => {
+    const { ks, rest } = commit(true);
+    searchWords(rest).filter((w) => !MINUS_SIGNS.includes(w[0])).forEach((w) => remember(searchTerm(w)));
+    search(ks, rest);
+    input.current?.blur();
+  };
+
   const guide = `${totals ? `${L('activity.stats', totals.posts, totals.photos, totals.videos)}\n` : ''}${L('search.guide', KEYWORDS.map((k) => L('search.guide.quoted', keywordWord(k))).join(L('search.guide.separator')))}`;
   let index = -1;
 
@@ -237,8 +246,8 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
         </span>
       ))}
       <input ref={input} value={text} placeholder={keys.length ? '' : L('search.placeholder')}
-        onFocus={() => { if (keepClosed.current) keepClosed.current = false; else setOpen(true); }}
-        onBlur={() => { keepClosed.current = false; setOpen(false); }}
+        onFocus={() => { setFocused(true); if (keepClosed.current) keepClosed.current = false; else setOpen(true); }}
+        onBlur={() => { setFocused(false); keepClosed.current = false; setOpen(false); }}
         onChange={(e) => {
           const v = e.target.value;
           setOpen(true);
@@ -254,10 +263,7 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
           else if (e.key === 'Tab' && open && rows.length && (pick >= 0 || text.trim())) { e.preventDefault(); perform(rows[Math.max(pick, 0)].action!); }
           else if (e.key === 'Enter') {
             if (open && pick >= 0 && rows[pick]) { perform(rows[pick].action!); return; }
-            const { ks, rest } = commit(true);
-            searchWords(rest).filter((w) => !MINUS_SIGNS.includes(w[0])).forEach((w) => remember(searchTerm(w)));
-            search(ks, rest);
-            input.current?.blur();
+            submit();
           } else if ((e.key === 'Backspace' || e.key === 'Delete') && !text && keys.length) {
             e.preventDefault();
             const remaining = keys.slice(0, -1);
@@ -268,6 +274,14 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
             setKeys([]); setText(''); search([], ''); input.current?.blur();
           }
         }} />
+      {/* what Enter does, while typing a search: a round button beside the field, like the
+          toolbar's others (pressed, the field keeps its focus until it runs) */}
+      {focused && (keys.length > 0 || text.trim() !== '') && (
+        <button className="round-btn search-go" aria-label={L('common.search')} title={L('common.search')}
+          onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); submit(); }}>
+          <Search size={14} strokeWidth={2.2} />
+        </button>
+      )}
       {(keys.length > 0 || text) && <button className="search-clear" onClick={(e) => { e.stopPropagation(); setKeys([]); setText(''); search([], ''); }} aria-label={L('common.clear')}><X size={13} /></button>}
       {/* in the body: the toolbar's glass would otherwise clip it */}
       {open && createPortal(

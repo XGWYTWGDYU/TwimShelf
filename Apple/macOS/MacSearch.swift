@@ -129,6 +129,13 @@ final class TokenSearchField: NSSearchField, NSSearchFieldDelegate {
         return img
     }()
 
+    /// A search is being typed (the field edited, something in it, not run yet): the toolbar shows
+    /// its 搜索 button beside the field while this is true.
+    private(set) var isTypingSearch = false
+    var onTypingSearchChanged: ((Bool) -> Void)?
+    /// The search just ran (Return or 搜索): the button waits for the next change.
+    private var ran = false
+
     override init(frame: NSRect) {
         super.init(frame: frame)
         allowsEditingTextAttributes = true
@@ -152,6 +159,28 @@ final class TokenSearchField: NSSearchField, NSSearchFieldDelegate {
             searchCell.image = defaultSearchImage
         }
         needsDisplay = true
+    }
+
+    /// Return or 搜索: the last word too becomes a capsule when it is a condition, and the search
+    /// is committed (the list closes).
+    func submit() {
+        tokenizeFinishedWords(all: true)
+        onCommit?()
+        ran = true
+        updateGoButton()
+    }
+
+    private var isEditingHere: Bool {
+        guard let editor = currentEditor() else { return false }
+        return window?.firstResponder === editor
+    }
+
+    /// Whether a search is being typed now (see isTypingSearch), told when it changes.
+    func updateGoButton() {
+        let now = !ran && isEditingHere && !isEmpty
+        guard now != isTypingSearch else { return }
+        isTypingSearch = now
+        onTypingSearchChanged?(now)
     }
 
     @objc private func cancelButtonClicked() {
@@ -205,6 +234,7 @@ final class TokenSearchField: NSSearchField, NSSearchFieldDelegate {
             attributedStringValue = attr
         }
         needsDisplay = true
+        DispatchQueue.main.async { [weak self] in self?.updateGoButton() }
     }
 
     private static var textAttributes: [NSAttributedString.Key: Any] {
@@ -254,6 +284,7 @@ final class TokenSearchField: NSSearchField, NSSearchFieldDelegate {
 
     override func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
+        if ok { ran = false; DispatchQueue.main.async { [weak self] in self?.updateGoButton() } }
         // the list opens for a click in the field or Tab into it, not when the field gets the
         // focus back on its own (a popover closing on a click elsewhere hands it back)
         if ok, let e = NSApp.currentEvent {
@@ -274,6 +305,7 @@ final class TokenSearchField: NSSearchField, NSSearchFieldDelegate {
         if let tv = currentEditor() as? NSTextView {
             tv.typingAttributes = Self.textAttributes
         }
+        updateGoButton()
         onBeginEditing?()
     }
 
@@ -285,17 +317,19 @@ final class TokenSearchField: NSSearchField, NSSearchFieldDelegate {
         if typedText.unicodeScalars.contains(where: Self.tokenizers.contains) {
             tokenizeFinishedWords(all: false)
         }
+        ran = false
+        updateGoButton()
         onTextChange?()
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
+        DispatchQueue.main.async { [weak self] in self?.updateGoButton() }
         onEndEditing?()
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
         if sel == #selector(NSResponder.insertNewline(_:)) {
-            tokenizeFinishedWords(all: true)
-            onCommit?()
+            submit()
             return true
         }
         return false
@@ -397,6 +431,14 @@ final class MacTokenSearch: NSObject {
     var onChange: ((TokenQuery) -> Void)?
     var onEditingChanged: ((Bool) -> Void)?
     var onActiveChanged: ((Bool) -> Void)?
+    /// A search is being typed (the toolbar's 搜索 button shows beside the field), told on changes.
+    var onTypingSearchChanged: ((Bool) -> Void)?
+    var isTypingSearch: Bool { field.isTypingSearch }
+    /// The toolbar's 搜索 button: what Return does.
+    func submit() {
+        field.window?.makeFirstResponder(field)
+        field.submit()
+    }
 
     private(set) var isActive = false
     private var tagCache: [TagCount] = []
@@ -427,6 +469,7 @@ final class MacTokenSearch: NSObject {
             self.changed(); self.closeList()
         }
         field.onClear = { [weak self] in self?.clearSearch() }
+        field.onTypingSearchChanged = { [weak self] t in self?.onTypingSearchChanged?(t) }
         field.onFocus = { [weak self] in
             guard let self else { return }
             if self.suppressFocusOpen { self.suppressFocusOpen = false; return }

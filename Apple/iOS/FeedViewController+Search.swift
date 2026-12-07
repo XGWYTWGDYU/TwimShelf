@@ -46,7 +46,28 @@ extension FeedViewController {
         return true
     }
 
-    func textFieldDidBeginEditing(_ tf: UITextField) { enterSearch() }
+    func textFieldDidBeginEditing(_ tf: UITextField) { enterSearch(); updateGoButton() }
+    func textFieldDidEndEditing(_ tf: UITextField) { updateGoButton() }
+
+    /// 搜索 shows while the field is being edited and has something to search.
+    func updateGoButton() { updateExitButton() }
+
+    /// The header, then the round buttons shown, 8 apart, the last at the edge (switched as a whole:
+    /// the old constraints off before the new ones on, never two required ones at odds).
+    func chainTrailingButtons(go: Bool, export: Bool, exit: Bool) {
+        NSLayoutConstraint.deactivate(trailingChain)
+        var row: [UIView] = [header]
+        if go { row.append(goButton) }
+        if export { row.append(exportButton) }
+        if exit { row.append(exitButton) }
+        var c = zip(row, row.dropFirst()).map { $0.trailingAnchor.constraint(equalTo: $1.leadingAnchor, constant: -8) }
+        c.append(row.last!.trailingAnchor.constraint(equalTo: searchChrome.trailingAnchor))
+        for b in [goButton, exportButton, exitButton] where !row.contains(b) {
+            c.append(b.trailingAnchor.constraint(equalTo: searchChrome.trailingAnchor))
+        }
+        trailingChain = c
+        NSLayoutConstraint.activate(c)
+    }
 
     /// The field's clear button: the whole search goes, capsules too, and the list comes back.
     func textFieldShouldClear(_ tf: UITextField) -> Bool {
@@ -248,23 +269,20 @@ extension FeedViewController {
         let show = role == .browse && (searching || !words.isEmpty)
         // exporting is offered while a search or a filter is in effect (not while only typing begins)
         let showExport = !words.isEmpty || !currentFilter.isEmpty
+        // 搜索 (what the keyboard's Search key does) while a search is typed in the field
+        let showGo = searchField.isFirstResponder && (!tokenKeys.isEmpty || !(searchField.text ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
         // These buttons are siblings of the header, so hiding the header cannot hide them.
         exitButton.isHidden = !show
         exportButton.isHidden = !showExport
+        goButton.isHidden = !showGo
         exitButton.accessibilityValue = words.joined(separator: L("list.separator"))
         // (the search tab's page has no ×: its export button says what the search is)
         exportButton.accessibilityValue = exitButton.accessibilityValue
-        guard show != exitShown || showExport != exportShown else { return }
-        exitShown = show; exportShown = showExport
-        // switch the old constraints off before the new ones on (never two required ones at odds)
-        [headerTrailing, headerBesideExit, headerBesideExport, exportBesideExit, exportAtEdge].forEach { $0?.isActive = false }
-        headerTrailing.isActive = !show && !showExport
-        headerBesideExit.isActive = show && !showExport
-        headerBesideExport.isActive = showExport
-        exportBesideExit.isActive = show
-        exportAtEdge.isActive = !show
+        guard show != exitShown || showExport != exportShown || showGo != goShown else { return }
+        exitShown = show; exportShown = showExport; goShown = showGo
+        chainTrailingButtons(go: showGo, export: showExport, exit: show)
         UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0) {
-            for (b, on) in [(self.exitButton, show), (self.exportButton, showExport)] {
+            for (b, on) in [(self.exitButton, show), (self.exportButton, showExport), (self.goButton, showGo)] {
                 b.alpha = on ? 1 : 0
                 b.transform = on ? .identity : CGAffineTransform(scaleX: 0.6, y: 0.6)
             }
@@ -272,6 +290,7 @@ extension FeedViewController {
         } completion: { _ in
             if !self.exitShown && self.exitButton.alpha == 0 { self.exitButton.isHidden = true }
             if !self.exportShown && self.exportButton.alpha == 0 { self.exportButton.isHidden = true }
+            if !self.goShown && self.goButton.alpha == 0 { self.goButton.isHidden = true }
         }
     }
 

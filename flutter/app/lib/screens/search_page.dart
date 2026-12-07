@@ -102,11 +102,14 @@ class _SearchPageState extends State<SearchPage> {
           onChanged: (q) => setState(() => _query = q),
           onEditingChanged: (e) => setState(() => _editing = e),
           trailing: (keys) {
+            // while a search is typed: a round button beside the field that does what Enter does
             if (_editing && keys.isNotEmpty) {
-              return TextButton(
-                key: const ValueKey('searchDone'),
+              return SearchRoundButton(
+                key: const ValueKey('searchGo'),
+                tooltip: L('common.search'),
+                icon: Icons.search,
+                dense: true,
                 onPressed: () => _field.currentState?.submit(),
-                child: Text(L('common.done')),
               );
             }
             if (searched && !_editing) {

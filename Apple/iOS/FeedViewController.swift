@@ -73,20 +73,21 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     private var searchFolded = false
     /// The next result replaces the cards with a cross-fade (a search closed from its results).
     var crossfadeNextResult = false
-    private let header = FollowedView()
+    let header = FollowedView()
     /// The filter chips (仅 #标签, 文件夹…) float on their own under the search bar, not inside it.
     let searchField = UISearchTextField()
     /// The round × beside the search bar (not inside it): ends the search.
     let exitButton = UIButton(type: .system)
     /// Exports what the search shows; beside the ×, shown while a search or filter is in effect.
     let exportButton = UIButton(type: .system)
-    var exitShown = false, exportShown = false
-    var headerBesideExport: NSLayoutConstraint!
-    var exportBesideExit: NSLayoutConstraint!
-    var exportAtEdge: NSLayoutConstraint!
-    var headerTrailing: NSLayoutConstraint!
-    var headerBesideExit: NSLayoutConstraint!
-    private let searchRow = UIStackView()
+    /// 搜索: what the keyboard's Search key does, a round button beside the field while a search
+    /// is typed.
+    let goButton = UIButton(type: .system)
+    var exitShown = false, exportShown = false, goShown = false
+    /// The field's header, then the round buttons shown (搜索, export, ×), 8 apart, the last at
+    /// the edge; the hidden ones wait at the edge.
+    var trailingChain: [NSLayoutConstraint] = []
+    let searchRow = UIStackView()
     /// The list under the field while searching (suggestions, or filters and scopes).
     let suggestions = SearchSuggestionsView()
     var searching = false
@@ -653,6 +654,24 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         exportButton.translatesAutoresizingMaskIntoConstraints = false
         searchChrome.addSubview(exportButton)
 
+        var gc: UIButton.Configuration
+        if #available(iOS 26.0, *) { gc = .glass() } else { gc = .gray() }
+        gc.image = UIImage(systemName: "magnifyingglass")
+        gc.preferredSymbolConfigurationForImage = .init(pointSize: 17, weight: .medium)
+        gc.cornerStyle = .capsule
+        gc.baseForegroundColor = .label
+        goButton.configuration = gc
+        goButton.accessibilityIdentifier = "searchGo"
+        goButton.accessibilityLabel = L("common.search")
+        goButton.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            _ = self.textFieldShouldReturn(self.searchField)
+        }, for: .touchUpInside)
+        goButton.isHidden = true
+        goButton.alpha = 0
+        goButton.translatesAutoresizingMaskIntoConstraints = false
+        searchChrome.addSubview(goButton)
+
         searchRow.addArrangedSubview(searchField)
         searchRow.spacing = 6
         searchRow.alignment = .center
@@ -663,17 +682,11 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         stack.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(stack)
 
-        headerTrailing = header.trailingAnchor.constraint(equalTo: searchChrome.trailingAnchor)
-        headerBesideExit = header.trailingAnchor.constraint(equalTo: exitButton.leadingAnchor, constant: -8)
-        headerBesideExport = header.trailingAnchor.constraint(equalTo: exportButton.leadingAnchor, constant: -8)
-        exportBesideExit = exportButton.trailingAnchor.constraint(equalTo: exitButton.leadingAnchor, constant: -8)
-        exportAtEdge = exportButton.trailingAnchor.constraint(equalTo: searchChrome.trailingAnchor)
-        exportAtEdge.isActive = true
         NSLayoutConstraint.activate([
             header.topAnchor.constraint(equalTo: searchChrome.topAnchor),
             header.leadingAnchor.constraint(equalTo: searchChrome.leadingAnchor),
-            headerTrailing,
-            exitButton.trailingAnchor.constraint(equalTo: searchChrome.trailingAnchor),
+            goButton.centerYAnchor.constraint(equalTo: searchRow.centerYAnchor),
+            goButton.widthAnchor.constraint(equalToConstant: 52), goButton.heightAnchor.constraint(equalToConstant: 52),
             exitButton.centerYAnchor.constraint(equalTo: searchRow.centerYAnchor),
             exitButton.widthAnchor.constraint(equalToConstant: 52), exitButton.heightAnchor.constraint(equalToConstant: 52),
             exportButton.centerYAnchor.constraint(equalTo: searchRow.centerYAnchor),
@@ -684,6 +697,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
             stack.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -8),
             searchField.heightAnchor.constraint(equalToConstant: 40),
         ])
+        chainTrailingButtons(go: false, export: false, exit: false)
 
         // the list under the field while searching: it covers 浏览 (the field floats
         // above it) and ends at the keyboard

@@ -162,6 +162,24 @@ void main() {
     expect(t.getTopLeft(find.byKey(randomTab)).dy, greaterThanOrEqualTo(52));
   });
 
+  testWidgets('the search button does what Enter does: shown while typing, it runs the search', (t) async {
+    await pump(t, const Size(390, 750), (l) => SearchPage(library: l), items: photos(3));
+    const go = ValueKey('searchGo');
+    expect(find.byKey(go), findsNothing, reason: 'nothing typed yet');
+    await t.tap(find.byType(TextField));
+    await t.pump();
+    expect(find.byKey(go), findsNothing, reason: 'an empty field has nothing to search');
+    await t.enterText(find.byType(TextField), 'cat');
+    await t.pumpAndSettle();
+    expect(find.byKey(go), findsOneWidget);
+    expect(find.byKey(const ValueKey('searchResults')), findsNothing, reason: 'the suggestions while typing');
+    await t.tap(find.byKey(go));
+    await t.pumpAndSettle();
+    expect(find.byKey(go), findsNothing, reason: 'the field is left');
+    expect(find.byKey(const ValueKey('searchResults')), findsOneWidget);
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, contains('cat'));
+  });
+
   testWidgets('the search page: the field, nothing searched yet, then the cards of a search sent to it', (t) async {
     final library = await pump(t, const Size(390, 750), (l) => SearchPage(library: l), items: photos(3));
     expect(find.byType(TextField), findsOneWidget);
