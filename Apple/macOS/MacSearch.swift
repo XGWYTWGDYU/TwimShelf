@@ -829,8 +829,26 @@ private final class MacSuggestionRow: NSView {
         area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
         addTrackingArea(area!)
     }
-    override func mouseEntered(with event: NSEvent) { layer?.backgroundColor = NSColor.selectedContentBackgroundColor.withAlphaComponent(0.18).cgColor }
-    override func mouseExited(with event: NSEvent) { layer?.backgroundColor = nil }
+    /// The one row lit up under the pointer: lighting another puts it out (a row the list rebuilt or
+    /// scrolled from under a still pointer may never be told the pointer left).
+    private static weak var lit: MacSuggestionRow?
+    private func light(_ on: Bool) {
+        layer?.backgroundColor = on ? NSColor.selectedContentBackgroundColor.withAlphaComponent(0.18).cgColor : nil
+    }
+    override func mouseEntered(with event: NSEvent) {
+        guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        if Self.lit !== self { Self.lit?.light(false) }
+        Self.lit = self
+        light(true)
+    }
+    override func mouseExited(with event: NSEvent) {
+        if Self.lit === self { Self.lit = nil }
+        light(false)
+    }
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil, Self.lit === self { Self.lit = nil; light(false) }
+    }
     override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { pick() } }
     override func accessibilityPerformPress() -> Bool { pick(); return true }
 }

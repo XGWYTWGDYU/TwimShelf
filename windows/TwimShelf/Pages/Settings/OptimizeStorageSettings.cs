@@ -16,7 +16,6 @@ public sealed partial class OptimizeStorageSettings(LibraryModel library) : Sett
     static readonly ulong[] TargetPresets = [1_000_000_000UL, 5_000_000_000UL, 10_000_000_000UL, 20_000_000_000UL, 50_000_000_000UL, 100_000_000_000UL];
 
     bool _running;
-    string? _lastNote;
     /// The counts change without an event (a pass after a sync): read them every few seconds and
     /// build again when they did change (not on every tick, which would close an open list).
     Microsoft.UI.Dispatching.DispatcherQueueTimer? _poll;
@@ -84,13 +83,6 @@ public sealed partial class OptimizeStorageSettings(LibraryModel library) : Sett
         var isOn = status?.Offloading == true;
         Switch(L("offload.toggle"), L("offload.footer"), "\uE753", isOn, v => _ = SwitchRole(v));
 
-        if (status != null && (isOn || status.Offloaded > 0))
-        {
-            var summary = status.Offloaded > 0
-                ? L("offload.summary.saved", status.Offloaded, Format.Bytes((long)status.OffloadedBytes))
-                : L("offload.summary.none");
-            Card(summary, null, "\uEDA2", null);
-        }
         if (FewFullWarning(status) is { } warning)
             Add(new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning, Message = warning });
 
@@ -130,9 +122,7 @@ public sealed partial class OptimizeStorageSettings(LibraryModel library) : Sett
             };
             Card(isTarget ? L("offload.policy.maxBytes") : L("offload.policy.minFree"), null, "\uEDA2", sizeBox);
 
-            var runBtn = new Button { Content = L("offload.policy.runNow"), IsEnabled = !_running };
-            runBtn.Click += (_, _) => _ = RunPolicy();
-            Card(_running ? L("offload.policy.running") : L("offload.policy.runNow"), _lastNote, "\uE768", runBtn);
+            // (no 立即整理: a pass runs on its own after syncing)
         }
 
         Header(L("offload.section.devices"));
@@ -186,26 +176,20 @@ public sealed partial class OptimizeStorageSettings(LibraryModel library) : Sett
         }
     }
 
+    /// After switching on or changing the policy: a pass in the background (there is no button for
+    /// one; passes also run on their own after syncing).
     async Task RunPolicy()
     {
         if (_running) return;
         _running = true;
-        _lastNote = null;
-        Build();
         try
         {
             // videos first get their posters (without one a video is never removed)
             await Offload.EnsureVideoPosters();
-            var r = await TlCore.Run(TlCore.OffloadRun);
-            _lastNote = r.Removed > 0
-                ? L("offload.policy.done", r.Removed, Format.Bytes((long)r.FreedBytes))
-                : L("offload.policy.doneNone");
+            await TlCore.Run(TlCore.OffloadRun);
             _ = library.Refresh();
         }
-        catch (Exception e)
-        {
-            _lastNote = e.Message;
-        }
+        catch (Exception e) { Diagnostics.Log("offload pass: " + e.Message); }
         finally
         {
             _running = false;

@@ -26,6 +26,9 @@ class FormViewController: UIViewController, UICollectionViewDelegate {
     struct Row {
         enum Kind {
             case value(String, String?)
+            /// The details always on a line of their own under the title (rows of one list that
+            /// should all look alike: a value cell moves long details down on its own).
+            case subtitle(String, String?)
             case button(String, destructive: Bool, enabled: Bool, action: () -> Void)
             case navigation(String, detail: String?, action: () -> Void)
             /// A card that opens in place: the tap or its arrow shows the rows that follow it.
@@ -49,6 +52,9 @@ class FormViewController: UIViewController, UICollectionViewDelegate {
 
         static func value(_ title: String, _ detail: String?, icon: Icon? = nil, id: String? = nil) -> Row {
             Row(id: id ?? "v:" + title, kind: .value(title, detail), icon: icon, signature: "\(title)|\(detail ?? "")|\(icon?.symbol ?? "")")
+        }
+        static func subtitle(_ title: String, _ detail: String?, icon: Icon? = nil, id: String? = nil) -> Row {
+            Row(id: id ?? "s:" + title, kind: .subtitle(title, detail), icon: icon, signature: "\(title)|\(detail ?? "")|\(icon?.symbol ?? "")")
         }
         static func button(_ title: String, icon: Icon? = nil, destructive: Bool = false, enabled: Bool = true, id: String? = nil, action: @escaping () -> Void) -> Row {
             Row(id: id ?? "b:" + title, kind: .button(title, destructive: destructive, enabled: enabled, action: action), icon: icon, signature: "\(title)|\(destructive)|\(enabled)")
@@ -213,6 +219,11 @@ class FormViewController: UIViewController, UICollectionViewDelegate {
         switch row.kind {
         case let .value(title, detail):
             c.text = title; c.secondaryText = detail
+        case let .subtitle(title, detail):
+            c = .subtitleCell()
+            Self.apply(row.icon, to: &c)
+            c.text = title; c.secondaryText = detail
+            c.secondaryTextProperties.color = .secondaryLabel
         case let .button(title, destructive, enabled, _):
             c = .cell()
             Self.apply(row.icon, to: &c)

@@ -4,8 +4,6 @@ import UIKit
 /// and inspect which sync devices keep all originals.
 final class OptimizeStorageViewController: FormViewController {
     private var observers: [NSObjectProtocol] = []
-    private var runningPolicy = false
-    private var lastRunMessage: String?
     /// The counts change without a notification (a pass after a sync, another device fetching):
     /// read them again every few seconds while the page is on screen.
     private var refresh: Timer?
@@ -47,12 +45,6 @@ final class OptimizeStorageViewController: FormViewController {
                 self?.switchRole(on)
             },
         ]
-        if let status, isOn || status.offloaded > 0 {
-            let summary = status.offloaded > 0
-                ? L("offload.summary.saved", status.offloaded, OffloadSupport.formatBytes(status.offloadedBytes))
-                : L("offload.summary.none")
-            mainRows.append(.value(summary, nil, icon: .init("internaldrive", .systemTeal), id: "v:offloadSummary"))
-        }
         if let warning = OffloadSupport.fewFullWarning(status) {
             mainRows.append(.value(warning, nil, icon: .init("exclamationmark.triangle.fill", .systemOrange), id: "v:fewFull"))
         }
@@ -101,18 +93,8 @@ final class OptimizeStorageViewController: FormViewController {
                 })
             }
 
-            var policyRows: [Row] = [modeRow, sizeRow]
-            policyRows.append(.button(
-                runningPolicy ? L("offload.policy.running") : L("offload.policy.runNow"),
-                icon: .init("play.circle", .systemGreen),
-                id: "b:offloadRun"
-            ) { [weak self] in
-                self?.runPolicyNow()
-            })
-            if let note = lastRunMessage {
-                policyRows.append(.value(note, nil, icon: .init("info.circle", .systemGray), id: "v:offloadNote"))
-            }
-            s.append(Section(id: "policy", header: L("offload.section.policy"), rows: policyRows))
+            // (no 立即整理: a pass runs on its own after syncing)
+            s.append(Section(id: "policy", header: L("offload.section.policy"), rows: [modeRow, sizeRow]))
         }
 
         // Devices keeping originals
@@ -159,7 +141,7 @@ final class OptimizeStorageViewController: FormViewController {
                 NotificationCenter.default.post(name: OffloadSupport.changed, object: nil)
                 NotificationCenter.default.post(name: .libraryChanged, object: nil)
                 if on {
-                    runPolicyNow()
+                    OffloadSupport.runPassSoon()
                 }
             }
             build()
@@ -175,36 +157,9 @@ final class OptimizeStorageViewController: FormViewController {
             try Core.offloadSetPolicy(policy)
             NotificationCenter.default.post(name: OffloadSupport.changed, object: nil)
             build()
-            runPolicyNow()
+            OffloadSupport.runPassSoon()
         } catch {
             alert(L("common.notDone"), error.localizedDescription)
-        }
-    }
-
-    private func runPolicyNow() {
-        guard !runningPolicy else { return }
-        runningPolicy = true
-        lastRunMessage = nil
-        build()
-        OffloadSupport.ensureVideoPosters(thenRunPolicy: false) { [weak self] _ in
-            DispatchQueue.global(qos: .utility).async {
-                let result = Result { try Core.offloadRun() }
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    self.runningPolicy = false
-                    switch result {
-                    case .success(let r):
-                        self.lastRunMessage = r.removed > 0
-                            ? L("offload.policy.done", r.removed, OffloadSupport.formatBytes(r.freedBytes))
-                            : L("offload.policy.doneNone")
-                    case .failure(let e):
-                        self.lastRunMessage = e.localizedDescription
-                    }
-                    NotificationCenter.default.post(name: OffloadSupport.changed, object: nil)
-                    NotificationCenter.default.post(name: .libraryChanged, object: nil)
-                    self.build()
-                }
-            }
         }
     }
 }

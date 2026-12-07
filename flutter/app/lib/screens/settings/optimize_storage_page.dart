@@ -19,7 +19,6 @@ class _OptimizeStoragePageState extends State<OptimizeStoragePage> {
   OffloadStatus? _status;
   SyncStatus? _sync;
   bool _running = false;
-  String? _lastNote;
   // the counts change without a notification (a pass after a sync): read them every few seconds
   Timer? _poll;
 
@@ -90,25 +89,22 @@ class _OptimizeStoragePageState extends State<OptimizeStoragePage> {
     }
   }
 
+  /// After switching on or changing the policy: a pass in the background (there is no button for
+  /// one; passes also run on their own after syncing).
   Future<void> _runPolicy() async {
     if (_running) return;
-    setState(() { _running = true; _lastNote = null; });
+    _running = true;
     try {
       // videos first get their posters (without one a video is never removed)
       final thumbs = widget.library.thumbsIfReady;
       if (thumbs != null) await OffloadSupport.ensureVideoPosters(widget.library.directory, thumbs.cacheDir);
-      final r = await Core.offloadRunAsync();
+      await Core.offloadRunAsync();
       widget.library.refresh();
-      if (!mounted) return;
-      setState(() {
-        _running = false;
-        _lastNote = r.removed > 0
-            ? L('offload.policy.done', [r.removed, OffloadSupport.formatBytes(r.freedBytes)])
-            : L('offload.policy.doneNone');
-      });
-      _refresh();
-    } catch (e) {
-      if (mounted) setState(() { _running = false; _lastNote = '$e'; });
+      if (mounted) _refresh();
+    } catch (_) {
+      // (the next pass after a sync tries again)
+    } finally {
+      _running = false;
     }
   }
 
@@ -136,13 +132,6 @@ class _OptimizeStoragePageState extends State<OptimizeStoragePage> {
                 value: isOn,
                 onChanged: _switchRole,
               ),
-              if (st != null && (isOn || st.offloaded > 0))
-                ListTile(
-                  leading: const Icon(Icons.storage_outlined),
-                  title: Text(st.offloaded > 0
-                      ? L('offload.summary.saved', [st.offloaded, OffloadSupport.formatBytes(st.offloadedBytes)])
-                      : L('offload.summary.none')),
-                ),
               if (OffloadSupport.fewFullWarning(st) case final warning?)
                 ListTile(
                   key: const ValueKey('offload-few-full'),
@@ -195,12 +184,6 @@ class _OptimizeStoragePageState extends State<OptimizeStoragePage> {
                       _setPolicy(st.policy.isTarget ? OffloadPolicy.target(b) : OffloadPolicy.lowDisk(b));
                     },
                   ),
-                ),
-                ListTile(
-                  leading: _running ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.play_circle_outline),
-                  title: Text(_running ? L('offload.policy.running') : L('offload.policy.runNow')),
-                  subtitle: _lastNote != null ? Text(_lastNote!) : null,
-                  onTap: _running ? null : _runPolicy,
                 ),
               ]),
             ),

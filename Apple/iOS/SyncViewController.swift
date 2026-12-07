@@ -42,7 +42,6 @@ final class PairingCodeView: UIView {
 final class SyncViewController: FormViewController {
     private var observers: [NSObjectProtocol] = []
     private let codeView = PairingCodeView()
-    private let stats = StatsCardView()
     private var joining = false
     private var countdown: Timer?
 
@@ -97,7 +96,6 @@ final class SyncViewController: FormViewController {
         let svc = SyncService.shared
         let st = svc.status
         lastStatusAt = Date()
-        stats.update(ActivityCenter.shared.stats)
         var s: [Section] = []
         if svc.localNetworkDenied {
             s.append(Section(id: "denied", header: L("sync.noLocalNetwork"), footer: L("sync.noLocalNetwork.ios"), rows: [
@@ -110,14 +108,10 @@ final class SyncViewController: FormViewController {
                 .value(L("sync.pendingRecords"), L("common.items", n), icon: .init("arrow.up.circle.fill", .systemOrange), id: "newerOps")]))
         }
         if svc.hasAccount, let acct = st?.accountId {
-            let meSymbol = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
-            s.append(Section(id: "me", header: L("sync.thisDevice"), rows: [
-                .custom("stats", stats),
-                .value(L("sync.device"), st?.deviceName, icon: .init(meSymbol, .systemBlue, mascot: Mascot.name(forDevice: meSymbol))),
-                .value(L("sync.account"), String(acct.prefix(8)).uppercased(), icon: .init("person.badge.key.fill", .systemIndigo)),
-                .value(L("sync.status"), (st?.syncing ?? 0) > 0 ? L("sync.syncingEllipsis") : L("sync.idle"), icon: .init("arrow.triangle.2.circlepath", .systemTeal), id: "status"),
-                .button(L("sync.now"), icon: .init("arrow.clockwise", .systemGreen)) { svc.syncNow() },
-            ] + (svc.note.map { [.value($0, nil, icon: .init("info.circle", .systemGray), id: "syncNote")] } ?? [])))
+            // (no card of this device's own: the devices of the account and adding one are the page)
+            if let note = svc.note {
+                s.append(Section(id: "note", rows: [.value(note, nil, icon: .init("info.circle", .systemGray), id: "syncNote")]))
+            }
             if let code = st?.pairingCode {
                 codeView.update(code: code, secondsLeft: st?.pairingSecondsLeft ?? 0)
                 s.append(Section(id: "pair", header: L("sync.addDevice"), footer: L("sync.addDevice.footer"), rows: [
@@ -138,13 +132,13 @@ final class SyncViewController: FormViewController {
                 let peerIcon = info?.skewText == nil
                     ? Icon(p.typeSymbol, .systemGreen, mascot: Mascot.name(forDevice: p.typeSymbol))
                     : Icon("clock.badge.exclamationmark.fill", .systemOrange)
-                return .value(p.name, detail, icon: peerIcon, id: "peer-\(p.device)")
+                return .subtitle(p.name, detail, icon: peerIcon, id: "peer-\(p.device)")
             }
             for k in known where !mine.contains(where: { $0.device == k.device }) {
                 // its type as it last announced it (the crab with a phone, tablet or computer), in grey
                 let kind = svc.kinds[k.device], symbol = SyncService.Peer.symbol(for: kind)
                 let detail = [SyncService.Peer.typeName(for: kind), L("sync.offline"), L("sync.lastSynced", ago(k.lastSync))].compactMap { $0 }.joined(separator: " · ")
-                rows.append(.value(k.name, detail, icon: .init(symbol, .systemGray, mascot: Mascot.name(forDevice: symbol)), id: "peer-\(k.device)"))
+                rows.append(.subtitle(k.name, detail, icon: .init(symbol, .systemGray, mascot: Mascot.name(forDevice: symbol)), id: "peer-\(k.device)"))
             }
             if rows.isEmpty { rows = [.value(L("sync.noOthers"), nil, icon: .init("wifi", .systemGray))] }
             let footer = [L("sync.devices.footer"), svc.status?.renewedFrom == nil ? nil : L("sync.identityRenewed.note")].compactMap { $0 }.joined(separator: "\n\n")

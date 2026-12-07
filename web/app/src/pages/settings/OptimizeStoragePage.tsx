@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useRef } from 'react';
 import { L, type OffloadPolicy, type OffloadRunResult, type OffloadStatus, type OffloadSwitchResult, type SyncStatus } from '@twimshelf/core';
-import { CloudDownload, HardDrive, Laptop, Play, Server, SlidersHorizontal } from 'lucide-react';
-import { Button, Toggle } from '../../components/ui';
+import { CloudDownload, HardDrive, Laptop, Server, SlidersHorizontal } from 'lucide-react';
+import { Toggle } from '../../components/ui';
 import { Select } from '../../components/libraryControls';
 import { alertMessage } from '../../components/pickers';
 import { toast } from '../../components/toast';
@@ -14,8 +14,7 @@ import { Card, CardRow, RowDivider, SectionGroup, SettingsScreen } from './setti
 
 export default function OptimizeStoragePage() {
   const version = useStore(libraryVersion);
-  const [running, setRunning] = useState(false);
-  const [lastNote, setLastNote] = useState<string | null>(null);
+  const running = useRef(false);
 
   const live = useAsync(async () => {
     const [status, sync] = await Promise.all([
@@ -32,21 +31,21 @@ export default function OptimizeStoragePage() {
   const sync = live.data?.sync ?? null;
   const isOn = status?.offloading === true;
 
+  /** After switching on or changing the policy: a pass in the background (there is no button for
+   *  one; passes also run on their own after syncing). */
   const runPolicy = async () => {
-    if (running) return;
-    setRunning(true);
-    setLastNote(null);
+    if (running.current) return;
+    running.current = true;
     try {
       // videos first get their posters (without one a video is never removed)
       await ensureVideoPosters();
-      const r = await core.read<OffloadRunResult>(core.b.tl_offload_run());
-      setLastNote(r.removed > 0 ? L('offload.policy.done', r.removed, size(r.freed_bytes)) : L('offload.policy.doneNone'));
+      await core.read<OffloadRunResult>(core.b.tl_offload_run());
       libraryChanged();
       live.reload();
-    } catch (e) {
-      setLastNote(String(e));
+    } catch {
+      // (the next pass after a sync tries again)
     } finally {
-      setRunning(false);
+      running.current = false;
     }
   };
 
@@ -109,18 +108,6 @@ export default function OptimizeStoragePage() {
             title={L('offload.toggle')}
             trailing={<Toggle label={L('offload.toggle')} checked={isOn} onChange={(v) => void switchRole(v)} />}
           />
-          {status && (isOn || status.offloaded > 0) && (
-            <>
-              <RowDivider inset={42} />
-              <CardRow
-                icon={<HardDrive size={15} strokeWidth={2} />}
-                color="teal"
-                title={status.offloaded > 0
-                  ? L('offload.summary.saved', status.offloaded, size(status.offloaded_bytes))
-                  : L('offload.summary.none')}
-              />
-            </>
-          )}
         </Card>
       </SectionGroup>
 
@@ -163,14 +150,6 @@ export default function OptimizeStoragePage() {
                   }}
                 />
               }
-            />
-            <RowDivider inset={42} />
-            <CardRow
-              icon={<Play size={15} strokeWidth={2} />}
-              color="green"
-              title={running ? L('offload.policy.running') : L('offload.policy.runNow')}
-              detail={lastNote ?? undefined}
-              trailing={<Button disabled={running} onClick={() => void runPolicy()}>{L('offload.policy.runNow')}</Button>}
             />
           </Card>
         </SectionGroup>

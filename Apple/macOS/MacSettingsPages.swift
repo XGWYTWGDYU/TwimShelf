@@ -758,8 +758,6 @@ struct StoragePageView: View {
 struct OptimizeStoragePageView: View {
     @EnvironmentObject private var env: PaneEnv
     @StateObject private var live = LiveTick()
-    @State private var runningPolicy = false
-    @State private var lastRunNote: String?
 
     var body: some View {
         let _ = live.count
@@ -771,14 +769,6 @@ struct OptimizeStoragePageView: View {
                     Toggle("", isOn: Binding(get: { isOn }, set: { switchRole($0) }))
                         .labelsHidden()
                         .toggleStyle(.switch)
-                }
-                if let status, isOn || status.offloaded > 0 {
-                    RowDivider(inset: 42)
-                    CardRow(symbol: "internaldrive", color: .teal, title: status.offloaded > 0
-                        ? L("offload.summary.saved", status.offloaded, OffloadSupport.formatBytes(status.offloadedBytes))
-                        : L("offload.summary.none")) {
-                        EmptyView()
-                    }
                 }
             }
             if let warning = OffloadSupport.fewFullWarning(status) {
@@ -826,15 +816,7 @@ struct OptimizeStoragePageView: View {
                         }
                         .labelsHidden().pickerStyle(.menu).fixedSize()
                     }
-                    RowDivider(inset: 42)
-                    CardRow(symbol: "play.circle", color: .green, title: runningPolicy ? L("offload.policy.running") : L("offload.policy.runNow")) {
-                        Button(L("offload.policy.runNow")) { runPolicyNow() }
-                            .disabled(runningPolicy)
-                    }
-                    if let note = lastRunNote {
-                        RowDivider(inset: 42)
-                        Text(note).font(.caption).foregroundStyle(.secondary).padding(.leading, 42)
-                    }
+                    // (no 立即整理: a pass runs on its own after syncing)
                 }
             }
 
@@ -879,7 +861,7 @@ struct OptimizeStoragePageView: View {
                 SyncService.shared.reannounceRole()
                 NotificationCenter.default.post(name: OffloadSupport.changed, object: nil)
                 NotificationCenter.default.post(name: .libraryChanged, object: nil)
-                if on { runPolicyNow() }
+                if on { OffloadSupport.runPassSoon() }
             }
         } catch {
             macAlert(env.window, L("common.notDone"), error.localizedDescription)
@@ -890,33 +872,9 @@ struct OptimizeStoragePageView: View {
         do {
             try Core.offloadSetPolicy(policy)
             NotificationCenter.default.post(name: OffloadSupport.changed, object: nil)
-            runPolicyNow()
+            OffloadSupport.runPassSoon()
         } catch {
             macAlert(env.window, L("common.notDone"), error.localizedDescription)
-        }
-    }
-
-    private func runPolicyNow() {
-        guard !runningPolicy else { return }
-        runningPolicy = true
-        lastRunNote = nil
-        OffloadSupport.ensureVideoPosters(thenRunPolicy: false) { _ in
-            DispatchQueue.global(qos: .utility).async {
-                let result = Result { try Core.offloadRun() }
-                DispatchQueue.main.async {
-                    runningPolicy = false
-                    switch result {
-                    case .success(let r):
-                        lastRunNote = r.removed > 0
-                            ? L("offload.policy.done", r.removed, OffloadSupport.formatBytes(r.freedBytes))
-                            : L("offload.policy.doneNone")
-                    case .failure(let e):
-                        lastRunNote = e.localizedDescription
-                    }
-                    NotificationCenter.default.post(name: OffloadSupport.changed, object: nil)
-                    NotificationCenter.default.post(name: .libraryChanged, object: nil)
-                }
-            }
         }
     }
 }

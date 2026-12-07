@@ -58,36 +58,14 @@ struct SyncPageView: View {
     // MARK: With an account
 
     @ViewBuilder private func account(_ svc: SyncService, _ st: SyncService.Status?, _ acct: String) -> some View {
-        let syncing = (st?.syncing ?? 0) > 0
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .center, spacing: 16) {
-                ZStack {
-                    if syncing { PulseRing(color: .green) }
-                    IconTile(symbol: "laptopcomputer", color: .green, size: 52, mascot: "laptop")
-                }
-                .frame(width: 64, height: 64)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(st?.deviceName ?? L("sync.thisMac")).font(.system(size: 20, weight: .bold, design: .rounded))
-                    HStack(spacing: 6) {
-                        Pill(text: L("sync.accountId", acct.prefix(8).uppercased()), color: .secondary, symbol: "person.crop.circle")
-                        if syncing { Pill(text: L("mac.sync.syncing"), color: .blue, symbol: "arrow.triangle.2.circlepath") }
-                        else { Pill(text: L("sync.idle"), color: .green, symbol: "checkmark") }
-                    }
-                }
-                Spacer(minLength: 8)
-                Button { svc.syncNow() } label: { Label(L("sync.now"), systemImage: "arrow.triangle.2.circlepath") }.buttonStyle(.borderedProminent).controlSize(.large)
-            }
-            StatsStrip(stats: ActivityCenter.shared.stats)
-            if let n = svc.note { Banner(text: n, symbol: "info.circle.fill", color: .blue) }
-            if st?.renewedFrom != nil { Banner(text: L("sync.identityRenewed.note"), symbol: "info.circle.fill", color: .blue) }
-            Text(L("sync.devices.footer.mac"))
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(22)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background { CardSurface(radius: 24) }
+        // (no card of this Mac's own: the devices of the account and adding one are the page)
+        if let n = svc.note { Banner(text: n, symbol: "info.circle.fill", color: .blue) }
+        if st?.renewedFrom != nil { Banner(text: L("sync.identityRenewed.note"), symbol: "info.circle.fill", color: .blue) }
 
         devices(svc, st, acct)
+        Text(L("sync.devices.footer.mac"))
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 4)
         addDevice(svc, st)
 
         offloadCard()
@@ -225,17 +203,6 @@ struct SyncPageView: View {
         guard t > 0 else { return L("time.never") }
         let s = Int(Date().timeIntervalSince1970) - Int(t)
         return s < 60 ? L("time.justNow") : s < 3600 ? L("time.minutesAgo", s / 60) : L("time.hoursAgo", s / 3600)
-    }
-}
-
-/// A ring that breathes outward (something is happening).
-struct PulseRing: View {
-    let color: Color
-    @State private var on = false
-    var body: some View {
-        Circle().strokeBorder(color.opacity(on ? 0 : 0.5), lineWidth: 3)
-            .scaleEffect(on ? 1.35 : 0.9)
-            .onAppear { withAnimation(.easeOut(duration: 1.4).repeatForever(autoreverses: false)) { on = true } }
     }
 }
 

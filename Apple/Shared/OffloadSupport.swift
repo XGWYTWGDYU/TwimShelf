@@ -75,6 +75,17 @@ enum OffloadSupport {
     private static let posterLock = NSLock()
     private static var posterRunning = false
 
+    /// After switching on or changing the policy: posters, then a pass, in the background; the
+    /// pages hear `changed` when it is over.
+    static func runPassSoon() {
+        ensureVideoPosters(thenRunPolicy: true) { _ in
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: changed, object: nil)
+                NotificationCenter.default.post(name: .libraryChanged, object: nil)
+            }
+        }
+    }
+
     static func ensureVideoPosters(thenRunPolicy: Bool = false, completion: (@Sendable (Int) -> Void)? = nil) {
         posterLock.lock()
         if posterRunning {
