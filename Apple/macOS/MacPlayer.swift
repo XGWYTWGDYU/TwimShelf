@@ -632,6 +632,10 @@ final class MacPhotoView: NSView, MacViewerChrome {
         offloadLabel.font = .systemFont(ofSize: 13, weight: .medium)
         offloadLabel.textColor = .white
         offloadLabel.maximumNumberOfLines = 2
+        // in a narrow window the words wrap (two lines) rather than push the banner wider
+        offloadLabel.cell?.wraps = true
+        offloadLabel.lineBreakMode = .byWordWrapping
+        offloadLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         offloadProgress.style = .bar
         offloadProgress.isIndeterminate = false
         offloadProgress.minValue = 0
@@ -665,7 +669,10 @@ final class MacPhotoView: NSView, MacViewerChrome {
             photoDock.bottomAnchor.constraint(equalTo: bottomAnchor), photoDock.heightAnchor.constraint(equalToConstant: MacPlayerView.barHeight),
             // below the (transparent) title bar strip
             counter.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 16), counter.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
-            offloadBanner.centerXAnchor.constraint(equalTo: centerXAnchor),
+            // centred, but clear of the page counter and of the right edge when the window is narrow
+            { let c = offloadBanner.centerXAnchor.constraint(equalTo: centerXAnchor); c.priority = .defaultHigh; return c }(),
+            offloadBanner.leadingAnchor.constraint(greaterThanOrEqualTo: counter.trailingAnchor, constant: 12),
+            offloadBanner.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -20),
             offloadBanner.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 14),
             offloadRow.topAnchor.constraint(equalTo: offloadBanner.topAnchor, constant: 8),
             offloadRow.bottomAnchor.constraint(equalTo: offloadBanner.bottomAnchor, constant: -8),

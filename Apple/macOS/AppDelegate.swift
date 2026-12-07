@@ -286,7 +286,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         if let out = ProcessInfo.processInfo.environment["TL_FILTER_TEST"], ProcessInfo.processInfo.environment["TL_LIBRARY_DIR"] != nil { runFeedFilterTest(out) }
         if let out = ProcessInfo.processInfo.environment["TL_RESIZE_TEST"] { runResizeBenchmark(out) }
         // a search first (typed as in the field: "贴文 猫"): the benchmarks then run over its results
-        if let q = ProcessInfo.processInfo.environment["TL_SEARCH"] { tokenSearch.search(keys: TokenQuery.split(q + " ").keys, replacing: true) }
+        if let q = ProcessInfo.processInfo.environment["TL_SEARCH"] { let r = TokenQuery.split(q + " ", existing: []); tokenSearch.search(keys: TokenQuery.keys(r?.keys ?? [], text: r?.rest ?? q), replacing: true) }
         if let out = ProcessInfo.processInfo.environment["TL_SCROLL_TEST"] { runScrollBenchmark(out) }
         if let out = ProcessInfo.processInfo.environment["TL_RENDER_CARD"] { renderCard(out) }
         if let out = ProcessInfo.processInfo.environment["TL_PANE_TEST"] { runPaneBenchmark(out) }
@@ -1278,6 +1278,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
     // MARK: Export of a search
 
     private var downloadPopover: NSPopover?
+
+    /// A toolbar button's popover works as a toggle: clicking the button again closes it. (A
+    /// transient popover closes itself on that click before the button acts, so a popover that
+    /// went away a moment ago counts as open.)
+    private func togglePopover(_ pop: NSPopover?) -> Bool {
+        guard let pop else { return false }
+        if pop.isShown { pop.close(); return true }
+        if let closed = popoverClosedAt[ObjectIdentifier(pop)], ProcessInfo.processInfo.systemUptime - closed < 0.35 { return true }
+        return false
+    }
+    private var popoverClosedAt: [ObjectIdentifier: TimeInterval] = [:]
+    private var popoverCloseObservers: [String: NSObjectProtocol] = [:]
+    /// Notes when the popover of a button (`slot`) closes; the previous popover's note goes.
+    private func notePopoverCloses(_ pop: NSPopover, slot: String) {
+        let id = ObjectIdentifier(pop)
+        popoverCloseObservers[slot].map(NotificationCenter.default.removeObserver)
+        popoverClosedAt = popoverClosedAt.filter { $0.key == id }
+        popoverCloseObservers[slot] = NotificationCenter.default.addObserver(forName: NSPopover.didCloseNotification, object: pop, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.popoverClosedAt[id] = ProcessInfo.processInfo.systemUptime }
+        }
+    }
     private weak var searchToolbarItem: NSSearchToolbarItem?
     /// How many turns in a row a toolbar change has waited for the toolbar's view (refreshChrome).
     private var toolbarRetries = 0
@@ -1287,7 +1308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
     }
 
     private func showQuickDownload(from item: NSToolbarItem?) {
-        downloadPopover?.close()
+        if togglePopover(downloadPopover) { return }
         let pop = NSPopover()
         pop.behavior = .transient
         let host = NSHostingController(rootView: QuickDownloadView(openSettings: { [weak self, weak pop] in
@@ -1303,6 +1324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         }))
         host.sizingOptions = .preferredContentSize
         pop.contentViewController = host
+        notePopoverCloses(pop, slot: "download")
         downloadPopover = pop
         if let item { pop.show(relativeTo: item) }
         else { pop.show(relativeTo: tokenSearch.field.bounds, of: tokenSearch.field, preferredEdge: .maxY) }
@@ -1313,7 +1335,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
     /// The export button next to the search field: a small popover (two switches and the plain
     /// media switch, then 导出) for exactly the media the search shows now.
     private func showSearchExport(from item: NSToolbarItem?) {
-        exportPopover?.close()
+        if togglePopover(exportPopover) { return }
         guard feed.resultsAreCurrent else { return macAlert(window, L("search.busy.title"), L("search.busy.message")) }
         let ids = feed.resultMediaIds
         let pop = NSPopover()
@@ -1325,6 +1347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         })
         host.sizingOptions = .preferredContentSize
         pop.contentViewController = host
+        notePopoverCloses(pop, slot: "export")
         exportPopover = pop
         if let item { pop.show(relativeTo: item) }
         else { pop.show(relativeTo: tokenSearch.field.bounds, of: tokenSearch.field, preferredEdge: .maxY) }

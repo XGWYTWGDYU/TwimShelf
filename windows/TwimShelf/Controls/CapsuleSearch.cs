@@ -157,37 +157,40 @@ public sealed partial class CapsuleSearch : UserControl
 
     // ---- the query ----------------------------------------------------------------------------
 
-    public TokenQuery Query
-    {
-        get
-        {
-            var rest = _text.Text.Trim();
-            var keys = _keys.ToList();
-            if (rest.Length > 0 && TokenQuery.Negated(rest + "x") != "x")
-            {
-                var last = keys.Count == 0 ? null : keys[^1];
-                var key = TokenQuery.KeyFor(rest, last);
-                if (last == TokenQuery.PendingFolder || last == "-" + TokenQuery.PendingFolder) keys[^1] = key;
-                else keys.Add(key);
-            }
-            return new TokenQuery(keys);
-        }
-    }
+    /// The capsules (conditions only) and the words beside them (the one being typed too, so the
+    /// results follow the typing). Its Keys carry the words as "t:" keys.
+    public TokenQuery Query => TokenQuery.WithText(_keys, _text.Text);
 
-    /// The capsules from outside (a filter of 浏览 as a search); what is typed stays.
+    /// The whole search from outside (a filter of 浏览 as a search): its conditions as capsules,
+    /// its words (what was typed came along) as the text.
     public void SetKeys(IEnumerable<string> keys)
     {
-        _keys = [.. keys];
+        var (conds, words) = TokenQuery.Separate(keys);
+        _keys = conds;
+        SetText(TokenQuery.Appending(words, ""));
         BuildChips();
         Changed?.Invoke(Query);
     }
 
-    /// One capsule from outside (a card's 搜索此标签).
+    /// One key from outside (a card's 搜索此标签: a word into the text).
     public void AddKey(string key)
     {
-        _keys = Append(_keys, key);
+        var (conds, words) = TokenQuery.Separate([key]);
+        foreach (var c in conds) _keys = Append(_keys, c);
+        if (words.Count > 0) SetText(TokenQuery.Appending(words, _text.Text));
         BuildChips();
         Changed?.Invoke(Query);
+    }
+
+    /// A folder capsule named as the folder is (a typed name matches it in any case).
+    string KnownFolderCase(string key)
+    {
+        var ex = TokenQuery.IsExcluded(key);
+        var bare = ex ? key[1..] : key;
+        if (!bare.StartsWith("d:")) return key;
+        var typed = bare[2..];
+        var name = Folders().Select(f => f.Name).FirstOrDefault(n => n.Equals(typed, StringComparison.OrdinalIgnoreCase)) ?? typed;
+        return (ex ? "-" : "") + TokenQuery.FolderKey(name);
     }
 
     static List<string> Append(List<string> keys, string key)
@@ -205,10 +208,10 @@ public sealed partial class CapsuleSearch : UserControl
 
     void Typed()
     {
-        var split = TokenQuery.Split(_text.Text);
-        if (split.Keys.Count > 0)
+        // a condition followed by a space becomes a capsule; words to search for stay text
+        if (TokenQuery.Split(_text.Text, _keys) is { } split)
         {
-            foreach (var k in split.Keys) _keys = Append(_keys, k);
+            _keys = [.. split.Keys.Select(KnownFolderCase)];
             SetText(split.Remaining);
             BuildChips();
         }
@@ -240,10 +243,14 @@ public sealed partial class CapsuleSearch : UserControl
 
     void Submit()
     {
-        var q = Query;
-        if (q.Keys.Count > 0) SearchHistory.Add(string.Join(' ', q.Keys.Select(Word)));
-        _keys = [.. q.Keys];
-        SetText("");
+        // a last condition typed without a space after it becomes a capsule too
+        if (TokenQuery.Split(_text.Text + " ", _keys) is { } split)
+        {
+            _keys = [.. split.Keys.Select(KnownFolderCase)];
+            SetText(split.Remaining);
+        }
+        var written = _keys.Select(Word).Concat(TokenQuery.Words(_text.Text)).ToList();
+        if (written.Count > 0) SearchHistory.Add(string.Join(' ', written));
         BuildChips();
         _popup.IsOpen = false;
         Changed?.Invoke(Query);
@@ -254,7 +261,7 @@ public sealed partial class CapsuleSearch : UserControl
     {
         var ex = TokenQuery.IsExcluded(key);
         var bare = ex ? key[1..] : key;
-        var w = bare.StartsWith("d:") ? $"{SearchKeyword.Folder.Word} {bare[2..]}" : TokenQuery.Title(bare);
+        var w = bare.StartsWith("d:") ? $"{SearchKeyword.Folder.Word} {TokenQuery.Quoted(bare[2..])}" : TokenQuery.Title(bare);
         return ex ? "-" + w : w;
     }
 
@@ -403,14 +410,22 @@ public sealed partial class CapsuleSearch : UserControl
         {
             case SuggestionKind.ClearHistory: SearchHistory.Clear(); break;
             case SuggestionKind.History:
-                _keys = TokenQuery.Split(r.Label + " ").Keys;
-                SetText("");
+                var s = TokenQuery.Split(r.Label + " ", []);
+                _keys = s?.Keys ?? [];
+                SetText(s?.Remaining ?? r.Label + " ");
                 break;
             case SuggestionKind.Empty: return;
             default:
+                var text = _text.Text;
+                if (r.Word is { } w)
+                {
+                    SetText(TokenQuery.ReplacingTyped(text, w));
+                    break;
+                }
                 if (r.Key == null) return;
                 _keys = Append(_keys, r.Key);
-                SetText("");
+                // the other words stay; the one being typed gives way to what was picked
+                SetText(TokenQuery.Appending([], text[..(text.Length - TokenQuery.TypedWord(text).Length)]));
                 break;
         }
         BuildChips();

@@ -15,9 +15,10 @@ import '../search/query.dart';
 import '../search/suggestions.dart';
 import 'text_menu.dart';
 
-/// The native apps' search field: finished words turn into capsules (a keyword, a folder, a
-/// term; with a leading minus they exclude), and while typing a panel under the field suggests
-/// keywords, tags, folders and recent searches. Every change reports the whole query.
+/// The native apps' search field: finished condition words turn into capsules (a keyword, a
+/// folder; with a leading minus they exclude), words to search for stay text, and while typing a
+/// panel under the field suggests keywords, tags, folders and recent searches. Every change
+/// reports the whole query. Keys handed in and out carry the words as "t:" keys.
 class CapsuleSearch extends StatefulWidget {
   const CapsuleSearch({
     super.key,
@@ -72,7 +73,8 @@ class CapsuleSearchState extends State<CapsuleSearch> {
   final _panel = OverlayPortalController();
   final _link = LayerLink();
   final _scroll = ScrollController();
-  late List<String> _keys = widget.initialKeys;
+  /// The capsules (conditions only; the words are the field's text).
+  late List<String> _keys = TokenQuery.separate(widget.initialKeys).keys;
   List<TagCount> _tags = const [];
   SearchHistory? _history;
   bool _editing = false;
@@ -82,7 +84,8 @@ class CapsuleSearchState extends State<CapsuleSearch> {
     super.initState();
     if (widget.autofocus) WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
     if (widget.inline) unawaited(_loadTags());
-    if (_keys.isNotEmpty) _setText('');
+    final initialWords = TokenQuery.separate(widget.initialKeys).words;
+    if (_keys.isNotEmpty || initialWords.isNotEmpty) _setText(TokenQuery.appending(initialWords, ''));
     widget.addKey?.addListener(_external);
     widget.setKeys?.addListener(_replaced);
     _focus.addListener(() {
@@ -131,15 +134,17 @@ class CapsuleSearchState extends State<CapsuleSearch> {
     final k = widget.setKeys?.value;
     if (k == null) return;
     widget.setKeys!.value = null;
+    final parts = TokenQuery.separate(k);
     setState(() {
-      _keys = List.of(k);
-      if (widget.inline && _keys.isNotEmpty) {
+      _keys = List.of(parts.keys);
+      if (widget.inline && k.isNotEmpty) {
         _editing = false;
         _focus.unfocus();
       }
     });
-    if (widget.inline && _keys.isNotEmpty) widget.onEditingChanged?.call(false);
-    _setText(_typedText);
+    if (widget.inline && k.isNotEmpty) widget.onEditingChanged?.call(false);
+    // the keys are the whole search (what was typed came along as words)
+    _setText(TokenQuery.appending(parts.words, ''));
     widget.onChanged(query);
   }
 
@@ -147,15 +152,18 @@ class CapsuleSearchState extends State<CapsuleSearch> {
     final k = widget.addKey?.value;
     if (k == null) return;
     widget.addKey!.value = null;
+    final parts = TokenQuery.separate([k]);
     setState(() {
-      _keys = _appendKey(_keys, k);
+      for (final c in parts.keys) {
+        _keys = _appendKey(_keys, c);
+      }
       if (widget.inline) {
         _editing = false;
         _focus.unfocus();
       }
     });
     if (widget.inline) widget.onEditingChanged?.call(false);
-    _setText(_typedText);
+    _setText(TokenQuery.appending(parts.words, _typedText));
     widget.onChanged(query);
   }
 
@@ -183,26 +191,15 @@ class CapsuleSearchState extends State<CapsuleSearch> {
       builder: (_) => SearchScreen(initialKeys: _keys, folders: widget.folders),
     ));
     if (keys == null || !mounted) return;
-    setState(() => _keys = keys);
-    _setText(_typedText);
+    final parts = TokenQuery.separate(keys);
+    setState(() => _keys = parts.keys);
+    _setText(TokenQuery.appending(parts.words, ''));
     widget.onChanged(query);
   }
 
-  /// The query: the capsules and the word being typed.
-  TokenQuery get query {
-    final rest = _typedText.trim();
-    final keys = [..._keys];
-    if (rest.isNotEmpty && !TokenQuery.minusSigns.contains(rest)) {
-      final last = keys.isEmpty ? null : keys.last;
-      final key = TokenQuery.keyFor(rest, after: last);
-      if (last == TokenQuery.pendingFolder || last == '-${TokenQuery.pendingFolder}') {
-        keys[keys.length - 1] = key;
-      } else {
-        keys.add(key);
-      }
-    }
-    return TokenQuery(keys: keys);
-  }
+  /// The query: the capsules and the words beside them (the one being typed too, so the results
+  /// follow the typing).
+  TokenQuery get query => TokenQuery.withText(_keys, _typedText);
 
   /// With capsules, the field holds an invisible mark before what is typed: an on-screen
   /// keyboard says nothing about a delete in an empty field, but deleting the mark is a change —
@@ -225,13 +222,10 @@ class CapsuleSearchState extends State<CapsuleSearch> {
       return;
     }
     final value = raw.replaceAll(_mark, '');
-    final split = TokenQuery.split(value);
-    if (split.keys.isNotEmpty) {
-      var keys = [..._keys];
-      for (final k in split.keys) {
-        keys = _appendKey(keys, k);
-      }
-      _keys = keys;
+    // a condition followed by a space becomes a capsule; words to search for stay text
+    final split = TokenQuery.split(value, existing: _keys);
+    if (split != null) {
+      _keys = split.keys.map(_knownFolderCase).toList();
       _setText(split.rest);
     }
     setState(() {});
@@ -243,6 +237,16 @@ class CapsuleSearchState extends State<CapsuleSearch> {
         if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
       });
 
+  /// A folder capsule named as the folder is (a typed name matches it in any case).
+  String _knownFolderCase(String key) {
+    final ex = TokenQuery.isExcluded(key);
+    final bare = ex ? key.substring(1) : key;
+    if (!bare.startsWith('d:')) return key;
+    final typed = bare.substring(2).toLowerCase();
+    final name = widget.folders().where((f) => f.name.toLowerCase() == typed).map((f) => f.name).firstOrNull ?? bare.substring(2);
+    return '${ex ? '-' : ''}${TokenQuery.folderKey(name)}';
+  }
+
   static List<String> _appendKey(List<String> keys, String key) {
     final last = keys.isEmpty ? null : keys.last;
     if ((last == TokenQuery.pendingFolder || last == '-${TokenQuery.pendingFolder}') && key.contains('d:')) {
@@ -253,19 +257,27 @@ class CapsuleSearchState extends State<CapsuleSearch> {
   }
 
   void _pick(SearchSuggestion row) {
+    final text = _typedText;
+    // the other words stay; the one being typed gives way to what was picked
+    final others = TokenQuery.appending(const [], text.substring(0, text.length - TokenQuery.typedWord(text).length));
     switch (row.kind) {
       case SuggestionKind.clearHistory:
         _history?.clear().catchError((_) {});
       case SuggestionKind.history:
-        _keys = TokenQuery.split('${row.label} ').keys;
-        _setText('');
+        final s = TokenQuery.split('${row.label} ', existing: const []);
+        _keys = s?.keys.toList() ?? const [];
+        _setText(s?.rest ?? '${row.label} ');
       case SuggestionKind.empty:
         return;
       default:
-        final key = row.key;
-        if (key == null) return;
-        _keys = _appendKey(_keys, key);
-        _setText('');
+        if (row.word case final w?) {
+          _setText(TokenQuery.replacingTyped(text, w));
+        } else {
+          final key = row.key;
+          if (key == null) return;
+          _keys = _appendKey(_keys, key);
+          _setText(others);
+        }
     }
     setState(() {});
     widget.onChanged(query);
@@ -281,11 +293,16 @@ class CapsuleSearchState extends State<CapsuleSearch> {
   void submit() => _submit();
 
   void _submit() {
-    final q = query;
-    if (q.keys.isNotEmpty) {
-      final words = [for (final k in q.keys) _word(k)].join(' ');
-      _history?.add(words).catchError((_) {});
+    // a last condition typed without a space after it becomes a capsule too
+    final s = TokenQuery.split('$_typedText ', existing: _keys);
+    if (s != null) {
+      setState(() => _keys = s.keys.map(_knownFolderCase).toList());
+      _setText(s.rest);
+      widget.onChanged(query);
     }
+    final q = query;
+    final written = [for (final k in _keys) _word(k), ...TokenQuery.words(_typedText)];
+    if (written.isNotEmpty) _history?.add(written.join(' ')).catchError((_) {});
     _focus.unfocus();
     if (widget.inline && _editing) {
       setState(() => _editing = false);
@@ -299,7 +316,7 @@ class CapsuleSearchState extends State<CapsuleSearch> {
     final ex = TokenQuery.isExcluded(key);
     final bare = ex ? key.substring(1) : key;
     final word = bare.startsWith('d:')
-        ? '${SearchKeyword.folder.word} ${bare.substring(2)}'
+        ? '${SearchKeyword.folder.word} ${TokenQuery.quoted(bare.substring(2))}'
         : TokenQuery.title(bare);
     return ex ? '-$word' : word;
   }

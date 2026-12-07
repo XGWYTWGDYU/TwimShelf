@@ -144,25 +144,64 @@ void main() {
   });
   test('all minus characters and a lone minus', () {
     for (final minus in ['-', '－', '−', '–']) {
-      expect(TokenQuery.parse('$minus猫 $minus用户').keys, ['-t:猫', '-f:author']);
-      expect(TokenQuery.parse(minus).keys, ['t:$minus']);
+      // conditions first, then the words of the text
+      expect(TokenQuery.parse('$minus猫 $minus用户').keys, ['-f:author', '-t:猫']);
+      expect(TokenQuery.parse(minus).keys, isEmpty, reason: 'a lone minus asks for nothing');
     }
   });
   test(
     'split keeps unfinished word and folder capsules consume the next word',
     () {
-      final split = TokenQuery.split('用户\u3000al');
+      final split = TokenQuery.split('用户\u3000al', existing: const [])!;
       expect(split.keys, ['f:author']);
       expect(split.rest, 'al');
       expect(TokenQuery.parse('-文件夹 −旅行 文件夹 -literal').keys, [
         '-d:旅行',
         'd:-literal',
       ]);
-      expect(TokenQuery.split('文件夹 ').keys, ['p:folder']);
+      expect(TokenQuery.split('文件夹 ', existing: const [])!.keys, ['p:folder']);
       expect(TokenQuery.parse('CAT cat Cat').terms, ['cat']);
       expect(TokenQuery.parse('文件夹 一 文件夹 二').folder, '二');
     },
   );
+  group('only conditions become capsules', () {
+    test('words stay text, in order; conditions leave it', () {
+      expect(TokenQuery.split('猫 狗 ', existing: const []), isNull);
+      final s = TokenQuery.split('猫 视频 狗 -猫咪 -用户 鱼', existing: const ['f:tags'])!;
+      expect(s.keys, ['f:tags', 'k:video', '-f:author']);
+      expect(s.rest, '猫 狗 -猫咪 鱼');
+      final q = TokenQuery.withText(s.keys, s.rest);
+      expect(q.terms, ['猫', '狗', '鱼']);
+      expect(q.request().filter.exclude_terms, ['猫咪']);
+    });
+    test('a word after a pending folder capsule names the folder', () {
+      final s = TokenQuery.split('旅行 猫 ', existing: const ['k:video', 'p:folder'])!;
+      expect(s.keys, ['k:video', 'd:旅行']);
+      expect(s.rest, '猫 ');
+      expect(TokenQuery.split('"Seed · collection" ', existing: const ['p:folder'])!.keys, ['d:Seed · collection']);
+    });
+    test('quotes keep words together and are never conditions', () {
+      expect(TokenQuery.words('猫 "long hair" -"blue sky"  x'), ['猫', '"long hair"', '-"blue sky"', 'x']);
+      expect(TokenQuery.split('"视频" 猫 ', existing: const []), isNull);
+      final q = TokenQuery.withText(const [], '"Long Hair" -"blue sky"');
+      expect(q.terms, ['long hair']);
+      expect(q.request().filter.exclude_terms, ['blue sky']);
+      expect(TokenQuery.typedWord('猫 "long ha'), '"long ha');
+      expect(TokenQuery.typedWord('猫 '), '');
+      expect(TokenQuery.typedWord('猫 狗'), '狗');
+    });
+    test('words handed in as keys go into the text', () {
+      final parts = TokenQuery.separate(['t:al', 'f:author', '-t:seed · ai', 'k:video']);
+      expect(parts.keys, ['f:author', 'k:video']);
+      expect(parts.words, ['al', '-seed · ai']);
+      expect(TokenQuery.appending(parts.words, '猫 '), '猫 al -"seed · ai" ');
+      expect(TokenQuery.appending(['猫'], 'CAT 猫 '), 'CAT 猫 ', reason: 'not twice');
+      expect(TokenQuery.replacingTyped('猫 条', '条纹 背景'), '猫 "条纹 背景" ');
+      expect(TokenQuery.renaming('猫', '小猫', '狗 -猫 猫 '), '狗 -小猫 小猫 ');
+      expect(TokenQuery.renaming('鱼', 'x', '狗 '), isNull);
+      expect(TokenQuery.keysWithText(['k:video'], '猫 -"a b" -'), ['k:video', 't:猫', '-t:a b']);
+    });
+  });
   test('scope precedence and filter overlay preserve unrelated page chips', () {
     final query = TokenQuery.parse('我的 AI 共同 猫 -共同 -文件夹 旅行 -最近 -外部导入');
     expect(query.scope, SearchScope.common);
@@ -258,13 +297,16 @@ void main() {
         'search.section.content',
         'search.section.folders',
       ]);
-      expect(result.first.rows.map((r) => r.key), ['-t:猫', '-t:小猫', '-t:猫咪']);
+      // words go into the text (no capsule)
+      expect(result.first.rows.map((r) => r.word), ['-猫', '-小猫', '-猫咪']);
+      expect(result.first.rows.map((r) => r.key), [null, null, null]);
     },
   );
   test('recent suggestions exclude present terms and expose clear action', () {
+    // "cat" searched already, as a word in the text
     final sections = suggestionSections(
-      '',
-      ['t:cat'],
+      'cat ',
+      [],
       [],
       [],
       history: ['cat', 'dog'],
@@ -273,7 +315,7 @@ void main() {
       'search.section.conditions',
       'search.section.recent',
     ]);
-    expect(sections.last.rows.first.key, 't:dog');
+    expect(sections.last.rows.first.label, 'dog');
     expect(sections.last.rows.last.kind, SuggestionKind.clearHistory);
   });
   test(

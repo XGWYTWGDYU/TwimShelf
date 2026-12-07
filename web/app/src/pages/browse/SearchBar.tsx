@@ -1,5 +1,5 @@
-// The search field: finished words become capsules (a tag, 视频, 文件夹 Trips, -猫 …, see the
-// core's search.ts). The list under it is the native apps' (SearchSuggestions in
+// The search field: finished condition words become capsules (视频, 文件夹 Trips, -用户 …, see
+// the core's search.ts); words to search for stay text. The list under it is the native apps' (SearchSuggestions in
 // Apple/Shared/SearchQuery.swift): it opens with the field and offers the conditions, what to search
 // for, matching tags and folders, recent searches, and a short guide with the library's totals.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -8,14 +8,15 @@ import {
   AlertTriangle, BadgeCheck, CheckCircle2, CircleDashed, CircleUser, Clock, Download, Folder, History, Image, Images,
   LayoutGrid, MinusCircle, Quote, Search, Sparkles, Star, Tag, User, Video, X,
 } from 'lucide-react';
-import { KEYWORDS, folderKey, keyFor, keyTitle, keywordAliases, keywordHint, keywordWord, isExcluded, L, PENDING_FOLDER, quoteSearchWord, splitQuery, termKey, type SearchKeyword, type TagCount } from '@twimshelf/core';
+import { KEYWORDS, appendWords, folderKey, keyTitle, keywordAliases, keywordHint, keywordWord, isExcluded, L, PENDING_FOLDER, quoteSearchWord, searchTerm, searchWords, splitConditions, typedWord, type SearchKeyword, type TagCount } from '@twimshelf/core';
 import { core } from '../../lib/core';
 import { useStore } from '../../lib/hooks';
 import { folders, libraryVersion, stats } from '../../lib/library';
 import { ClawdIcon, mascotEnabled } from '../../components/Mascot';
 import './SearchBar.css';
 
-type Action = { key: string } | { folder: string; excluded: boolean } | { clearHistory: true };
+/** `key`: a condition capsule; `word`: a word into the text in place of the one being typed. */
+type Action = { key: string } | { word: string } | { folder: string; excluded: boolean } | { clearHistory: true };
 type Tint = 'accent' | 'folder' | 'secondary' | 'exclude';
 interface Row { id: string; title: string; subtitle?: string; icon?: ReactNode; tint?: Tint; destructive?: boolean; action?: Action }
 interface Section { title: string; rows: Row[] }
@@ -50,11 +51,13 @@ async function allTags(version: number): Promise<TagCount[]> {
 const MINUS_SIGNS = ['-', '－', '−', '–'];   // i18n-exempt: characters the parser recognizes, not text
 const byCount = (a: TagCount, b: TagCount) => b.count - a.count;
 
-/** The sections of the list, as the native apps make them. */
+/** The sections of the list, as the native apps make them. `raw` is all the text beside the
+ *  capsules; the suggestions are for its word being typed. */
 function sectionsFor(raw: string, keys: string[], tags: TagCount[], folderList: { name: string; count: number }[]): Section[] {
-  const typed = raw.trim();
+  const typed = searchTerm(typedWord(raw));
   const present = new Set(keys);
-  const terms = keys.filter((k) => k.startsWith('t:')).map((k) => k.slice(2).toLowerCase());
+  // the words searched already (beside the one being typed)
+  const terms = searchWords(raw.slice(0, raw.length - typedWord(raw).length)).map((w) => searchTerm(w).toLowerCase());
   const lone = typed.length === 1 && MINUS_SIGNS.includes(typed);
   const negative = lone || (typed.length > 1 && MINUS_SIGNS.includes(typed[0]));
   const q = (lone ? '' : negative ? typed.slice(1) : typed).toLowerCase();
@@ -89,10 +92,10 @@ function sectionsFor(raw: string, keys: string[], tags: TagCount[], folderList: 
     }
     if (q) {
       out.push({ title: L('search.section.content'), rows: [
-        { id: 'term-minus', title: L('search.row.exclude', q), icon: <MinusCircle size={14} />, tint: 'exclude', action: { key: `-${termKey(q)}` } },
+        { id: 'term-minus', title: L('search.row.exclude', q), icon: <MinusCircle size={14} />, tint: 'exclude', action: { word: `-${q}` } },
         ...tags.filter((t) => t.label.toLowerCase().includes(q) && t.label !== q).sort(byCount).slice(0, 6).map((t): Row => ({
           id: `tag-minus-${t.label}`, title: L('search.row.excludeTag', t.label), subtitle: L('search.row.mediaCount', t.count),
-          icon: <Tag size={14} />, tint: 'exclude', action: { key: `-${termKey(t.label.toLowerCase())}` },
+          icon: <Tag size={14} />, tint: 'exclude', action: { word: `-${t.label.toLowerCase()}` },
         })),
       ] });
       const fs = folderList.filter((f) => f.name.toLowerCase().includes(q) && !present.has(`-${folderKey(f.name)}`));
@@ -114,9 +117,9 @@ function sectionsFor(raw: string, keys: string[], tags: TagCount[], folderList: 
   }
   if (typed) {
     out.push({ title: L('search.section.content'), rows: [
-      { id: 'term', title: L('search.row.searchFor', typed), icon: <Search size={14} />, action: { key: termKey(q) } },
+      { id: 'term', title: L('search.row.searchFor', typed), icon: <Search size={14} />, action: { word: q } },
       ...tags.filter((t) => t.label.toLowerCase().includes(q) && !terms.includes(t.label)).sort(byCount).slice(0, 8).map((t): Row => ({
-        id: `tag-${t.label}`, title: t.label, subtitle: L('search.row.mediaCount', t.count), icon: <Tag size={14} />, action: { key: termKey(t.label.toLowerCase()) },
+        id: `tag-${t.label}`, title: t.label, subtitle: L('search.row.mediaCount', t.count), icon: <Tag size={14} />, action: { word: t.label.toLowerCase() },
       })),
     ] });
     const fs = folderList.filter((f) => f.name.toLowerCase().includes(q));
@@ -129,7 +132,7 @@ function sectionsFor(raw: string, keys: string[], tags: TagCount[], folderList: 
     const recent = history().filter((t) => !terms.includes(t)).slice(0, 6);
     if (recent.length) {
       out.push({ title: L('search.section.recent'), rows: [
-        ...recent.map((t): Row => ({ id: `recent-${t}`, title: t, icon: <History size={14} />, tint: 'secondary', action: { key: termKey(t) } })),
+        ...recent.map((t): Row => ({ id: `recent-${t}`, title: t, icon: <History size={14} />, tint: 'secondary', action: { word: t } })),
         { id: 'clearHistory', title: L('search.clearHistory'), destructive: true, action: { clearHistory: true } },
       ] });
     }
@@ -137,7 +140,7 @@ function sectionsFor(raw: string, keys: string[], tags: TagCount[], folderList: 
   return out;
 }
 
-/** The search text as it goes into the route: keys' words joined (re-parsed on load). */
+/** The search text as it goes into the route: the capsules' words, then the text's (re-parsed on load). */
 function wordOf(key: string): string {
   const ex = isExcluded(key) ? '-' : '';
   const bare = ex ? key.slice(1) : key;
@@ -147,9 +150,14 @@ function wordOf(key: string): string {
   return k ? ex + keywordWord(k) : ex + bare;
 }
 
+/** A whole search string as the field shows it: its conditions as capsules, the rest as text. */
+function shown(value: string): { keys: string[]; rest: string } {
+  return splitConditions(`${value} `, []) ?? { keys: [], rest: appendWords([], value) };
+}
+
 export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: string) => void }) {
-  const [keys, setKeys] = useState<string[]>(() => splitQuery(`${value} `).keys);
-  const [text, setText] = useState('');
+  const [keys, setKeys] = useState<string[]>(() => shown(value).keys);
+  const [text, setText] = useState(() => shown(value).rest);
   const [open, setOpen] = useState(false);
   const [pick, setPick] = useState(-1);
   const [tags, setTags] = useState<TagCount[]>([]);
@@ -163,7 +171,7 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
   // the press in the field that closed the list does not open it again as the field takes focus
   const keepClosed = useRef(false);
 
-  useEffect(() => { setKeys(splitQuery(`${value} `).keys); setText(''); }, [value]);
+  useEffect(() => { const s = shown(value); setKeys(s.keys); setText(s.rest); }, [value]);
   useEffect(() => { if (open) allTags(version).then(setTags, () => {}); }, [open, version]);
   useEffect(() => {
     if (!open) return;
@@ -176,28 +184,28 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
   const rows = useMemo(() => sections.flatMap((s) => s.rows).filter((r) => r.action), [sections]);
   useEffect(() => setPick(-1), [text, keys]);
 
-  const commit = (words: string[], newKeys = keys) => {
-    let ks = [...newKeys];
-    for (const w of words) {
-      const prev = ks.length ? ks[ks.length - 1] : null;
-      const k = keyFor(w, prev);
-      if (k.startsWith('t:')) remember(k.slice(2));
-      if (prev === PENDING_FOLDER || prev === `-${PENDING_FOLDER}`) ks[ks.length - 1] = k; else ks.push(k);
-    }
-    ks = ks.filter((k, i) => ks.indexOf(k) === i);
-    setKeys(ks);
-    setText('');
-    return ks;
+  /** The text with its finished conditions (and on Enter the last word too) as capsules. */
+  const commit = (all: boolean) => {
+    const s = splitConditions(all ? `${text} ` : text, keys);
+    const ks = s?.keys ?? keys, rest = s?.rest ?? text;
+    if (s) { setKeys(ks); setText(rest); }
+    return { ks, rest };
   };
-  const search = (ks: string[]) => onSearch(ks.filter((k) => k.replace(/^-/, '') !== PENDING_FOLDER).map(wordOf).join(' '));
+  const search = (ks: string[], words: string) => onSearch(
+    [...ks.filter((k) => k.replace(/^-/, '') !== PENDING_FOLDER).map(wordOf), ...searchWords(words)].join(' '),
+  );
 
   /** A row chosen: what was typed gives way to it, the search runs and the list stays. */
   const perform = (a: Action) => {
     input.current?.focus();
     if ('clearHistory' in a) { forget(); redraw((n) => n + 1); return; }
     let ks = [...keys];
-    if ('key' in a) {
-      if (a.key.startsWith('t:')) remember(a.key.slice(2));
+    // the other words stay; the one being typed gives way to what was picked
+    let words = appendWords([], text.slice(0, text.length - typedWord(text).length));
+    if ('word' in a) {
+      if (!MINUS_SIGNS.includes(a.word[0])) remember(a.word);
+      words = appendWords([a.word], text, false);
+    } else if ('key' in a) {
       ks.push(a.key);
     } else {
       const last = ks[ks.length - 1]?.replace(/^-/, '');
@@ -207,8 +215,8 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
     }
     ks = ks.filter((k, i) => ks.indexOf(k) === i);
     setKeys(ks);
-    setText('');
-    search(ks);
+    setText(words);
+    search(ks, words);
   };
 
   const guide = `${totals ? `${L('activity.stats', totals.posts, totals.photos, totals.videos)}\n` : ''}${L('search.guide', KEYWORDS.map((k) => L('search.guide.quoted', keywordWord(k))).join(L('search.guide.separator')))}`;
@@ -225,7 +233,7 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
       {keys.map((k, i) => (
         <span key={k + i} className={`capsule${isExcluded(k) ? ' excluded' : ''}`}>
           {keyTitle(k)}
-          <button onClick={(e) => { e.stopPropagation(); const ks = keys.filter((_, j) => j !== i); setKeys(ks); search(ks); }} aria-label={L('common.clear')}><X size={10} /></button>
+          <button onClick={(e) => { e.stopPropagation(); const ks = keys.filter((_, j) => j !== i); setKeys(ks); search(ks, text); }} aria-label={L('common.clear')}><X size={10} /></button>
         </span>
       ))}
       <input ref={input} value={text} placeholder={keys.length ? '' : L('search.placeholder')}
@@ -234,7 +242,9 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
         onChange={(e) => {
           const v = e.target.value;
           setOpen(true);
-          if (/[ 　]$/.test(v) && v.trim()) { commit(v.trim().split(/[ 　]+/)); return; }   // i18n-exempt: characters the parser recognizes, not text
+          // a condition followed by a space becomes a capsule; words to search for stay text
+          const s = (e.nativeEvent as InputEvent).isComposing ? null : splitConditions(v, keys);
+          if (s) { setKeys(s.keys); setText(s.rest); return; }
           setText(v);
         }}
         onKeyDown={(e) => {
@@ -244,20 +254,21 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
           else if (e.key === 'Tab' && open && rows.length && (pick >= 0 || text.trim())) { e.preventDefault(); perform(rows[Math.max(pick, 0)].action!); }
           else if (e.key === 'Enter') {
             if (open && pick >= 0 && rows[pick]) { perform(rows[pick].action!); return; }
-            const ks = text.trim() ? commit(text.trim().split(/[ 　]+/)) : keys;   // i18n-exempt: characters the parser recognizes, not text
-            search(ks);
+            const { ks, rest } = commit(true);
+            searchWords(rest).filter((w) => !MINUS_SIGNS.includes(w[0])).forEach((w) => remember(searchTerm(w)));
+            search(ks, rest);
             input.current?.blur();
           } else if ((e.key === 'Backspace' || e.key === 'Delete') && !text && keys.length) {
             e.preventDefault();
             const remaining = keys.slice(0, -1);
             setKeys(remaining);
-            search(remaining);
+            search(remaining, text);
           } else if (e.key === 'Escape') {
             if (open) { setOpen(false); return; }
-            setKeys([]); setText(''); search([]); input.current?.blur();
+            setKeys([]); setText(''); search([], ''); input.current?.blur();
           }
         }} />
-      {(keys.length > 0 || text) && <button className="search-clear" onClick={(e) => { e.stopPropagation(); setKeys([]); setText(''); search([]); }} aria-label={L('common.clear')}><X size={13} /></button>}
+      {(keys.length > 0 || text) && <button className="search-clear" onClick={(e) => { e.stopPropagation(); setKeys([]); setText(''); search([], ''); }} aria-label={L('common.clear')}><X size={13} /></button>}
       {/* in the body: the toolbar's glass would otherwise clip it */}
       {open && createPortal(
         <div className="suggest" style={suggestPlace(root.current)} onMouseDown={(e) => e.preventDefault()} onMouseLeave={() => setPick(-1)}>

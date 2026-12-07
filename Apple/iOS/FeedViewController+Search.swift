@@ -1,7 +1,7 @@
 import UIKit
 import SwiftUI
 
-/// The search tab's page: the capsules in the field (conditions and words), the list of
+/// The search tab's page: the field (condition capsules and the words typed beside them), the list of
 /// suggestions under it, and exporting what a search found. 浏览's pages hand what would search
 /// there to it (`handOff`).
 extension FeedViewController {
@@ -14,14 +14,17 @@ extension FeedViewController {
         return true
     }
 
-    /// The capsules of the search (to carry it to another layout).
-    var searchKeys: [String] { searchField.tokens.compactMap { $0.representedObject as? String } }
+    /// The capsules of the search.
+    var tokenKeys: [String] { searchField.tokens.compactMap { $0.representedObject as? String } }
+    /// The whole search as keys, the words as "t:" keys (to carry it to another layout).
+    var searchKeys: [String] { TokenQuery.keys(tokenKeys, text: searchField.text ?? "") }
 
-    /// Replaces the search with these capsules.
+    /// Replaces the search with these keys (conditions become capsules, words text).
     func setSearch(keys: [String]) {
         loadViewIfNeeded()
-        searchField.text = nil
-        searchField.tokens = keys.map(makeToken)
+        let (conds, words) = TokenQuery.separate(keys)
+        searchField.tokens = conds.map(makeToken)
+        searchField.text = TokenQuery.appending(words, to: "")
         applyTokens()
     }
 
@@ -54,19 +57,20 @@ extension FeedViewController {
         return false
     }
 
-    /// A term to search for: a capsule in the field.
+    /// A term to search for: a word in the field's text.
     func addTerm(_ t: String) {
         if handOff({ $0.addTerm(t) }) { return }
         let t = t.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !t.isEmpty, !terms.contains(t) else { return }
+        guard !t.isEmpty else { return }
         SearchHistory.add(t)
-        insertToken(key: TokenQuery.termKey(t))
+        searchField.text = TokenQuery.appending([t], to: searchField.text ?? "")
         applyTokens()
     }
 
     func clearTerms() {
         searchField.tokens = searchField.tokens.filter { !(($0.representedObject as? String)?.hasPrefix("t:") ?? false) }
-        query = TokenQuery(keys: searchField.tokens.compactMap { $0.representedObject as? String })
+        searchField.text = nil
+        query = TokenQuery(keys: tokenKeys)
         updateExitButton()
     }
 
@@ -92,13 +96,9 @@ extension FeedViewController {
 
     /// A tag was renamed: the search follows the new name.
     func replaceTerm(_ old: String, with new: String) {
-        for key in [TokenQuery.termKey(old), TokenQuery.minus + TokenQuery.termKey(old)] {
-            if let k = searchField.tokens.firstIndex(where: { ($0.representedObject as? String) == key }) {
-                searchField.removeToken(at: k)
-                searchField.insertToken(makeToken(key.hasPrefix(TokenQuery.minus) ? TokenQuery.minus + TokenQuery.termKey(new) : TokenQuery.termKey(new)), at: k)
-            }
-        }
-        query = TokenQuery(keys: searchField.tokens.compactMap { $0.representedObject as? String })
+        guard let text = TokenQuery.renaming(old, to: new, in: searchField.text ?? "") else { return }
+        searchField.text = text
+        query = TokenQuery(keys: tokenKeys, text: text)
     }
 
     /// Once something is searched for, the mascot mode's search icon.
@@ -173,54 +173,39 @@ extension FeedViewController {
 
     @objc func searchTextChanged() {
         if searchField.markedTextRange == nil {
-            // a word followed by a space becomes a capsule (a condition, or text to search for)
-            let (keys, rest) = TokenQuery.split(searchField.text ?? "")
-            if !keys.isEmpty {
-                for k in keys { addKey(k) }
-                searchField.text = rest
-            }
+            // a condition followed by a space becomes a capsule; words to search for stay text
+            splitTypedText(searchField.text ?? "")
             applyTokens()
         }
         if suggestionsShown { rebuildSuggestions() }
     }
 
-    /// A capsule from typed text. A word right after a pending L("place.folders") capsule names the folder
-    /// (matched to an existing folder regardless of case); a second folder replaces the first.
-    func addKey(_ key: String) {
-        var k = key
-        let last = searchField.tokens.last?.representedObject as? String
-        // a word right after a pending L("place.folders") (or "-文件夹") names the folder
-        if k.hasPrefix("t:") || k.hasPrefix(TokenQuery.minus + "t:"), last == TokenQuery.pendingFolder || last == TokenQuery.minus + TokenQuery.pendingFolder {
-            searchField.removeToken(at: searchField.tokens.count - 1)
-            let word = k.hasPrefix(TokenQuery.minus) ? String(k.dropFirst(3)) : String(k.dropFirst(2))
-            k = (last == TokenQuery.pendingFolder ? "" : TokenQuery.minus) + TokenQuery.folderKey(word)
-        }
-        let negative = k.hasPrefix(TokenQuery.minus)
-        let bare = negative ? String(k.dropFirst()) : k
-        if bare.hasPrefix("d:") {
-            let typed = String(bare.dropFirst(2))
-            let name = folderCache.first { $0.name.lowercased() == typed.lowercased() }?.name ?? typed
-            k = (negative ? TokenQuery.minus : "") + TokenQuery.folderKey(name)
-            // one folder to look in (a new one replaces it); folders to leave out add up
-            if !negative { searchField.tokens = searchField.tokens.filter { !(($0.representedObject as? String)?.hasPrefix("d:") ?? false) } }
-        }
-        guard !searchField.tokens.contains(where: { ($0.representedObject as? String) == k }) else { return }
-        if bare.hasPrefix("t:") {
-            let t = String(bare.dropFirst(2)).lowercased()
-            k = (negative ? TokenQuery.minus : "") + TokenQuery.termKey(t)
-            if !negative { SearchHistory.add(t) }
-        }
-        insertToken(key: k)
+    /// The finished condition words of `text` as capsules (a folder named as it is, in any
+    /// case), the rest as the field's text. Nothing changes when no word is a condition.
+    func splitTypedText(_ text: String) {
+        guard let (keys, rest) = TokenQuery.split(text, existing: tokenKeys) else { return }
+        searchField.tokens = keys.map { makeToken(knownFolderCase($0)) }
+        searchField.text = rest
     }
 
-    /// Text left in the field when the search closes becomes a capsule too (the last word may
-    /// be a condition, or a folder's name after L("place.folders"), typed without a space after it).
+    /// A folder capsule named as the folder is (a typed name matches it in any case).
+    func knownFolderCase(_ key: String) -> String {
+        let negative = key.hasPrefix(TokenQuery.minus)
+        let bare = negative ? String(key.dropFirst()) : key
+        guard bare.hasPrefix("d:") else { return key }
+        let typed = String(bare.dropFirst(2))
+        let name = folderCache.first { $0.name.lowercased() == typed.lowercased() }?.name ?? typed
+        return (negative ? TokenQuery.minus : "") + TokenQuery.folderKey(name)
+    }
+
+    /// When the search closes, a last condition typed without a space after it becomes a capsule
+    /// too (or the folder's name after 文件夹); the words stay, and go into the recent searches.
     func commitTypedText() {
-        let t = (searchField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        searchField.text = nil
-        if !t.isEmpty { addKey(TokenQuery.key(for: t, after: nil)) }
+        let text = searchField.text ?? ""
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { splitTypedText(text + " ") }
+        TokenQuery.words(searchField.text ?? "").filter { TokenQuery.negated($0) == nil }.map(TokenQuery.term).forEach(SearchHistory.add)
         // a L("place.folders") capsule still waiting for a name means nothing: it goes
-        if let last = searchField.tokens.last?.representedObject as? String, last == TokenQuery.pendingFolder || last == TokenQuery.minus + TokenQuery.pendingFolder { searchField.removeToken(at: searchField.tokens.count - 1) }
+        if let last = tokenKeys.last, last == TokenQuery.pendingFolder || last == TokenQuery.minus + TokenQuery.pendingFolder { searchField.removeToken(at: searchField.tokens.count - 1) }
         applyTokens()
     }
 
@@ -239,9 +224,10 @@ extension FeedViewController {
         searchField.insertToken(makeToken(key), at: searchField.tokens.count)
     }
 
-    /// The capsules decide the search: conditions, then the texts (all must match).
+    /// The capsules and the words beside them decide the search (all must match; the word being
+    /// typed too, so the results follow the typing).
     func applyTokens() {
-        let q = TokenQuery(keys: searchField.tokens.compactMap { $0.representedObject as? String })
+        let q = TokenQuery(keys: tokenKeys, text: searchField.text ?? "")
         let changed = q != query
         query = q
         updateExitButton()
@@ -329,16 +315,14 @@ extension FeedViewController {
     }
 
     func rebuildSuggestions() {
-        let typed = (searchField.text ?? "").trimmingCharacters(in: .whitespaces)
-        suggestions.sections = tokenSuggestions(typed)
+        suggestions.sections = tokenSuggestions(searchField.text ?? "")
         updateSuggestionFooter()
     }
 
     /// The shared list (conditions, words, tags, folders, recent searches; with a minus typed,
     /// the same as exclusions) as system list rows.
-    func tokenSuggestions(_ typed: String) -> [SearchSuggestionsView.Section] {
-        let keys = searchField.tokens.compactMap { $0.representedObject as? String }
-        return SearchSuggestions.sections(typed: typed, keys: keys, tags: tagCache, folders: folderCache).map { sec in
+    func tokenSuggestions(_ text: String) -> [SearchSuggestionsView.Section] {
+        SearchSuggestions.sections(text: text, keys: tokenKeys, tags: tagCache, folders: folderCache).map { sec in
             .init(title: sec.title, rows: sec.rows.map { r in
                 let tint: UIColor = switch r.tint { case .accent: .tintColor; case .folder: .systemTeal; case .secondary: .secondaryLabel; case .exclude: .systemRed }
                 return SearchSuggestionsView.Row(id: r.id, title: r.title, subtitle: r.subtitle, symbol: r.symbol, tint: tint, destructive: r.destructive,
@@ -348,18 +332,27 @@ extension FeedViewController {
     }
 
     func perform(_ a: SearchSuggestion.Action) {
+        // the other words stay; the one being typed gives way to what was picked
+        let text = searchField.text ?? ""
+        let others = TokenQuery.appending([], to: String(text.dropLast(TokenQuery.typedWord(text).count)))
         switch a {
         case .key(let k):
-            searchField.text = nil
-            addKey(k)
+            searchField.text = others
+            if !tokenKeys.contains(k) { insertToken(key: k) }
+            applyTokens()
+        case .word(let w):
+            if TokenQuery.negated(w) == nil { SearchHistory.add(w) }
+            searchField.text = TokenQuery.replacingTyped(text, with: w)
             applyTokens()
         case .folder(let name, let excluded):
-            searchField.text = nil
-            // the pending L("place.folders") capsule gives way to the folder
-            if let last = searchField.tokens.last?.representedObject as? String, last == TokenQuery.pendingFolder || last == TokenQuery.minus + TokenQuery.pendingFolder {
-                searchField.removeToken(at: searchField.tokens.count - 1)
-            }
-            addKey((excluded ? TokenQuery.minus : "") + TokenQuery.folderKey(name))
+            searchField.text = others
+            var keys = tokenKeys
+            // the pending L("place.folders") capsule gives way to the folder; one folder to look in
+            if let last = keys.last, last == TokenQuery.pendingFolder || last == TokenQuery.minus + TokenQuery.pendingFolder { keys.removeLast() }
+            if !excluded { keys.removeAll { $0.hasPrefix("d:") } }
+            let k = (excluded ? TokenQuery.minus : "") + TokenQuery.folderKey(name)
+            if !keys.contains(k) { keys.append(k) }
+            searchField.tokens = keys.map(makeToken)
             applyTokens()
         case .clearHistory:
             SearchHistory.clear()

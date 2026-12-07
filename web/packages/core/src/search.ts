@@ -2,6 +2,7 @@
 // SearchQuery): words are tag/text/author terms; condition words (视频, 文件夹 名字, 用户, 标签,
 // 我的, AI, …, in the current language) narrow the search; a minus excludes ("-视频", "-猫").
 // Each word becomes a stable key (t:猫, k:video, d:Trips, -t:狗) that does not depend on the language.
+// In the field only conditions become capsules; the words stay text (splitConditions).
 import type { FeedFilter, MediaKind, ReviewFilter, SearchFields, SearchScope } from './models';
 import type { FeedQuery } from './core';
 import { L } from './i18n';
@@ -95,6 +96,94 @@ export function splitQuery(text: string): { keys: string[]; rest: string } {
     else keys.push(key);
   }
   return { keys, rest };
+}
+
+const isSepChar = (c: string) => c === ' ' || c === '　' || c === '\n' || c === '\t';   // i18n-exempt: characters the parser recognizes, not text
+const isQuote = (c: string) => c === '"' || c === '\u201C' || c === '\u201D';
+
+/** The words of a text as written, in order (a quoted one with its quotes, spaces and escapes). */
+export function searchWords(text: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let inQuote = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQuote && c === '\\' && i + 1 < text.length) { cur += c + text[i + 1]; i++; continue; }
+    if (isQuote(c)) { inQuote = !inQuote; cur += c; continue; }
+    if (!inQuote && isSepChar(c)) { if (cur) out.push(cur); cur = ''; continue; }
+    cur += c;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/** The word being typed: the last word unless a space ended it ('' then); inside an open quote
+ *  all of the quoted word so far. Always the end of `text`. */
+export function typedWord(text: string): string {
+  if (!text) return '';
+  const openQuote = [...text].filter(isQuote).length % 2 === 1;
+  if (isSepChar(text[text.length - 1]) && !openQuote) return '';
+  const w = searchWords(text);
+  return w.length ? w[w.length - 1] : '';
+}
+
+/** What a written word searches for: without its quotes (and escapes). */
+export function searchTerm(word: string): string {
+  return word.replace(/\\(.)/g, '$1').replace(/["\u201C\u201D]/g, '').trim();
+}
+
+/** The capsule a finished word becomes: a condition (with a minus, one that can be taken away),
+ *  or null for a word to search for, which stays text. */
+export function conditionKey(word: string): string | null {
+  if ([...word].some(isQuote)) return null;
+  const rest = negated(word);
+  if (rest != null) { const k = keywordFrom(rest); return k && k.excludable ? `-${k.key}` : null; }
+  return keywordFrom(word)?.key ?? null;
+}
+
+/** Typed text after a space: every finished word that is a condition becomes a capsule (a word
+ *  right after 文件夹 / -文件夹 names the folder); the other words stay in the text, in order, and
+ *  so does the word being typed. `existing` are the capsules already there. null when nothing
+ *  became a capsule (the text is left as it is). */
+export function splitConditions(text: string, existing: string[]): { keys: string[]; rest: string } | null {
+  let last = -1;
+  for (let i = text.length - 1; i >= 0; i--) if (isSepChar(text[i])) { last = i; break; }
+  if (last < 0) return null;
+  const done = searchWords(text.slice(0, last));
+  const unfinished = text.slice(last + 1);
+  let keys = [...existing];
+  const kept: string[] = [];
+  let made = false;
+  for (const w of done) {
+    const p = keys[keys.length - 1];
+    if (p === PENDING_FOLDER || p === `-${PENDING_FOLDER}`) {
+      const name = searchTerm(p === PENDING_FOLDER ? w : (negated(w) ?? w));
+      keys.pop();
+      if (p === PENDING_FOLDER) keys = keys.filter((k) => !k.startsWith('d:'));
+      const k = `${p === PENDING_FOLDER ? '' : '-'}${folderKey(name)}`;
+      if (!keys.includes(k)) keys.push(k);
+      made = true;
+    } else {
+      const k = conditionKey(w);
+      if (k) { if (!keys.includes(k)) keys.push(k); made = true; } else kept.push(w);
+    }
+  }
+  if (!made) return null;
+  return { keys, rest: kept.map((w) => `${w} `).join('') + unfinished };
+}
+
+/** `text` with `add` at the end as finished words (none twice; a word with spaces in quotes); the
+ *  word being typed is kept before them only when `keepTyped`. */
+export function appendWords(add: string[], text: string, keepTyped = true): string {
+  const have = searchWords(keepTyped ? text : text.slice(0, text.length - typedWord(text).length));
+  const same = (a: string, b: string) => searchTerm(a).toLowerCase() === searchTerm(b).toLowerCase() && (negated(a) == null) === (negated(b) == null);
+  for (const raw of add) {
+    const r = negated(raw);
+    const w = r != null ? `-${quoteSearchWord(r)}` : quoteSearchWord(raw);
+    if (!searchTerm(w) || have.some((h) => same(h, w))) continue;
+    have.push(w);
+  }
+  return have.map((w) => `${w} `).join('');
 }
 
 /** A key as shown in its capsule. */

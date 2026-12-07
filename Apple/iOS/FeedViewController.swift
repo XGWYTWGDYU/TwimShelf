@@ -811,14 +811,16 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         search(f, replacing: true)
     }
 
-    /// A filter (only this author, this tag, this folder, the recent posts…) is a search: its
-    /// capsules go into the field ("名字 用户", "标签名 标签", "文件夹 名字"), after what is
+    /// A filter (only this author, this tag, this folder, the recent posts…) is a search: it goes
+    /// into the field ("名字" and a 用户 capsule, "标签名" and 标签, a 文件夹 capsule), after what is
     /// searched already, or in its place. There are no other filters.
     private func search(_ f: FeedFilter, replacing: Bool = false) {
         if handOff({ $0.search(f, replacing: replacing) }) { return }
         let old = replacing ? [] : searchField.tokens.compactMap { $0.representedObject as? String }
-        searchField.tokens = TokenQuery.adding(TokenQuery.keys(for: f), to: old).map(makeToken)
-        if replacing { searchField.text = nil }
+        // conditions as capsules, an author's name or a tag as words in the text
+        let (conds, words) = TokenQuery.separate(TokenQuery.keys(for: f))
+        searchField.tokens = TokenQuery.adding(conds, to: old).map(makeToken)
+        searchField.text = TokenQuery.appending(words, to: replacing ? "" : searchField.text ?? "")
         applyTokens()
     }
 

@@ -1,3 +1,4 @@
+import 'package:characters/characters.dart';
 import 'package:tl_core/tl_core.dart';
 
 import '../l10n/l10n.dart';
@@ -58,6 +59,9 @@ enum SearchKeyword {
   }
 }
 
+/// What a search asks for: its capsules (only conditions: 标签, 视频, 文件夹 旅行 …) and the
+/// words typed beside them, which stay text in the field. [keys] carries both, the words as
+/// "t:" keys ([keysWithText]), so a search can be handed around as one list.
 /// Encoded capsules are stable across locale changes. Recognition of newly typed
 /// condition words uses only the CURRENT catalog, as in SearchQuery.swift.
 class TokenQuery {
@@ -162,8 +166,15 @@ class TokenQuery {
     }
     return out;
   }
-  factory TokenQuery.parse(String text) =>
-      TokenQuery(keys: split('$text ').keys);
+  /// The capsules and the words of [text] beside them.
+  factory TokenQuery.withText(List<String> keys, String text) =>
+      TokenQuery(keys: keysWithText(keys, text));
+
+  /// A whole typed search (its conditions become capsules, the rest words).
+  factory TokenQuery.parse(String text) {
+    final s = split('$text ', existing: const []);
+    return s == null ? TokenQuery.withText(const [], text) : TokenQuery.withText(s.keys, s.rest);
+  }
   final List<String> keys;
   final _fields = <SearchField>{}, _excludedFields = <SearchField>{};
   final _scopes = <SearchScope>{}, _excludedScopes = <SearchScope>{};
@@ -314,39 +325,153 @@ class TokenQuery {
       word.length > 1 && minusSigns.contains(word[0])
       ? word.substring(1)
       : null;
-  static String keyFor(String word, {String? after}) {
-    if (after == pendingFolder) return folderKey(word);
-    if (after == '-$pendingFolder') {
-      return '-${folderKey(negated(word) ?? word)}';
+  /// The separators between words (half and full width spaces, line breaks, tabs).
+  static const separators = {' ', '\u3000', '\n', '\t'};
+  /// Quotes keep words together as one ("long hair", -"long hair").
+  static const quoteMarks = {'"', '\u201C', '\u201D'};
+
+  /// The words of a text, in order, as written (a quoted one with its quotes and spaces).
+  static List<String> words(String text) {
+    final out = <String>[];
+    var cur = StringBuffer();
+    var inQuote = false;
+    for (final c in text.characters) {
+      if (quoteMarks.contains(c)) {
+        inQuote = !inQuote;
+        cur.write(c);
+        continue;
+      }
+      if (!inQuote && separators.contains(c)) {
+        if (cur.isNotEmpty) out.add(cur.toString());
+        cur = StringBuffer();
+        continue;
+      }
+      cur.write(c);
     }
+    if (cur.isNotEmpty) out.add(cur.toString());
+    return out;
+  }
+
+  /// What a written word searches for: without its quotes.
+  static String term(String word) => word.characters.where((c) => !quoteMarks.contains(c)).join().trim();
+
+  /// A word as written in the text: in quotes when it has spaces, its minus outside them.
+  static String quoted(String w) {
+    if (w.characters.any(quoteMarks.contains) || !w.characters.any(separators.contains)) return w;
+    final r = negated(w);
+    return r != null ? '-"$r"' : '"$w"';
+  }
+
+  /// The word being typed: the last word unless a space ended it ('' then); inside an open quote
+  /// all of the quoted word so far. Always the end of [text].
+  static String typedWord(String text) {
+    if (text.isEmpty) return '';
+    final openQuote = text.characters.where(quoteMarks.contains).length.isOdd;
+    if (separators.contains(text.characters.last) && !openQuote) return '';
+    final w = words(text);
+    return w.isEmpty ? '' : w.last;
+  }
+
+  /// The capsule a finished word becomes: a condition (with a minus, one that can be taken
+  /// away), or null for a word to search for, which stays text.
+  static String? conditionKey(String word) {
+    if (word.characters.any(quoteMarks.contains)) return null;
     final rest = negated(word);
     if (rest != null) {
       final keyword = SearchKeyword.from(rest);
-      return '-${keyword != null && keyword.excludable ? keyword.key : termKey(rest.toLowerCase())}';
+      return keyword != null && keyword.excludable ? '-${keyword.key}' : null;
     }
-    return SearchKeyword.from(word)?.key ?? termKey(word);
+    return SearchKeyword.from(word)?.key;
   }
 
-  static ({List<String> keys, String rest}) split(String text) {
-    final separators = RegExp('[ \u3000\n\t]');
-    final matches = separators.allMatches(text).toList();
-    if (matches.isEmpty) return (keys: const [], rest: text);
-    final last = matches.last;
-    final done = text
-        .substring(0, last.start)
-        .split(separators)
-        .where((s) => s.isNotEmpty);
-    final keys = <String>[];
-    for (final word in done) {
-      final previous = keys.isEmpty ? null : keys.last;
-      final key = keyFor(word, after: previous);
-      if (previous == pendingFolder || previous == '-$pendingFolder') {
-        keys[keys.length - 1] = key;
+  /// Typed text after a space: every finished word that is a condition becomes a capsule (a word
+  /// right after "文件夹" / "-文件夹" names the folder); the other words stay in the text, in
+  /// order, and so does the word being typed. [existing] are the capsules already there.
+  /// null when nothing became a capsule (the text is left as it is).
+  static ({List<String> keys, String rest})? split(String text, {required List<String> existing}) {
+    final chars = text.characters.toList();
+    var last = -1;
+    for (var i = chars.length - 1; i >= 0; i--) {
+      if (separators.contains(chars[i])) { last = i; break; }
+    }
+    if (last < 0) return null;
+    final done = words(chars.sublist(0, last).join());
+    final unfinished = chars.sublist(last + 1).join();
+    var keys = [...existing];
+    final kept = <String>[];
+    var made = false;
+    for (final w in done) {
+      final p = keys.isEmpty ? null : keys.last;
+      if (p == pendingFolder || p == '-$pendingFolder') {
+        final name = term(p == pendingFolder ? w : (negated(w) ?? w));
+        keys.removeLast();
+        keys = adding(['${p == pendingFolder ? '' : '-'}${folderKey(name)}'], keys);
+        made = true;
       } else {
-        keys.add(key);
+        final k = conditionKey(w);
+        if (k != null) {
+          if (!keys.contains(k)) keys.add(k);
+          made = true;
+        } else {
+          kept.add(w);
+        }
       }
     }
-    return (keys: List.unmodifiable(keys), rest: text.substring(last.end));
+    if (!made) return null;
+    return (keys: List.unmodifiable(keys), rest: kept.map((w) => '$w ').join() + unfinished);
+  }
+
+  /// Keys split into conditions and words ("t:猫" → "猫", "-t:猫" → "-猫").
+  static ({List<String> keys, List<String> words}) separate(List<String> keys) {
+    final conds = <String>[], ws = <String>[];
+    for (final k in keys) {
+      if (k.startsWith('t:')) {
+        ws.add(k.substring(2));
+      } else if (k.startsWith('-t:')) {
+        ws.add('-${k.substring(3)}');
+      } else {
+        conds.add(k);
+      }
+    }
+    return (keys: conds, words: ws);
+  }
+
+  /// The search as keys alone: the capsules, then the words of [text] as "t:" keys.
+  static List<String> keysWithText(List<String> keys, String text) => [
+    ...keys,
+    for (final w in words(text))
+      if (negated(w) case final r?)
+        if (term(r).isNotEmpty) '-${termKey(term(r))}' else ...[]
+      else if (!minusSigns.contains(w) && term(w).isNotEmpty)
+        termKey(term(w)),
+  ];
+
+  /// [text] with [add] at the end as finished words (none twice); the word being typed is kept
+  /// before them only when [keepTyped].
+  static String appending(List<String> add, String text, {bool keepTyped = true}) {
+    final have = words(keepTyped ? text : text.substring(0, text.length - typedWord(text).length));
+    for (final w in add.map(quoted)) {
+      if (term(w).isEmpty) continue;
+      if (have.any((h) => term(h).toLowerCase() == term(w).toLowerCase() && (negated(h) == null) == (negated(w) == null))) continue;
+      have.add(w);
+    }
+    return have.map((w) => '$w ').join();
+  }
+
+  /// [text] with the word being typed replaced by [word], finished.
+  static String replacingTyped(String text, String word) => appending([word], text, keepTyped: false);
+
+  /// [text] with the word [old] (and "-old") renamed, or null when it is not there.
+  static String? renaming(String old, String to, String text) {
+    final o = old.toLowerCase();
+    var found = false;
+    final out = words(text).map((w) {
+      final r = negated(w);
+      if (r != null && term(r).toLowerCase() == o) { found = true; return quoted('-$to'); }
+      if (term(w).toLowerCase() == o) { found = true; return quoted(to); }
+      return w;
+    }).toList();
+    return found ? out.map((w) => '$w ').join() : null;
   }
 
   static String title(String key) {

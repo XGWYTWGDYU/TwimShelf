@@ -1,6 +1,8 @@
-// The search field's capsules as a query, as the other apps read them (SearchQuery.swift,
-// flutter/app/lib/search/query.dart): words, condition words (视频, 标签, 我的 …, in any language of the
-// catalogs), "-word" to leave out, and a folder. Every filter of 浏览 is a search written as capsules.
+// The search field as a query, as the other apps read it (SearchQuery.swift,
+// flutter/app/lib/search/query.dart): condition capsules (视频, 标签, 我的 …, a folder; "-用户" to
+// take one away) and the words typed beside them ("-word" to leave out, "long hair" in quotes as
+// one). Keys carry both, the words as "t:" keys (KeysWithText), so a search is handed around as one
+// list. Every filter of 浏览 is a search written that way.
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -142,7 +144,11 @@ public sealed partial class TokenQuery
         return o;
     }
 
-    public static TokenQuery Parse(string text) => new(Split(text + " ").Keys);
+    /// The capsules and the words of text beside them.
+    public static TokenQuery WithText(IEnumerable<string> keys, string text) => new(KeysWithText(keys, text));
+
+    /// A whole typed search (its conditions become capsules, the rest words).
+    public static TokenQuery Parse(string text) => Split(text + " ", []) is { } s ? WithText(s.Keys, s.Remaining) : WithText([], text);
 
     public IReadOnlyList<string> Terms => _terms;
     public bool Recent => _recent;
@@ -264,37 +270,140 @@ public sealed partial class TokenQuery
     public static bool IsExcluded(string key) => key.StartsWith('-');
     public static string? Negated(string word) => word.Length > 1 && MinusSigns.Contains(word[0]) ? word[1..] : null;
 
-    public static string KeyFor(string word, string? after = null)
+    static readonly char[] Separators = [' ', '\u3000', '\n', '\t'];   // i18n-exempt: characters the parser recognizes, not text
+    /// Quotes keep words together as one ("long hair", -"long hair").
+    static readonly char[] QuoteMarks = ['"', '\u201C', '\u201D'];
+
+    /// The words of a text, in order, as written (a quoted one with its quotes and spaces).
+    public static List<string> Words(string text)
     {
-        if (after == PendingFolder) return FolderKey(word);
-        if (after == "-" + PendingFolder) return "-" + FolderKey(Negated(word) ?? word);
-        var rest = Negated(word);
-        if (rest != null)
+        var o = new List<string>();
+        var cur = new StringBuilder();
+        var inQuote = false;
+        foreach (var c in text)
         {
-            var kw = SearchKeyword.From(rest);
-            return "-" + (kw != null && kw.Excludable ? kw.Key : TermKey(rest.ToLowerInvariant()));
+            if (QuoteMarks.Contains(c)) { inQuote = !inQuote; cur.Append(c); continue; }
+            if (!inQuote && Separators.Contains(c)) { if (cur.Length > 0) o.Add(cur.ToString()); cur.Clear(); continue; }
+            cur.Append(c);
         }
-        return SearchKeyword.From(word)?.Key ?? TermKey(word);
+        if (cur.Length > 0) o.Add(cur.ToString());
+        return o;
     }
 
-    [GeneratedRegex("[ 　\n\t]")]   // i18n-exempt: characters the parser recognizes, not text
-    private static partial Regex Separators();
+    /// What a written word searches for: without its quotes.
+    public static string Term(string word) => new string([.. word.Where(c => !QuoteMarks.Contains(c))]).Trim();
 
-    /// The finished words of what was typed as capsules, and what is still being typed.
-    public static (List<string> Keys, string Remaining) Split(string text)
+    /// A word as written in the text: in quotes when it has spaces, its minus outside them.
+    public static string Quoted(string w)
     {
-        var matches = Separators().Matches(text);
-        if (matches.Count == 0) return ([], text);
-        var last = matches[^1];
-        var keys = new List<string>();
-        foreach (var word in Separators().Split(text[..last.Index]).Where(s => s.Length > 0))
+        if (w.IndexOfAny(QuoteMarks) >= 0 || w.IndexOfAny(Separators) < 0) return w;
+        return Negated(w) is { } r ? "-\"" + r + "\"" : "\"" + w + "\"";
+    }
+
+    /// The word being typed: the last word unless a space ended it ("" then); inside an open quote
+    /// all of the quoted word so far. Always the end of text.
+    public static string TypedWord(string text)
+    {
+        if (text.Length == 0) return "";
+        var openQuote = text.Count(c => QuoteMarks.Contains(c)) % 2 == 1;
+        if (Separators.Contains(text[^1]) && !openQuote) return "";
+        var w = Words(text);
+        return w.Count == 0 ? "" : w[^1];
+    }
+
+    /// The capsule a finished word becomes: a condition (with a minus, one that can be taken away),
+    /// or null for a word to search for, which stays text.
+    public static string? ConditionKey(string word)
+    {
+        if (word.IndexOfAny(QuoteMarks) >= 0) return null;
+        if (Negated(word) is { } rest) return SearchKeyword.From(rest) is { Excludable: true } kw ? "-" + kw.Key : null;
+        return SearchKeyword.From(word)?.Key;
+    }
+
+    /// Typed text after a space: every finished word that is a condition becomes a capsule (a word
+    /// right after 文件夹 / -文件夹 names the folder); the other words stay in the text, in order, and
+    /// so does the word being typed. existing are the capsules already there. null when nothing
+    /// became a capsule (the text is left as it is).
+    public static (List<string> Keys, string Remaining)? Split(string text, IEnumerable<string> existing)
+    {
+        var last = text.LastIndexOfAny(Separators);
+        if (last < 0) return null;
+        var done = Words(text[..last]);
+        var unfinished = text[(last + 1)..];
+        var keys = existing.ToList();
+        var kept = new List<string>();
+        var made = false;
+        foreach (var w in done)
         {
-            var previous = keys.Count == 0 ? null : keys[^1];
-            var key = KeyFor(word, previous);
-            if (previous == PendingFolder || previous == "-" + PendingFolder) keys[^1] = key;
-            else keys.Add(key);
+            var p = keys.Count == 0 ? null : keys[^1];
+            if (p == PendingFolder || p == "-" + PendingFolder)
+            {
+                var name = Term(p == PendingFolder ? w : Negated(w) ?? w);
+                keys.RemoveAt(keys.Count - 1);
+                keys = Adding([(p == PendingFolder ? "" : "-") + FolderKey(name)], keys);
+                made = true;
+            }
+            else if (ConditionKey(w) is { } k) { if (!keys.Contains(k)) keys.Add(k); made = true; }
+            else kept.Add(w);
         }
-        return (keys, text[(last.Index + last.Length)..]);
+        if (!made) return null;
+        return (keys, string.Concat(kept.Select(w => w + " ")) + unfinished);
+    }
+
+    /// Keys split into conditions and words ("t:猫" → "猫", "-t:猫" → "-猫").
+    public static (List<string> Keys, List<string> Words) Separate(IEnumerable<string> keys)
+    {
+        var conds = new List<string>();
+        var words = new List<string>();
+        foreach (var k in keys)
+        {
+            if (k.StartsWith("t:")) words.Add(k[2..]);
+            else if (k.StartsWith("-t:")) words.Add("-" + k[3..]);
+            else conds.Add(k);
+        }
+        return (conds, words);
+    }
+
+    /// The search as keys alone: the capsules, then the words of text as "t:" keys.
+    public static List<string> KeysWithText(IEnumerable<string> keys, string text)
+    {
+        var o = keys.ToList();
+        foreach (var w in Words(text))
+        {
+            if (Negated(w) is { } r) { if (Term(r).Length > 0) o.Add("-" + TermKey(Term(r))); }
+            else if (!(w.Length == 1 && MinusSigns.Contains(w[0])) && Term(w).Length > 0) o.Add(TermKey(Term(w)));
+        }
+        return o;
+    }
+
+    /// text with add at the end as finished words (none twice); the word being typed is kept
+    /// before them only when keepTyped.
+    public static string Appending(IEnumerable<string> add, string text, bool keepTyped = true)
+    {
+        var have = Words(keepTyped ? text : text[..(text.Length - TypedWord(text).Length)]);
+        foreach (var w in add.Select(Quoted))
+        {
+            if (Term(w).Length == 0) continue;
+            if (have.Any(h => Term(h).Equals(Term(w), StringComparison.OrdinalIgnoreCase) && (Negated(h) == null) == (Negated(w) == null))) continue;
+            have.Add(w);
+        }
+        return string.Concat(have.Select(w => w + " "));
+    }
+
+    /// text with the word being typed replaced by word, finished.
+    public static string ReplacingTyped(string text, string word) => Appending([word], text, keepTyped: false);
+
+    /// text with the word old (and "-old") renamed, or null when it is not there.
+    public static string? Renaming(string old, string to, string text)
+    {
+        var found = false;
+        var o = Words(text).Select(w =>
+        {
+            if (Negated(w) is { } r && Term(r).Equals(old, StringComparison.OrdinalIgnoreCase)) { found = true; return Quoted("-" + to); }
+            if (Term(w).Equals(old, StringComparison.OrdinalIgnoreCase)) { found = true; return Quoted(to); }
+            return w;
+        }).ToList();
+        return found ? string.Concat(o.Select(w => w + " ")) : null;
     }
 
     public static string Title(string key)

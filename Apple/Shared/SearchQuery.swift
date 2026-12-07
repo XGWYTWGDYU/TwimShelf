@@ -107,10 +107,12 @@ enum SearchKeyword: Hashable {
     }
 }
 
-/// What the capsules in a token search field ask for. Conditions apply to the whole search;
-/// every text capsule must match (as with several search terms). A capsule written with a minus
-/// ("-猫", "-用户", "-文件夹 旅行") takes something away: a word excludes the media containing
-/// it, a condition excludes what it stands for (see `searchFields`, `origins`, `kind`).
+/// What a token search field asks for: its capsules (only conditions: 标签, 视频, 文件夹 旅行 …)
+/// and the words typed beside them. Conditions apply to the whole search; every word must match
+/// (as with several search terms). Written with a minus, a condition capsule ("-用户",
+/// "-文件夹 旅行") excludes what it stands for, a word ("-猫") the media containing it (see
+/// `searchFields`, `origins`, `kind`). Words stay text in the field; older searches may still
+/// carry them as "t:" keys, which read the same.
 struct TokenQuery: Equatable {
     var fields: Set<SearchField> = []
     var scopes: Set<SearchScope> = []
@@ -250,6 +252,18 @@ struct TokenQuery: Equatable {
     }
     init() {}
 
+    /// Reads the capsules and the text beside them (each word one to find, "-猫" one to leave out).
+    init(keys: [String], text: String) {
+        self.init(keys: keys)
+        for w in Self.words(text) {
+            if let rest = Self.negated(w) { let t = Self.term(rest); if !t.isEmpty { exclude(Self.termKey(t)) } }
+            else if !(w.count == 1 && Self.minusSigns.contains(w.first!)) {
+                let t = Self.term(w).lowercased()
+                if !t.isEmpty, !terms.contains(t) { terms.append(t) }
+            }
+        }
+    }
+
     /// What a filter asks for, as the capsules of the search field (there are no other filters:
     /// "only this author" is "名字 用户", "only this tag" is "标签名 标签", a folder is "文件夹 名字").
     static func keys(for f: FeedFilter) -> [String] {
@@ -313,19 +327,126 @@ struct TokenQuery: Equatable {
         return SearchKeyword.from(word)?.key ?? termKey(word)
     }
 
-    /// Splits typed text at spaces (half or full width): every complete word becomes a capsule
-    /// key; the unfinished rest stays as text. A word right after "文件夹" is the folder's name.
-    static func split(_ text: String) -> (keys: [String], rest: String) {
-        let seps: Set<Character> = [" ", "\u{3000}", "\n", "\t"]
-        guard let last = text.lastIndex(where: { seps.contains($0) }) else { return ([], text) }
-        let done = text[..<last].split(whereSeparator: { seps.contains($0) }).map(String.init)
-        let rest = String(text[text.index(after: last)...])
-        var keys: [String] = []
-        for w in done {
-            let k = key(for: w, after: keys.last)
-            if keys.last == pendingFolder || keys.last == minus + pendingFolder { keys[keys.count - 1] = k } else { keys.append(k) }
+    /// The separators between words (half and full width spaces, line breaks, tabs).
+    static let separators: Set<Character> = [" ", "\u{3000}", "\n", "\t"]
+
+    /// Quotes keep words together as one ("long hair", -"long hair").
+    static let quoteMarks: Set<Character> = ["\"", "\u{201C}", "\u{201D}"]
+
+    /// The words of a text, in order, as written (a quoted one with its quotes and spaces).
+    static func words(_ text: String) -> [String] {
+        var out: [String] = [], cur = "", inQuote = false
+        for c in text {
+            if quoteMarks.contains(c) { inQuote.toggle(); cur.append(c); continue }
+            if !inQuote && separators.contains(c) { if !cur.isEmpty { out.append(cur); cur = "" }; continue }
+            cur.append(c)
         }
-        return (keys, rest)
+        if !cur.isEmpty { out.append(cur) }
+        return out
+    }
+
+    /// What a written word searches for: without its quotes.
+    static func term(_ word: String) -> String { String(word.filter { !quoteMarks.contains($0) }).trimmingCharacters(in: .whitespaces) }
+
+    /// A word as it is written in the text: in quotes when it has spaces (a tag such as
+    /// "long hair"), with its minus outside them.
+    static func quoted(_ w: String) -> String {
+        guard !w.contains(where: quoteMarks.contains), w.contains(where: separators.contains) else { return w }
+        if let r = negated(w) { return "-\"" + r + "\"" }
+        return "\"" + w + "\""
+    }
+
+    /// The word being typed: the last word, unless a space ended it ("" then); inside an open
+    /// quote all of the quoted word so far. Always the end of `text`.
+    static func typedWord(_ text: String) -> String {
+        guard let end = text.last else { return "" }
+        let openQuote = text.filter { quoteMarks.contains($0) }.count % 2 == 1
+        if separators.contains(end) && !openQuote { return "" }
+        return words(text).last ?? ""
+    }
+
+    /// The capsule a finished word becomes: a condition (with a minus, one that can be taken
+    /// away), or nil for a word to search for, which stays text.
+    static func conditionKey(_ word: String) -> String? {
+        if word.contains(where: quoteMarks.contains) { return nil }   // quoted: always words
+        if let rest = negated(word) {
+            if let kw = SearchKeyword.from(rest), kw.excludable { return minus + kw.key }
+            return nil
+        }
+        return SearchKeyword.from(word)?.key
+    }
+
+    /// Typed text after a space: every finished word that is a condition becomes a capsule (a word
+    /// right after "文件夹" / "-文件夹" names the folder); the other words stay in the text, in
+    /// order, and so does the word being typed. `existing` are the capsules already there.
+    /// Returns nil when nothing became a capsule (the text is left as it is).
+    static func split(_ text: String, existing: [String]) -> (keys: [String], rest: String)? {
+        guard let last = text.lastIndex(where: { separators.contains($0) }) else { return nil }
+        let done = words(String(text[..<last]))
+        let unfinished = String(text[text.index(after: last)...])
+        var keys = existing
+        var kept: [String] = []
+        var made = false
+        for w in done {
+            if let p = keys.last, p == pendingFolder || p == minus + pendingFolder {
+                let name = term(p == pendingFolder ? w : (negated(w) ?? w))
+                keys.removeLast()
+                keys = adding([(p == pendingFolder ? "" : minus) + folderKey(name)], to: keys)
+                made = true
+            } else if let k = conditionKey(w) {
+                if !keys.contains(k) { keys.append(k) }
+                made = true
+            } else {
+                kept.append(w)
+            }
+        }
+        guard made else { return nil }
+        return (keys, kept.map { $0 + " " }.joined() + unfinished)
+    }
+
+    /// Capsule keys split into conditions and words ("t:猫" → "猫", "-t:猫" → "-猫"): words given
+    /// as keys (a filter's author or tags, an older search) go into the text.
+    static func separate(_ keys: [String]) -> (keys: [String], words: [String]) {
+        var conds: [String] = [], words: [String] = []
+        for k in keys {
+            if k.hasPrefix("t:") { words.append(String(k.dropFirst(2))) }
+            else if k.hasPrefix(minus + "t:") { words.append("-" + String(k.dropFirst(3))) }
+            else { conds.append(k) }
+        }
+        return (conds, words)
+    }
+
+    /// The search as keys alone (conditions, then the words as "t:" keys), to carry it elsewhere.
+    static func keys(_ keys: [String], text: String) -> [String] {
+        keys + words(text).compactMap { w in
+            if let r = negated(w) { return term(r).isEmpty ? nil : minus + termKey(term(r)) }
+            return w.count == 1 && minusSigns.contains(w.first!) || term(w).isEmpty ? nil : termKey(term(w))
+        }
+    }
+
+    /// The text with `words` added at the end as finished words (those already there are not
+    /// added twice); the word being typed is kept before them only when `keepTyped`.
+    static func appending(_ add: [String], to text: String, keepTyped: Bool = true) -> String {
+        var have = words(keepTyped ? text : String(text.dropLast(typedWord(text).count)))
+        for w in add.map(quoted) where !term(w).isEmpty && !have.contains(where: { term($0).lowercased() == term(w).lowercased() && negated($0) == negated(w) }) { have.append(w) }
+        return have.map { $0 + " " }.joined()
+    }
+
+    /// The text with the word being typed replaced by `word`, finished (a space after it).
+    static func replacingTyped(_ text: String, with word: String) -> String {
+        appending([word], to: text, keepTyped: false)
+    }
+
+    /// The text with the word `old` (and "-old") renamed, or nil when it is not there.
+    static func renaming(_ old: String, to new: String, in text: String) -> String? {
+        let o = old.lowercased()
+        var found = false
+        let out = words(text).map { w -> String in
+            if let r = negated(w), term(r).lowercased() == o { found = true; return quoted("-" + new) }
+            if term(w).lowercased() == o { found = true; return quoted(new) }
+            return w
+        }
+        return found ? out.map { $0 + " " }.joined() : nil
     }
 
     /// What a capsule reads ("猫", "用户", "文件夹：旅行"); a minus capsule reads the same with its
@@ -405,7 +526,8 @@ enum SearchHighlight {
 
 /// One row of the list under the search field (iOS and Mac draw the same rows).
 struct SearchSuggestion {
-    enum Action { case key(String), folder(String, excluded: Bool), clearHistory }
+    /// `key`: a condition capsule; `word`: a word into the text, in place of the one being typed.
+    enum Action { case key(String), word(String), folder(String, excluded: Bool), clearHistory }
     enum Tint { case accent, folder, secondary, exclude }
     var id: String
     var title: String
@@ -421,10 +543,12 @@ struct SearchSuggestionSection { var title: String?; var rows: [SearchSuggestion
 /// what to search for, matching tags and folders, recent searches. Typed with a minus ("-", "-猫"),
 /// the same as exclusions: conditions to take away, the word to leave out, folders to leave out.
 enum SearchSuggestions {
-    static func sections(typed raw: String, keys: [String], tags: [TagCount], folders: [(name: String, count: Int)]) -> [SearchSuggestionSection] {
-        let typed = raw.trimmingCharacters(in: .whitespaces)
+    /// `text` is all the text beside the capsules; the suggestions are for its word being typed.
+    static func sections(text: String, keys: [String], tags: [TagCount], folders: [(name: String, count: Int)]) -> [SearchSuggestionSection] {
+        let typed = TokenQuery.term(TokenQuery.typedWord(text))
         let present = Set(keys)
-        let terms = keys.filter { $0.hasPrefix("t:") }.map { String($0.dropFirst(2)).lowercased() }
+        // the words searched already (beside the one being typed)
+        let terms = TokenQuery.words(String(text.dropLast(TokenQuery.typedWord(text).count))).map { TokenQuery.term($0).lowercased() }
         let lone = typed.count == 1 && typed.first.map { TokenQuery.minusSigns.contains($0) } == true
         let negative = lone || TokenQuery.negated(typed) != nil
         let q = (lone ? "" : TokenQuery.negated(typed) ?? typed).lowercased()
@@ -448,9 +572,9 @@ enum SearchSuggestions {
                 }))
             }
             if !q.isEmpty {
-                var rows = [SearchSuggestion(id: "term-minus", title: L("search.row.exclude", q), symbol: "minus.circle", tint: .exclude, action: .key(TokenQuery.minus + TokenQuery.termKey(q)))]
+                var rows = [SearchSuggestion(id: "term-minus", title: L("search.row.exclude", q), symbol: "minus.circle", tint: .exclude, action: .word("-" + q))]
                 rows += tags.filter { $0.label.lowercased().contains(q) && $0.label != q }.sorted { $0.count > $1.count }.prefix(6).map { t in
-                    SearchSuggestion(id: "tag-minus-" + t.label, title: L("search.row.excludeTag", t.label), subtitle: L("search.row.mediaCount", t.count), symbol: "tag", tint: .exclude, action: .key(TokenQuery.minus + TokenQuery.termKey(t.label.lowercased())))
+                    SearchSuggestion(id: "tag-minus-" + t.label, title: L("search.row.excludeTag", t.label), subtitle: L("search.row.mediaCount", t.count), symbol: "tag", tint: .exclude, action: .word("-" + t.label.lowercased()))
                 }
                 out.append(.init(title: L("search.section.content"), rows: rows))
                 let fs = folders.filter { $0.name.lowercased().contains(q) && !present.contains(TokenQuery.minus + TokenQuery.folderKey($0.name)) }
@@ -469,9 +593,9 @@ enum SearchSuggestions {
             }))
         }
         if !typed.isEmpty {
-            var rows = [SearchSuggestion(id: "term", title: L("search.row.searchFor", typed), symbol: "magnifyingglass", action: .key(TokenQuery.termKey(q)))]
+            var rows = [SearchSuggestion(id: "term", title: L("search.row.searchFor", typed), symbol: "magnifyingglass", action: .word(q))]
             rows += tags.filter { $0.label.lowercased().contains(q) && !terms.contains($0.label) }.sorted { $0.count > $1.count }.prefix(8).map { t in
-                SearchSuggestion(id: "tag-" + t.label, title: t.label, subtitle: L("search.row.mediaCount", t.count), symbol: "tag", action: .key(TokenQuery.termKey(t.label.lowercased())))
+                SearchSuggestion(id: "tag-" + t.label, title: t.label, subtitle: L("search.row.mediaCount", t.count), symbol: "tag", action: .word(t.label.lowercased()))
             }
             out.append(.init(title: L("search.section.content"), rows: rows))
             let fs = folders.filter { $0.name.lowercased().contains(q) }
@@ -484,7 +608,7 @@ enum SearchSuggestions {
             let recent = SearchHistory.items.filter { !terms.contains($0) }.prefix(6)
             if !recent.isEmpty {
                 out.append(.init(title: L("search.section.recent"), rows: recent.map { t in
-                    SearchSuggestion(id: "recent-" + t, title: t, symbol: "clock.arrow.circlepath", tint: .secondary, action: .key(TokenQuery.termKey(t)))
+                    SearchSuggestion(id: "recent-" + t, title: t, symbol: "clock.arrow.circlepath", tint: .secondary, action: .word(t))
                 } + [SearchSuggestion(id: "clearHistory", title: L("search.clearHistory"), destructive: true, action: .clearHistory)]))
             }
         }

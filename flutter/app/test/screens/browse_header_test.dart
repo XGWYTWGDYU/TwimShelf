@@ -171,14 +171,17 @@ void main() {
     library.search([TokenQuery.termKey('cat')]);
     await t.pumpAndSettle();
     expect(library.searchRequest.value, isNull, reason: 'taken by the page');
-    expect(find.byKey(ValueKey('capsule-${TokenQuery.termKey('cat')}')), findsOneWidget);
+    // a word goes into the field's text, not a capsule
+    expect(find.byKey(ValueKey('capsule-${TokenQuery.termKey('cat')}')), findsNothing);
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, contains('cat'));
     expect(find.byKey(const ValueKey('searchResults')), findsOneWidget);
     expect(find.byKey(const ValueKey('searchExport')), findsOneWidget);
 
     // a filter (在浏览中查看) takes the search's place
     library.filterRequest.value = FeedFilter(favorite_only: true);
     await t.pumpAndSettle();
-    expect(find.byKey(ValueKey('capsule-${TokenQuery.termKey('cat')}')), findsNothing);
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, isNot(contains('cat')));
+    expect(find.byKey(ValueKey('capsule-${SearchKeyword.favorite.key}')), findsOneWidget);
     expect(library.requests.last.filter.favorite_only, isTrue);
   });
 }

@@ -14,6 +14,7 @@ class SearchSuggestion {
     required this.label,
     this.detail,
     this.key,
+    this.word,
     this.symbol,
     this.tint = SuggestionTint.accent,
     this.destructive = false,
@@ -22,7 +23,8 @@ class SearchSuggestion {
   });
   final String id, label;
   final SuggestionKind kind;
-  final String? detail, key, symbol, folderName;
+  /// [key]: a condition capsule; [word]: a word into the text in place of the one being typed.
+  final String? detail, key, word, symbol, folderName;
   final SuggestionTint tint;
   final bool destructive, excluded;
 }
@@ -37,6 +39,7 @@ class SearchSuggestionSection {
 
 typedef SearchFolder = ({String name, int count});
 
+/// [raw] is all the text beside the capsules; the suggestions are for its word being typed.
 List<SearchSuggestionSection> suggestionSections(
   String raw,
   List<String> keys,
@@ -46,11 +49,11 @@ List<SearchSuggestionSection> suggestionSections(
   // 损坏 is offered with the maintenance rows of 关于 (typed, it always works)
   bool offerDamaged = false,
 }) {
-  final typed = raw.trim();
+  final typed = TokenQuery.term(TokenQuery.typedWord(raw));
   final present = keys.toSet();
-  final terms = keys
-      .where((s) => s.startsWith('t:'))
-      .map((s) => s.substring(2).toLowerCase())
+  // the words searched already (beside the one being typed)
+  final terms = TokenQuery.words(raw.substring(0, raw.length - TokenQuery.typedWord(raw).length))
+      .map((w) => TokenQuery.term(w).toLowerCase())
       .toSet();
   final lone = TokenQuery.minusSigns.contains(typed);
   final negative = lone || TokenQuery.negated(typed) != null;
@@ -159,7 +162,7 @@ List<SearchSuggestionSection> suggestionSections(
             label: L('search.row.exclude', [q]),
             symbol: 'minus.circle',
             tint: SuggestionTint.exclude,
-            key: '-${TokenQuery.termKey(q)}',
+            word: '-$q',
             excluded: true,
           ),
           ...matchingTags(true).map(
@@ -170,7 +173,7 @@ List<SearchSuggestionSection> suggestionSections(
               detail: L('search.row.mediaCount', [t.count]),
               symbol: 'tag',
               tint: SuggestionTint.exclude,
-              key: '-${TokenQuery.termKey(t.label.toLowerCase())}',
+              word: '-${t.label.toLowerCase()}',
               excluded: true,
             ),
           ),
@@ -202,7 +205,7 @@ List<SearchSuggestionSection> suggestionSections(
           kind: SuggestionKind.term,
           label: L('search.row.searchFor', [typed]),
           symbol: 'magnifyingglass',
-          key: TokenQuery.termKey(q),
+          word: q,
         ),
         ...matchingTags(false).map(
           (t) => SearchSuggestion(
@@ -211,7 +214,7 @@ List<SearchSuggestionSection> suggestionSections(
             label: t.label,
             detail: L('search.row.mediaCount', [t.count]),
             symbol: 'tag',
-            key: TokenQuery.termKey(t.label.toLowerCase()),
+            word: t.label.toLowerCase(),
           ),
         ),
       ]),
@@ -239,7 +242,7 @@ List<SearchSuggestionSection> suggestionSections(
               label: t,
               symbol: 'clock.arrow.circlepath',
               tint: SuggestionTint.secondary,
-              key: TokenQuery.termKey(t),
+              word: t,
             ),
           ),
           SearchSuggestion(

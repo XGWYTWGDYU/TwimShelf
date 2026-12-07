@@ -105,10 +105,12 @@ private final class TokenAttachmentCell: NSTextAttachmentCell {
 
 // MARK: - Native NSSearchField with Inline Tokens
 
-/// Native `NSSearchField` that turns space-delimited words into inline `TokenAttachment` pills,
-/// preserving native Liquid Glass bezel, focus ring, cancel button, and IME composition.
+/// Native `NSSearchField` that turns condition words, once a space follows them, into inline
+/// `TokenAttachment` pills (words to search for stay text), preserving native Liquid Glass bezel,
+/// focus ring, cancel button, and IME composition.
 final class TokenSearchField: NSSearchField, NSSearchFieldDelegate {
-    var makeToken: ((String) -> MacSearchToken?)?
+    /// The capsules and text after finished words (nil: nothing became a capsule).
+    var splitText: ((String, [MacSearchToken]) -> (tokens: [MacSearchToken], rest: String)?)?
     var onTextChange: (() -> Void)?
     var onBeginEditing: (() -> Void)?
     var onEndEditing: (() -> Void)?
@@ -241,23 +243,22 @@ final class TokenSearchField: NSSearchField, NSSearchFieldDelegate {
 
     private var composing: Bool { (currentEditor() as? NSTextView)?.hasMarkedText() == true }
 
-    /// Converts finished words (followed by space, or all on Return) into inline `TokenAttachment`s.
+    /// Turns the finished condition words (followed by a space, or all of them on Return) into
+    /// inline `TokenAttachment`s; the other words stay as they are.
     private func tokenizeFinishedWords(all: Bool) {
         guard !composing else { return }
         let parts = extractParts(from: liveAttributedString)
-        let s = parts.typed
-        guard !s.isEmpty else { return }
-        var words = s.components(separatedBy: Self.tokenizers)
-        let rest = all ? "" : (words.popLast() ?? "")
-        let made = words.compactMap { w -> MacSearchToken? in w.isEmpty ? nil : makeToken?(w) }
-        guard !made.isEmpty || s != rest else { return }
-        setContent(tokens: parts.tokens + made, typed: rest)
+        guard !parts.typed.isEmpty, let (toks, rest) = splitText?(all ? parts.typed + " " : parts.typed, parts.tokens) else { return }
+        setContent(tokens: toks, typed: rest)
     }
 
     override func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
-        if ok, [.leftMouseDown, .leftMouseUp, .keyDown].contains(NSApp.currentEvent?.type) {
-            DispatchQueue.main.async { [weak self] in self?.onFocus?() }
+        // the list opens for a click in the field or Tab into it, not when the field gets the
+        // focus back on its own (a popover closing on a click elsewhere hands it back)
+        if ok, let e = NSApp.currentEvent {
+            let here = (e.type == .leftMouseDown || e.type == .leftMouseUp) && e.window === window && bounds.contains(convert(e.locationInWindow, from: nil))
+            if here || e.type == .keyDown { DispatchQueue.main.async { [weak self] in self?.onFocus?() } }
         }
         return ok
     }
@@ -406,17 +407,25 @@ final class MacTokenSearch: NSObject {
     private lazy var dropdown = SuggestionsDropdownWindow(list: list)
     private var clickMonitor: Any?
     private var mascotObserver: NSObjectProtocol?
+    private var resizeObserver: NSObjectProtocol?
     private var suppressFocusOpen = false
 
     override init() {
         super.init()
         field.placeholderString = L("search.placeholder")
         field.setAccessibilityIdentifier("search")
-        field.makeToken = { [weak self] w in self?.token(for: w) }
+        field.splitText = { [weak self] text, toks in
+            guard let self, let (keys, rest) = TokenQuery.split(text, existing: toks.map(\.key)) else { return nil }
+            return (keys.map { MacSearchToken(self.knownFolderCase($0)) }, rest)
+        }
         field.onTextChange = { [weak self] in self?.changed(); self?.showSuggestions() }
         field.onBeginEditing = { [weak self] in self?.tagsLoaded = false; self?.showSuggestions(); self?.onEditingChanged?(true) }
         field.onEndEditing = { [weak self] in self?.endedEditing(); self?.onEditingChanged?(false) }
-        field.onCommit = { [weak self] in self?.changed(); self?.closeList() }
+        field.onCommit = { [weak self] in
+            guard let self else { return }
+            TokenQuery.words(self.field.typedText).filter { TokenQuery.negated($0) == nil }.map(TokenQuery.term).forEach(SearchHistory.add)
+            self.changed(); self.closeList()
+        }
         field.onClear = { [weak self] in self?.clearSearch() }
         field.onFocus = { [weak self] in
             guard let self else { return }
@@ -424,6 +433,13 @@ final class MacTokenSearch: NSObject {
             self.showSuggestions()
         }
         list.onPick = { [weak self] in self?.focusAfterPick() }
+        // the list stays under the field when the window is resized (it moves with it anyway)
+        resizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: nil, queue: .main) { [weak self] n in
+            MainActor.assumeIsolated {
+                guard let self, (n.object as? NSWindow) === self.field.window, self.dropdown.isVisible else { return }
+                self.showSuggestions()
+            }
+        }
         mascotObserver = NotificationCenter.default.addObserver(forName: Mascot.changed, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -435,37 +451,43 @@ final class MacTokenSearch: NSObject {
     deinit {
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         if let mascotObserver { NotificationCenter.default.removeObserver(mascotObserver) }
+        if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }
     }
 
     private var tokens: [MacSearchToken] { field.tokens }
-    var keys: [String] { tokens.map(\.key) }
+    /// The whole search as keys (the words as "t:" keys), to search again with a change.
+    var keys: [String] { TokenQuery.keys(tokens.map(\.key), text: field.typedText) }
 
+    /// A word to search for (a tag's "search this"): into the text beside the capsules.
     func addTerm(_ t: String) {
         let t = t.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !t.isEmpty, !tokens.contains(where: { $0.key == TokenQuery.termKey(t) }) else { return }
+        guard !t.isEmpty else { return }
         SearchHistory.add(t)
-        field.setContent(tokens: tokens + [MacSearchToken(TokenQuery.termKey(t))], typed: field.typedText)
+        field.setContent(tokens: tokens, typed: TokenQuery.appending([t], to: field.typedText))
         changed()
     }
 
+    /// The search of a filter (an author, a tag, a folder …): its conditions as capsules, its
+    /// words as text; added to the search, or in place of it.
     func search(keys new: [String], replacing: Bool) {
+        let (conds, words) = TokenQuery.separate(new)
         let old = replacing ? [] : tokens.map(\.key)
-        field.setContent(tokens: TokenQuery.adding(new, to: old).map { MacSearchToken($0) }, typed: "")
+        let text = replacing ? TokenQuery.appending(words, to: "") : TokenQuery.appending(words, to: field.typedText)
+        field.setContent(tokens: TokenQuery.adding(conds, to: old).map { MacSearchToken($0) }, typed: text)
         changed()
     }
 
+    /// A tag was renamed: the search follows the new name.
     func renameTerm(_ old: String, to new: String) {
-        let plain = TokenQuery.termKey(old), minus = TokenQuery.minus + TokenQuery.termKey(old)
-        guard tokens.contains(where: { $0.key == plain || $0.key == minus }) else { return }
-        let updated = tokens.map {
-            $0.key == plain ? MacSearchToken(TokenQuery.termKey(new))
-                : $0.key == minus ? MacSearchToken(TokenQuery.minus + TokenQuery.termKey(new)) : $0
-        }
-        field.setContent(tokens: updated, typed: field.typedText)
+        guard let text = TokenQuery.renaming(old, to: new, in: field.typedText) else { return }
+        field.setContent(tokens: tokens, typed: text)
         changed()
     }
 
     func clearSearch() {
+        // the clear button is inside the field: its click must not open the list again
+        suppressFocusOpen = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.suppressFocusOpen = false }
         field.setContent(tokens: [], typed: "")
         changed()
         closeList()
@@ -557,7 +579,7 @@ final class MacTokenSearch: NSObject {
     }
 
     private func suggestionSections() -> [MacSuggestionList.Section] {
-        SearchSuggestions.sections(typed: typed, keys: tokens.map(\.key), tags: tagCache, folders: folderCache).map { sec in
+        SearchSuggestions.sections(text: field.typedText, keys: tokens.map(\.key), tags: tagCache, folders: folderCache).map { sec in
             .init(title: sec.title, rows: sec.rows.map { r in
                 let tint: NSColor = switch r.tint {
                 case .accent: .controlAccentColor
@@ -573,57 +595,47 @@ final class MacTokenSearch: NSObject {
 
     private func perform(_ a: SearchSuggestion.Action) {
         let keep = tokens
+        // the other words stay; the one being typed gives way to what was picked
+        let text = field.typedText
+        let others = TokenQuery.appending([], to: String(text.dropLast(TokenQuery.typedWord(text).count)))
         switch a {
         case .key(let k):
-            if k.hasPrefix("t:") { SearchHistory.add(String(k.dropFirst(2))) }
-            field.setContent(tokens: keep + [MacSearchToken(k)], typed: "")
+            field.setContent(tokens: keep.contains { $0.key == k } ? keep : keep + [MacSearchToken(k)], typed: others)
+        case .word(let w):
+            if TokenQuery.negated(w) == nil { SearchHistory.add(w) }
+            field.setContent(tokens: keep, typed: TokenQuery.replacingTyped(text, with: w))
         case .folder(let name, let excluded):
             var t = keep
             if let last = t.last?.key, last == TokenQuery.pendingFolder || last == TokenQuery.minus + TokenQuery.pendingFolder { t.removeLast() }
             if !excluded { t.removeAll { $0.key.hasPrefix("d:") } }
-            field.setContent(tokens: t + [MacSearchToken((excluded ? TokenQuery.minus : "") + TokenQuery.folderKey(name))], typed: "")
+            field.setContent(tokens: t + [MacSearchToken((excluded ? TokenQuery.minus : "") + TokenQuery.folderKey(name))], typed: others)
         case .clearHistory:
             SearchHistory.clear()
         }
         changed()
     }
 
+    /// The capsules and the words typed beside them decide the search (the word being typed too,
+    /// so the results follow the typing).
     private func changed() {
-        var out: [MacSearchToken] = []
-        var merged = false
-        for t in tokens {
-            let pending = out.last?.key
-            if pending == TokenQuery.pendingFolder || pending == TokenQuery.minus + TokenQuery.pendingFolder,
-               t.key.hasPrefix("t:") || t.key.hasPrefix(TokenQuery.minus + "t:") {
-                let excluded = pending != TokenQuery.pendingFolder
-                let word = String(t.key.drop { $0 == "-" }.dropFirst(2))
-                let name = folderCache.first { $0.name.lowercased() == word.lowercased() }?.name ?? word
-                out.removeLast()
-                if !excluded { out.removeAll { $0.key.hasPrefix("d:") } }
-                out.append(MacSearchToken((excluded ? TokenQuery.minus : "") + TokenQuery.folderKey(name)))
-                merged = true
-            } else {
-                out.append(t)
-            }
-        }
-        if merged {
-            field.setContent(tokens: out, typed: field.typedText)
-        }
-        let nowActive = !out.isEmpty || !field.isEmpty
+        let keys = tokens.map(\.key)
+        let nowActive = !keys.isEmpty || !field.isEmpty
         field.updateLeadingIcon(active: nowActive)
         if nowActive != isActive {
             isActive = nowActive
             onActiveChanged?(nowActive)
         }
-        onChange?(TokenQuery(keys: out.map(\.key)))
+        onChange?(TokenQuery(keys: keys, text: field.typedText))
     }
 
-    private func token(for editingString: String) -> MacSearchToken? {
-        let w = editingString.trimmingCharacters(in: .whitespaces)
-        guard !w.isEmpty else { return nil }
-        let k = TokenQuery.key(for: w, after: nil)
-        if k.hasPrefix("t:") { SearchHistory.add(String(k.dropFirst(2))) }
-        return MacSearchToken(k)
+    /// A folder capsule named as the folder is (a typed name matches it in any case).
+    private func knownFolderCase(_ key: String) -> String {
+        let minus = key.hasPrefix(TokenQuery.minus)
+        let bare = minus ? String(key.dropFirst()) : key
+        guard bare.hasPrefix("d:") else { return key }
+        let typed = String(bare.dropFirst(2))
+        let name = folderCache.first { $0.name.lowercased() == typed.lowercased() }?.name ?? typed
+        return (minus ? TokenQuery.minus : "") + TokenQuery.folderKey(name)
     }
 }
 

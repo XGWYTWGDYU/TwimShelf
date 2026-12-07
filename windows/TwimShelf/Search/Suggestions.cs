@@ -9,8 +9,9 @@ namespace TwimShelf.Search;
 public enum SuggestionKind { Keyword, Term, Tag, Folder, History, ClearHistory, Empty }
 public enum SuggestionTint { Accent, Folder, Secondary, Exclude }
 
+/// Key: a condition capsule; Word: a word into the text in place of the one being typed.
 public sealed record Suggestion(string Id, SuggestionKind Kind, string Label, string? Detail = null, string? Key = null, string Glyph = "",
-    SuggestionTint Tint = SuggestionTint.Accent, bool Destructive = false);
+    SuggestionTint Tint = SuggestionTint.Accent, bool Destructive = false, string? Word = null);
 
 public sealed record SuggestionSection(string Title, List<Suggestion> Rows);
 
@@ -20,9 +21,10 @@ public static class Suggestions
 
     public static List<SuggestionSection> Sections(string raw, IReadOnlyList<string> keys, IReadOnlyList<TagCount> tags, IReadOnlyList<(string Name, long Count)> folders, IReadOnlyList<string> history, bool offerDamaged)
     {
-        var typed = raw.Trim();
+        // raw is all the text beside the capsules; the suggestions are for its word being typed
+        var typed = TokenQuery.Term(TokenQuery.TypedWord(raw));
         var present = keys.ToHashSet();
-        var terms = keys.Where(s => s.StartsWith("t:")).Select(s => s[2..].ToLowerInvariant()).ToHashSet();
+        var terms = TokenQuery.Words(raw[..(raw.Length - TokenQuery.TypedWord(raw).Length)]).Select(w => TokenQuery.Term(w).ToLowerInvariant()).ToHashSet();
         var lone = typed.Length == 1 && "-－−–".Contains(typed[0]);   // i18n-exempt: characters the parser recognizes, not text
         var negative = lone || TokenQuery.Negated(typed) != null;
         var q = (lone ? "" : TokenQuery.Negated(typed) ?? typed).ToLowerInvariant();
@@ -58,9 +60,9 @@ public static class Suggestions
         {
             if (q.Length > 0)
             {
-                var rows = new List<Suggestion> { new("term-minus", SuggestionKind.Term, L("search.row.exclude", q), null, "-" + TokenQuery.TermKey(q), Minus, SuggestionTint.Exclude) };
+                var rows = new List<Suggestion> { new("term-minus", SuggestionKind.Term, L("search.row.exclude", q), null, null, Minus, SuggestionTint.Exclude, Word: "-" + q) };
                 rows.AddRange(MatchingTags(true).Select(t => new Suggestion("tag-minus-" + t.Label, SuggestionKind.Tag, L("search.row.excludeTag", t.Label),
-                    L("search.row.mediaCount", t.Count), "-" + TokenQuery.TermKey(t.Label.ToLowerInvariant()), TagGlyph, SuggestionTint.Exclude)));
+                    L("search.row.mediaCount", t.Count), null, TagGlyph, SuggestionTint.Exclude, Word: "-" + t.Label.ToLowerInvariant())));
                 o.Add(new(L("search.section.content"), rows));
                 var shown = folders.Where(f => f.Name.ToLowerInvariant().Contains(q) && !present.Contains("-" + TokenQuery.FolderKey(f.Name))).ToList();
                 if (shown.Count > 0) o.Add(new(L("search.section.folders"), [.. shown.Select(f => FolderRow(f, true))]));
@@ -69,8 +71,8 @@ public static class Suggestions
         }
         if (typed.Length > 0)
         {
-            var rows = new List<Suggestion> { new("term", SuggestionKind.Term, L("search.row.searchFor", typed), null, TokenQuery.TermKey(q)) };
-            rows.AddRange(MatchingTags(false).Select(t => new Suggestion("tag-" + t.Label, SuggestionKind.Tag, t.Label, L("search.row.mediaCount", t.Count), TokenQuery.TermKey(t.Label.ToLowerInvariant()), TagGlyph)));
+            var rows = new List<Suggestion> { new("term", SuggestionKind.Term, L("search.row.searchFor", typed), null, Word: q) };
+            rows.AddRange(MatchingTags(false).Select(t => new Suggestion("tag-" + t.Label, SuggestionKind.Tag, t.Label, L("search.row.mediaCount", t.Count), null, TagGlyph, Word: t.Label.ToLowerInvariant())));
             o.Add(new(L("search.section.content"), rows));
             var shown = folders.Where(f => f.Name.ToLowerInvariant().Contains(q)).ToList();
             if (shown.Count > 0) o.Add(new(L("search.section.folders"), [.. shown.Select(f => FolderRow(f, false))]));
@@ -80,7 +82,7 @@ public static class Suggestions
             var recent = history.Where(t => !terms.Contains(t)).Take(6).ToList();
             if (recent.Count > 0)
             {
-                var rows = recent.Select(t => new Suggestion("recent-" + t, SuggestionKind.History, t, null, TokenQuery.TermKey(t), Clock, SuggestionTint.Secondary)).ToList();
+                var rows = recent.Select(t => new Suggestion("recent-" + t, SuggestionKind.History, t, null, null, Clock, SuggestionTint.Secondary)).ToList();
                 rows.Add(new("clearHistory", SuggestionKind.ClearHistory, L("search.clearHistory"), Glyph: "", Destructive: true));
                 o.Add(new(L("search.section.recent"), rows));
             }

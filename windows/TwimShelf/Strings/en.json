@@ -1003,7 +1003,7 @@
   "search.download": "Download Posts",
   "search.exit": "End Search",
   "search.export": "Export Search Results",
-  "search.guide": "Type %@ followed by a space to make a condition capsule; any other word followed by a space becomes a capsule to search for, in any order. A folder's name follows “Folder”. A minus in front takes something away: “-cat” leaves out media containing cat, “-User” doesn't search in users, “-Folder Trip” leaves out a folder.",
+  "search.guide": "Type %@ followed by a space to make a condition capsule. Other words stay as text and are searched as you type, in any order with the conditions. A folder's name follows “Folder”. A minus in front takes something away: “-cat” leaves out media containing cat, “-User” doesn't search in users, “-Folder Trip” leaves out a folder. Quotes keep words together: \"long hair\".",
   "search.guide.quoted": "“%@”",
   "search.guide.separator": ", ",
   "search.kw.ai.aliases": "ai",
