@@ -1279,6 +1279,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
 
     private var downloadPopover: NSPopover?
     private weak var searchToolbarItem: NSSearchToolbarItem?
+    /// How many turns in a row a toolbar change has waited for the toolbar's view (refreshChrome).
+    private var toolbarRetries = 0
 
     private func toolbarItem(_ id: NSToolbarItem.Identifier) -> NSToolbarItem? {
         window.toolbar?.items.first { $0.itemIdentifier == id }
@@ -1381,7 +1383,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         window.titlebarSeparatorStyle = (viewerOpen || c.place == .browse) ? .none : .automatic
         if let tb = window.toolbar {
             let desired = desiredToolbarIdentifiers(mode)
-            if tb.items.map(\.itemIdentifier) != desired {
+            // An item taken out moments ago can still be in the toolbar's view until the next turn
+            // of the run loop. Any change to the items before the view has caught up makes AppKit
+            // remove that view a second time, which ends the app (NSRangeException,
+            // "itemAccessoryViews"; seen with the search field's item, when two page switches come
+            // in one turn). So no change is made while one lingers, and the removals are done
+            // first, the insertions a turn later when they leave something behind.
+            func lingering() -> Bool { !Set((tb.visibleItems ?? []).map(\.itemIdentifier)).isSubset(of: Set(tb.items.map(\.itemIdentifier))) }
+            func later() -> Bool {
+                guard toolbarRetries < 10 else { return false }
+                toolbarRetries += 1
+                DispatchQueue.main.async { [weak self] in self?.refreshChrome() }
+                return true
+            }
+            if tb.items.map(\.itemIdentifier) == desired { toolbarRetries = 0 }
+            else if lingering(), later() {}
+            else {
                 NSAnimationContext.runAnimationGroup { ctx in
                     ctx.duration = 0
                     ctx.allowsImplicitAnimation = false
@@ -1391,10 +1408,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
                     for i in stride(from: tb.items.count - 1, through: 0, by: -1) {
                         if !keep.contains(tb.items[i].itemIdentifier) { tb.removeItem(at: i) }
                     }
-                    for (i, id) in desired.enumerated() {
-                        if i >= tb.items.count || tb.items[i].itemIdentifier != id {
-                            tb.insertItem(withItemIdentifier: id, at: i)
+                    if tb.items.map(\.itemIdentifier) != desired, lingering(), later() {
+                        // (the insertions wait for the view)
+                    } else {
+                        for (i, id) in desired.enumerated() {
+                            if i >= tb.items.count || tb.items[i].itemIdentifier != id {
+                                tb.insertItem(withItemIdentifier: id, at: i)
+                            }
                         }
+                        toolbarRetries = 0
                     }
                     window.contentView?.superview?.layoutSubtreeIfNeeded()
                     CATransaction.commit()

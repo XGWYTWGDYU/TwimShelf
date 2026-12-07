@@ -535,7 +535,10 @@ final class MacTokenSearch: NSObject {
     private func showSuggestions() {
         if !tagsLoaded, !tagsLoading {
             tagsLoading = true
-            Task { [weak self] in
+            // back on the main thread after the wait: the dropdown is a window (made lazily here
+            // when the field has not shown it yet), and AppKit ends the app for a window made on
+            // any other thread
+            Task { @MainActor [weak self] in
                 let (tags, folders) = await Task.detached { (Core.allTags(), Core.folders()) }.value
                 guard let self else { return }
                 self.tagCache = tags; self.folderCache = folders; self.tagsLoading = false; self.tagsLoaded = true
