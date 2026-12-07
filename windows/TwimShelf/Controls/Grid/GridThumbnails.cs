@@ -318,7 +318,8 @@ internal sealed partial class GridThumbnails : IDisposable
 
     static async Task<string?> ResolveFileAsync(FeedItem item, uint side, CancellationToken ct)
     {
-        if (item.IsVideo)
+        // a video whose original was removed here (optimize storage) has only the core's poster
+        if (item.IsVideo && !item.Offloaded && File.Exists(item.Path))
             return await Thumbnails.VideoPosterPath(item.Path, side, ct);
         var made = Path.Combine(Thumbnails.CacheDir, side.ToString(), item.MediaId + ".jpg");
         if (File.Exists(made)) return made;

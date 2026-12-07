@@ -157,7 +157,8 @@ public static class Thumbnails
     public static string? PeekCachedTilePath(FeedItem item)
     {
         if (string.IsNullOrEmpty(CacheDir)) return null;
-        if (item.IsVideo)
+        // (an offloaded video's tile is the core's thumbnail of its poster, named like a photo's)
+        if (item.IsVideo && !item.Offloaded && File.Exists(item.Path))
         {
             var name = PosterName(item.Path);
             var lg = Path.Combine(CacheDir, "video-" + LargeSide, name);
