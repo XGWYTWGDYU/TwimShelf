@@ -79,15 +79,20 @@ public static class Offload
         _ => null,
     };
 
-    static bool _postersRunning;
+    static Task<int>? _posters;
 
     /// While this device removes originals: a poster for every video here that has none. The core
     /// makes photos' previews itself; a video's frame needs Windows' decoder, and a video without
     /// its poster is never removed. Returns how many were made; safe to call often.
-    public static async Task<int> EnsureVideoPosters()
+    public static Task<int> EnsureVideoPosters()
     {
-        if (_postersRunning) return 0;
-        _postersRunning = true;
+        // one run at a time; a caller during a run waits for it (a pass after it then sees its posters)
+        if (_posters is { IsCompleted: false }) return _posters;
+        return _posters = MakePosters();
+    }
+
+    static async Task<int> MakePosters()
+    {
         var made = 0;
         try
         {
@@ -108,7 +113,6 @@ public static class Offload
             }
         }
         catch (Exception e) { Diagnostics.Log("video posters: " + e.Message); }
-        finally { _postersRunning = false; }
         return made;
     }
 }

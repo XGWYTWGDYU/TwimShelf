@@ -16,6 +16,7 @@ import { useAsync, useStore } from '../../lib/hooks';
 import { folders, libraryChanged, libraryVersion, loadFirstCounts } from '../../lib/library';
 import { folderRoute, go, type GridPlace } from '../../lib/router';
 import { cachedThumb } from '../../lib/thumbs';
+import { holdOriginals } from '../../lib/offload';
 import { openViewer } from '../../viewer/Viewer';
 import { revealInBrowse } from '../browse/reveal';
 import { exportFile, size } from '../settings/serverFiles';
@@ -152,12 +153,19 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
   };
   const restore = async (ids?: string[]) => {
     try {
-      const snap = await binSnapshot(ids ?? null);
-      if (!snap.entries.length) return;
-      const r = await action('restore', { expected: snap.entries, epoch: snap.epoch });
-      setSel(false);
-      binChanged();
-      if (r.changes.length) toast(L('trash.restored', r.changes.length), { label: L('common.undo'), run: async () => { try { toast(L('undo.done', await undo(r))); } catch (e) { toast(L(String((e as Error).message))); } binChanged(); } });
+      const first = await binSnapshot(ids ?? null);
+      if (!first.entries.length) return;
+      // an original kept on other devices comes back first (the core restores only what is here)
+      const held = await holdOriginals(first.entries.map((e) => e.id), { onFetching: () => toast(L('offload.restore.fetching')) });
+      try {
+        const snap = await binSnapshot(ids ?? null);
+        snap.entries = snap.entries.filter((e) => !held.unavailable.has(e.id));
+        const r = snap.entries.length ? await action('restore', { expected: snap.entries, epoch: snap.epoch }) : null;
+        setSel(false);
+        binChanged();
+        if (held.unavailable.size) toast(L('offload.restore.unavailable', held.unavailable.size));
+        else if (r?.changes.length) toast(L('trash.restored', r.changes.length), { label: L('common.undo'), run: async () => { try { toast(L('undo.done', await undo(r))); } catch (e) { toast(L(String((e as Error).message))); } binChanged(); } });
+      } finally { held.release(); }
     } catch (e) { toast(L(String((e as Error).message))); }
   };
   const purge = async (ids: string[] | null) => {
@@ -267,7 +275,15 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
         }),
       );
       if (status === 'cancelled') return;
-      toast(`${L('export.done')} · ${L('export.summaryMedia', report.media, size(report.bytes))}`);
+      const summary = L('export.summaryMedia', report.media, size(report.bytes));
+      if (report.skipped.length > 0) {
+        // what was left out and why (an original on other devices, a damaged file…)
+        const lines = report.skipped.slice(0, 10).map((s) => L('export.skip.line', s.post_id, s.media_id.slice(0, 8), L(s.reason))).join('');
+        const more = report.skipped.length > 10 ? L('export.skip.more', report.skipped.length - 10) : '';
+        await alertMessage(L('export.doneIncomplete'), `${summary}\n\n${L('export.skipped', report.skipped.length)}${lines}${more}`);
+      } else {
+        toast(`${L('export.done')} · ${summary}`);
+      }
     } catch (e) {
       await alertMessage(L('export.failed'), e instanceof Error ? L(e.message) : L('common.notDone'));
     }

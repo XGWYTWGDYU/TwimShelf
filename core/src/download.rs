@@ -382,11 +382,19 @@ async fn process_with(lib: &Library, cookie_lib: Option<&Library>, url: &str, o:
         let tx = db.conn().unchecked_transaction()?;
         db.upsert_post_checked(&post.meta, |id, ext| lib.dir.join(crate::oplog::blob_rel(id, ext)).exists())?;
         let mut added = false;
-        for (i, (sha, rel, kind)) in stored.iter().enumerate() { added |= db.add_media(sha, &post.meta.id, i as i64, kind, rel, revive)?; }
+        // a media in the bin keeps the file that came (as an import does: an offloaded one is
+        // present again); one deleted for good does not
+        let mut drop_files = vec![];
+        for (i, (sha, rel, kind)) in stored.iter().enumerate() {
+            if db.add_media(sha, &post.meta.id, i as i64, kind, rel, revive)? { added = true; continue; }
+            if db.trash_reg(sha)?.state == crate::rules::PURGED { drop_files.push((sha.clone(), rel.clone())); } else { lib.imported_blob_arrived(&db, sha, rel)?; }
+        }
         if let Some(f) = folder { db.add_posts_to_folder(f, &[post.meta.id.clone()])?; }
         // only posts that really gained media are "recently added"
         if o.recent && added { db.mark_recent(&post.meta.id, crate::store::now_ms())?; }
         tx.commit()?;
+        // still under the store lock: the state is checked again as each copy is removed
+        for (sha, rel) in drop_files { lib.drop_purged_copy(&db, &sha, &rel); }
     }
     if o.staged { return Ok(true); }
     update(|s| for (_, rel, _) in &stored {

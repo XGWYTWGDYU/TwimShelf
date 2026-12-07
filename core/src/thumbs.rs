@@ -103,7 +103,17 @@ pub fn thumbnail(
     side: u32,
     cache_dir: &Path,
 ) -> anyhow::Result<ThumbResult> {
-    thumbnail_inner(lib, media_id, side, cache_dir).map(|(result, _)| result)
+    // optimize storage leaves an original alone while its thumbnail is made; one removed just
+    // before (its file gone) is made again from the preview kept for it
+    let _lease = crate::offloader::lease(media_id);
+    match thumbnail_inner(lib, media_id, side, cache_dir) {
+        Err(_) if offloaded_meanwhile(lib, media_id) => thumbnail_inner(lib, media_id, side, cache_dir),
+        r => r,
+    }.map(|(result, _)| result)
+}
+
+fn offloaded_meanwhile(lib: &Library, media_id: &str) -> bool {
+    lib.db().residency(media_id).ok().flatten() == Some(crate::offload::Residency::Offloaded)
 }
 
 fn thumbnail_inner(

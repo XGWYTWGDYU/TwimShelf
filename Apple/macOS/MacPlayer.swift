@@ -1154,6 +1154,8 @@ final class MacPhotoView: NSView, MacViewerChrome {
                     // (the media it fetched: the page may have been turned meanwhile)
                     if let i = self.items.firstIndex(where: { $0.mediaId == item.mediaId }) { self.items[i].offloaded = false }
                     NotificationCenter.default.post(name: .libraryChanged, object: nil)
+                    // turned to another media meanwhile: its menu would share the wrong one
+                    guard self.current.mediaId == item.mediaId else { return }
                     NSSharingServicePicker(items: [url]).show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
                 case .unavailable, .failed:
                     macAlert(self.window, L("common.notDone"), L("offload.share.unavailable"))

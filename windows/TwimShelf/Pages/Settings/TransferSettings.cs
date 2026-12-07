@@ -77,6 +77,10 @@ public sealed partial class TransferSettings(LibraryModel library) : SettingsSub
 
     async Task Backup()
     {
+        // originals kept on other devices (optimize storage) are not in a backup made here: said first
+        var off = await TlCore.Run(() => { try { return TlCore.OffloadStatus(); } catch { return null; } });
+        if (off is { Offloaded: > 0 } && !await Dialogs.Confirm(W, L("offload.backup.title"), L("offload.backup.message", off.Offloaded, Format.Bytes((long)off.OffloadedBytes)), L("offload.backup.continue")))
+            return;
         var dir = await Pickers.Folder(W);
         if (dir == null) return;
         var out_ = Path.Combine(dir, L("settings.backup.fileName", DateTime.Now.ToString("yyyy-MM-dd HH.mm")) + ".tlpack");

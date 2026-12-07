@@ -38,6 +38,15 @@ public sealed partial class ViewerPhotoPage : Grid, IFetchingPage
         if (_needsFetch && !Fetching && FetchError == null) StartFetch();
     }
 
+    /// Turned away from: its fetch stops (started again when it is shown again).
+    public void Deactivate()
+    {
+        _current = false;
+        _fetch?.Cancel();
+        _fetch = null;
+        if (Fetching || FetchError != null) { Fetching = false; FetchError = null; FetchChanged?.Invoke(); }
+    }
+
     readonly Grid _frame = new()
     {
         HorizontalAlignment = HorizontalAlignment.Center,

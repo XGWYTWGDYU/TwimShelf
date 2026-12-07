@@ -128,8 +128,11 @@ class _SyncPageState extends State<SyncPage> {
           key: const ValueKey('settings-offload'),
           leading: const SettingsIcon(Icons.cloud_download_outlined),
           title: Text(L('offload.title')),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => OptimizeStoragePage(library: widget.library!))),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(OffloadSupport.entryDetail(), style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            const Icon(Icons.chevron_right),
+          ]),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => OptimizeStoragePage(library: widget.library!))).then((_) { if (mounted) setState(() {}); }),
         ),
       ]);
 

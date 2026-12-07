@@ -918,6 +918,7 @@ public sealed partial class Viewer : UserControl
             return;
         }
         ActivePhoto?.ResetZoom();
+        ActivePhoto?.Deactivate();
         ActiveVideo?.Deactivate(closing: false);
 
         _index += delta;

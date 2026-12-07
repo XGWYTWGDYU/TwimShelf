@@ -24037,6 +24037,93 @@
         }
       }
     },
+    "offload.backup.continue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back Up Anyway"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このままバックアップ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仍要备份"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仍要備份"
+          }
+        }
+      }
+    },
+    "offload.backup.message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld originals (%2$@) are kept on your other devices (Optimize Storage) and won't be in this backup; their posts and tags will. For a complete backup, back up on a device that keeps every original."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld 件のオリジナル（%2$@）はほかのデバイスに保存されていて（ストレージを最適化）、このバックアップには含まれません。投稿とタグは含まれます。完全なバックアップは、すべてのオリジナルを残しているデバイスで作成してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 %1$lld 项原图（%2$@）保存在其他设备上（优化存储空间），不会包含在这份备份里；它们的帖子和标签会包含。完整的备份请在保留全部原图的设备上做。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 %1$lld 項原圖（%2$@）儲存在其他裝置上（最佳化儲存空間），不會包含在這份備份裡；它們的貼文和標籤會包含。完整的備份請在保留全部原圖的裝置上做。"
+          }
+        }
+      }
+    },
+    "offload.backup.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Backup Won't Be Complete"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このバックアップは完全ではありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这份备份不会完整"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這份備份不會完整"
+          }
+        }
+      }
+    },
     "offload.cannotDisable.space" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -24356,64 +24443,6 @@
         }
       }
     },
-    "offload.policy.done" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Removed %1$lld originals, freed %2$@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld 件のオリジナルを削除し、%2$@ を解放しました"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已移走 %1$lld 个原图，释放 %2$@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已移走 %1$lld 個原圖，釋放 %2$@"
-          }
-        }
-      }
-    },
-    "offload.policy.doneNone" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nothing to offload right now"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "現在オフロードできる項目はありません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "目前没有可移走的原图"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "目前沒有可移走的原圖"
-          }
-        }
-      }
-    },
     "offload.policy.lowDisk" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -24526,64 +24555,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移走時機"
-          }
-        }
-      }
-    },
-    "offload.policy.runNow" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Run Now"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今すぐ整理"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "立即整理空间"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "立即整理空間"
-          }
-        }
-      }
-    },
-    "offload.policy.running" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Organizing storage…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ストレージを整理中…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在整理空间…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在整理空間…"
           }
         }
       }
@@ -25048,64 +25019,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已開啟"
-          }
-        }
-      }
-    },
-    "offload.summary.none" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No originals offloaded yet"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "まだオフロードされたオリジナルはありません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "尚未移走任何原图"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "尚未移走任何原圖"
-          }
-        }
-      }
-    },
-    "offload.summary.saved" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld items · %2$@ saved"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld 件をオフロード済み · %2$@ を節約"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已移走 %1$lld 项 · 节省 %2$@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已移走 %1$lld 項 · 節省 %2$@"
           }
         }
       }

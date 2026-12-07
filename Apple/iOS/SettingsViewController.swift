@@ -586,6 +586,18 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
     // MARK: Document picking
 
     private func pick(_ kind: PickerKind) {
+        // originals kept on other devices (optimize storage) are not in a backup made here: said first
+        if kind == .backupFolder, let st = Core.offloadStatus(), st.offloaded > 0 {
+            let a = UIAlertController(title: L("offload.backup.title"), message: L("offload.backup.message", st.offloaded, OffloadSupport.formatBytes(st.offloadedBytes)), preferredStyle: .alert)
+            a.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel))
+            a.addAction(UIAlertAction(title: L("offload.backup.continue"), style: .default) { [weak self] _ in self?.presentPicker(kind) })
+            present(a, animated: true)
+            return
+        }
+        presentPicker(kind)
+    }
+
+    private func presentPicker(_ kind: PickerKind) {
         pickerKind = kind
         let types: [UTType] = switch kind {
         case .bookmarks: [.json]

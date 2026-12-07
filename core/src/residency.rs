@@ -89,6 +89,19 @@ impl Store {
         self.conn().query_row("SELECT count(*), coalesce(sum(bytes), 0) FROM offload WHERE state=3", [], |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64)))
     }
 
+    /// The original of an offloaded media is being stored (`Library::open` looks at it next time).
+    pub fn note_arrival(&self, media_id: &str) -> rusqlite::Result<()> {
+        self.meta_set(&format!("arrival:{media_id}"), "1")
+    }
+    pub fn arrivals(&self) -> rusqlite::Result<Vec<String>> {
+        let mut st = self.conn().prepare("SELECT substr(k, 9) FROM meta WHERE k LIKE 'arrival:%'")?;
+        let v = st.query_map([], |r| r.get(0))?.collect();
+        v
+    }
+    pub fn forget_arrivals(&self, ids: &[String]) -> rusqlite::Result<()> {
+        self.atomic(|| { for id in ids { self.conn().execute("DELETE FROM meta WHERE k=?1", [format!("arrival:{id}")])?; } Ok(()) })
+    }
+
     /// A media was viewed now (for the least-recently-used order).
     pub fn note_used(&self, media_id: &str, at_ms: u64) -> rusqlite::Result<()> {
         self.conn().execute("INSERT INTO media_used VALUES(?1,?2) ON CONFLICT(media_id) DO UPDATE SET at=max(at, excluded.at)", params![media_id, at_ms as i64]).map(|_| ())
@@ -115,9 +128,15 @@ impl Store {
             params![device, kind_code(kind), at_ms as i64]).map(|_| ())
     }
 
-    /// A device's role as its last Hello said (whether it keeps every original).
+    /// A device's role as its last Hello said (whether it keeps every original). One that now
+    /// removes originals may no longer have what it confirmed: its confirmations go (asked again,
+    /// they come back only once it keeps every original again).
     pub fn set_peer_full(&self, device: &str, full: bool) -> rusqlite::Result<()> {
-        self.conn().execute("UPDATE copy_peer SET full=?2 WHERE device=?1", params![device, full as i64]).map(|_| ())
+        self.atomic(|| {
+            self.conn().execute("UPDATE copy_peer SET full=?2 WHERE device=?1", params![device, full as i64])?;
+            if !full { self.conn().execute("DELETE FROM remote_copy WHERE device=?1", [device])?; }
+            Ok(())
+        })
     }
 
     /// The other devices that keep every original and were seen within `offload::UNSEEN_LIMIT_MS`:

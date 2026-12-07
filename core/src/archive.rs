@@ -291,10 +291,17 @@ fn write_pack_inner(lib: &Library, live: Vec<FeedItem>, bin: Vec<FeedItem>, opts
                 let mut n = 2;
                 while !names.insert(file.to_lowercase()) { file = format!("{stem} ({n}).{ext}"); n += 1; }
             }
+            // (optimize storage does not remove an original while it is being copied)
+            let _lease = crate::offloader::lease(&it.media_id);
             let opened = if crate::rules::is_blob_path(it.path.as_bytes()) { File::open(lib.dir.join(&it.path)) } else { Err(std::io::Error::other("not a library file")) };
             let mut src = match opened {
                 Ok(f) => f,
-                Err(_) => { rep.skipped.push(ExportSkip { media_id: it.media_id.clone(), post_id: it.post_id.clone(), reason: tr!("export.notHere").into() }); continue; }
+                Err(_) => {
+                    let offloaded = lib.db().residency(&it.media_id).ok().flatten() == Some(crate::offload::Residency::Offloaded);
+                    let reason = if offloaded { tr!("export.offloaded") } else { tr!("export.notHere") };
+                    rep.skipped.push(ExportSkip { media_id: it.media_id.clone(), post_id: it.post_id.clone(), reason: reason.into() });
+                    continue;
+                }
             };
             zw.start_file(&file, stored)?;
             let (n, sha) = { let mut tee = Tee { w: &mut zw, h: Sha256::new(), n: 0 }; io::copy(&mut src, &mut tee)?; (tee.n, hex::encode(tee.h.finalize())) };

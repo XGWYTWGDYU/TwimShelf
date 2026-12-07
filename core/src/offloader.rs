@@ -108,11 +108,20 @@ pub fn offload_one_at(lib: &Library, media_id: &str, now: u64) -> anyhow::Result
     Ok(true)
 }
 
-/// At startup: every marked removal is finished or cancelled; with `offloaded_too`, an offloaded
-/// media whose original is back on disk (a fetch that finished before it was recorded) is present
-/// again — one query and a file check each, so `Library::open` does it once a day (the viewer
-/// shows an original that is there whatever its mark says). Returns how many media changed.
-pub fn reconcile_at_startup(lib: &Library, offloaded_too: bool) -> anyhow::Result<usize> {
+/// Which offloaded media startup looks at for their original being back on disk.
+pub enum OffloadedCheck<'a> {
+    None,
+    /// Every one (one query and a file check each: `Library::open` does it once a day).
+    All,
+    /// Those whose original was being stored when the app last stopped (`Library::ARRIVAL`).
+    Only(&'a [String]),
+}
+
+/// At startup: every marked removal is finished or cancelled; an offloaded media (of `offloaded`)
+/// whose original is back on disk (stored before it was recorded) is present again. Returns how
+/// many media changed.
+pub fn reconcile_at_startup(lib: &Library, offloaded: OffloadedCheck) -> anyhow::Result<usize> {
+    use rusqlite::OptionalExtension;
     let now = now_ms();
     let db = lib.db();
     let mut changed = 0;
@@ -124,17 +133,27 @@ pub fn reconcile_at_startup(lib: &Library, offloaded_too: bool) -> anyhow::Resul
             && db.bad_reason(&id)?.as_deref() != Some("hash")
             && removal_allowed(lib, &db, &id, Residency::Present, now)?;
         let (next, action) = offload::reconcile(Residency::Marked, file, allowed);
-        if action == FileAction::Remove { remove_file(lib, &rel)?; }
+        if action == FileAction::Remove { remove_file(lib, &rel)?; db.conn().execute("DELETE FROM verified_media WHERE media_id=?1", [&id])?; }
         let next = if action == FileAction::Remove && next == Residency::Marked { Residency::Offloaded } else { next };
         if next != Residency::Marked { db.set_residency(&id, next, now)?; changed += 1; }
     }
-    if offloaded_too {
-        // the offloaded media and their paths in one query (a gone media row: present, no mark)
-        let rows: Vec<(String, Option<String>)> = {
+    let code = crate::residency::state_code(Residency::Offloaded).unwrap_or(3);
+    // the offloaded media and their paths in one query (a gone media row: present, no mark)
+    let rows: Vec<(String, Option<String>)> = match offloaded {
+        OffloadedCheck::None => vec![],
+        OffloadedCheck::All => {
             let mut st = db.conn().prepare("SELECT o.media_id, m.path FROM offload o LEFT JOIN media m ON m.id=o.media_id WHERE o.state=?1")?;
-            let v = st.query_map([crate::residency::state_code(Residency::Offloaded).unwrap_or(3)], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+            let v = st.query_map([code], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
             v
-        };
+        }
+        OffloadedCheck::Only(ids) => {
+            let mut st = db.conn().prepare_cached("SELECT o.media_id, m.path FROM offload o LEFT JOIN media m ON m.id=o.media_id WHERE o.state=?1 AND o.media_id=?2")?;
+            let mut v = vec![];
+            for id in ids { if let Some(row) = st.query_row(rusqlite::params![code, id], |r| Ok((r.get(0)?, r.get(1)?))).optional()? { v.push(row); } }
+            v
+        }
+    };
+    {
         for (id, rel) in rows {
             let Some(rel) = rel else { db.set_residency(&id, Residency::Present, now)?; continue };
             let (next, action) = offload::reconcile(Residency::Offloaded, file_state(lib, &rel), false);
@@ -273,12 +292,12 @@ mod tests {
         // e: offloaded, but a fetch put its original back before it was recorded → present
         db.set_residency(&e, Residency::Offloaded, 1).unwrap();
         drop(db);
-        assert_eq!(reconcile_at_startup(&lib, true).unwrap(), 4);
+        assert_eq!(reconcile_at_startup(&lib, OffloadedCheck::All).unwrap(), 4);
         assert!(!fa.exists() && res(&lib, &a) == Residency::Offloaded);
         assert_eq!(res(&lib, &b), Residency::Offloaded);
         assert!(fc.exists() && res(&lib, &c) == Residency::Present);
         assert!(fe.exists() && res(&lib, &e) == Residency::Present);
-        assert_eq!(reconcile_at_startup(&lib, true).unwrap(), 0, "settled");
+        assert_eq!(reconcile_at_startup(&lib, OffloadedCheck::All).unwrap(), 0, "settled");
     }
 
     #[test]

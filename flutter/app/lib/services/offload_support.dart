@@ -50,6 +50,15 @@ class OffloadSupport {
   }
 
   /// For the leave-account question: originals that are only on the account's other devices.
+  /// The 局域网同步 row's detail: off, on, or what was saved (⚠︎ while too few devices keep every original).
+  static String entryDetail() {
+    OffloadStatus? st;
+    try { st = Core.offloadStatus(); } on CoreError { st = null; }
+    if (st == null || !st.offloading) return L('offload.status.off');
+    final text = st.offloaded > 0 ? formatBytes(st.offloadedBytes) : L('offload.status.on');
+    return fewFullWarning(st) != null ? '⚠︎ $text' : text;
+  }
+
   static String? leaveWarning() {
     final st = status();
     if (st == null || st.offloaded == 0) return null;

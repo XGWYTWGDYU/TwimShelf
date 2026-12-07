@@ -1335,6 +1335,8 @@ impl SyncNode {
         if db.trash_reg(id)?.state == crate::rules::PURGED { return Ok(false); }
         let stored = self.lib.commit_tmp_locked(&db, &tmp, id, ext)?;
         db.blob_arrived(id, &stored)?;
+        // asked for now: the least recently used, it would be the first removed again
+        let _ = db.note_used(id, now_ms());
         drop(db);
         self.changes.fetch_add(1, Ordering::SeqCst);
         Ok(true)

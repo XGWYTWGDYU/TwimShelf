@@ -14,6 +14,7 @@ import '../settings_page.dart';
 import '../../widgets/text_menu.dart';
 import '../../platform/os.dart';
 import '../../platform/files.dart';
+import '../../services/offload_support.dart';
 
 /// 导入与备份: old-format ZIPs (a folder per post), ZIPs of loose media, .tlpack export packs,
 /// and a backup of the whole library.
@@ -92,6 +93,23 @@ class TransferPage extends StatelessWidget {
   }
 
   Future<void> _backup(BuildContext context) async {
+    // originals kept on other devices (optimize storage) are not in a backup made here: said first
+    final off = await coreRunAsync(() { try { return Core.offloadStatus(); } on CoreError { return null; } });
+    if (off != null && off.offloaded > 0) {
+      if (!context.mounted) return;
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(L('offload.backup.title')),
+          content: Text(L('offload.backup.message', [off.offloaded, OffloadSupport.formatBytes(off.offloadedBytes)])),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c), child: Text(L('common.cancel'))),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(L('offload.backup.continue'))),
+          ],
+        ),
+      );
+      if (go != true) return;
+    }
     final now = DateTime.now();
     final stamp = '${now.year}-${_two(now.month)}-${_two(now.day)} ${_two(now.hour)}.${_two(now.minute)}';
     final name = '${L('settings.backup.fileName', [stamp])}.tlpack';

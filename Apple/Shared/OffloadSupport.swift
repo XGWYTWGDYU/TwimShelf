@@ -74,6 +74,9 @@ enum OffloadSupport {
     private static let posterQueue = DispatchQueue(label: "offload.posters", qos: .utility)
     private static let posterLock = NSLock()
     private static var posterRunning = false
+    /// A pass asked for while posters were being made (switching on fires a library change that
+    /// starts them first): run when they are done, not dropped.
+    private static var policyPending = false
 
     /// After switching on or changing the policy: posters, then a pass, in the background; the
     /// pages hear `changed` when it is over.
@@ -89,6 +92,7 @@ enum OffloadSupport {
     static func ensureVideoPosters(thenRunPolicy: Bool = false, completion: (@Sendable (Int) -> Void)? = nil) {
         posterLock.lock()
         if posterRunning {
+            if thenRunPolicy { policyPending = true }
             posterLock.unlock()
             completion?(0)
             return
@@ -131,7 +135,11 @@ enum OffloadSupport {
                 if let size = (try? fm.attributesOfItem(atPath: preview.path))?[.size] as? NSNumber, size.intValue > 0 { continue }
                 if storePreviewForPhoto(mediaId: it.mediaId, photoURL: it.fileURL) { made += 1 }
             }
-            if thenRunPolicy {
+            posterLock.lock()
+            let pending = policyPending
+            policyPending = false
+            posterLock.unlock()
+            if thenRunPolicy || pending {
                 _ = try? Core.offloadRun()
                 DispatchQueue.main.async {
                     NotificationCenter.default.post(name: changed, object: nil)

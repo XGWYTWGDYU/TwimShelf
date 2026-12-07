@@ -277,6 +277,16 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
   }, [onWheel]);
 
   // ── share, copy ──
+  /** The original's path here: fetched first when it is on other devices (null, said why, if not). */
+  const originalHere = async (id: string): Promise<string | null> => {
+    const vp = await mediaViewPath(id);
+    if (vp?.original) return vp.path;
+    toast(L('offload.share.fetching'));
+    const res = await ensureOriginal(id);
+    if (res.kind === 'done') { libraryChanged(); return res.path; }
+    if (res.kind !== 'cancelled') toast(L('offload.share.unavailable'));
+    return null;
+  };
   const copy = useCallback(async () => {
     const it = items[st.current.index];
     try {
@@ -288,7 +298,10 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
         const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'));
         if (blob) { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); toast(L('viewer.copied')); return; }
       }
-      await navigator.clipboard.writeText(it.path);
+      // the original's path (fetched first when it is on other devices)
+      const path = await originalHere(it.media_id);
+      if (!path) return;
+      await navigator.clipboard.writeText(path);
       toast(L('viewer.copied'));
     } catch {
       toast(L('viewer.copyFailed'));
@@ -296,18 +309,8 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
   }, [items]);
   const saveAs = useCallback(async () => {
     const it = items[st.current.index];
-    const vp = await mediaViewPath(it.media_id);
-    if (vp?.original) {
-      void saveFile(vp.path, vp.path.split(/[\\/]/).pop() ?? 'media').catch(() => toast(L('common.notDone')));
-      return;
-    }
-    toast(L('offload.share.fetching'));
-    const res = await ensureOriginal(it.media_id);
-    if (res.kind === 'done') {
-      void saveFile(res.path, res.path.split(/[\\/]/).pop() ?? 'media').catch(() => toast(L('common.notDone')));
-    } else if (res.kind !== 'cancelled') {
-      toast(L('offload.share.unavailable'));
-    }
+    const path = await originalHere(it.media_id);
+    if (path) void saveFile(path, path.split(/[\\/]/).pop() ?? 'media').catch(() => toast(L('common.notDone')));
   }, [items]);
   const share = useCallback((el: Element) => {
     const it = items[st.current.index];
@@ -315,7 +318,7 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
       { label: L('viewer.copy'), run: () => void copy() },
       { label: L('windows.viewer.saveAs'), run: saveAs },
     ];
-    if (window.twimshelf?.showItemInFolder) entries.push('separator', { label: L('mac.showInFinder'), run: () => window.twimshelf!.showItemInFolder!(it.path) });
+    if (window.twimshelf?.showItemInFolder) entries.push('separator', { label: L('mac.showInFinder'), run: async () => { const path = await originalHere(it.media_id); if (path) window.twimshelf!.showItemInFolder!(path); } });
     openMenuBelow(el, entries);
   }, [items, copy, saveAs]);
 
@@ -424,6 +427,7 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
       if (res.kind === 'done') {
         setEnsuredPaths((m) => ({ ...m, [id]: res.path }));
         setEnsureState({ running: false, progress: 1, error: null });
+        libraryChanged();   // its card loses the cloud mark
       } else if (res.kind === 'unavailable') {
         setEnsureState({ running: false, progress: 0, error: L('offload.unavailable') });
       } else if (res.kind === 'failed') {

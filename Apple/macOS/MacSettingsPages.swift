@@ -619,6 +619,18 @@ struct TransferPageView: View {
 
     private func backup() {
         let window = env.window
+        // originals kept on other devices (optimize storage) are not in a backup made here: said first
+        if let st = Core.offloadStatus(), st.offloaded > 0 {
+            macChoose(window, title: L("offload.backup.title"), message: L("offload.backup.message", st.offloaded, OffloadSupport.formatBytes(st.offloadedBytes)), options: [L("offload.backup.continue")]) { _ in
+                self.saveBackup()
+            }
+            return
+        }
+        saveBackup()
+    }
+
+    private func saveBackup() {
+        let window = env.window
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HHmm"
         macSavePanel(L("mac.backup.fileName", f.string(from: Date()))) { url in
             macRunProgress(window, title: L("settings.backup.running"), progress: {

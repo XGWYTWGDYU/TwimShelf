@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { L, type ExportProgress, type ExportReport, type ImportProgress, type ImportReport } from '@twimshelf/core';
+import { L, type ExportProgress, type ExportReport, type ImportProgress, type ImportReport, type OffloadStatus } from '@twimshelf/core';
 import {
   Archive, Check, Download, FileClock, HardDriveDownload,
   Package, SquareDashed, TriangleAlert,
@@ -126,6 +126,12 @@ export default function TransferPage() {
 
   function backup() {
     void task.run(async () => {
+      // originals kept on other devices (optimize storage) are not in a backup made here: said first
+      const off = await core.read<OffloadStatus>(core.b.tl_offload_status()).catch(() => null);
+      if (off && off.offloaded > 0) {
+        const go = await choose(L('offload.backup.title'), L('offload.backup.message', off.offloaded, size(off.offloaded_bytes)), [L('offload.backup.continue')]);
+        if (go == null) return;
+      }
       setPhase('backup');
       try {
         const name = `${L('settings.backup.fileName', dateStamp()).replaceAll('{app}', L('web.appName'))}.tlpack`;

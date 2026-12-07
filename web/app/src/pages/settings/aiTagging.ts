@@ -1,5 +1,6 @@
 import { L, store, type CatalogEntry, type MediaRef, type ModelInfo, type TagCount } from '@twimshelf/core';
 import { core } from '../../lib/core';
+import { mediaViewPath } from '../../lib/offload';
 import { libraryChanged, libraryVersion } from '../../lib/library';
 import { info as serverInfo, readSecret, serverFetch, updateSecrets } from './serverFiles';
 
@@ -424,15 +425,21 @@ export async function runTagging(opts: {
           ? core.readJson('tl_ai_attempt', { step, reason, model: runner.id, media_id: item.media_id, now: Math.floor(Date.now() / 1000) })
           : Promise.resolve();
         await attempt('begin');
+        // kept here while it is read (optimize storage removes no original in use), and read from
+        // where it is now: its original, or the preview kept for it (a picture, for a video too)
+        void core.b.tl_media_hold(item.media_id, true);
         try {
           if (processed > 0 && processed % 10 === 0) await loadVocab();
           processed++;
+          const vp = await mediaViewPath(item.media_id);
+          const path = vp?.path ?? item.path;
+          const kind = vp && !vp.original ? 'photo' : item.kind;
           const [frameB64, tags] = await Promise.all([
-            item.kind === 'video' ? videoFrameB64(item.path, signal) : Promise.resolve(undefined),
+            kind === 'video' ? videoFrameB64(path, signal) : Promise.resolve(undefined),
             core.read<Array<[string, number]>>(core.b.tl_media_tags(item.media_id)),
           ]);
           const labels = await coreTag(runner.model, {
-            image: item.kind === 'video' ? undefined : item.path, frameB64,
+            image: kind === 'video' ? undefined : path, frameB64,
             existing: tags.map(([tag]) => tag), vocabulary: words, postText: item.text ?? undefined, signal,
           });
           if (!labels.length) throw new Error('ai.err.noTags');
@@ -455,6 +462,8 @@ export async function runTagging(opts: {
             consecutiveFail++;
             if (consecutiveFail >= 3) throw error;
           }
+        } finally {
+          void core.b.tl_media_hold(item.media_id, false);
         }
       }
       return true;

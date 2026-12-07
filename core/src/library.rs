@@ -51,6 +51,9 @@ pub struct Library {
 
 /// When the daily file checks of `open` last ran (ms), and how often they run.
 const FILE_CHECKS_AT: &str = "file_checks_at";
+/// `arrival:<id>` in meta: the original of an offloaded media is being stored. Startup looks at
+/// those media at once (not only in the daily check): a quit between storing the file and
+/// recording it must not leave it marked offloaded with its file there.
 const FILE_CHECKS_EVERY_MS: u64 = 24 * 3600 * 1000;
 
 #[derive(Debug, Deserialize)]
@@ -338,15 +341,22 @@ impl Library {
         let last = lib.db().meta_get(FILE_CHECKS_AT).ok().flatten().and_then(|v| v.parse::<u64>().ok());
         let file_checks = last.map_or(true, |at| at > now || now - at >= FILE_CHECKS_EVERY_MS);
         // removals of originals interrupted by a quit (optimize storage): finished or cancelled
-        match crate::offloader::reconcile_at_startup(&lib, file_checks) {
-            Ok(n) if n > 0 => lib.diag("offload_reconciled", serde_json::json!({ "media": n })),
-            Ok(_) => {}
-            Err(e) => lib.diag("maintenance_skipped", serde_json::json!({ "step": "offload", "error": crate::diagnostics::scrub(&format!("{e:#}")) })),
-        }
+        let arrivals = lib.db().arrivals().unwrap_or_default();
+        let check = if file_checks { crate::offloader::OffloadedCheck::All } else { crate::offloader::OffloadedCheck::Only(&arrivals) };
+        let mut checked = match crate::offloader::reconcile_at_startup(&lib, check) {
+            Ok(n) => { if n > 0 { lib.diag("offload_reconciled", serde_json::json!({ "media": n })); } true }
+            Err(e) => { lib.diag("maintenance_skipped", serde_json::json!({ "step": "offload", "error": crate::diagnostics::scrub(&format!("{e:#}")) })); false }
+        };
+        if checked { let _ = lib.db().forget_arrivals(&arrivals); }
+        if file_checks && recovering { checked = false; }
         if !recovering && file_checks {
-            if let Ok(n) = lib.sweep_orphan_blobs() { if n > 0 { lib.diag("orphan_files_removed", serde_json::json!({ "files": n })); } }
+            match lib.sweep_orphan_blobs() {
+                Ok(n) => if n > 0 { lib.diag("orphan_files_removed", serde_json::json!({ "files": n })); },
+                Err(_) => checked = false,
+            }
         }
-        if file_checks { let _ = lib.db().meta_set(FILE_CHECKS_AT, &now.to_string()); }
+        // (a check that failed or was skipped is tried again at the next start)
+        if file_checks && checked { let _ = lib.db().meta_set(FILE_CHECKS_AT, &now.to_string()); }
         lib.keep_reserve();
         let _ = lib.db().prune_recent(crate::store::now_ms());
         let _ = lib.db().gc_dead_tags();
@@ -648,6 +658,8 @@ impl Library {
         let rel = format!("blobs/{}/{}.{}", &sha[..2], sha, ext);
         let dst = self.dir.join(&rel);
         let damaged = || db.bad_reason(sha).ok().flatten().map_or(false, |r| r == "missing" || r == "hash");
+        // the original of an offloaded media: startup looks at it if the app stops before it is recorded
+        if db.residency(sha)? == Some(crate::offload::Residency::Offloaded) { db.note_arrival(sha)?; }
         // A copy we know is right takes the place of a file that is not, marked as such or not. The
         // length is cheap; the content is read only when no check has vouched for the file (the
         // exception is a file that went bad after a check: `verify` finds that one).

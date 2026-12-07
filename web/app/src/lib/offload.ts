@@ -97,6 +97,23 @@ export async function ensureOriginal(
   return { kind: 'cancelled' };
 }
 
+/** Brings the originals of `ids` here (those on other devices are fetched) and keeps them from
+ *  being removed until `release` (restoring, sharing, saving). Returns those that could not be
+ *  fetched. */
+export async function holdOriginals(ids: string[], opts?: { onFetching?: () => void }): Promise<{ unavailable: Set<string>; release: () => void }> {
+  const unavailable = new Set<string>();
+  for (const id of ids) void core.b.tl_media_hold(id, true);
+  const release = () => { for (const id of ids) void core.b.tl_media_hold(id, false); };
+  let told = false;
+  for (const id of ids) {
+    const vp = await mediaViewPath(id);
+    if (vp?.original) continue;
+    if (!told) { told = true; opts?.onFetching?.(); }
+    if ((await ensureOriginal(id)).kind !== 'done') unavailable.add(id);
+  }
+  return { unavailable, release };
+}
+
 let postersRunning = false;
 
 /** While this device removes originals: a poster for every video here that has none. The core

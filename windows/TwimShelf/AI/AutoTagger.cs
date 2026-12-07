@@ -281,9 +281,14 @@ public sealed class AutoTagger
                     List<string> labels = [];
                     ExternalFailure? failure = null;
                     var unreadable = false;
+                    // kept here while it is read (optimize storage removes no original in use), and read
+                    // from where it is now: its original, or the preview kept for it (a picture, for a video too)
+                    TlCore.MediaHold(media.MediaId, true);
                     try
                     {
-                        var jpeg = await TaggingImage.Prepare(media);
+                        var vp = await TlCore.Run(() => { try { return TlCore.MediaViewPath(media.MediaId); } catch { return null; } });
+                        var source = vp == null ? media : new MediaRef { MediaId = media.MediaId, Path = vp.Path, Kind = vp.Original ? media.Kind : "photo", Text = media.Text };
+                        var jpeg = await TaggingImage.Prepare(source);
                         cancel.ThrowIfCancellationRequested();
                         if (jpeg == null) { unreadable = true; failure = new ExternalFailure(ExternalFailureKind.Unreadable); }
                         else labels = await Infer(model, jpeg, existing, vocabulary, media.Text, cancel);
@@ -292,6 +297,7 @@ public sealed class AutoTagger
                     catch (OperationCanceledException) { await Undo(media.MediaId); return; }
                     catch (ExternalFailure e) { failure = e; }
                     catch { failure = new ExternalFailure(ExternalFailureKind.Transport); }
+                    finally { TlCore.MediaHold(media.MediaId, false); }
                     if (cancel.IsCancellationRequested) { await Undo(media.MediaId); return; }
                     if (failure != null)
                     {

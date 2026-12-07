@@ -53,7 +53,9 @@ pub fn start(lib: Arc<Library>) -> anyhow::Result<usize> {
             let found = lib.check_file(&id, &rel);
             let Ok(db) = lib.db_at(epoch) else { update(|s| s.outcome = "cancelled".into()); break; };
             // The library changed while checking (deleted, binned, replaced): skip this media.
-            let still = db.media_row(&id).ok().flatten().map_or(false, |r| r.3 == rel) && db.trash_reg(&id).map_or(false, |t| t.state == crate::rules::LIVE);
+            // An original removed meanwhile by optimize storage is not damage either.
+            let still = db.media_row(&id).ok().flatten().map_or(false, |r| r.3 == rel) && db.trash_reg(&id).map_or(false, |t| t.state == crate::rules::LIVE)
+                && db.residency(&id).ok().flatten().map_or(true, |r| r == crate::offload::Residency::Present || r == crate::offload::Residency::Wanted);
             if !still { drop(db); update(|s| s.checked += 1); continue; }
             let prev = db.bad_reason(&id).ok().flatten();
             // the mark and the record together: one disk flush per file, not two

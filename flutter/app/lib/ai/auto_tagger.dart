@@ -105,6 +105,16 @@ class NativeTaggingCore implements TaggingCore {
 /// The picture of [media] as a file the core can read: a photo as it is, a HEIF one decoded, a
 /// frame of a video (the player takes it). The core prepares it for the model.
 Future<String?> taggingPicture(MediaRef media, String cacheDirectory) async {
+  // read from where it is now: its original, or the preview kept for it when the original is on
+  // other devices (optimize storage; a picture, for a video too)
+  try {
+    final vp = Core.mediaViewPath(media.media_id);
+    if (vp != null) {
+      media = MediaRef(media_id: media.media_id, path: vp.path, kind: vp.original ? media.kind : 'photo', text: media.text);
+    }
+  } on CoreError {
+    // as listed
+  }
   if (media.kind == 'video') {
     return videoPoster(
       FeedItem(
@@ -193,6 +203,7 @@ typedef TaggingInference = Future<List<String>> Function(
 /// One owner per open library. Close it BEFORE switching Core.open to another
 /// library. External calls run asynchronously; all core/image CPU work is off UI.
 class AutoTagger extends ChangeNotifier {
+  final void Function(String media, bool held)? _hold;
   AutoTagger({
     required this.models,
     required this.ai,
@@ -201,8 +212,10 @@ class AutoTagger extends ChangeNotifier {
     TaggingImageLoader? imageLoader,
     TaggingInference? infer,
     DateTime Function()? now,
+    void Function(String media, bool held)? hold,
     this.onChanged,
-  }) : core = core ?? NativeTaggingCore(),
+  }) : _hold = hold ?? (core == null ? Core.mediaHold : null),
+       core = core ?? NativeTaggingCore(),
        _image =
            imageLoader ??
            ((media) => taggingPicture(media, cacheDirectory)),
@@ -514,6 +527,8 @@ class AutoTagger extends ChangeNotifier {
           List<String> labels = [];
           ExternalFailure? failure;
           var unreadable = false;
+          // kept here while it is read: optimize storage removes no original in use
+          _hold?.call(media.media_id, true);
           try {
             final picture = await _image(media);
             cancellation.check();
@@ -543,6 +558,8 @@ class AutoTagger extends ChangeNotifier {
             failure = error;
           } catch (error, stack) {
             failure = unexpectedFailure(error, stack);
+          } finally {
+            _hold?.call(media.media_id, false);
           }
           if (cancellation.isCancelled) {
             if (counted) {

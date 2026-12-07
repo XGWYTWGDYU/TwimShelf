@@ -15,14 +15,14 @@ public sealed partial class OptimizeStorageSettings(LibraryModel library) : Sett
     static readonly ulong[] LowDiskPresets = [2_000_000_000UL, 5_000_000_000UL, 10_000_000_000UL, 20_000_000_000UL, 50_000_000_000UL];
     static readonly ulong[] TargetPresets = [1_000_000_000UL, 5_000_000_000UL, 10_000_000_000UL, 20_000_000_000UL, 50_000_000_000UL, 100_000_000_000UL];
 
-    bool _running;
+    bool _running, _again, _closed;
     /// The counts change without an event (a pass after a sync): read them every few seconds and
     /// build again when they did change (not on every tick, which would close an open list).
     Microsoft.UI.Dispatching.DispatcherQueueTimer? _poll;
     string? _shown;
 
     static string Signature(OffloadStatus? st, SyncStatus? sy) =>
-        $"{st?.Offloading}|{st?.Offloaded}|{st?.OffloadedBytes}|{st?.FullServer}|{st?.FullApps}|" +
+        $"{st?.Offloading}|{st?.Offloaded}|{st?.OffloadedBytes}|{st?.FullServer}|{st?.FullApps}|{st?.Policy.Mode}|{st?.Policy.MinFree}|{st?.Policy.Bytes}|" +
         string.Join(",", (sy?.Peers ?? []).Select(p => $"{p.Device}:{p.KeepsOriginals}:{p.Server}"));
 
     public override string Title => L("offload.title");
@@ -60,6 +60,8 @@ public sealed partial class OptimizeStorageSettings(LibraryModel library) : Sett
 
     public override void Build()
     {
+        // (a pass or a switch that ends after the page closed: building again would start a timer nobody stops)
+        if (_closed) return;
         Clear();
         OffloadStatus? status = null;
         SyncStatus? sync = null;
@@ -180,13 +182,18 @@ public sealed partial class OptimizeStorageSettings(LibraryModel library) : Sett
     /// one; passes also run on their own after syncing).
     async Task RunPolicy()
     {
-        if (_running) return;
+        // asked again while one runs (the policy changed again): one more pass after it
+        if (_running) { _again = true; return; }
         _running = true;
         try
         {
-            // videos first get their posters (without one a video is never removed)
-            await Offload.EnsureVideoPosters();
-            await TlCore.Run(TlCore.OffloadRun);
+            do
+            {
+                _again = false;
+                // videos first get their posters (without one a video is never removed)
+                await Offload.EnsureVideoPosters();
+                await TlCore.Run(TlCore.OffloadRun);
+            } while (_again);
             _ = library.Refresh();
         }
         catch (Exception e) { Diagnostics.Log("offload pass: " + e.Message); }
@@ -197,5 +204,5 @@ public sealed partial class OptimizeStorageSettings(LibraryModel library) : Sett
         }
     }
 
-    public override void Closed() { _poll?.Stop(); _poll = null; }
+    public override void Closed() { _closed = true; _poll?.Stop(); _poll = null; }
 }

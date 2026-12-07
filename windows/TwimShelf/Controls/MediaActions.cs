@@ -53,35 +53,61 @@ public static class MediaActions
     /// Runs an action and leaves a message with 撤销.
     public static async Task<ActionReceipt?> Run(ActionKind kind, IEnumerable<string>? media = null, IEnumerable<string>? posts = null, string? folder = null, Func<int, string>? done = null, BinSnapshot? snapshot = null)
     {
-        var lib = LibraryModel.Current;
-        ActionReceipt receipt;
         var m = media?.ToList() ?? [];
         var p = posts?.ToList() ?? [];
-        if (kind == ActionKind.Restore && m.Count > 0)
+        // restoring: originals kept on other devices come back first (the core restores only what
+        // is here), and stay until the restore is done; those that could not be fetched stay in the bin
+        List<string> held = kind == ActionKind.Restore ? (m.Count > 0 ? m : snapshot?.Entries.Select(e => e.Id).ToList() ?? []) : [];
+        foreach (var id in held) TlCore.MediaHold(id, true);
+        try
         {
-            var toFetch = await TlCore.Run(() => m.Where(id => TlCore.MediaViewPath(id)?.Original != true).ToList());
-            if (toFetch.Count > 0)
+            if (held.Count > 0)
             {
-                Dialogs.Toast(W, L("offload.restore.fetching"));
-                var unavailable = 0;
-                foreach (var id in toFetch)
+                var toFetch = await TlCore.Run(() => held.Where(id => TlCore.MediaViewPath(id)?.Original != true).ToList());
+                var unavailable = new HashSet<string>();
+                if (toFetch.Count > 0)
                 {
-                    try { await TlCore.Run(() => TlCore.MediaEnsure(id)); } catch { unavailable++; continue; }
-                    // here, or given up on (no fetch running, or a minute without it arriving)
-                    var arrived = false;
-                    for (var i = 0; i < 400; i++)
-                    {
-                        var vp = await TlCore.Run(() => TlCore.MediaViewPath(id));
-                        if (vp?.Original == true) { arrived = true; break; }
-                        var st = await TlCore.Run(() => TlCore.MediaEnsureStatus(id));
-                        if (st == null || st.State != "running") { arrived = st?.State == "done"; break; }
-                        await Task.Delay(150);
-                    }
-                    if (!arrived) unavailable++;
+                    Dialogs.Toast(W, L("offload.restore.fetching"));
+                    foreach (var id in toFetch)
+                        if (!await FetchOriginal(id)) unavailable.Add(id);
                 }
-                if (unavailable > 0) Dialogs.Toast(W, L("offload.restore.unavailable", unavailable));
+                if (unavailable.Count > 0)
+                {
+                    m = [.. m.Where(id => !unavailable.Contains(id))];
+                    if (snapshot != null)
+                    {
+                        var keep = snapshot.Entries.Select(e => e.Id).Where(id => !unavailable.Contains(id)).ToList();
+                        snapshot = keep.Count > 0 ? await TlCore.Run(() => TlCore.BinSnapshot(keep)) : null;
+                    }
+                    Dialogs.Toast(W, L("offload.restore.unavailable", unavailable.Count));
+                    if (m.Count == 0 && snapshot == null) return null;
+                }
             }
+            return await RunNow(kind, m, p, folder, done, snapshot);
         }
+        finally { foreach (var id in held) TlCore.MediaHold(id, false); }
+    }
+
+    /// Fetches an original from the account's other devices: here, or given up on (no fetch
+    /// running, or a minute without it arriving).
+    static async Task<bool> FetchOriginal(string id)
+    {
+        try { await TlCore.Run(() => TlCore.MediaEnsure(id)); } catch { return false; }
+        for (var i = 0; i < 400; i++)
+        {
+            var vp = await TlCore.Run(() => TlCore.MediaViewPath(id));
+            if (vp?.Original == true) return true;
+            var st = await TlCore.Run(() => TlCore.MediaEnsureStatus(id));
+            if (st == null || st.State != "running") return st?.State == "done";
+            await Task.Delay(150);
+        }
+        return false;
+    }
+
+    static async Task<ActionReceipt?> RunNow(ActionKind kind, List<string> m, List<string> p, string? folder, Func<int, string>? done, BinSnapshot? snapshot)
+    {
+        var lib = LibraryModel.Current;
+        ActionReceipt receipt;
         try { receipt = await TlCore.Run(() => TlCore.Action(kind, m, p, folder, null, snapshot)); }
         catch (Exception e) { Dialogs.Toast(W, e.Message); return null; }
         _ = lib.Refresh();

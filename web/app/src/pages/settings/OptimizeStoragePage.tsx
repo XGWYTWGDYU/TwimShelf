@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { L, type OffloadPolicy, type OffloadRunResult, type OffloadStatus, type OffloadSwitchResult, type SyncStatus } from '@twimshelf/core';
-import { CloudDownload, HardDrive, Laptop, Server, SlidersHorizontal } from 'lucide-react';
+import { AlertTriangle, CloudDownload, HardDrive, Laptop, Server, SlidersHorizontal } from 'lucide-react';
 import { Toggle } from '../../components/ui';
 import { Select } from '../../components/libraryControls';
 import { alertMessage } from '../../components/pickers';
@@ -8,9 +8,9 @@ import { toast } from '../../components/toast';
 import { core } from '../../lib/core';
 import { useAsync, useInterval, useStore } from '../../lib/hooks';
 import { libraryChanged, libraryVersion } from '../../lib/library';
-import { ensureVideoPosters, LOW_DISK_PRESETS, refusalMessage, roleText, TARGET_PRESETS } from '../../lib/offload';
+import { ensureVideoPosters, fewFullWarning, LOW_DISK_PRESETS, refusalMessage, roleText, TARGET_PRESETS } from '../../lib/offload';
 import { size } from './serverFiles';
-import { Card, CardRow, RowDivider, SectionGroup, SettingsScreen } from './settingsControls';
+import { Banner, Card, CardRow, RowDivider, SectionGroup, SettingsScreen } from './settingsControls';
 
 export default function OptimizeStoragePage() {
   const version = useStore(libraryVersion);
@@ -109,6 +109,7 @@ export default function OptimizeStoragePage() {
             trailing={<Toggle label={L('offload.toggle')} checked={isOn} onChange={(v) => void switchRole(v)} />}
           />
         </Card>
+        {fewFullWarning(status) && <Banner text={fewFullWarning(status)} icon={<AlertTriangle size={15} strokeWidth={2} />} color="orange" />}
       </SectionGroup>
 
       {status && isOn && (

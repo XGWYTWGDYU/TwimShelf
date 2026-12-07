@@ -1039,8 +1039,11 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         detachInline()
         teardownPiPViewer()
         let v: NSView
-        if item.kind == .video, list == nil, entries.allSatisfy({ !$0.contains { $0.mediaId == item.mediaId } }) {
+        // (an offloaded one goes to the viewer, which fetches its original first)
+        if item.kind == .video, !item.isOffloaded, list == nil, entries.allSatisfy({ !$0.contains { $0.mediaId == item.mediaId } }) {
             // a video on its own (not in any list here): the player alone, with picture in picture
+            // (kept here while it plays: optimize storage removes no original in use)
+            Core.mediaHold(item.mediaId, held: true)
             let p = MacPlayerView(url: item.fileURL, startAt: t, player: lent)
             p.isFavorited = item.isFavorite
             p.onToggleFavorite = { [weak p] in
@@ -1051,6 +1054,7 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
                 NotificationCenter.default.post(name: .libraryChanged, object: nil)
             }
             p.onClose = { [weak self, weak p] in
+                Core.mediaHold(item.mediaId, held: false)
                 if let p, p.isLent { giveBack(p.handBack()) } else { p?.teardown() }
                 self?.closeViewer()
             }
