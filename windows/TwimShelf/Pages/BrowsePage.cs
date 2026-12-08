@@ -215,7 +215,7 @@ public sealed partial class BrowsePage : UserControl, IShellPage
         }
         if (_query.Keys.Count > 0)
         {
-            _buttons.Children.Add(B("", L("export.search.title"), () => _ = ExportSearch(), id: "searchExport"));
+            _buttons.Children.Add(B("", L("export.search.title"), () => _ = ExportSearch(), id: "searchExport"));
             return;
         }
         var sort = new ToggleButton { IsChecked = Prefs.Instance.FeedByAdded, Content = new FontIcon { Glyph = "", FontSize = 14 }, Width = 36, Height = 34, Padding = new Thickness(0), CornerRadius = new CornerRadius(17) };

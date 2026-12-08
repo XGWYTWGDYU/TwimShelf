@@ -29,7 +29,9 @@ protocol MacMediaGridDelegate: AnyObject {
 ///  * pinch the trackpad to zoom between the three levels exactly as on the phone (the pointer
 ///    is the fingers); a two-finger double tap, ⌘+ / ⌘− or the … menu go one level. Scrolling
 ///    during the settle ends it at once.
-///  * click opens a media (toggles it while selecting; drag across tiles to select several);
+///  * as in Photos: a click selects a media (⌘-click adds or removes one, ⇧-click a range, a
+///    click beside the tiles clears), a double click opens it; while selecting a click toggles
+///    it and a drag across tiles selects several;
 ///    right-click gives the same menu as a long press on iOS.
 final class MacMediaGridView: NSView {
     weak var delegate: MacMediaGridDelegate?
@@ -527,6 +529,8 @@ final class MacMediaGridView: NSView {
     private var dragSelects = true
     private var dragBase: Set<String> = []
     private var dragged = false
+    /// The last media picked by a plain click or ⌘-click (where a ⇧-click's range starts).
+    private var anchor: Int?
 
     fileprivate func mouseDown(at p: NSPoint) {
         dragged = false
@@ -543,9 +547,33 @@ final class MacMediaGridView: NSView {
         delegate?.mediaGridSelectionChanged(self)
     }
 
-    fileprivate func mouseUp(at p: NSPoint) {
+    fileprivate func mouseUp(at p: NSPoint, clicks: Int = 1, flags: NSEvent.ModifierFlags = []) {
         defer { dragStart = nil }
+        if !selecting, !dragged, index(at: p) == nil, dragStart == nil, !selected.isEmpty { selected = []; anchor = nil; return }
         guard !dragged, let i = index(at: p), i == dragStart else { return }
+        if !selecting {
+            guard let scene, let tile = scene.tile(at: i) else { return }
+            let id = tile.item.mediaId
+            if clicks >= 2 { delegate?.mediaGrid(self, didOpen: i); return }
+            if tile.favorited, !flags.contains(.command), !flags.contains(.shift) {
+                let pt = convert(p, from: document)
+                let f = scene.engine.restFrame(i, scene.engine.rest)
+                if f.width >= 40, pt.x - f.minX <= 30, f.maxY - pt.y <= 30 {
+                    delegate?.mediaGrid(self, didTapFavoriteAt: i)
+                    return
+                }
+            }
+            if flags.contains(.shift), let a = anchor, tiles.indices.contains(a) {
+                selected = selected.union(tiles[min(a, i)...max(a, i)].map(\.item.mediaId))
+            } else if flags.contains(.command) {
+                if selected.contains(id) { selected.remove(id) } else { selected.insert(id) }
+                anchor = i
+            } else {
+                selected = [id]
+                anchor = i
+            }
+            return
+        }
         if selecting {
             guard let id = scene?.tile(at: i)?.item.mediaId else { return }
             if selected.contains(id) { selected.remove(id) } else { selected.insert(id) }
@@ -710,7 +738,7 @@ private final class GridDocumentView: NSView {
     private func point(_ e: NSEvent) -> NSPoint { convert(e.locationInWindow, from: nil) }
     override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(self); grid?.mouseDown(at: point(e)) }
     override func mouseDragged(with e: NSEvent) { grid?.mouseDragged(to: point(e)) }
-    override func mouseUp(with e: NSEvent) { grid?.mouseUp(at: point(e)) }
+    override func mouseUp(with e: NSEvent) { grid?.mouseUp(at: point(e), clicks: e.clickCount, flags: e.modifierFlags) }
     override func menu(for e: NSEvent) -> NSMenu? { grid?.menu(at: point(e)) }
     override func magnify(with e: NSEvent) { grid?.magnify(e) }
     override func smartMagnify(with e: NSEvent) { grid?.smartMagnify() }

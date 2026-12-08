@@ -339,6 +339,7 @@ public sealed partial class DisplaySettings : SettingsSubpage
         (int, string)[] density = [(0, L("cards.fewer")), (1, L("cards.medium")), (2, L("cards.more"))];
         Choice(L("cards.section"), null, "", density, prefs.DensityLandscape, v => { prefs.DensityLandscape = v; prefs.DensityPortrait = v; });
 
+        Header(L("mascot.title"));
         var mascot = new ToggleSwitch { IsOn = prefs.Mascot };
         mascot.Toggled += (_, _) => prefs.Mascot = mascot.IsOn;
         Add(new SettingsCard { Header = L("mascot.toggle"), HeaderIcon = Clawd.Icon("settings", 30), Content = mascot });
@@ -354,6 +355,7 @@ public sealed partial class PrivacySettings : SettingsSubpage
     {
         Clear();
         var prefs = Prefs.Instance;
+        Header(L("settings.section.lock"));
         Switch(L("applock.toggle", L("applock.method.hello")), null, "", prefs.AppLock, async v =>
         {
             if (v && !await AppLock.Available()) { prefs.AppLock = false; Build(); await Dialogs.Alert(W, L("applock.unavailable")); return; }

@@ -441,6 +441,7 @@ function DisplayPage() {
         />
       </Card>
 
+      <SectionGroup title={L('mascot.title')}>
       <Card spacing={14}>
         <ToggleRow
           mascot="settings"
@@ -462,6 +463,7 @@ function DisplayPage() {
           )}
         />
       </Card>
+      </SectionGroup>
     </SettingsScreen>
   );
 }

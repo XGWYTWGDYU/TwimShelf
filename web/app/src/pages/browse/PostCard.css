@@ -31,13 +31,19 @@
 .card-nav:active { background: rgba(255, 255, 255, 0.7); }
 .card-nav.left { left: 8px; }
 .card-nav.right { right: 8px; }
-.card-caption { padding: 10px 14px 0; display: flex; flex-direction: column; gap: 5px; }
+.card-caption { position: relative; z-index: 1; padding: 10px 14px 0; display: flex; flex-direction: column; gap: 5px; }
+/* the caption's glass (MacFeed captionGlass, FeedCell captionGlass): below the media to the card's
+   bottom, the lower corners the card's */
+.card-glass-clip { position: absolute; left: 0; right: 0; bottom: 0; overflow: hidden; border-radius: 0 0 18px 18px; pointer-events: none; z-index: 0; transition: top 0.32s cubic-bezier(0.25, 0.9, 0.3, 1); }
+.card-glow { position: absolute; top: 0; left: 0; right: 0; transform: scaleY(-1); background: var(--card-media); filter: blur(10px) saturate(1.6); -webkit-mask-image: linear-gradient(to top, #000 0, rgba(0,0,0,0.5) 14px, transparent 44px); mask-image: linear-gradient(to top, #000 0, rgba(0,0,0,0.5) 14px, transparent 44px); }
+.card-glow img, .card-glow .card-missing { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+.card-glass { position: absolute; top: 0; left: -3px; right: -3px; bottom: -3px; border-radius: 0; }
 .card-author { font-size: 13px; font-weight: 600; line-height: 17px; height: 17px; white-space: pre; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
 .card-author.loose { color: var(--indigo); }
 .card-text { margin: 0; font-size: 13px; line-height: 16px; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
 .card-link { font-size: 11px; line-height: 16px; height: 16px; color: var(--link); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: ltr; }
 /* the tag row: pills 20 high, 10 rounded, 7 padding, 12 medium, 5 apart, coloured text on 16 % */
-.card-tags { margin-top: 8px; height: 20px; display: flex; gap: 5px; padding: 0 14px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.card-tags { position: relative; z-index: 1; margin-top: 8px; height: 20px; display: flex; gap: 5px; padding: 0 14px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .card-tags::-webkit-scrollbar { display: none; }
 .pill { flex: none; box-sizing: border-box; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px 0 7px; border-radius: 6px; font-size: 12px; font-weight: 500; white-space: nowrap;
   color: var(--fg); background: color-mix(in srgb, var(--fg) 5%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 12%, transparent); cursor: default; }

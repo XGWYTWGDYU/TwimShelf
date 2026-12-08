@@ -223,7 +223,9 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
       const on = selected.has(first.media_id);
       return [{ label: on ? L('common.deselect') : L('common.select'), run: () => setSelected((s) => { const n = new Set(s); if (on) n.delete(first.media_id); else n.add(first.media_id); return n; }) }];
     }
-    const ids = entry.map((m) => m.media_id);
+    // (as in Photos: on one of several media picked by clicks, the menu is for all of them)
+    const picked = selected.size > 1 && selected.has(first.media_id);
+    const ids = picked ? entries.filter((e) => selected.has(e[0].media_id)).flatMap((e) => e.map((m) => m.media_id)) : entry.map((m) => m.media_id);
     const m: MenuEntry[] = [];
     if (bin) {
       const left = daysLeft(entry);

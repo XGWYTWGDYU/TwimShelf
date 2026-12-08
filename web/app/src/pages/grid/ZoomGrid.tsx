@@ -2,8 +2,8 @@
 // iPhone's: a canvas draws every tile; a transparent scroller on top gives the scrolling (momentum,
 // the scroll bar) and takes the pointer. Pinch the trackpad to zoom between the three levels as on
 // the phone (the pointer is the fingers); ⌘+ / ⌘− or the toolbar go one level. Scrolling during the
-// settle ends it at once. Click opens a media (toggles it while selecting; drag across tiles to
-// select several); right-click gives its menu.
+// settle ends it at once. As in Photos a click picks a media and a double click opens it (while
+// selecting a click toggles it; drag across tiles to select several); right-click gives its menu.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import type { FeedItem } from '@twimshelf/core';
 import { cachedThumb, thumb, warmThumbs } from '../../lib/thumbs';
@@ -166,7 +166,6 @@ export const ZoomGrid = forwardRef<ZoomGridHandle, ZoomGridProps>(function ZoomG
     ctx.fillStyle = colors.current.bg;
     ctx.fillRect(0, 0, cfg.width, cfg.height);
     const onLoad = () => { needsDraw.current = true; };
-    const sel = s.selecting;
     for (const tile of drawn.current) {
       const info = s.tileOf(tile.photo);
       if (tile.y + tile.side < 0 || tile.y > cfg.height) continue;
@@ -217,7 +216,8 @@ export const ZoomGrid = forwardRef<ZoomGridHandle, ZoomGridProps>(function ZoomG
         ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
       }
       // selected: a light veil and a blue check circle top right
-      if (sel && info && s.selected.has(info.item.media_id)) {
+      // selected while selecting, or (as in Photos) picked by a click outside selection mode
+      if (info && s.selected.has(info.item.media_id)) {
         ctx.fillStyle = 'rgba(255,255,255,0.25)';
         ctx.fillRect(tile.x, tile.y, sd, sd);
         const cx = tile.x + sd - 16, cy = tile.y + 16;
@@ -429,6 +429,29 @@ export const ZoomGrid = forwardRef<ZoomGridHandle, ZoomGridProps>(function ZoomG
 
   // ── clicks, selection, menu ──
   const drag = useRef<{ start: number | null; selects: boolean; base: Set<string>; dragged: boolean } | null>(null);
+  /** The last media picked by a plain click or ⌘/Ctrl-click (where a ⇧-click's range starts). */
+  const anchor = useRef<number | null>(null);
+  /** As in Photos, outside selection mode: a click picks a media (⌘/Ctrl-click adds or removes
+   *  one, ⇧-click a range), a double click opens it. */
+  const pick = (j: number, ev: { detail: number; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => {
+    const x = p.current.tiles[j]?.item.media_id;
+    if (!x) return;
+    if (ev.detail >= 2) { p.current.onOpen(j); return; }
+    const a = anchor.current;
+    if (ev.shiftKey && a != null && a < p.current.tiles.length) {
+      const next = new Set(p.current.selected);
+      for (const t of p.current.tiles.slice(Math.min(a, j), Math.max(a, j) + 1)) next.add(t.item.media_id);
+      p.current.onSelected(next);
+    } else if (ev.metaKey || ev.ctrlKey) {
+      const next = new Set(p.current.selected);
+      if (next.has(x)) next.delete(x); else next.add(x);
+      anchor.current = j;
+      p.current.onSelected(next);
+    } else {
+      anchor.current = j;
+      p.current.onSelected(new Set([x]));
+    }
+  };
   const indexAt = (e: { clientX: number; clientY: number }): number | null => {
     const s = scene.current;
     if (!s || s.isAnimating) return null;
@@ -458,6 +481,8 @@ export const ZoomGrid = forwardRef<ZoomGridHandle, ZoomGridProps>(function ZoomG
       drag.current = null;
       if (!d || d.dragged) return;
       const j = indexAt(ev);
+      // a click beside the tiles clears what clicks picked
+      if (j == null && d.start == null && !p.current.selecting && p.current.selected.size) { anchor.current = null; p.current.onSelected(new Set()); return; }
       if (j == null || j !== d.start) return;
       if (p.current.selecting) {
         const x = p.current.tiles[j]?.item.media_id;
@@ -467,7 +492,7 @@ export const ZoomGrid = forwardRef<ZoomGridHandle, ZoomGridProps>(function ZoomG
         p.current.onSelected(next);
       } else {
         const s = scene.current;
-        if (s && p.current.tiles[j]?.favorited && p.current.onUnfavorite) {
+        if (ev.detail < 2 && !ev.shiftKey && !ev.metaKey && !ev.ctrlKey && s && p.current.tiles[j]?.favorited && p.current.onUnfavorite) {
           const r = box.current!.getBoundingClientRect();
           const f = s.engine.restFrame(j, s.engine.rest);
           const lx = ev.clientX - r.left, ly = ev.clientY - r.top;
@@ -476,7 +501,7 @@ export const ZoomGrid = forwardRef<ZoomGridHandle, ZoomGridProps>(function ZoomG
             return;
           }
         }
-        p.current.onOpen(j);
+        pick(j, ev);
       }
     };
     window.addEventListener('mousemove', move);

@@ -14,6 +14,7 @@ import type { Post } from './posts';
 import { WheelStream } from '../../lib/wheelGesture';
 import { viewerState } from '../../viewer/Viewer';
 import { markMatches } from './SearchMarks';
+import { Glass } from 'glisse';
 import './PostCard.css';
 
 interface Marks {
@@ -117,6 +118,14 @@ export const PostCard = memo(function PostCard({ post, width, onOpen, onContext,
         {many && <span className="card-counter">{page + 1}/{post.media.length}</span>}
         {many && page > 0 && <button className="card-nav left" aria-label={L('viewer.previous')} onClick={(e) => { e.stopPropagation(); turn(-1); }}><ChevronLeft size={15} strokeWidth={3} /></button>}
         {many && page < post.media.length - 1 && <button className="card-nav right" aria-label={L('viewer.next')} onClick={(e) => { e.stopPropagation(); turn(1); }}><ChevronRight size={15} strokeWidth={3} /></button>}
+      </div>
+      {/* the white part of the card under a layer of glass, as on the Mac and iOS (its sides and
+          bottom past the card's: the glass's own rim light would show there as a line) */}
+      <div className="card-glass-clip" style={{ top: mediaH }} aria-hidden>
+        {/* the media's lower edge mirrored and softened under the glass's top: system glass takes
+            on the colour of what is next to it, this glass bends only what is behind it */}
+        <div className="card-glow" style={{ height: mediaH }}><Picture item={m} width={width} /></div>
+        <Glass variant="regular" className="card-glass" />
       </div>
       {(loose || m.author_name || m.screen_name || m.text || m.url) && (
         <div className="card-caption">

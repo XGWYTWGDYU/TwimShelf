@@ -703,6 +703,8 @@ struct DisplayPageView: View {
                     }.labelsHidden().pickerStyle(.menu).fixedSize()
                 }
             }
+            VStack(alignment: .leading, spacing: 10) {
+            SectionHeading(L("mascot.title"))
             Card(spacing: 14) {
                 ToggleRow(symbol: "pawprint.fill", color: .orange, mascot: "settings", alwaysMascot: true, title: L("mascot.toggle"),
                           isOn: Binding(get: { Mascot.isOn }, set: { Mascot.isOn = $0 }))
@@ -716,6 +718,7 @@ struct DisplayPageView: View {
                     }
                 }
             }
+            }
         }
         .onAppear { live.start() }
         .onDisappear { live.stop() }
@@ -726,7 +729,10 @@ struct DisplayPageView: View {
 struct PrivacyPageView: View {
     var body: some View {
         SettingsCanvas {
-            Card(spacing: 14) { AppLockRow() }
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeading(L("settings.section.lock"))
+                Card(spacing: 14) { AppLockRow() }
+            }
         }
     }
 }

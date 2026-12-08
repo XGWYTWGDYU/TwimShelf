@@ -137,6 +137,13 @@ public sealed partial class ZoomGridView : UserControl, IDisposable
         _spacer.PointerReleased += OnSpacerPointerReleased;
         _spacer.PointerCanceled += (_, _) => _dragStart = null;
         _spacer.RightTapped += OnSpacerRightTapped;
+        // as in Photos: a double click opens (a single click picks, in OnSpacerPointerReleased)
+        _spacer.DoubleTapped += (_, e) =>
+        {
+            if (_selecting || IndexAt(e.GetPosition(this)) is not { } i) return;
+            e.Handled = true;
+            TileOpened?.Invoke(i);
+        };
         _spacer.ManipulationStarted += OnTouchManipulationStarted;
         _spacer.ManipulationDelta += OnTouchManipulationDelta;
         _spacer.ManipulationCompleted += OnTouchManipulationCompleted;
@@ -783,9 +790,18 @@ public sealed partial class ZoomGridView : UserControl, IDisposable
         var start = _dragStart;
         _dragStart = null;
         _spacer.ReleasePointerCapture(e.Pointer);
+        var pt = e.GetCurrentPoint(this).Position;
+        // a click beside the tiles clears what clicks picked
+        if (!_selecting && !_dragged && start == null && IndexAt(pt) == null && _selected.Count > 0)
+        {
+            _selected.Clear();
+            _anchor = null;
+            if (_scene != null) _scene.Selected = _selected;
+            _needsDraw = true;
+            return;
+        }
         if (_dragged || start is not { } s) return;
 
-        var pt = e.GetCurrentPoint(this).Position;
         if (IndexAt(pt) != s) return;
         if (_selecting)
         {
@@ -798,7 +814,10 @@ public sealed partial class ZoomGridView : UserControl, IDisposable
         }
         else
         {
-            if (_scene?.TileAt(s) is { } tile && tile.Item.Favorite)
+            var mods = e.KeyModifiers;
+            var ctrl = mods.HasFlag(Windows.System.VirtualKeyModifiers.Control);
+            var shift = mods.HasFlag(Windows.System.VirtualKeyModifiers.Shift);
+            if (!ctrl && !shift && _scene?.TileAt(s) is { } tile && tile.Item.Favorite)
             {
                 var frame = _scene.Engine.RestFrame(s, _scene.Engine.Rest);
                 var lx = pt.X - frame.X;
@@ -809,9 +828,21 @@ public sealed partial class ZoomGridView : UserControl, IDisposable
                     return;
                 }
             }
-            TileOpened?.Invoke(s);
+            // as in Photos: a click picks this media (Ctrl-click adds or removes one, Shift-click a
+            // range); a double click opens it (DoubleTapped)
+            if (_scene?.TileAt(s) is not { } picked) return;
+            var pid = picked.Item.MediaId;
+            if (shift && _anchor is { } a && a < Tiles.Count)
+                for (var k = Math.Min(a, s); k <= Math.Max(a, s); k++) _selected.Add(Tiles[k].Item.MediaId);
+            else if (ctrl) { if (!_selected.Add(pid)) _selected.Remove(pid); _anchor = s; }
+            else { _selected.Clear(); _selected.Add(pid); _anchor = s; }
+            if (_scene != null) _scene.Selected = _selected;
+            _needsDraw = true;
         }
     }
+
+    /// The last media picked by a plain click or Ctrl-click (where a Shift-click's range starts).
+    int? _anchor;
 
     void OnSpacerRightTapped(object sender, RightTappedRoutedEventArgs e)
     {

@@ -222,7 +222,7 @@ class _DisplayPage extends StatelessWidget {
           body: ListView(
             padding: EdgeInsets.only(bottom: 32 + MediaQuery.paddingOf(context).bottom),
             children: [
-              _Section(children: [
+              _Section(title: L('settings.section.viewing'), children: [
                 SwitchListTile(
                   key: const ValueKey('settings-group-by-post'),
                   secondary: const SettingsIcon(Icons.layers_outlined),
@@ -261,7 +261,7 @@ class _DisplayPage extends StatelessWidget {
                     ),
                   ),
                 ]),
-              _Section(children: [
+              _Section(title: L('mascot.title'), children: [
                 SwitchListTile(
                   key: const ValueKey('mascot-switch'),
                   secondary: const ClawdIcon('settings', size: 30),
@@ -297,16 +297,19 @@ class _PrivacyPage extends StatelessWidget {
           body: ListView(
             padding: EdgeInsets.only(bottom: 32 + MediaQuery.paddingOf(context).bottom),
             children: [
-              _Section(children: [
-                if (AppLock.offered) AppLockSwitch(lock: AppLock.instance, icon: const SettingsIcon(Icons.lock)),
-                if (OS.isIOS)
+              if (AppLock.offered)
+                _Section(title: L('settings.section.lock'), children: [
+                  AppLockSwitch(lock: AppLock.instance, icon: const SettingsIcon(Icons.lock)),
+                ]),
+              if (OS.isIOS)
+                _Section(title: L('settings.section.sound'), children: [
                   SwitchListTile(
                     secondary: const SettingsIcon(Icons.headphones),
                     title: Text(L('settings.headphonesOnly')),
                     value: prefs.headphonesOnly,
                     onChanged: withHaptic((v) => prefs.headphonesOnly = v),
                   ),
-              ]),
+                ]),
             ],
           ),
         );

@@ -135,11 +135,13 @@ fn thumbnail_inner(
             .optional()?
             .ok_or(ThumbError::NotFound)?
     };
-    // a marked media may still have its original: used while it is there
-    let source = if offloaded && !lib.dir.join(&relative).is_file() {
+    // a marked media may still have its original: used while it is there. Without it, the preview
+    // kept for it: offloaded, or asked for again after optimize storage was switched off (a
+    // missing file until it arrives)
+    let source = if !lib.dir.join(&relative).is_file() {
         let db = lib.db();
-        let kind = crate::previews::Kind::for_media(&kind);
-        Some(crate::previews::stored(lib, &db, media_id, kind)?.ok_or(ThumbError::NoPreview)?)
+        let preview = crate::previews::stored(lib, &db, media_id, crate::previews::Kind::for_media(&kind))?;
+        if offloaded { Some(preview.ok_or(ThumbError::NoPreview)?) } else { preview }
     } else {
         None
     };

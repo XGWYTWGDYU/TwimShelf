@@ -525,7 +525,7 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
           <button className="viewer-round viewer-next" aria-label={L('viewer.next.mac')} title={L('viewer.next.mac')} onMouseDown={(e) => e.stopPropagation()} onClick={() => step(1)}><ChevronRight size={20} strokeWidth={2.4} /></button>
         )}
         {!chromeHidden && captionShows(item) && (
-          <Caption item={item} maxHeight={size.h * 0.5} trailing={video || portrait ? 16 : 160} bottom={video || portrait ? 52 : 0} opacity={video && idle ? 0 : captionOpacity} />
+          <Caption item={item} maxHeight={size.h * 0.5} trailing={video || portrait ? 16 : 160} bottom={video || portrait ? 52 : 0} lift={video || portrait ? 0 : 8} opacity={video && idle ? 0 : captionOpacity} />
         )}
         {!video && !chromeHidden && !portrait && (
           <div className="viewer-photo-pill" onMouseDown={(e) => e.stopPropagation()}>

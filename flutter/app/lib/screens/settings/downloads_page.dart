@@ -9,6 +9,7 @@ import '../../app/library.dart';
 import '../../l10n/l10n.dart';
 import '../../mascot/mascot.dart';
 import '../../services/downloads.dart';
+import '../../widgets/choice_menu.dart';
 import '../settings_page.dart';
 import 'failed_downloads_page.dart';
 import '../../platform/files.dart';
@@ -146,8 +147,9 @@ class _DownloadsPageState extends State<DownloadsPage> {
               top: false,
               bottom: false,
               child: ListView(padding: EdgeInsets.only(top: 8, bottom: 8 + MediaQuery.paddingOf(context).bottom), children: [
-                if (s != null || phase != DownloadPhase.idle)
-                  SettingsSection(title: L('settings.downloadStatus'), footer: phase == DownloadPhase.paused ? L('settings.paused.footer') : null, children: [
+                // only while a download runs or waits paused, as on the Mac (no status panel of its own)
+                if (busy || phase == DownloadPhase.paused)
+                  SettingsSection(footer: phase == DownloadPhase.paused ? L('settings.paused.footer') : null, children: [
                     ListTile(
                       key: const ValueKey('download-status'),
                       leading: busy ? const MascotIcon('bag', size: 30, fallback: SizedBox.shrink()) : null,
@@ -165,7 +167,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                         child: LinearProgressIndicator(value: (s.done + s.skipped + s.failed) / s.total),
                       ),
-                    if (d.errorKey != null) ListTile(leading: const Icon(Icons.error_outline), title: Text(L(d.errorKey!))),
                     if (busy)
                       ListTile(leading: const Icon(Icons.pause), title: Text(L('settings.pause')), onTap: () => _run(d.pause)),
                     if (phase == DownloadPhase.paused)
@@ -177,6 +178,8 @@ class _DownloadsPageState extends State<DownloadsPage> {
                         onTap: () => _run(d.cancel),
                       ),
                   ]),
+                if (d.errorKey != null)
+                  SettingsSection(children: [ListTile(leading: const Icon(Icons.error_outline), title: Text(L(d.errorKey!)))]),
                 if (_failed > 0)
                   SettingsSection(children: [
                     ListTile(
@@ -189,17 +192,19 @@ class _DownloadsPageState extends State<DownloadsPage> {
                     ),
                   ]),
                 SettingsSection(title: L('settings.section.method'), footer: L('settings.method.footer'), children: [
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: SegmentedButton<DownloadRoute>(
-                      style: SegmentedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
-                      segments: [
-                        ButtonSegment(value: DownloadRoute.auto, label: FittedBox(fit: BoxFit.scaleDown, child: Text(L('common.auto'), maxLines: 1, softWrap: false))),
-                        ButtonSegment(value: DownloadRoute.fx, label: FittedBox(fit: BoxFit.scaleDown, child: Text(L('settings.method.fx'), maxLines: 1, softWrap: false))),
-                        ButtonSegment(value: DownloadRoute.cookie, label: FittedBox(fit: BoxFit.scaleDown, child: Text(L('settings.method.cookie'), maxLines: 1, softWrap: false))),
+                  // a menu, as 放入文件夹 beside it
+                  ListTile(
+                    key: const ValueKey('download-method'),
+                    leading: const SettingsIcon(Icons.alt_route),
+                    title: Text(L('settings.method')),
+                    trailing: ChoiceMenu<DownloadRoute>(
+                      value: d.route,
+                      items: [
+                        (DownloadRoute.auto, L('common.auto')),
+                        (DownloadRoute.fx, L('settings.method.fx')),
+                        (DownloadRoute.cookie, L('settings.method.cookie')),
                       ],
-                      selected: {d.route},
-                      onSelectionChanged: (v) => d.route = v.first,
+                      onChanged: (v) => setState(() => d.route = v),
                     ),
                   ),
                   ListTile(

@@ -45,7 +45,8 @@ public sealed class GridScene
     public ZoomGridTile? TileByKey(int key) => _tileByKey.GetValueOrDefault(key);
     public ZoomGridTile? TileAt(int index) => index >= 0 && index < Tiles.Count ? Tiles[index] : null;
     public int? KeyOfMedia(string mediaId) => _keys.TryGetValue(mediaId, out var k) ? k : null;
-    public bool IsSelected(int key) => Selecting && _tileByKey.TryGetValue(key, out var t) && Selected.Contains(t.Item.MediaId);
+    /// Selected while selecting, or (as in Photos) picked by a click outside selection mode.
+    public bool IsSelected(int key) => _tileByKey.TryGetValue(key, out var t) && Selected.Contains(t.Item.MediaId);
 
     int KeyFor(string id)
     {

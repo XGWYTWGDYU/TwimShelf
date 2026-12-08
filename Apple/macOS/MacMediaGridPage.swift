@@ -192,7 +192,9 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
             })
             return m
         }
-        let ids = entry.map(\.mediaId)
+        // (as in Photos: on one of several media picked by clicks, the menu is for all of them)
+        let picked = grid.selected.count > 1 && grid.selected.contains(entry.first?.mediaId ?? "")
+        let ids = picked ? selectedMedia.map(\.mediaId) : entry.map(\.mediaId)
         if bin, let left = daysLeft(entry) {
             m.addItem(NSMenuItem(title: left, action: nil, keyEquivalent: ""))      // no action: shown greyed
             m.addItem(.separator())

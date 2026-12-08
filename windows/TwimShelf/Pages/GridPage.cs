@@ -205,7 +205,9 @@ public sealed partial class GridPage : UserControl, IShellPage
     MenuFlyout EntryMenu(GridEntry e)
     {
         var I = FolderActions.Item;
-        var ids = e.Items.Select(i => i.MediaId).ToList();
+        // (as in Photos: on one of several media picked by clicks, restoring and deleting are for all of them)
+        var picked = _grid.Selected.Count > 1 && _grid.Selected.Contains(e.First.MediaId);
+        var ids = picked ? SelectedMedia.Select(i => i.MediaId).ToList() : e.Items.Select(i => i.MediaId).ToList();
         var m = new MenuFlyout();
         if (Bin && DaysLeft(e) is { } left)
         {

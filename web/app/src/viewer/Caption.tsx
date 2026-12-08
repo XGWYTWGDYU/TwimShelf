@@ -11,12 +11,14 @@ export function captionShows(item: FeedItem | null | undefined): boolean {
   return !!item.text || item.author_name != null || item.screen_name != null;
 }
 
-export function Caption({ item, maxHeight, trailing, bottom, opacity }: { item: FeedItem; maxHeight: number; trailing: number; bottom: number; opacity: number }) {
+/** `lift`: the text rises this much (a photo's text lines up with the buttons' capsule) while the
+ *  scrim starts where it did: the room above the text shrinks by as much. */
+export function Caption({ item, maxHeight, trailing, bottom, opacity, lift = 0 }: { item: FeedItem; maxHeight: number; trailing: number; bottom: number; opacity: number; lift?: number }) {
   // a new post starts closed
-  return <CaptionContent key={item.post_id} item={item} maxHeight={maxHeight} trailing={trailing} bottom={bottom} opacity={opacity} />;
+  return <CaptionContent key={item.post_id} item={item} maxHeight={maxHeight} trailing={trailing} bottom={bottom} opacity={opacity} lift={lift} />;
 }
 
-function CaptionContent({ item, maxHeight, trailing, bottom, opacity }: { item: FeedItem; maxHeight: number; trailing: number; bottom: number; opacity: number }) {
+function CaptionContent({ item, maxHeight, trailing, bottom, opacity, lift }: { item: FeedItem; maxHeight: number; trailing: number; bottom: number; opacity: number; lift: number }) {
   const [open, setOpen] = useState(false);
   const [cut, setCut] = useState(false);
   const text = useRef<HTMLDivElement>(null);
@@ -31,7 +33,7 @@ function CaptionContent({ item, maxHeight, trailing, bottom, opacity }: { item: 
   }, [item.text, open]);
   const date = dateText(item.created_at);
   return (
-    <div className="caption" style={{ paddingRight: trailing, bottom, opacity }}
+    <div className="caption" style={{ paddingRight: trailing, paddingTop: 56 - lift, paddingBottom: 12 + lift, bottom, opacity }}
       onClick={(e) => { e.stopPropagation(); if (cut || open) setOpen(!open); }}
       onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
       <div className="caption-inner">

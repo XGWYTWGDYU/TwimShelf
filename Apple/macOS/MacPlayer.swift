@@ -913,7 +913,10 @@ final class MacPhotoView: NSView, MacViewerChrome {
         let isVideo = it.kind == .video
         let hidden = isVideo ? !videoControlsVisible : chromeHidden
         let trailing: CGFloat = (isVideo || isPortraitLayout) ? 16 : 160
-        caption.rootView = PostCaptionView(item: hidden ? nil : it, maxExpandedHeight: captionMaxHeight, trailingInset: trailing,
+        // a photo's text lines up with the buttons' bubble at the bottom right (20 pt from the
+        // bottom, as the bubble); where the scrim starts stays the same
+        let lift: CGFloat = (isVideo || isPortraitLayout) ? 0 : 8
+        caption.rootView = PostCaptionView(item: hidden ? nil : it, maxExpandedHeight: captionMaxHeight, trailingInset: trailing, textLift: lift,
                                            onHeight: { [weak self] h in self?.caption.contentHeight = h }, startsExpanded: captionStartsExpanded)
         caption.isHidden = hidden || !PostCaptionView.shows(it)
     }

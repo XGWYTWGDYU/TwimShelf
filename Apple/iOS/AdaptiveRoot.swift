@@ -157,6 +157,11 @@ final class AdaptiveRootViewController: UITabBarController, UITabBarControllerDe
             super.setTabBarHidden(hideNativeBar, animated: animated && !vertical)
         }
         let showRail = vertical && !childWantsTabBarHidden
+        // 设置 and its pages keep clear of the rail on the right, and as much room on the left
+        // (the rows' own margin stays: the rail's place less that margin, plus a small gap)
+        let side = vertical ? VerticalNavigationRail.footprint + 8 - 20 : 0
+        let insets = UIEdgeInsets(top: 0, left: side, bottom: 0, right: side)
+        if settingsNav.additionalSafeAreaInsets != insets { settingsNav.additionalSafeAreaInsets = insets }
         if animated && vertical {
             if showRail { rail.isHidden = false }
             UIView.animate(withDuration: 0.22, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut]) {
@@ -284,7 +289,8 @@ final class AdaptiveRootViewController: UITabBarController, UITabBarControllerDe
     private func pulse(_ tab: UITab) {
         guard Mascot.isOn else { return }
         let places: [LibraryPlace] = [.browse, .allFolders, .settings]
-        guard let name = places.first(where: { $0.id == tab.identifier }).flatMap({ Mascot.name(for: $0) }) else { return }
+        // (search is no library place: its Clawd is the one the search field shows)
+        guard let name = tab.identifier == "place.search" ? "search" : places.first(where: { $0.id == tab.identifier }).flatMap({ Mascot.name(for: $0) }) else { return }
         let key = ObjectIdentifier(tab)
         guard let normal = tabIcons[key] ?? tab.image else { return }
         tabPulses[key]?.cancel()
@@ -359,6 +365,8 @@ private enum RootTab: Int, CaseIterable, Hashable {
 /// trackpad tap-to-click reaches `UISegmentedControl` without SwiftUI gesture arbitration.
 private final class VerticalNavigationRail: UIView {
     private static let itemWidth: CGFloat = 50
+    /// How much of the right edge the rail takes: its width and its distance from the edge.
+    static let footprint: CGFloat = itemWidth + 15
     private static let itemHeight: CGFloat = 56
     private static let pointSize: CGFloat = 18
 
@@ -400,6 +408,10 @@ private final class VerticalNavigationRail: UIView {
         control.selectedSegmentIndex = 0
         control.setTitleTextAttributes([.foregroundColor: UIColor.label], for: .normal)
         control.setTitleTextAttributes([.foregroundColor: UIColor.tintColor], for: .selected)
+        // the glass lens that follows a finger along the rail: what it covers turns the tint
+        // colour, as in the system tab bar
+        control.setTitleTextAttributes([.foregroundColor: UIColor.tintColor], for: .highlighted)
+        control.setTitleTextAttributes([.foregroundColor: UIColor.tintColor], for: [.selected, .highlighted])
         control.addTarget(self, action: #selector(valueChanged), for: .valueChanged)
         control.transform = CGAffineTransform(rotationAngle: .pi / 2)
         glassView.contentView.addSubview(control)
@@ -428,6 +440,8 @@ private final class VerticalNavigationRail: UIView {
     override func tintColorDidChange() {
         super.tintColorDidChange()
         control.setTitleTextAttributes([.foregroundColor: tintColor ?? UIColor.systemBlue], for: .selected)
+        control.setTitleTextAttributes([.foregroundColor: tintColor ?? UIColor.systemBlue], for: .highlighted)
+        control.setTitleTextAttributes([.foregroundColor: tintColor ?? UIColor.systemBlue], for: [.selected, .highlighted])
     }
 
     private func rebuildSegmentImages() {

@@ -60,9 +60,12 @@ public sealed partial class DownloadsSettings : SettingsSubpage
         var s = D.Status;
         var phase = D.Phase;
         var busy = phase is DownloadPhase.Running or DownloadPhase.Queued or DownloadPhase.Pausing;
-        if (s != null || phase != DownloadPhase.Idle)
+        // links waiting with nothing running (it could not start): a way to start them
+        // (also after a failure: the queued links stay, and can go again or be dropped)
+        var waiting = (phase == DownloadPhase.Queued || (phase == DownloadPhase.Failed && D.Queue.Count > 0)) && s?.Running != true;
+        // only while a download runs, waits or is paused, as on the Mac (no status panel of its own)
+        if (busy || waiting || phase == DownloadPhase.Paused)
         {
-            Header(L("settings.downloadStatus"));
             var state = phase switch
             {
                 DownloadPhase.Running or DownloadPhase.Queued => L("settings.downloading"),
@@ -72,9 +75,6 @@ public sealed partial class DownloadsSettings : SettingsSubpage
                 _ => s == null ? L("download.notYet") : L("download.done"),
             };
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            // links waiting with nothing running (it could not start): a way to start them
-            // (also after a failure: the queued links stay, and can go again or be dropped)
-            var waiting = (phase == DownloadPhase.Queued || (phase == DownloadPhase.Failed && D.Queue.Count > 0)) && s?.Running != true;
             if (waiting)
             {
                 busy = false;
@@ -88,21 +88,17 @@ public sealed partial class DownloadsSettings : SettingsSubpage
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(status, "download-status");
             if (busy && s is { Total: > 0 })
                 Add(new ProgressBar { Value = 100.0 * (s.Done + s.Skipped + s.Failed) / s.Total, Margin = new Thickness(2, 4, 2, 4) });
-            if (D.ErrorKey != null) Add(new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Error, Message = L(D.ErrorKey) });
-            if (D.DamagedQueue != null) Add(new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning, Message = D.DamagedQueue });
             if (phase == DownloadPhase.Paused) Footer(L("settings.paused.footer"));
         }
+        if (D.ErrorKey != null) Add(new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Error, Message = L(D.ErrorKey) });
+        if (D.DamagedQueue != null) Add(new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning, Message = D.DamagedQueue });
         BuildFailures();
 
         Header(L("settings.section.method"));
-        var route = new Segmented { MinWidth = 300 };
-        DownloadRoute[] routes = [DownloadRoute.Auto, DownloadRoute.Fx, DownloadRoute.Cookie];
-        foreach (var label in new[] { L("common.auto"), L("settings.method.fx"), L("settings.method.cookie") })
-            route.Items.Add(new SegmentedItem { Content = label });
-        route.SelectedIndex = Array.IndexOf(routes, D.Route);
-        // by index: an enum kept in Tag does not come back as itself through WinRT
-        route.SelectionChanged += (_, _) => { if (route.SelectedIndex is var i and >= 0 && routes[i] != D.Route) D.Route = routes[i]; };
-        Card(L("settings.section.method"), D.Route switch { DownloadRoute.Fx => L("mac.method.fx"), DownloadRoute.Cookie => L("mac.method.cookie"), _ => L("mac.method.auto") }, "", route);
+        // a menu, as 放入文件夹 beside it
+        (DownloadRoute, string)[] routes = [(DownloadRoute.Auto, L("common.auto")), (DownloadRoute.Fx, L("settings.method.fx")), (DownloadRoute.Cookie, L("settings.method.cookie"))];
+        Choice(L("settings.method"), D.Route switch { DownloadRoute.Fx => L("mac.method.fx"), DownloadRoute.Cookie => L("mac.method.cookie"), _ => L("mac.method.auto") }, "", routes, D.Route,
+            v => { if (v != D.Route) { D.Route = v; Build(); } });
         var folder = new DropDownButton { Content = D.Folder ?? L("common.notIntoFolder") };
         var menu = new MenuFlyout();
         menu.Items.Add(FolderActions.Item(L("common.notIntoFolder"), null, () => { D.Folder = null; Build(); }));

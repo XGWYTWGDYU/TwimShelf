@@ -53,7 +53,8 @@ final class GridScene {
 
     func tile(key: Int) -> ZoomGridTile? { tileByKey[key] }
     func tile(at index: Int) -> ZoomGridTile? { index >= 0 && index < tiles.count ? tiles[index] : nil }
-    func isSelected(key: Int) -> Bool { selecting && tileByKey[key].map { selected.contains($0.item.mediaId) } == true }
+    /// Selected: while selecting, or (the Mac, as Photos) picked by a click outside selection mode.
+    func isSelected(key: Int) -> Bool { tileByKey[key].map { selected.contains($0.item.mediaId) } == true }
 
     private func key(for id: String) -> Int {
         if let k = keys[id] { return k }

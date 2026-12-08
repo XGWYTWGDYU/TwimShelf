@@ -106,12 +106,12 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
         let license = Row.button(L("mascot.licenses"), icon: Icon("doc.text", .systemGray), id: "b:mascotLicense") { [weak self] in
             self?.alert(L("mascot.licenses"), "\(L("mascot.footer"))\n\n\(Mascot.license)")
         }
-        return Section(id: "mascot", rows: [toggle, license])
+        return Section(id: "mascot", header: L("mascot.title"), rows: [toggle, license])
     }
 
     private func displaySections() -> [Section] {
         [
-            Section(id: "view", rows: [
+            Section(id: "view", header: L("settings.section.viewing"), rows: [
                 .toggle(L("feed.groupByPost"), LibraryPrefs.feedGrouped, icon: .init("square.stack", .systemBlue), id: "t:groupByPost") { on in LibraryPrefs.feedGrouped = on },
                 .toggle(L("settings.noGestures"), LibraryPrefs.playerGesturesOff, icon: .init("hand.raised.slash.fill", .systemIndigo), id: "t:playerGestures") { on in LibraryPrefs.playerGesturesOff = on },
                 .toggle(L("settings.autoLandscape"), LibraryPrefs.autoLandscape, icon: .init("rectangle.landscape.rotate", .systemOrange), id: "t:landscape") { on in LibraryPrefs.autoLandscape = on },
@@ -123,7 +123,7 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
 
     private func privacySections() -> [Section] {
         [
-            Section(id: "privacy", rows: [
+            Section(id: "privacy", header: L("settings.section.lock"), rows: [
                 .toggle(L("applock.toggle", AppLock.methodName), AppLock.enabled, enabled: AppLock.available || AppLock.enabled, icon: .init("lock.fill", .systemBlue), id: "t:appLock") { [weak self] on in
                     // both ways ask first: whoever turns it off has to be able to pass it
                     AppLock.authenticate { outcome in
@@ -135,6 +135,8 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
                         self?.build()
                     }
                 },
+            ]),
+            Section(id: "sound", header: L("settings.section.sound"), rows: [
                 .toggle(L("settings.headphonesOnly"), AudioPolicy.headphonesOnly, icon: .init("headphones", .systemPink), id: "t:headphones") { on in AudioPolicy.headphonesOnly = on },
             ]),
         ]
@@ -248,10 +250,8 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
                 rows.append(.button(L("settings.pause"), icon: .init("pause", .systemOrange), id: "b:dlpause") { [weak self] in do { try Core.stopDownload(pause: true) } catch { self?.alert(L("settings.pauseFailed"), error.localizedDescription) } })
                 rows.append(.button(L("settings.cancelDownload"), icon: .init("xmark", .systemRed), destructive: true, id: "b:dlcancel") { [weak self] in do { try Core.stopDownload(pause: false) } catch { self?.alert(L("common.couldNotCancel"), error.localizedDescription) } })
             }
-            s.append(Section(id: "dlprogress", header: Core.downloadStatus()?.outcomeText ?? L("settings.downloadStatus"), rows: rows))
-        } else if let d = Core.downloadStatus(), d.total > 0 {
-            let rows: [Row] = [.value(d.outcomeText, L("settings.doneSkipped", d.done, d.skipped) + (d.failed > 0 ? L("settings.failedSuffix", d.failed) : ""), icon: .init("checkmark.circle", .systemGreen), id: "v:lastdl")]
-            s.append(Section(id: "dlprogress", header: L("settings.lastDownload"), rows: rows))
+            // (only while it runs, as on the Mac: no status panel of its own)
+            s.append(Section(id: "dlprogress", rows: rows))
         }
         let failed = Core.downloadFailures().count
         if failed > 0 {

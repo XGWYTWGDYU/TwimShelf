@@ -38,6 +38,7 @@ class VideoPage extends StatefulWidget {
     required this.canNext,
     this.onControlsChanged,
     this.onTurn,
+    this.onScrubTouch,
     this.fallbackPreview,
     this.routeAnimation,
     this.dismissProgress,
@@ -45,6 +46,9 @@ class VideoPage extends StatefulWidget {
   /// The video was turned on its own, or back (the viewer stops paging while it is). Only the
   /// video turns: the app's orientation is never changed, so nothing behind it ever turns.
   final ValueChanged<bool>? onTurn;
+  /// A finger is on the scrub bar (true) or lifted (false): the viewer stops paging meanwhile,
+  /// so dragging along the bar never turns to another media.
+  final ValueChanged<bool>? onScrubTouch;
   final String path;
   final bool active;
   /// The post's caption (null for none): shown above the controls.
@@ -815,6 +819,7 @@ class VideoPageState extends State<VideoPage> {
                               child: SizedBox(
                                 height: 36,
                                 child: _TopEdgeScrubBar(
+                                onTouch: widget.onScrubTouch,
                                   value: total.inMilliseconds == 0 ? 0 : (at.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0),
                                   enabled: total != Duration.zero,
                                   onStart: () {
@@ -946,6 +951,7 @@ class VideoPageState extends State<VideoPage> {
                             top: -30,
                             height: 36,
                             child: _TopEdgeScrubBar(
+                                onTouch: widget.onScrubTouch,
                               value: total.inMilliseconds == 0 ? 0 : (at.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0),
                               enabled: total != Duration.zero,
                               trackCenterY: 30,
@@ -1020,8 +1026,10 @@ class _TopEdgeScrubBar extends StatefulWidget {
     required this.onChanged,
     required this.onEnd,
     this.trackCenterY,
+    this.onTouch,
   });
   final double value;
+  final ValueChanged<bool>? onTouch;
   final bool enabled;
   final VoidCallback onStart;
   final ValueChanged<double> onChanged;
@@ -1044,7 +1052,12 @@ class _TopEdgeScrubBarState extends State<_TopEdgeScrubBar> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    // (told at once, before any drag is decided: the pager behind must not take the drag)
+    return Listener(
+      onPointerDown: (_) => widget.onTouch?.call(true),
+      onPointerUp: (_) => widget.onTouch?.call(false),
+      onPointerCancel: (_) => widget.onTouch?.call(false),
+      child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onHorizontalDragDown: widget.enabled
           ? (d) {
@@ -1083,6 +1096,7 @@ class _TopEdgeScrubBarState extends State<_TopEdgeScrubBar> {
       child: CustomPaint(
         painter: _TopEdgeScrubPainter(value: widget.value, dragging: _dragging, trackCenterY: widget.trackCenterY),
       ),
+    ),
     );
   }
 }

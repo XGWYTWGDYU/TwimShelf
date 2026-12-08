@@ -1466,6 +1466,13 @@ final class IOSTopEdgeScrubBar: UIControl {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// A drag that starts on the bar scrubs: the pages' sideways swipe (and any other pan of the
+    /// views around it) does not start from here, as a UISlider keeps its track to itself.
+    override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        if g is UIPanGestureRecognizer, g.view !== self { return false }
+        return super.gestureRecognizerShouldBegin(g)
+    }
+
     private func fraction(for touch: UITouch) -> Float {
         let x = touch.location(in: self).x
         return bounds.width > 0 ? Float(min(1, max(0, x / bounds.width))) : 0
@@ -1919,7 +1926,10 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     private let offloadRetryButton = UIButton(type: .system)
     private var offloadRetryAction: (() -> Void)?
     private var lastOffloadBannerIndex: Int?
-    private var isLandscapePhoto: Bool { view.bounds.width > view.bounds.height }
+    /// A photo's controls float as on the desktop versions (the counter at the top left, Favorite
+    /// and Share in a glass capsule at the bottom right, the caption beside it), in portrait as in
+    /// landscape; the black bottom dock is the video player's.
+    private var isLandscapePhoto: Bool { true }
     private var lastLandscapePhoto: Bool?
     private let pages = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal, options: [.interPageSpacing: 16])
     private let counter = UILabel()
@@ -2648,7 +2658,8 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         caption.rootView = PostCaptionView(item: it, maxExpandedHeight: view.bounds.height * 0.45,
                                            leadingInset: 16 + view.safeAreaInsets.left,
                                            trailingInset: (landscape ? 128 : 16) + view.safeAreaInsets.right,
-                                           bottomInset: landscape ? max(16, view.safeAreaInsets.bottom + 8) : 12,
+                                           // level with the capsule (12 pt above the safe area)
+                                           bottomInset: landscape ? view.safeAreaInsets.bottom + 12 : 12,
                                            onHeight: { [weak self] h in self?.captionHost.activeHeight = h })
         captionHost.alpha = hasAppeared ? 1 : 0
         captionHost.isHidden = !PostCaptionView.shows(it)

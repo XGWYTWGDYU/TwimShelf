@@ -599,7 +599,9 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
   }
 
   /// A video page's drags hold the sideways swipe (its arrows turn the page instead).
-  bool get _pagingLocked => _zoomed || (_videoPlays && !Prefs.instance.playerGesturesOff);
+  /// A finger on a video's scrub bar: no paging until it lifts.
+  bool _scrubTouch = false;
+  bool get _pagingLocked => _zoomed || _scrubTouch || (_videoPlays && !Prefs.instance.playerGesturesOff);
 
   @override
   Widget build(BuildContext context) {
@@ -622,6 +624,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
               _index = i;
               _zoomed = false;
               _turned = false;
+              _scrubTouch = false;
             });
             _claim(widget.items[i].media_id);
             _holdMedia(widget.items[i].media_id);
@@ -677,6 +680,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                 canPrevious: i > 0,
                 canNext: i < widget.items.length - 1,
                 onTurn: _turn,
+                onScrubTouch: (on) { if (_scrubTouch != on) setState(() => _scrubTouch = on); },
                 fallbackPreview: thumbWidget != null ? IgnorePointer(child: thumbWidget) : null,
                 routeAnimation: routeAnim,
                 dismissProgress: _dismissProgress,
@@ -710,40 +714,11 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
         : ColorScheme.fromSeed(seedColor: baseTheme.colorScheme.primary, brightness: Brightness.dark);
     final viewerTheme = baseTheme.copyWith(brightness: Brightness.dark, colorScheme: scheme);
     const backdropColor = Colors.black;
-    final screenSize = MediaQuery.sizeOf(context);
-    final landscape = screenSize.width > screenSize.height;
     final counterText = '${_index + 1} / ${widget.items.length}';
 
-    // Portrait photo viewer: caption in media area right above a solid black bottom dock.
-    final Widget portraitPhotoChrome = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_hasCaption(_item))
-          _Caption(key: ValueKey('cap-${_item.post_id}'), item: _item, onExpandedChanged: _setExpandedCaption),
-        ColoredBox(
-          color: Colors.black,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16 + pad.left, 4, 8 + pad.right, 4 + pad.bottom),
-            child: Row(children: [
-              Text(counterText,
-                  key: const ValueKey('photoCounter'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
-              const Spacer(),
-              IconButton(
-                key: const ValueKey('viewerFavorite'),
-                color: _isFavorited(_item) ? const Color(0xFFF5B800) : Colors.white,
-                tooltip: _isFavorited(_item) ? L('common.unfavorite') : L('common.favorite'),
-                icon: Icon(_isFavorited(_item) ? Icons.star : Icons.star_border),
-                onPressed: _toggleFavorite,
-              ),
-              IconButton(key: _shareAnchor, color: Colors.white, tooltip: L('viewer.share'), icon: const Icon(Icons.ios_share), onPressed: _share),
-            ]),
-          ),
-        ),
-      ],
-    );
-
-    // Landscape photo viewer: Favorite & Share together on a single Material 3 Expressive surface capsule.
+    // A photo's controls float as on the desktop versions, in portrait as in landscape: the
+    // counter at the top left, Favorite and Share in a capsule at the bottom right, the caption
+    // beside it (the black bottom dock is the video player's).
     final Widget landscapePhotoPill = Material(
       color: scheme.surfaceContainerHigh.withValues(alpha: 0.92),
       elevation: 4,
@@ -875,14 +850,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                     ),
                   ),
                 ),
-              if (!_videoPlays && !landscape)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: fadeChrome(portraitPhotoChrome),
-                ),
-              if (!_videoPlays && landscape && widget.items.length > 1)
+              if (!_videoPlays && widget.items.length > 1)
                 Positioned(
                   left: 16 + pad.left,
                   top: 12 + pad.top,
@@ -903,7 +871,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                     ),
                   ),
                 ),
-              if (!_videoPlays && landscape && _hasCaption(_item))
+              if (!_videoPlays && _hasCaption(_item))
                 Positioned(
                   left: 0,
                   right: 0,
@@ -916,7 +884,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                     onExpandedChanged: _setExpandedCaption,
                   )),
                 ),
-              if (!_videoPlays && landscape)
+              if (!_videoPlays)
                 Positioned(
                   right: 16 + pad.right,
                   bottom: 12 + pad.bottom,

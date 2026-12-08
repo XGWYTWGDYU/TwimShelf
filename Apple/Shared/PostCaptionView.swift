@@ -14,6 +14,9 @@ struct PostCaptionView: View {
     var trailingInset: CGFloat = 16
     /// Room kept free at the bottom (below the text, inside the full-bleed scrim).
     var bottomInset: CGFloat = 12
+    /// Raises the text this much without moving where the scrim starts (the Mac viewer lines the
+    /// text up with its buttons): the room above the text shrinks by as much.
+    var textLift: CGFloat = 0
     /// Draws the tall, soft bottom black gradient scrim (disabled where the host already draws one).
     var showsScrim: Bool = true
     /// Called when the caption opens or closes (the viewer may hide other controls meanwhile).
@@ -40,7 +43,7 @@ struct PostCaptionView: View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
             if let item, Self.shows(item) {
-                PostCaptionContent(item: item, maxExpandedHeight: maxExpandedHeight, leadingInset: leadingInset, trailingInset: trailingInset, bottomInset: bottomInset, showsScrim: showsScrim, onExpandedChange: onExpandedChange, expanded: startsExpanded)
+                PostCaptionContent(item: item, maxExpandedHeight: maxExpandedHeight, leadingInset: leadingInset, trailingInset: trailingInset, bottomInset: bottomInset, textLift: textLift, showsScrim: showsScrim, onExpandedChange: onExpandedChange, expanded: startsExpanded)
                     .id(item.postId + (startsExpanded ? "#open" : ""))      // a new post starts closed
                     .transition(.asymmetric(insertion: .opacity, removal: .identity))
                     .background(GeometryReader { g in Color.clear.preference(key: CaptionHeightKey.self, value: g.size.height) })
@@ -62,6 +65,7 @@ private struct PostCaptionContent: View {
     let leadingInset: CGFloat
     let trailingInset: CGFloat
     let bottomInset: CGFloat
+    var textLift: CGFloat = 0
     let showsScrim: Bool
     let onExpandedChange: (Bool) -> Void
     @Environment(\.colorScheme) private var colorScheme
@@ -137,8 +141,8 @@ private struct PostCaptionContent: View {
         .frame(maxWidth: 680, alignment: .leading)
         .padding(.leading, leadingInset)
         .padding(.trailing, trailingInset)
-        .padding(.top, showsScrim ? 56 : 0)
-        .padding(.bottom, bottomInset)
+        .padding(.top, showsScrim ? max(0, 56 - textLift) : 0)
+        .padding(.bottom, bottomInset + textLift)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { if showsScrim { scrimBackground } }
         .accessibilityElement(children: .combine)
