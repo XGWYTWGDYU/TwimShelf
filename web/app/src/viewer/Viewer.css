@@ -57,7 +57,7 @@ html .viewer.idle, html .viewer.idle * { cursor: none !important; }
 .caption-handle { font-size: 11px; color: rgba(255, 255, 255, 0.72); overflow: hidden; text-overflow: ellipsis; }
 .caption-text { font-size: 13px; line-height: 18px; color: #fff; white-space: pre-wrap; overflow-wrap: anywhere; }
 .caption-cut { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.caption-scroll { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.caption-scroll { overflow-y: auto; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: 8px; }
 .caption-date { font-size: 10px; color: rgba(255, 255, 255, 0.65); }
 .caption-more { font-size: 11px; font-weight: 600; color: rgba(255, 255, 255, 0.88); }
 .caption-link { color: #73b8ff; }

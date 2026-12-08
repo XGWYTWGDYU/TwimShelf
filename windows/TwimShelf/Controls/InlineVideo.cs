@@ -42,6 +42,7 @@ public sealed partial class InlineVideo : Grid
     bool _cardOnScreen;
     bool _pausedInPlace;
     TimeSpan _revealFrom;
+    int _revealGen;
 
     public InlineVideo()
     {
@@ -107,9 +108,11 @@ public sealed partial class InlineVideo : Grid
         if (v?._player is { } p)
         {
             p.PlaybackSession.PositionChanged -= v.FirstFrame;
+            v._revealGen++;
             Playing.Remove(v);
             v._element.SetMediaPlayer(null);
             v._element.Visibility = Visibility.Collapsed;
+            v._element.Opacity = 1;
             v._player = null;
             v._path = null;
             v._pausedInPlace = false;
@@ -208,9 +211,33 @@ public sealed partial class InlineVideo : Grid
             p.PlaybackSession.PlaybackRate = 1.0;
         }
         catch { }
-        _element.SetMediaPlayer(p);
+        RevealOnceReady(p);
+    }
+
+    /// Attaches `p` to the card's MediaPlayerElement while keeping it transparent (`Opacity = 0`)
+    /// for 2 composition frames so Media Foundation can present into the new SwapChain before
+    /// revealing over the card's poster thumbnail (eliminating a 1–3 frame blank/white flash).
+    void RevealOnceReady(MediaPlayer p)
+    {
+        _element.Opacity = 0;
         _element.Visibility = Visibility.Visible;
+        _element.SetMediaPlayer(p);
         try { p.Play(); } catch { }
+        var gen = ++_revealGen;
+        var frames = 0;
+        EventHandler<object>? onRender = null;
+        onRender = (_, _) =>
+        {
+            if (_revealGen != gen || _player != p)
+            {
+                Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= onRender;
+                return;
+            }
+            if (++frames < 2) return;
+            Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= onRender;
+            _element.Opacity = 1;
+        };
+        Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += onRender;
     }
 
     public bool IsPlaying(string path) =>
@@ -260,9 +287,7 @@ public sealed partial class InlineVideo : Grid
                 parked.PlaybackSession.PlaybackRate = 1.0;
             }
             catch { }
-            _element.SetMediaPlayer(parked);
-            _element.Visibility = Visibility.Visible;
-            try { parked.Play(); } catch { }
+            RevealOnceReady(parked);
             return;
         }
 
@@ -306,7 +331,11 @@ public sealed partial class InlineVideo : Grid
         s.PositionChanged -= FirstFrame;
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (_player?.PlaybackSession == s) _element.Visibility = Visibility.Visible;
+            if (_player?.PlaybackSession == s)
+            {
+                _element.Opacity = 1;
+                _element.Visibility = Visibility.Visible;
+            }
         });
     }
 
@@ -319,9 +348,11 @@ public sealed partial class InlineVideo : Grid
         _path = null;
         _pausedInPlace = false;
         _revealFrom = TimeSpan.Zero;
+        _revealGen++;
         Playing.Remove(this);
         try { p.PlaybackSession.PositionChanged -= FirstFrame; } catch { }
         _element.Visibility = Visibility.Collapsed;
+        _element.Opacity = 1;
         _element.SetMediaPlayer(null);
 
         try

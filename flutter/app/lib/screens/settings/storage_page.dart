@@ -236,7 +236,6 @@ class _StoragePageState extends State<StoragePage> {
                       ]),
                     ),
                     for (final (title, keys) in _sections) _section(context, u, title, keys),
-                    Center(child: TextButton.icon(onPressed: _measure, icon: const Icon(Icons.refresh, size: 18), label: Text(L('storage.refresh')))),
                   ]),
                 ),
               ),
@@ -354,7 +353,13 @@ class _StoragePageState extends State<StoragePage> {
           if (g.key == 'models')
             TextButton(
               key: const ValueKey('storage-manageModels'),
-              style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.only(left: 12, top: 4, bottom: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                alignment: Alignment.centerRight,
+              ),
               onPressed: () async {
                 await Navigator.of(context).push(MaterialPageRoute(builder: (_) => AiPage(models: widget.library.aiModels, ai: widget.library.ai, tagger: widget.library.tagger, sync: widget.library.sync)));
                 _measure();

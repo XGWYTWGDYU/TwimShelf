@@ -74,9 +74,7 @@ public sealed partial class StorageSettings(LibraryModel library) : SettingsSubp
             Grid.SetColumn(b, col++);
             bar.Children.Add(b);
         }
-        var refresh = new Button { Content = L("storage.refresh") };
-        refresh.Click += (_, _) => _ = Measure();
-        Card(Format.Bytes(u.Total), null, "", refresh);
+        Card(Format.Bytes(u.Total), null, "", null);
         Add(bar);
         foreach (var (title, keys) in Sections)
         {

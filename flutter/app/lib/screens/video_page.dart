@@ -865,35 +865,36 @@ class VideoPageState extends State<VideoPage> {
                 AnimatedOpacity(
                   opacity: showBar ? 1 : 0,
                   duration: const Duration(milliseconds: 200),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                  child: Stack(
                     children: [
-                      if (_scrubbing)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 24),
-                          child: Center(
-                            child: Text(
-                              '${_time(at)} / ${_time(total)}',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 22,
-                                fontWeight: FontWeight.w500,
-                                fontFeatures: [FontFeature.tabularFigures()],
-                                shadows: [Shadow(color: Color(0xA6000000), blurRadius: 8, offset: Offset(0, 1))],
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_scrubbing)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 24),
+                              child: Center(
+                                child: Text(
+                                  '${_time(at)} / ${_time(total)}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w500,
+                                    fontFeatures: [FontFeature.tabularFigures()],
+                                    shadows: [Shadow(color: Color(0xA6000000), blurRadius: 8, offset: Offset(0, 1))],
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                        ),
-                      if (widget.caption != null)
-                        AnimatedOpacity(
-                          opacity: _scrubbing ? 0 : 1,
-                          duration: const Duration(milliseconds: 160),
-                          child: widget.caption!,
-                        ),
-                      Stack(
-                        clipBehavior: Clip.none,
-                        children: [
+                          if (widget.caption != null)
+                            AnimatedOpacity(
+                              opacity: _scrubbing ? 0 : 1,
+                              duration: const Duration(milliseconds: 160),
+                              child: widget.caption!,
+                            )
+                          else
+                            const SizedBox(height: 28),
                           ColoredBox(
                             color: Colors.black,
                             child: Padding(
@@ -901,72 +902,78 @@ class VideoPageState extends State<VideoPage> {
                               child: AnimatedOpacity(
                                 opacity: _scrubbing ? 0.25 : 1,
                                 duration: const Duration(milliseconds: 160),
-                                child: Row(children: [
-                                _BarButton(key: const ValueKey('videoPlay'), icon: _playing ? Icons.pause : Icons.play_arrow, tooltip: _playing ? L('viewer.pause') : L('viewer.play'), onPressed: togglePlay),
-                                Text(
-                                  '${_time(at)} / ${_time(total)}',
-                                  style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.78),
-                                    fontSize: 12,
-                                    fontFeatures: const [FontFeature.tabularFigures()],
-                                  ),
+                                child: SizedBox(
+                                  height: 40,
+                                  child: Row(children: [
+                                    _BarButton(key: const ValueKey('videoPlay'), icon: _playing ? Icons.pause : Icons.play_arrow, tooltip: _playing ? L('viewer.pause') : L('viewer.play'), onPressed: togglePlay),
+                                    Text(
+                                      '${_time(at)} / ${_time(total)}',
+                                      style: TextStyle(
+                                        color: Colors.white.withValues(alpha: 0.78),
+                                        fontSize: 12,
+                                        fontFeatures: const [FontFeature.tabularFigures()],
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    ValueListenableBuilder<bool>(
+                                      valueListenable: v.muted,
+                                      builder: (context, muted, _) => _BarButton(
+                                        key: const ValueKey('videoMute'),
+                                        icon: muted ? Icons.volume_off : Icons.volume_up,
+                                        tooltip: muted ? L('audio.turnOn') : null,
+                                        onPressed: () => v.setMuted(!muted),
+                                      ),
+                                    ),
+                                    _BarButton(key: const ValueKey('videoLock'), icon: Icons.lock_open, tooltip: L('viewer.lock'), onPressed: _toggleLock),
+                                    _BarButton(key: const ValueKey('videoRotate'), icon: Icons.screen_rotation_alt_rounded, tooltip: L('viewer.rotate'), onPressed: _rotate),
+                                    if (_pipSupported)
+                                      _BarButton(key: const ValueKey('videoPip'), icon: Icons.picture_in_picture_alt, tooltip: L('viewer.pip'), onPressed: _enterPip),
+                                    if (widget.onToggleFavorite != null)
+                                      _BarButton(
+                                        key: const ValueKey('videoFavorite'),
+                                        icon: widget.isFavorited ? Icons.star : Icons.star_border,
+                                        color: widget.isFavorited ? const Color(0xFFF5B800) : Colors.white,
+                                        tooltip: widget.isFavorited ? L('common.unfavorite') : L('common.favorite'),
+                                        onPressed: widget.onToggleFavorite!,
+                                      ),
+                                    Builder(
+                                      builder: (button) => _BarButton(key: const ValueKey('videoShare'), icon: Icons.ios_share, tooltip: L('viewer.share'), onPressed: () {
+                                        final box = button.findRenderObject() as RenderBox?;
+                                        widget.onShare(box == null ? null : box.localToGlobal(Offset.zero) & box.size);
+                                      }),
+                                    ),
+                                    if (!Prefs.instance.playerGesturesOff)
+                                      _BarButton(key: const ValueKey('videoClose'), icon: Icons.close, tooltip: L('viewer.close'), onPressed: widget.onClose),
+                                  ]),
                                 ),
-                                const Spacer(),
-                                ValueListenableBuilder<bool>(
-                                  valueListenable: v.muted,
-                                  builder: (context, muted, _) => _BarButton(
-                                    key: const ValueKey('videoMute'),
-                                    icon: muted ? Icons.volume_off : Icons.volume_up,
-                                    tooltip: muted ? L('audio.turnOn') : null,
-                                    onPressed: () => v.setMuted(!muted),
-                                  ),
-                                ),
-                                _BarButton(key: const ValueKey('videoLock'), icon: Icons.lock_open, tooltip: L('viewer.lock'), onPressed: _toggleLock),
-                                _BarButton(key: const ValueKey('videoRotate'), icon: Icons.screen_rotation_alt_rounded, tooltip: L('viewer.rotate'), onPressed: _rotate),
-                                if (_pipSupported)
-                                  _BarButton(key: const ValueKey('videoPip'), icon: Icons.picture_in_picture_alt, tooltip: L('viewer.pip'), onPressed: _enterPip),
-                                if (widget.onToggleFavorite != null)
-                                  _BarButton(
-                                    key: const ValueKey('videoFavorite'),
-                                    icon: widget.isFavorited ? Icons.star : Icons.star_border,
-                                    color: widget.isFavorited ? const Color(0xFFF5B800) : Colors.white,
-                                    tooltip: widget.isFavorited ? L('common.unfavorite') : L('common.favorite'),
-                                    onPressed: widget.onToggleFavorite!,
-                                  ),
-                                Builder(
-                                  builder: (button) => _BarButton(key: const ValueKey('videoShare'), icon: Icons.ios_share, tooltip: L('viewer.share'), onPressed: () {
-                                    final box = button.findRenderObject() as RenderBox?;
-                                    widget.onShare(box == null ? null : box.localToGlobal(Offset.zero) & box.size);
-                                  }),
-                                ),
-                                if (!Prefs.instance.playerGesturesOff)
-                                  _BarButton(key: const ValueKey('videoClose'), icon: Icons.close, tooltip: L('viewer.close'), onPressed: widget.onClose),
-                              ]),
                               ),
                             ),
                           ),
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            top: -30,
-                            height: 36,
-                            child: _TopEdgeScrubBar(
-                                onTouch: widget.onScrubTouch,
-                              value: total.inMilliseconds == 0 ? 0 : (at.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0),
-                              enabled: total != Duration.zero,
-                              trackCenterY: 30,
-                              onStart: () {
-                                _hide?.cancel();
-                                setState(() {
-                                  _scrubbing = true;
-                                  _scrubPosition = v.currentPosition;
-                                });
-                              },
-                              onChanged: (f) => _previewSeek(total * f),
-                              onEnd: (f) => _finishSeek(total * f),
-                            ),
-                          ),
                         ],
+                      ),
+                      // Kept fully inside the Stack bounds (no negative `top`): Flutter's hit-testing
+                      // clips to the Stack's layout rect even when `clipBehavior: Clip.none`.
+                      // Extends 28px above the dock's top hairline and 6px below it, matching native iOS.
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 44 + pad.bottom,
+                        height: 34,
+                        child: _TopEdgeScrubBar(
+                          onTouch: widget.onScrubTouch,
+                          value: total.inMilliseconds == 0 ? 0 : (at.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0),
+                          enabled: total != Duration.zero,
+                          trackCenterY: 28,
+                          onStart: () {
+                            _hide?.cancel();
+                            setState(() {
+                              _scrubbing = true;
+                              _scrubPosition = v.currentPosition;
+                            });
+                          },
+                          onChanged: (f) => _previewSeek(total * f),
+                          onEnd: (f) => _finishSeek(total * f),
+                        ),
                       ),
                     ],
                   ),
@@ -1050,54 +1057,101 @@ class _TopEdgeScrubBarState extends State<_TopEdgeScrubBar> {
     return w > 0 ? (dx / w).clamp(0.0, 1.0) : 0.0;
   }
 
+  void _begin(double dx) {
+    if (!widget.enabled) return;
+    setState(() => _dragging = true);
+    widget.onStart();
+    _last = _frac(context, dx);
+    widget.onChanged(_last);
+  }
+
+  void _update(double dx) {
+    if (!widget.enabled || !_dragging) return;
+    _last = _frac(context, dx);
+    widget.onChanged(_last);
+  }
+
+  void _finish(double? dx) {
+    if (!_dragging) return;
+    if (dx != null) {
+      _last = _frac(context, dx);
+      widget.onChanged(_last);
+    }
+    setState(() => _dragging = false);
+    widget.onEnd(_last);
+  }
+
   @override
   Widget build(BuildContext context) {
-    // (told at once, before any drag is decided: the pager behind must not take the drag)
+    // Immediate zero-slop capture on touch-down (mirroring native iOS IOSTopEdgeScrubBar's
+    // UIControl tracking): wins the gesture arena before PageView or dismiss-drag can steal it,
+    // and continues tracking even if the finger drifts vertically while scrubbing.
     return Listener(
       onPointerDown: (_) => widget.onTouch?.call(true),
       onPointerUp: (_) => widget.onTouch?.call(false),
       onPointerCancel: (_) => widget.onTouch?.call(false),
-      child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onHorizontalDragDown: widget.enabled
-          ? (d) {
-              setState(() => _dragging = true);
-              widget.onStart();
-              _last = _frac(context, d.localPosition.dx);
-              widget.onChanged(_last);
-            }
-          : null,
-      onHorizontalDragUpdate: widget.enabled
-          ? (d) {
-              _last = _frac(context, d.localPosition.dx);
-              widget.onChanged(_last);
-            }
-          : null,
-      onHorizontalDragEnd: widget.enabled
-          ? (_) {
-              setState(() => _dragging = false);
-              widget.onEnd(_last);
-            }
-          : null,
-      onHorizontalDragCancel: widget.enabled
-          ? () {
-              setState(() => _dragging = false);
-              widget.onEnd(_last);
-            }
-          : null,
-      onTapUp: widget.enabled
-          ? (d) {
-              widget.onStart();
-              final f = _frac(context, d.localPosition.dx);
-              widget.onChanged(f);
-              widget.onEnd(f);
-            }
-          : null,
-      child: CustomPaint(
-        painter: _TopEdgeScrubPainter(value: widget.value, dragging: _dragging, trackCenterY: widget.trackCenterY),
+      child: RawGestureDetector(
+        behavior: HitTestBehavior.opaque,
+        gestures: {
+          _ImmediateScrubRecognizer: GestureRecognizerFactoryWithHandlers<_ImmediateScrubRecognizer>(
+            () => _ImmediateScrubRecognizer(),
+            (r) {
+              r.onDown = _begin;
+              r.onMove = _update;
+              r.onUp = _finish;
+              r.onCancel = () => _finish(null);
+            },
+          ),
+        },
+        child: CustomPaint(
+          painter: _TopEdgeScrubPainter(value: widget.value, dragging: _dragging, trackCenterY: widget.trackCenterY),
+        ),
       ),
-    ),
     );
+  }
+}
+
+/// Claims the pointer on down with zero touch slop (like iOS `UIControl.beginTracking`), so a tap
+/// or drag on the thin scrub bar is never lost to the surrounding pager or dismiss-drag.
+class _ImmediateScrubRecognizer extends OneSequenceGestureRecognizer {
+  void Function(double dx)? onDown;
+  void Function(double dx)? onMove;
+  void Function(double dx)? onUp;
+  VoidCallback? onCancel;
+
+  int? _pointer;
+
+  @override
+  String get debugDescription => 'immediate scrub';
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    if (_pointer != null) return;
+    _pointer = event.pointer;
+    startTrackingPointer(event.pointer, event.transform);
+    resolve(GestureDisposition.accepted);
+    onDown?.call(event.localPosition.dx);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event.pointer != _pointer) return;
+    if (event is PointerMoveEvent) {
+      onMove?.call(event.localPosition.dx);
+    } else if (event is PointerUpEvent) {
+      _pointer = null;
+      stopTrackingPointer(event.pointer);
+      onUp?.call(event.localPosition.dx);
+    } else if (event is PointerCancelEvent) {
+      _pointer = null;
+      stopTrackingPointer(event.pointer);
+      onCancel?.call();
+    }
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    _pointer = null;
   }
 }
 

@@ -270,21 +270,11 @@ class _LocalModelsSection extends StatelessWidget {
         key: const ValueKey('local-source'),
         leading: const Icon(Icons.cloud_download_outlined),
         title: Text(L('models.source')),
-        subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const SizedBox(height: 8),
-          SegmentedButton<String>(
-            showSelectedIcon: false,
-            style: SegmentedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
-            segments: [
-              for (final e in LocalModels.sourceNames.entries)
-                ButtonSegment(value: e.key, label: FittedBox(fit: BoxFit.scaleDown, child: Text(e.value, maxLines: 1, softWrap: false))),
-            ],
-            selected: {local.source},
-            onSelectionChanged: (s) => local.setSource(s.first),
-          ),
-          const SizedBox(height: 6),
-          Text(L('models.source.footer')),
-        ]),
+        trailing: ChoiceMenu<String>(
+          value: local.source,
+          items: [for (final e in LocalModels.sourceNames.entries) (e.key, e.value)],
+          onChanged: (v) => local.setSource(v),
+        ),
       ),
       ListTile(
         key: const ValueKey('local-store'),
@@ -749,18 +739,23 @@ class _FailuresTileState extends State<_FailuresTile> {
 /// A note atop the page, in its own tinted box.
 Widget _notice(BuildContext context, String key, String text) {
   final scheme = Theme.of(context).colorScheme;
-  return Padding(
+  return Center(
     key: ValueKey(key),
-    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-    child: DecoratedBox(
-      decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(12)),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 720),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(Icons.info_outline, size: 20, color: scheme.onSurfaceVariant),
-          const SizedBox(width: 10),
-          Expanded(child: Text(text, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant))),
-        ]),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+        child: DecoratedBox(
+          decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(12)),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.info_outline, size: 20, color: scheme.onSurfaceVariant),
+              const SizedBox(width: 10),
+              Expanded(child: Text(text, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant))),
+            ]),
+          ),
+        ),
       ),
     ),
   );

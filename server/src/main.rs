@@ -526,6 +526,27 @@ async fn scaled(State(cfg): State<Shared>, Query(q): Query<ScaledQuery>) -> Resp
     let side = q.side.clamp(32, 4096);
     let whole = q.whole.unwrap_or(0) != 0;
     let Some(cache_dir) = data_subpath(&cfg, "cache", &cfg.dir("cache"), true) else { return StatusCode::FORBIDDEN.into_response(); };
+    // Disk cache for display thumbnails (!whole) under cache/display so repeat visits skip decoding
+    // and Storage page accounts for / clears them alongside grid thumbnails.
+    let cache_file = if !whole {
+        use sha2::{Digest, Sha256};
+        let hash = hex::encode(&Sha256::digest(src.to_string_lossy().as_bytes())[..8]);
+        let path = cache_dir.join("display").join(format!("scaled_{hash}_{side}.jpg"));
+        let src_mtime = std::fs::metadata(&src).and_then(|m| m.modified()).ok();
+        if let Ok(meta) = std::fs::metadata(&path) {
+            if meta.is_file() && meta.len() > 0 && meta.modified().ok() >= src_mtime {
+                if let Ok(bytes) = tokio::fs::read(&path).await {
+                    return (
+                        [(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "private, max-age=86400")],
+                        bytes,
+                    ).into_response();
+                }
+            }
+        }
+        Some(path)
+    } else {
+        None
+    };
     // a page of cards asks for many at once: each one decodes a whole picture
     let Ok(_turn) = PICTURES.acquire().await else { return StatusCode::SERVICE_UNAVAILABLE.into_response() };
     let made = tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<u8>> {
@@ -560,10 +581,21 @@ async fn scaled(State(cfg): State<Shared>, Query(q): Query<ScaledQuery>) -> Resp
         };
         let mut out = std::io::Cursor::new(Vec::new());
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality).encode_image(&picture.to_rgb8())?;
-        Ok(out.into_inner())
+        let bytes = out.into_inner();
+        if let Some(ref dest) = cache_file {
+            if let Some(parent) = dest.parent() { let _ = std::fs::create_dir_all(parent); }
+            let tmp = dest.with_extension(format!("tmp.{:08x}", rand::random::<u32>()));
+            if std::fs::write(&tmp, &bytes).is_ok() {
+                if std::fs::rename(&tmp, dest).is_err() { let _ = std::fs::remove_file(&tmp); }
+            }
+        }
+        Ok(bytes)
     }).await;
     match made {
-        Ok(Ok(bytes)) => ([(header::CONTENT_TYPE, "image/jpeg")], bytes).into_response(),
+        Ok(Ok(bytes)) => (
+            [(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "private, max-age=86400")],
+            bytes,
+        ).into_response(),
         Ok(Err(e)) => (StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }

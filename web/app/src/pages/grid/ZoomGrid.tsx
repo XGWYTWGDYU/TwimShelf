@@ -6,7 +6,7 @@
 // selecting a click toggles it; drag across tiles to select several); right-click gives its menu.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import type { FeedItem } from '@twimshelf/core';
-import { cachedThumb, thumb, warmThumbs } from '../../lib/thumbs';
+import { cachedThumb, directThumbUrl, rememberThumb, thumb, videoFrameBlob, warmThumbs } from '../../lib/thumbs';
 import { GridScene, type ZoomGridTile } from './scene';
 import { GridConfig, type Tile } from './zoom';
 
@@ -69,26 +69,56 @@ function picture(item: FeedItem, side: number, priority: number, onLoad: () => v
   if (!(have && have.side >= side)) {
     const key = `${item.media_id}@${side}`;
     // at most a few new requests per frame (the rest are asked for in the next frames)
-    if (!loading.has(key) && started < 24) {
+    if (!loading.has(key) && started < 48) {
       started++;
       if (!have) for (const s of SIDES) { const u = cachedThumb(item, s); if (u) { load(item.media_id, s, u, onLoad); break; } }
       loading.add(key);
-      thumb(item, side, priority).then((u) => load(item.media_id, side, u, onLoad), () => {}).finally(() => loading.delete(key));
+      loadTile(item, side, priority, onLoad).finally(() => loading.delete(key));
     }
   }
   return have?.img ?? null;
 }
 
+function decodeSquare(blob: Blob): Promise<ImageBitmap> {
+  return createImageBitmap(blob).then((bmp) => {
+    // a square crop for the tile (video frames come whole)
+    const m = Math.min(bmp.width, bmp.height);
+    if (bmp.width === bmp.height) return bmp;
+    return createImageBitmap(bmp, (bmp.width - m) / 2, (bmp.height - m) / 2, m, m).finally(() => bmp.close());
+  });
+}
+
+async function loadTile(item: FeedItem, side: number, priority: number, onLoad: () => void): Promise<void> {
+  try {
+    if (item.kind === 'video' && !item.offloaded) {
+      const bmp = await decodeSquare(await videoFrameBlob(item.path));
+      const now = pictures.get(item.media_id);
+      if (!now || now.side < side) keep(item.media_id, side, bmp); else bmp.close();
+      onLoad();
+      return;
+    }
+    // Fast path for photos: fetch the deterministic disk-cached thumbnail directly (1 HTTP call, no RPC)
+    const hit = cachedThumb(item, side) ?? (item.kind === 'photo' ? directThumbUrl(item.media_id, side) : null);
+    if (hit) {
+      const r = await fetch(hit, { credentials: 'same-origin' });
+      if (r.ok) {
+        rememberThumb(item.media_id, side, hit);
+        const bmp = await decodeSquare(await r.blob());
+        const now = pictures.get(item.media_id);
+        if (!now || now.side < side) keep(item.media_id, side, bmp); else bmp.close();
+        onLoad();
+        return;
+      }
+    }
+    const url = await thumb(item, side, priority);
+    await load(item.media_id, side, url, onLoad);
+  } catch { /* ignored; retried on next scroll or after cooldown */ }
+}
+
 function load(id: string, side: number, url: string, onLoad: () => void): Promise<void> {
   return fetch(url, { credentials: 'same-origin' })
-    .then((r) => r.blob())
-    .then((b) => createImageBitmap(b))
-    .then((bmp) => {
-      // a square crop for the tile (video frames come whole)
-      const m = Math.min(bmp.width, bmp.height);
-      if (bmp.width === bmp.height) return bmp;
-      return createImageBitmap(bmp, (bmp.width - m) / 2, (bmp.height - m) / 2, m, m).finally(() => bmp.close());
-    })
+    .then((r) => { if (!r.ok) throw new Error('thumb'); return r.blob(); })
+    .then(decodeSquare)
     .then((bmp) => {
       const now = pictures.get(id);
       if (!now || now.side < side) keep(id, side, bmp); else bmp.close();
@@ -307,10 +337,10 @@ export const ZoomGrid = forwardRef<ZoomGridHandle, ZoomGridProps>(function ZoomG
     if (!s) return;
     s.setTiles(props.tiles);
     lastPrefetch.current = NaN;
-    // every tile's small thumbnail, made ahead (the densest level is what a zoom out shows)
+    // warm thumbnails at the current resting zoom level so scrolling/re-entering finds them ready
     const cfg = s.engine.cfg;
-    const small = SIDES.find((x) => x >= cfg.side(0) * cfg.scale) ?? 1024;
-    void warmThumbs(props.tiles.filter((t) => t.item.kind === 'photo').map((t) => t.item.media_id), small);
+    const warmSide = SIDES.find((x) => x >= cfg.side(s.engine.rest.level) * cfg.scale) ?? 1024;
+    void warmThumbs(props.tiles.filter((t) => t.item.kind === 'photo').map((t) => t.item.media_id), warmSide);
     needsDraw.current = true;
   }, [props.tiles]);
   useEffect(() => {

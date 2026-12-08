@@ -41,19 +41,19 @@ function MasonryInner<T>({ items, active, density, keyOf, estimate, render, top,
   // while the window is being resized the cards go straight to their places (no glide)
   const [resizing, setResizing] = useState(false);
   const resizeTimer = useRef(0);
+  const lastWidth = useRef(0);
   useLayoutEffect(() => {
     if (!active) return;
     const el = scroller.current!;
-    let lastW = el.clientWidth;
     const measure = () => {
       const { clientWidth, clientHeight, scrollTop } = el;
       if (!clientWidth || !clientHeight) return;
-      if (clientWidth !== lastW) {
-        lastW = clientWidth;
+      if (lastWidth.current && clientWidth !== lastWidth.current) {
         setResizing(true);
         window.clearTimeout(resizeTimer.current);
         resizeTimer.current = window.setTimeout(() => setResizing(false), 250);
       }
+      lastWidth.current = clientWidth;
       setWidth(clientWidth);
       setView({ top: scrollTop, height: clientHeight });
     };
@@ -83,6 +83,7 @@ function MasonryInner<T>({ items, active, density, keyOf, estimate, render, top,
   }, [items, columns, colW, widthKey, version, top]);
 
   const report = useCallback((key: string, h: number) => {
+    if (h <= 0) return;
     const k = `${key}@${widthKey}`;
     if (Math.abs((measured.current.get(k) ?? -1) - h) < 1) return;
     measured.current.set(k, h);
@@ -130,6 +131,7 @@ export const Masonry = forwardRef(MasonryInner) as <T>(p: MasonryProps<T> & { re
 /** The height a card is heading for: a part of it that animates its height says where to
  *  (`data-target-h`), so the cards under it move once, in step, rather than chasing every frame. */
 function heightOf(el: HTMLElement): number {
+  if (el.offsetWidth === 0 || el.offsetHeight === 0) return 0;
   const t = el.querySelector<HTMLElement>('[data-target-h]');
   return el.offsetHeight + (t ? Number(t.dataset.targetH) - t.offsetHeight : 0);
 }

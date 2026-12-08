@@ -26,7 +26,7 @@ final class MacMediaLoader {
     deinit { if let pressureObserver { NotificationCenter.default.removeObserver(pressureObserver) } }
 
     private func resolvedSource(_ item: FeedItem) -> (path: String, isVideo: Bool)? {
-        if !item.isOffloaded, FileManager.default.fileExists(atPath: item.path) {
+        if !item.isOffloaded {
             return (item.path, item.kind == .video)
         }
         guard let vp = Core.mediaViewPath(item.mediaId) else { return nil }
@@ -100,6 +100,7 @@ final class MacMediaLoader {
         nextToken += 1
         let token = nextToken
         waiting[key, default: []].append((token, completion))
+        tokenKey[token] = key
         #if DEBUG
         let t0 = CACurrentMediaTime(); debugRequests += 1
         debugStart[token] = t0
@@ -115,12 +116,10 @@ final class MacMediaLoader {
 
     /// Forgets a request; its picture is not decoded if nobody else wants it.
     func cancel(_ token: Token?) {
-        guard let token else { return }
-        for (k, list) in waiting where list.contains(where: { $0.0 == token }) {
-            let rest = list.filter { $0.0 != token }
-            waiting[k] = rest.isEmpty ? nil : rest
-            if rest.isEmpty { jobs.removeAll { $0.key == k } }
-        }
+        guard let token, let k = tokenKey.removeValue(forKey: token), let list = waiting[k] else { return }
+        let rest = list.filter { $0.0 != token }
+        waiting[k] = rest.isEmpty ? nil : rest
+        if rest.isEmpty { jobs.removeAll { $0.key == k } }
     }
 
     /// Decodes pictures about to scroll into view, after everything visible.
@@ -139,6 +138,7 @@ final class MacMediaLoader {
     private struct Job { let key: String; let path: String; let isVideo: Bool; let maxPixel: CGFloat }
     private var nextToken: Token = 0
     private var waiting: [String: [(Token, (NSImage?) -> Void)]] = [:]
+    private var tokenKey: [Token: String] = [:]
     private var jobs: [Job] = []          // wanted now, newest last
     private var prefetchJobs: [Job] = []  // ahead of the scroll, newest last
     private var running = Set<String>()
@@ -165,10 +165,10 @@ final class MacMediaLoader {
         }
         let list = waiting.removeValue(forKey: job.key) ?? []
         for (token, done) in list {
+            tokenKey.removeValue(forKey: token)
             #if DEBUG
             if let t0 = debugStart.removeValue(forKey: token) { debugLatency.append(CACurrentMediaTime() - t0) }
             #endif
-            _ = token
             done(img)
         }
         pump()

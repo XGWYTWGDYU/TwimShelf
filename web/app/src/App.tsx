@@ -12,7 +12,8 @@ import { go, useRoute, type GridPlace, type Route } from './lib/router';
 import { installAppMenu } from './lib/commands';
 import { core, desktop } from './lib/core';
 import { useStore } from './lib/hooks';
-import { folders } from './lib/library';
+import { folders, libraryVersion } from './lib/library';
+import { keepLibraryWarm } from './lib/thumbs';
 import { watchVideoPosters } from './lib/offload';
 import { checkExtensionUpdate, checkForUpdate, requestExtensionAutoCheck } from './lib/update';
 import { enableAutoTagging } from './pages/settings/aiTagging';
@@ -62,8 +63,10 @@ export default function App() {
       : 0;
     // videos get the posters that let them be offloaded (while this device optimizes storage)
     const stopPosters = watchVideoPosters();
+    const stopWarm = keepLibraryWarm((fn) => libraryVersion.subscribe(fn));
     return () => {
       stopPosters();
+      stopWarm();
       window.clearTimeout(t);
       if (tExt) window.clearTimeout(tExt);
       if (poll) window.clearInterval(poll);

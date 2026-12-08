@@ -5,7 +5,7 @@
 .sidebar { position: relative; flex: none; height: 100%; display: flex; flex-direction: column; background: var(--bg-sidebar); border-right: 1px solid var(--line); }
 .side-top { display: none; }
 .mac-titlebar .side-top { display: block; height: var(--toolbar-h); flex: none; position: relative; -webkit-app-region: drag; }
-.side-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-3) var(--sp-2) var(--sp-4); }
+.side-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: var(--sp-3) var(--sp-2) var(--sp-4); }
 .mac-titlebar .side-scroll { padding-top: 0; }
 .side-footer { flex: none; padding: var(--sp-2); border-top: 1px solid var(--line); }
 .side-logout {

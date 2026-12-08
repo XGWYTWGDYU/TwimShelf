@@ -188,7 +188,6 @@ export function StoragePage() {
       <div className="storage-head">
         <span className="storage-head-title">{L('common.library')}</span>
         <span className="storage-head-total">{measuring && <Spinner />}{total > 0 ? size(total) : L('storage.measuring')}</span>
-        <Button onClick={() => void measure()} disabled={measuring || !!clearing}>{L('storage.refresh')}</Button>
       </div>
       <div className="storage-bar" aria-hidden="true">
         {shown.map((key) => <span key={key} style={{ flexGrow: bytes(key), background: groupColor(key) }} />)}

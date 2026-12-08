@@ -162,6 +162,7 @@ struct StorageUsageView: View {
     @ObservedObject private var m = StorageModel.shared
     /// The Mac: the part shown in a sheet when the host does not open it itself.
     @State private var sheet: SheetPart?
+    @State private var didMeasure = false
     private struct SheetPart: Identifiable { let key: String; var id: String { key } }
 
     init(links: StorageLinks) { self.links = links }
@@ -194,7 +195,11 @@ struct StorageUsageView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onAppear { m.measure() }
+        .onAppear {
+            guard !didMeasure else { return }
+            didMeasure = true
+            m.measure()
+        }
         .sheet(item: $sheet) { p in
             StoragePartView(key: p.key, links: links, close: { sheet = nil })
         }
@@ -212,15 +217,12 @@ struct StorageUsageView: View {
                 Text(L("common.library"))
                     .font(StorageLook.isMac ? .system(size: 14, weight: .semibold) : .system(size: 17, weight: .semibold))
                 Spacer(minLength: 8)
-                if m.measuring { ProgressView().controlSize(.small) }
+                if StorageLook.isMac && m.measuring { ProgressView().controlSize(.small) }
                 Text(m.total > 0 ? StorageReport.bytes(m.total) : L("storage.measuring"))
                     .font(StorageLook.isMac ? .system(size: 13) : .system(size: 15))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .contentTransition(.numericText())
-                Button(L("storage.refresh")) { m.measure() }
-                    .controlSize(.small)
-                    .disabled(m.measuring || m.clearing != nil)
             }
             StorageSegmentedBar(parts: m.parts.filter { m.bytes($0) > 0 }.map { (key: $0, bytes: m.bytes($0)) }, colorOf: StorageLook.color)
                 .frame(height: StorageLook.isMac ? 20 : 18)
@@ -265,7 +267,7 @@ struct StorageUsageView: View {
                 StorageBadge(key: key).frame(width: 56, height: StorageLook.isMac ? 42 : 48)
                 Text(StorageReport.title(key)).font(.system(size: StorageLook.isMac ? 13.5 : 16)).foregroundStyle(.primary).lineLimit(1)
                 Spacer(minLength: 8)
-                if !m.isFresh(key) && m.measuring { ProgressView().controlSize(.mini).padding(.trailing, 6) }
+                if StorageLook.isMac && !m.isFresh(key) && m.measuring { ProgressView().controlSize(.mini).padding(.trailing, 6) }
                 Text(m.known(key) ? StorageReport.bytes(m.bytes(key)) : "—")
                     .font(.system(size: StorageLook.isMac ? 13 : 15))
                     .monospacedDigit()
@@ -360,7 +362,7 @@ struct StoragePartView: View {
                             Text(m.known(key) ? StorageReport.bytes(bytes) : L("storage.measuring"))
                                 .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
                                 .contentTransition(.numericText())
-                            if m.measuring && !m.isFresh(key) { ProgressView().controlSize(.mini) }
+                            if StorageLook.isMac && m.measuring && !m.isFresh(key) { ProgressView().controlSize(.mini) }
                         }
                     }
                 }

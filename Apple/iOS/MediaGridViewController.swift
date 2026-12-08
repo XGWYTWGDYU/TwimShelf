@@ -178,7 +178,7 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
                 if let tile, let info = self.grid.transitionInfo(for: tile.mediaId, in: space, scrollToVisible: scrollToVisible) {
                     return info
                 }
-                if let info = self.grid.transitionInfo(for: first.mediaId, in: space, scrollToVisible: scrollToVisible) {
+                if item.mediaId == first.mediaId, let info = self.grid.transitionInfo(for: first.mediaId, in: space, scrollToVisible: scrollToVisible) {
                     return info
                 }
                 return nil

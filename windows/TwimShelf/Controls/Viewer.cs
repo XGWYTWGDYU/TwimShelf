@@ -626,7 +626,12 @@ public sealed partial class Viewer : UserControl
     void ApplyTransitionVisual(TransitionFrame f)
     {
         _backdrop.Opacity = Math.Clamp(f.BackdropOpacity, 0, 1);
-        _surface.Opacity = Math.Clamp(f.SurfaceOpacity, 0, 1);
+        // For a live video closing back onto its visible Browse card, keep the viewer's video
+        // fully opaque through the dissolve tail until FinishClose hands the MediaPlayer straight
+        // to the card — otherwise fading _surface to 0 exposes the card's blank/poster background
+        // before the player is returned.
+        var keepVideoOpaque = _flight is { Closing: true, Source: not null } && ActiveVideo != null;
+        _surface.Opacity = keepVideoOpaque ? 1.0 : Math.Clamp(f.SurfaceOpacity, 0, 1);
 
         var chromeVisible = !_chromeHidden && !(Current.IsVideo && _videoIdle);
         _chromeLayer.Opacity = chromeVisible ? Math.Clamp(f.ChromeOpacity, 0, 1) : 0;

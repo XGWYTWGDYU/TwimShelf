@@ -11,14 +11,17 @@ import {
   ChevronLeft,
   ChevronsRight,
   Clock,
+  Ellipsis,
   FileArchive,
   FileText,
   Folder,
+  GalleryVerticalEnd,
   Globe,
   Image,
   Inbox,
   Laptop,
   Layers,
+  Layers2,
   LayoutGrid,
   Link2,
   Lock,
@@ -32,6 +35,7 @@ import {
   Scan,
   Search,
   Settings,
+  Share,
   ShieldCheck,
   Shuffle,
   Smartphone,
@@ -40,8 +44,6 @@ import {
   Tag,
   Video,
   X,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import './WelcomeModal.css';
 
@@ -336,10 +338,10 @@ function MiniAppWindow({
 }) {
   const electron = isElectronApp();
   const items: Array<{ id: SideId; icon: ReactNode; label: string; sep?: boolean }> = [
-    { id: 'browse', icon: <LayoutGrid size={10.5} />, label: L('place.browse'), sep: true },
+    { id: 'browse', icon: <Layers2 size={10.5} />, label: L('place.browse'), sep: true },
     { id: 'photos', icon: <Image size={10.5} />, label: L('place.photos') },
     { id: 'videos', icon: <Video size={10.5} />, label: L('place.videos') },
-    { id: 'folders', icon: <Folder size={10.5} />, label: L('place.folders'), sep: true },
+    { id: 'folders', icon: <GalleryVerticalEnd size={10.5} />, label: L('place.folders'), sep: true },
     { id: 'settings', icon: <Settings size={10.5} />, label: L('place.settings') },
   ];
   const winControls = (
@@ -460,17 +462,14 @@ function ShuffleMasonryStage() {
       accent="#f97316"
       accentSoft="rgba(249,115,22,0.14)"
       toolbar={
-        <>
-          <span className="w-bar-title">{L('place.browse')}</span>
-          <div style={{ flex: 1 }} />
+        <div className="w-browse-capsule">
           <div className="w-search-wire">
             <Search size={9.5} />
-            <div className="w-wire-line" style={{ width: 56 }} />
+            <div className="w-wire-line" style={{ width: 64 }} />
           </div>
-          <div style={{ flex: 1 }} />
           <span className="w-tbtn"><Clock size={10} /></span>
           <span className="w-tbtn"><Layers size={10} /></span>
-          <span className="w-tbtn"><ArrowDownCircle size={10} /></span>
+          <span className="w-tbtn"><ArrowDown size={10} /></span>
           <span className="w-shuffle-wrap">
             <span className={`w-shuffle-ring${pulse ? ' pulse' : ''}`} />
             <span
@@ -483,7 +482,7 @@ function ShuffleMasonryStage() {
               <Shuffle size={10} />
             </span>
           </span>
-        </>
+        </div>
       }
     >
       <div className="w-masonry">
@@ -552,14 +551,19 @@ function GridZoomStage() {
       accentSoft="rgba(10,102,255,0.14)"
       toolbar={
         <>
-          <span className="w-bar-title">{L('place.photos')}</span>
+          <span className="w-bar-pill">{L('place.photos')}</span>
           <div style={{ flex: 1 }} />
-          <span className={`w-tbtn${cols === 6 ? ' active' : ''}`} style={cols === 6 ? { background: '#0a66ff' } : undefined}>
-            <ZoomOut size={10} />
+          <span className="w-zoom-group">
+            <span className={`w-zoom-seg${cols === 6 ? ' active' : ''}`} style={cols === 6 ? { background: '#0a66ff', color: '#fff' } : undefined}>
+              <Minus size={10} />
+            </span>
+            <span className="w-zoom-div" />
+            <span className={`w-zoom-seg${cols === 2 ? ' active' : ''}`} style={cols === 2 ? { background: '#0a66ff', color: '#fff' } : undefined}>
+              <Plus size={10} />
+            </span>
           </span>
-          <span className={`w-tbtn${cols === 2 ? ' active' : ''}`} style={cols === 2 ? { background: '#0a66ff' } : undefined}>
-            <ZoomIn size={10} />
-          </span>
+          <span className="w-select-pill">{L('common.select')}</span>
+          <span className="w-tbtn"><Ellipsis size={10} /></span>
         </>
       }
     >
@@ -606,21 +610,26 @@ function DownloadBatchStage() {
       accent="#06b6d4"
       accentSoft="rgba(6,182,212,0.14)"
       toolbar={
-        <>
-          <span className="w-bar-title">{L(inSettings ? 'place.settings' : 'place.browse')}</span>
-          <div style={{ flex: 1 }} />
-          {!inSettings ? (
-            <>
-              <span className="w-tbtn"><Clock size={10} /></span>
-              <span
-                className="w-tbtn active"
-                style={{ background: '#06b6d4', transform: phase === 0 ? 'scale(1.12)' : 'scale(1)' }}
-              >
-                <ArrowDownCircle size={11} />
-              </span>
-              <span className="w-tbtn"><Shuffle size={10} /></span>
-            </>
-          ) : (
+        !inSettings ? (
+          <div className="w-browse-capsule">
+            <div className="w-search-wire">
+              <Search size={9.5} />
+              <div className="w-wire-line" style={{ width: 64 }} />
+            </div>
+            <span className="w-tbtn"><Clock size={10} /></span>
+            <span className="w-tbtn"><Layers size={10} /></span>
+            <span
+              className="w-tbtn active"
+              style={{ background: '#06b6d4', transform: phase === 0 ? 'scale(1.12)' : 'scale(1)' }}
+            >
+              <ArrowDown size={10.5} />
+            </span>
+            <span className="w-tbtn"><Shuffle size={10} /></span>
+          </div>
+        ) : (
+          <>
+            <span className="w-bar-title">{L('place.settings')}</span>
+            <div style={{ flex: 1 }} />
             <span
               style={{
                 fontSize: 9.5,
@@ -634,8 +643,8 @@ function DownloadBatchStage() {
             >
               JSON
             </span>
-          )}
-        </>
+          </>
+        )
       }
     >
       {!inSettings ? (
@@ -794,8 +803,8 @@ function AIModelTagStage() {
                   transitionDelay: `${idx * 80}ms`,
                 }}
               >
-                <Sparkles size={8} />
-                <span style={{ width: w, height: 4, borderRadius: 2, background: 'rgba(147,51,234,0.7)' }} />
+                <span className="w-tag-dot" style={{ background: '#9333ea', width: 5, height: 5 }} />
+                <span style={{ width: w, height: 4, borderRadius: 2, background: 'var(--line-strong)' }} />
               </span>
             ))}
           </div>
@@ -830,13 +839,11 @@ function TagTrioStage() {
             <span
               className="w-tag-pill"
               style={{
-                color: approved ? '#16a34a' : '#9333ea',
-                background: approved ? 'rgba(22,163,74,0.16)' : 'rgba(147,51,234,0.16)',
-                borderColor: approved ? 'rgba(22,163,74,0.55)' : 'rgba(147,51,234,0.55)',
-                transform: phase === 0 || phase === 2 ? 'scale(1.06)' : 'scale(1)',
+                borderColor: (phase === 0 || phase === 2) ? (approved ? 'rgba(22,163,74,0.65)' : 'rgba(147,51,234,0.65)') : undefined,
+                transform: phase === 0 || phase === 2 ? 'scale(1.05)' : 'scale(1)',
               }}
             >
-              {approved ? <Check size={11} /> : <Sparkles size={11} />}
+              <span className="w-tag-dot" style={{ background: approved ? '#16a34a' : '#9333ea' }} />
               {L(approved ? 'welcome.p5.chip.common' : 'welcome.p5.chip.ai')}
             </span>
 
@@ -844,13 +851,11 @@ function TagTrioStage() {
               <span
                 className="w-tag-pill"
                 style={{
-                  color: '#0a66ff',
-                  background: 'rgba(10,102,255,0.16)',
-                  borderColor: 'rgba(10,102,255,0.55)',
+                  borderColor: phase === 1 ? 'rgba(10,102,255,0.65)' : undefined,
                   animation: 'welcome-pop-in 0.25s var(--ease) both',
                 }}
               >
-                <Tag size={10} />
+                <span className="w-tag-dot" style={{ background: '#0a66ff' }} />
                 {L('welcome.p5.chip.mine')}
               </span>
             )}
@@ -870,9 +875,9 @@ function TagTrioStage() {
 
       <div className="w-legend-row">
         {[
-          { idx: 0, icon: <Sparkles size={11} />, label: L('welcome.p5.chip.ai'), color: '#9333ea', soft: 'rgba(147,51,234,0.18)', dim: 'rgba(147,51,234,0.09)' },
-          { idx: 1, icon: <Tag size={11} />, label: L('welcome.p5.chip.mine'), color: '#0a66ff', soft: 'rgba(10,102,255,0.18)', dim: 'rgba(10,102,255,0.09)' },
-          { idx: 2, icon: <CheckCircle2 size={11} />, label: L('welcome.p5.chip.common'), color: '#16a34a', soft: 'rgba(22,163,74,0.18)', dim: 'rgba(22,163,74,0.09)' },
+          { idx: 0, label: L('welcome.p5.chip.ai'), color: '#9333ea' },
+          { idx: 1, label: L('welcome.p5.chip.mine'), color: '#0a66ff' },
+          { idx: 2, label: L('welcome.p5.chip.common'), color: '#16a34a' },
         ].map((item) => {
           const active = phase === item.idx;
           return (
@@ -880,13 +885,11 @@ function TagTrioStage() {
               key={item.idx}
               className="w-tag-pill"
               style={{
-                color: item.color,
-                background: active ? item.soft : item.dim,
-                borderColor: active ? item.color : 'transparent',
+                borderColor: active ? item.color : undefined,
                 transform: active ? 'scale(1.06)' : 'scale(0.96)',
               }}
             >
-              {item.icon}
+              <span className="w-tag-dot" style={{ background: item.color }} />
               {item.label}
             </span>
           );
@@ -927,26 +930,26 @@ function TokenSearchStage() {
       accent="#4f46e5"
       accentSoft="rgba(79,70,229,0.14)"
       toolbar={
-        <div className="w-search-bar">
-          <Search size={10} color="var(--fg-2)" />
-          {tokens >= 1 && (
-            <span className="w-token" style={{ color: '#9333ea', background: 'rgba(147,51,234,0.16)' }}>
-              <Sparkles size={9} />
-              {L('search.kw.ai.word')}
-            </span>
-          )}
-          {tokens >= 2 && (
-            <span className="w-token" style={{ color: '#0a66ff', background: 'rgba(10,102,255,0.16)' }}>
-              <Video size={9} />
-              {L('search.kw.video.word')}
-            </span>
-          )}
-          {tokens >= 3 && (
-            <span className="w-token" style={{ color: '#e11d48', background: 'rgba(225,29,72,0.15)' }}>
-              <Folder size={9} />
-              -{L('search.kw.folder.word')}
-            </span>
-          )}
+        <div className="w-browse-capsule" style={{ borderColor: 'rgba(79, 70, 229, 0.42)' }}>
+          <div className="w-search-bar">
+            <Search size={10} color="var(--fg-2)" />
+            {tokens >= 1 && (
+              <span className="w-token">
+                {L('search.kw.ai.word')}
+              </span>
+            )}
+            {tokens >= 2 && (
+              <span className="w-token">
+                {L('search.kw.video.word')}
+              </span>
+            )}
+            {tokens >= 3 && (
+              <span className="w-token excluded">
+                -{L('search.kw.folder.word')}
+              </span>
+            )}
+          </div>
+          <span className="w-tbtn"><Share size={10} /></span>
         </div>
       }
     >

@@ -8,13 +8,24 @@ import { core } from './core';
 import { mediaViewPath } from './offload';
 
 let cacheDir: Promise<string> | null = null;
+let resolvedCacheDir: string | null = null;
 function cache(): Promise<string> {
   cacheDir ??= fetch(`${core.transport.base}/api/info`, { credentials: 'same-origin' })
     .then((r) => r.json() as Promise<{ cache: string }>)
-    .then((i) => i.cache);
+    .then((i) => { resolvedCacheDir = i.cache; return i.cache; });
   // a failed first try does not stay the answer
   cacheDir.catch(() => { cacheDir = null; });
   return cacheDir;
+}
+
+/** Deterministic URL of a cached square photo thumbnail once the server cache path is known. */
+export function directThumbUrl(mediaId: string, side: number): string | null {
+  if (!resolvedCacheDir) { void cache(); return null; }
+  return core.fileUrl(`${resolvedCacheDir}/${side}/${mediaId}.jpg`);
+}
+
+export function rememberThumb(mediaId: string, side: number, url: string): void {
+  done.set(`${mediaId}@${side}`, url);
 }
 
 /** The long-edge sizes thumbnails are made at; a card takes the smallest that is sharp enough. */
@@ -37,7 +48,7 @@ const waiting = new Map<string, { item: FeedItem; side: number; kind: PictureKin
 /** Pictures being made at the same time, photos and videos each on their own: a video waits for
  *  its decoder, and must not keep the photos behind it waiting too. */
 const running = { photo: 0, video: 0 };
-const LIMIT = { photo: 8, video: 8 };
+const LIMIT = { photo: 16, video: 8 };
 const lane = (item: FeedItem): 'photo' | 'video' => (item.kind === 'photo' ? 'photo' : 'video');
 
 export type PictureKind = 'square' | 'whole';
@@ -120,6 +131,11 @@ async function make(item: FeedItem, side: number, kind: PictureKind): Promise<st
 /** A video's frame as a JPEG, its long edge at most `longSide` (for the poster the core keeps). */
 export async function posterFrame(path: string, longSide: number): Promise<Blob> {
   return resized(await videoStill(path), longSide, true);
+}
+
+/** A video's cached still JPEG blob (extracted once and kept in IndexedDB). */
+export function videoFrameBlob(path: string): Promise<Blob> {
+  return videoStill(path);
 }
 
 /** A video's frame, taken here from the video itself and kept in this browser: `whole` has `side`
@@ -272,4 +288,28 @@ export async function clearVideoFrames(): Promise<void> {
 export async function warmThumbs(ids: string[], side: number): Promise<void> {
   if (!ids.length) return;
   try { await core.read(core.b.tl_thumbnails_warm(JSON.stringify(ids), side, await cache())); } catch { /* best effort */ }
+}
+
+/** Pre-warms square photo thumbnails for the whole library in the background (matching Apple's
+ *  `GridThumbnails.keepLibraryWarm`): runs shortly after start-up and after library changes. */
+export function keepLibraryWarm(onLibraryChange: (fn: () => void) => () => void): () => void {
+  let timer = 0;
+  const run = async () => {
+    try {
+      const items = await core.read<{ media_id: string; kind: string }[]>(core.b.tl_thumbnail_items());
+      const ids = items.filter((it) => it.kind === 'photo').map((it) => it.media_id);
+      if (ids.length) await warmThumbs(ids, sideFor(134));
+    } catch { /* best effort */ }
+  };
+  const schedule = (ms: number) => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => void run(), ms);
+  };
+  void cache();
+  schedule(3000);
+  const stop = onLibraryChange(() => schedule(5000));
+  return () => {
+    window.clearTimeout(timer);
+    stop();
+  };
 }

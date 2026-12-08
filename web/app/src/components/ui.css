@@ -2,7 +2,7 @@
 .page-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-5) var(--sp-6) var(--sp-3); min-height: 52px; }
 .page-head h1 { font-size: 15px; font-weight: 600; margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-actions { display: flex; gap: var(--sp-2); align-items: center; }
-.page-body { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 20px 28px 32px; }
+.page-body { flex: 1; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable both-edges; padding: 20px 28px 32px; }
 .section { max-width: 880px; margin: 0 auto 24px; }
 .section-title { font-size: 15px; font-weight: 600; color: var(--fg); margin: 0 0 10px 4px; }
 .section-box { background: var(--card); border-radius: 20px; box-shadow: var(--shadow-card); overflow: hidden; }
@@ -53,13 +53,13 @@
 .dialog-wide { width: min(760px, calc(100vw - 32px)); }
 .dialog-title { margin: 0 0 16px; font-size: 17px; font-weight: 600; line-height: 1.3; color: var(--fg); overflow-wrap: anywhere; }
 /* the 4 px of padding keep a field's focus ring inside the scrolling body */
-.dialog-body { overflow: hidden auto; margin: -4px; padding: 4px; color: var(--fg-2); font-size: 13px; }
+.dialog-body { overflow: hidden auto; scrollbar-gutter: stable; margin: -4px; padding: 4px; color: var(--fg-2); font-size: 13px; }
 .dialog-message { margin: 0; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dialog-message + .field { margin-top: 12px; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); margin-top: 22px; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: scale(0.97); } }
-.picker-list { display: flex; flex-direction: column; max-height: 300px; overflow-y: auto; margin: 0 -4px 10px; }
+.picker-list { display: flex; flex-direction: column; max-height: 300px; overflow-y: auto; scrollbar-gutter: stable; margin: 0 -4px 10px; }
 .picker-list:empty { display: none; }
 .picker-row { display: flex; flex: none; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 7px 8px; border-radius: var(--r-sm); text-align: left; color: var(--fg); }
 .picker-row:active { background: var(--bg-active); }

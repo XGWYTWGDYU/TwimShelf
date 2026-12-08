@@ -316,6 +316,61 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
     );
   }
 
+  /// Mini Material 3 Expressive floating navigation bar matching `FloatingNavBar` in `shell.dart`:
+  /// 4 places (浏览 / 搜索 / 文件夹 / 设置), the active item expands into a pill with its label.
+  Widget _floatingBar(ColorScheme s, int active, {bool pulse = false}) {
+    const icons = [Icons.photo_library_outlined, Icons.search, Icons.folder_copy_outlined, Icons.settings_outlined];
+    const selectedIcons = [Icons.photo_library, Icons.search, Icons.folder_copy, Icons.settings];
+    final labels = [L('place.browse'), L('common.search'), L('place.folders'), L('place.settings')];
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 7),
+        child: Container(
+          padding: const EdgeInsets.all(2.5),
+          decoration: BoxDecoration(
+            color: s.surfaceContainer,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: s.outlineVariant.withValues(alpha: 0.6), width: 0.6),
+            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.14), blurRadius: 6, offset: const Offset(0, 2))],
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            for (var i = 0; i < 4; i++)
+              AnimatedScale(
+                scale: (i == active && pulse) ? 0.88 : 1.0,
+                duration: const Duration(milliseconds: 200),
+                child: Container(
+                  padding: EdgeInsets.symmetric(horizontal: i == active ? 6 : 5, vertical: 3.5),
+                  decoration: BoxDecoration(
+                    color: i == active ? s.secondaryContainer : Colors.transparent,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(i == active ? selectedIcons[i] : icons[i], size: 9.5, color: i == active ? s.onSecondaryContainer : s.onSurfaceVariant),
+                    if (i == active) ...[
+                      const SizedBox(width: 2.5),
+                      Text(labels[i], style: TextStyle(fontSize: 6.5, fontWeight: FontWeight.w600, color: s.onSecondaryContainer)),
+                    ],
+                  ]),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  /// Mini subpage top bar (`< Title` and optional trailing icon).
+  Widget _subBar(ColorScheme s, String title, {IconData? trailing}) => Padding(
+        padding: const EdgeInsets.fromLTRB(8, 10, 8, 4),
+        child: Row(children: [
+          Icon(Icons.arrow_back, size: 11, color: s.onSurface),
+          const SizedBox(width: 5),
+          Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w600, color: s.onSurface))),
+          if (trailing != null) Icon(trailing, size: 11, color: s.onSurfaceVariant),
+        ]),
+      );
+
   Widget _screen(BuildContext context, double t, Color c) {
     final s = Theme.of(context).colorScheme;
     const mine = Color(0xFF0A84FF), ai = Color(0xFFAF52DE), both = Color(0xFF34C759);
@@ -326,41 +381,50 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
         final order = (t * 2).floor().isEven ? [0, 1, 2, 3] : [2, 3, 0, 1];
         return Stack(children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 48, 8, 8),
+            padding: const EdgeInsets.fromLTRB(8, 44, 8, 30),
             child: Opacity(
               opacity: 1 - (math.sin(swap * math.pi) * 0.5),
               child: GridView.count(crossAxisCount: 2, mainAxisSpacing: 6, crossAxisSpacing: 6, childAspectRatio: 0.72, physics: const NeverScrollableScrollPhysics(),
-                  children: [for (final i in order) _card(s, tints[i], 46, dots: const [mine, ai])]),
+                  children: [for (final i in order) _card(s, tints[i], 40, dots: const [mine, ai])]),
             ),
           ),
           _topButtons(s),
-          Align(alignment: Alignment.topCenter, child: Padding(padding: const EdgeInsets.only(top: 32), child: Icon(Icons.refresh, size: 14, color: c.withValues(alpha: math.sin(swap * math.pi))))),
+          Align(alignment: Alignment.topCenter, child: Padding(padding: const EdgeInsets.only(top: 30), child: Icon(Icons.refresh, size: 13, color: c.withValues(alpha: math.sin(swap * math.pi))))),
+          _floatingBar(s, 0, pulse: math.sin(swap * math.pi) > 0.6),
         ]);
       case 2: // pinch: the grid zooms between more and fewer columns
         final cols = 3 + (math.sin(t * math.pi * 2) > 0 ? 1 : 0);
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(6, 26, 6, 6),
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 400),
-            child: GridView.count(key: ValueKey(cols), crossAxisCount: cols, mainAxisSpacing: 2, crossAxisSpacing: 2, physics: const NeverScrollableScrollPhysics(),
-                children: [for (var i = 0; i < 24; i++) Container(color: Color.lerp(c, const Color(0xFF34C759), (i % 7) / 7)!.withValues(alpha: 0.30 + (i % 3) * 0.12))]),
-          ),
-        );
+        return Stack(children: [
+          Column(children: [
+            _subBar(s, L('place.photos'), trailing: Icons.more_horiz),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(5, 2, 5, 30),
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 400),
+                  child: GridView.count(key: ValueKey(cols), crossAxisCount: cols, mainAxisSpacing: 2, crossAxisSpacing: 2, physics: const NeverScrollableScrollPhysics(),
+                      children: [for (var i = 0; i < 24; i++) Container(color: Color.lerp(c, const Color(0xFF34C759), (i % 7) / 7)!.withValues(alpha: 0.30 + (i % 3) * 0.12))]),
+                ),
+              ),
+            ),
+          ]),
+          _floatingBar(s, 2),
+        ]);
       case 3: // quick download: links into the card, progress bars fill
         return Stack(children: [
           _topButtons(s, highlight: true, accent: c),
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, 40, 10, 10),
+            padding: const EdgeInsets.fromLTRB(10, 38, 10, 34),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(7),
                 decoration: BoxDecoration(color: c.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(10), border: Border.all(color: c.withValues(alpha: 0.5))),
-                child: Row(children: [Icon(Icons.description, size: 12, color: c), const SizedBox(width: 6), Text('bookmarks.json', style: TextStyle(fontSize: 8, fontFamily: 'monospace', color: s.onSurface))]),
+                child: Row(children: [Icon(Icons.description, size: 11, color: c), const SizedBox(width: 5), Text('bookmarks.json', style: TextStyle(fontSize: 7.5, fontFamily: 'monospace', color: s.onSurface))]),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 9),
               for (var i = 0; i < 4; i++)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 7),
+                  padding: const EdgeInsets.only(bottom: 6),
                   child: Row(children: [
                     Icon(Icons.download_done, size: 10, color: ((t * 1.4 - i * 0.2).clamp(0, 1)) >= 1 ? c : s.outline),
                     const SizedBox(width: 6),
@@ -369,66 +433,94 @@ class _StageState extends State<_Stage> with SingleTickerProviderStateMixin {
                 ),
             ]),
           ),
+          _floatingBar(s, 0),
         ]);
-      case 4: // AI models: a model tagging, sparkles turning into tags
+      case 4: // AI models: a model tagging, sparkles turning into Finder-style purple-dot tags
         final n = (t * 5).floor().clamp(0, 4);
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(10, 24, 10, 10),
-          child: Column(children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: s.surfaceContainerLow, borderRadius: BorderRadius.circular(10)),
-              child: Row(children: [
-                RotationTransition(turns: AlwaysStoppedAnimation(t), child: Icon(Icons.auto_awesome, size: 16, color: c)),
-                const SizedBox(width: 8),
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [_line(s, 60), const SizedBox(height: 4), _line(s, 36, color: c.withValues(alpha: 0.5))])),
-                Switch(value: true, onChanged: null, activeTrackColor: c),
+        return Stack(children: [
+          Column(children: [
+            _subBar(s, L('common.aiModels')),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 4, 10, 32),
+              child: Column(children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 7),
+                  decoration: BoxDecoration(color: s.surfaceContainerLow, borderRadius: BorderRadius.circular(10), border: Border.all(color: s.outlineVariant.withValues(alpha: 0.5))),
+                  child: Row(children: [
+                    RotationTransition(turns: AlwaysStoppedAnimation(t), child: Icon(Icons.auto_awesome, size: 13, color: c)),
+                    const SizedBox(width: 6),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [_line(s, 48), const SizedBox(height: 3.5), _line(s, 30, color: c.withValues(alpha: 0.5))])),
+                    Container(
+                      width: 22,
+                      height: 13,
+                      padding: const EdgeInsets.all(2),
+                      alignment: Alignment.centerRight,
+                      decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(999)),
+                      child: Container(width: 9, height: 9, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle)),
+                    ),
+                  ]),
+                ),
+                const SizedBox(height: 10),
+                _card(s, c, 60, dots: [for (var i = 0; i < n; i++) ai]),
               ]),
             ),
-            const SizedBox(height: 12),
-            _card(s, c, 70, dots: [for (var i = 0; i < n; i++) ai]),
           ]),
-        );
+          _floatingBar(s, 3),
+        ]);
       case 5: // where a tag comes from: the three dots
         final phase = (t * 3).floor() % 3;
         final labels = [L('welcome.p5.chip.mine'), L('welcome.p5.chip.ai'), L('welcome.p5.chip.common')];
         return Padding(
           padding: const EdgeInsets.all(12),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            _card(s, both, 90),
-            const SizedBox(height: 14),
+            _card(s, both, 80, dots: const [mine, ai, both]),
+            const SizedBox(height: 12),
             for (var i = 0; i < 3; i++)
               AnimatedScale(
-                scale: phase == i ? 1.12 : 1,
+                scale: phase == i ? 1.10 : 1,
                 duration: const Duration(milliseconds: 300),
-                child: Padding(padding: const EdgeInsets.only(bottom: 6), child: _chip(s, [mine, ai, both][i], labels[i])),
+                child: Padding(padding: const EdgeInsets.only(bottom: 5), child: _chip(s, [mine, ai, both][i], labels[i])),
               ),
           ]),
         );
-      case 6: // search: capsules in the field, matching cards light up
+      case 6: // search tab: condition capsules in the field (excluded in errorContainer), matching cards light up
         final k = (t * 3).floor().clamp(0, 2);
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(8, 14, 8, 8),
-          child: Column(children: [
-            Container(
-              height: 22,
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              decoration: BoxDecoration(color: s.surfaceContainerHighest, borderRadius: BorderRadius.circular(11)),
-              child: Row(children: [
-                Icon(Icons.search, size: 10, color: s.onSurfaceVariant),
-                const SizedBox(width: 4),
-                for (var i = 0; i <= k; i++)
-                  Container(margin: const EdgeInsets.only(right: 3), padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2), decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(6)), child: _line(s, 14, h: 4, color: Colors.white70)),
-              ]),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: GridView.count(crossAxisCount: 2, mainAxisSpacing: 5, crossAxisSpacing: 5, physics: const NeverScrollableScrollPhysics(), children: [
-                for (var i = 0; i < 6; i++) AnimatedOpacity(opacity: i % (k + 2) == 0 ? 1 : 0.25, duration: const Duration(milliseconds: 300), child: Container(decoration: BoxDecoration(color: c.withValues(alpha: 0.30), borderRadius: BorderRadius.circular(8)))),
-              ]),
-            ),
-          ]),
-        );
+        Widget searchChip(String label, {bool excluded = false}) => Container(
+              margin: const EdgeInsets.only(right: 3),
+              padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 2),
+              decoration: BoxDecoration(
+                color: excluded ? s.errorContainer : s.surface,
+                borderRadius: BorderRadius.circular(5),
+                border: Border.all(color: excluded ? s.error.withValues(alpha: 0.4) : s.outlineVariant, width: 0.6),
+              ),
+              child: Text(excluded ? '−$label' : label, style: TextStyle(fontSize: 6.5, fontWeight: FontWeight.w500, color: excluded ? s.error : s.onSurface)),
+            );
+        return Stack(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 12, 8, 32),
+            child: Column(children: [
+              Container(
+                height: 22,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                decoration: BoxDecoration(color: s.surfaceContainerHighest, borderRadius: BorderRadius.circular(11)),
+                child: Row(children: [
+                  Icon(Icons.search, size: 10, color: s.onSurfaceVariant),
+                  const SizedBox(width: 4),
+                  searchChip(L('search.kw.ai.word')),
+                  if (k >= 1) searchChip(L('search.kw.video.word')),
+                  if (k >= 2) searchChip(L('search.kw.folder.word'), excluded: true),
+                ]),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: GridView.count(crossAxisCount: 2, mainAxisSpacing: 5, crossAxisSpacing: 5, physics: const NeverScrollableScrollPhysics(), children: [
+                  for (var i = 0; i < 6; i++) AnimatedOpacity(opacity: i % (k + 2) == 0 ? 1 : 0.25, duration: const Duration(milliseconds: 300), child: Container(decoration: BoxDecoration(color: c.withValues(alpha: 0.30), borderRadius: BorderRadius.circular(8)))),
+                ]),
+              ),
+            ]),
+          ),
+          _floatingBar(s, 1),
+        ]);
       case 7: // LAN sync: two devices and ripples between them
         return Stack(alignment: Alignment.center, children: [
           for (var i = 0; i < 3; i++)

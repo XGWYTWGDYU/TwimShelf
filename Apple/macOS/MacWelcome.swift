@@ -464,10 +464,10 @@ private enum MiniSidebarItem: CaseIterable {
 
     var symbol: String {
         switch self {
-        case .browse: "square.grid.2x2"
+        case .browse: "photo.on.rectangle.angled"
         case .photos: "photo"
-        case .videos: "play.rectangle"
-        case .folders: "folder"
+        case .videos: "video"
+        case .folders: "rectangle.stack"
         case .settings: "gearshape"
         }
     }
@@ -573,11 +573,106 @@ private struct MiniToolbarButton: View {
     var body: some View {
         ZStack {
             Circle()
-                .fill(active ? accent : Color.primary.opacity(scheme == .dark ? 0.09 : 0.06))
-                .frame(width: 22, height: 22)
+                .fill(active ? AnyShapeStyle(accent) : AnyShapeStyle(scheme == .dark ? Color.white.opacity(0.11) : Color.white.opacity(0.88)))
+                .frame(width: 24, height: 24)
+                .overlay(
+                    Circle()
+                        .inset(by: 0.4)
+                        .stroke(active ? Color.clear : Color.primary.opacity(scheme == .dark ? 0.16 : 0.10), lineWidth: 0.75)
+                )
+                .shadow(color: .black.opacity(scheme == .dark ? 0.24 : 0.06), radius: 2, y: 1)
             Image(systemName: symbol)
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(active ? .white : .secondary)
+                .foregroundStyle(active ? .white : .primary.opacity(0.78))
+        }
+    }
+}
+
+/// Faithful miniature macOS 26 Browse toolbar: glass search capsule with real placeholder,
+/// standalone clock toggle, prominent blue group-by-post toggle, and merged [download | shuffle] pill.
+private struct MiniBrowseToolbar: View {
+    enum Highlight { case none, download, shuffle }
+    var highlight: Highlight = .none
+    var shuffleStep: Int = 0
+    var shuffleClicking: Bool = false
+    var downloadPulse: Bool = false
+    @Environment(\.colorScheme) private var scheme
+
+    private var glassFill: Color {
+        scheme == .dark ? Color.white.opacity(0.11) : Color.white.opacity(0.88)
+    }
+
+    private var glassBorder: Color {
+        Color.primary.opacity(scheme == .dark ? 0.16 : 0.10)
+    }
+
+    private var glassShadow: Color {
+        .black.opacity(scheme == .dark ? 0.24 : 0.06)
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Spacer(minLength: 4)
+            // Glass capsule search bar matching real Browse NSSearchToolbarItem
+            HStack(spacing: 5) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Text(L("search.placeholder"))
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.secondary.opacity(0.85))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 9)
+            .frame(width: 214, height: 24)
+            .background(glassFill, in: Capsule())
+            .overlay(Capsule().inset(by: 0.4).stroke(glassBorder, lineWidth: 0.75))
+            .shadow(color: glassShadow, radius: 2, y: 1)
+
+            // Standalone sort-by-added (clock) & prominent group-by-post (rectangle.stack)
+            MiniToolbarButton(symbol: "clock")
+            MiniToolbarButton(symbol: "rectangle.stack", active: true, accent: .blue)
+
+            // Merged [download | shuffle] glass capsule (matches macOS 26 Liquid Glass grouping)
+            HStack(spacing: 2) {
+                ZStack {
+                    if highlight == .download {
+                        Circle()
+                            .fill(Color.cyan)
+                            .frame(width: 20, height: 20)
+                    }
+                    Image(systemName: "arrow.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(highlight == .download ? .white : .primary.opacity(0.78))
+                }
+                .frame(width: 22, height: 20)
+                .scaleEffect(highlight == .download && downloadPulse ? 1.12 : 1.0)
+
+                ZStack {
+                    if highlight == .shuffle {
+                        Circle()
+                            .stroke(Color.orange.opacity(shuffleClicking ? 0 : 0.6), lineWidth: 1.6)
+                            .scaleEffect(shuffleClicking ? 1.75 : 1.0)
+                            .frame(width: 20, height: 20)
+                        Circle()
+                            .fill(Color.orange)
+                            .frame(width: 20, height: 20)
+                            .scaleEffect(shuffleClicking ? 0.86 : 1.0)
+                    }
+                    Image(systemName: "shuffle")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(highlight == .shuffle ? .white : .primary.opacity(0.78))
+                        .rotationEffect(highlight == .shuffle ? .degrees(Double(shuffleStep) * 180) : .zero)
+                        .scaleEffect(highlight == .shuffle && shuffleClicking ? 0.86 : 1.0)
+                }
+                .frame(width: 22, height: 20)
+            }
+            .padding(.horizontal, 2)
+            .frame(height: 24)
+            .background(glassFill, in: Capsule())
+            .overlay(Capsule().inset(by: 0.4).stroke(glassBorder, lineWidth: 0.75))
+            .shadow(color: glassShadow, radius: 2, y: 1)
         }
     }
 }
@@ -613,32 +708,7 @@ private struct ShuffleMasonryStage: View {
 
     var body: some View {
         MiniAppWindow(selected: .browse, accent: .orange) {
-            Text(L("place.browse"))
-                .font(.system(size: 11.5, weight: .semibold))
-            Spacer(minLength: 6)
-            // Capsule search bar (real Browse toolbar)
-            HStack(spacing: 4) {
-                Image(systemName: "magnifyingglass").font(.system(size: 9)).foregroundStyle(.secondary)
-                RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(0.14)).frame(width: 56, height: 4.5)
-                Spacer()
-            }
-            .padding(.horizontal, 8)
-            .frame(width: 150, height: 22)
-            .background(Color.primary.opacity(scheme == .dark ? 0.08 : 0.05), in: Capsule())
-            Spacer(minLength: 6)
-            MiniToolbarButton(symbol: "clock")
-            MiniToolbarButton(symbol: "rectangle.stack")
-            MiniToolbarButton(symbol: "arrow.down.circle")
-            // Highlighted Reshuffle button with ripple
-            ZStack {
-                Circle()
-                    .stroke(Color.orange.opacity(clicking ? 0 : 0.6), lineWidth: 1.8)
-                    .scaleEffect(clicking ? 1.8 : 1.0)
-                    .frame(width: 22, height: 22)
-                MiniToolbarButton(symbol: "shuffle", active: true, accent: .orange)
-                    .rotationEffect(.degrees(Double(step) * 180))
-                    .scaleEffect(clicking ? 0.86 : 1.0)
-            }
+            MiniBrowseToolbar(highlight: .shuffle, shuffleStep: step, shuffleClicking: clicking)
         } bodyContent: {
             GeometryReader { geo in
                 let order = orders[step % orders.count]
@@ -725,8 +795,29 @@ private struct GridZoomStage: View {
             Text(L("place.photos"))
                 .font(.system(size: 11.5, weight: .semibold))
             Spacer()
-            MiniToolbarButton(symbol: "minus.magnifyingglass", active: cols == 6, accent: .blue)
-            MiniToolbarButton(symbol: "plus.magnifyingglass", active: cols == 2, accent: .blue)
+            // Joined − / + zoom segmented capsule (NSToolbarItemGroup)
+            HStack(spacing: 0) {
+                Image(systemName: "minus")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(cols == 6 ? .white : .secondary)
+                    .frame(width: 24, height: 20)
+                    .background(cols == 6 ? Color.blue : Color.clear, in: Capsule())
+                Divider().frame(height: 10).opacity(0.35)
+                Image(systemName: "plus")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(cols == 2 ? .white : .secondary)
+                    .frame(width: 24, height: 20)
+                    .background(cols == 2 ? Color.blue : Color.clear, in: Capsule())
+            }
+            .padding(1)
+            .background(Color.primary.opacity(scheme == .dark ? 0.09 : 0.06), in: Capsule())
+            Text(L("common.select"))
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .background(Color.primary.opacity(scheme == .dark ? 0.09 : 0.06), in: Capsule())
+            MiniToolbarButton(symbol: "ellipsis")
         } bodyContent: {
             GeometryReader { geo in
                 let pad: CGFloat = 8
@@ -788,15 +879,12 @@ private struct DownloadBatchStage: View {
 
     var body: some View {
         MiniAppWindow(selected: inSettings ? .settings : .browse, accent: .cyan) {
-            Text(inSettings ? L("place.settings") : L("place.browse"))
-                .font(.system(size: 11.5, weight: .semibold))
-            Spacer()
             if !inSettings {
-                MiniToolbarButton(symbol: "clock")
-                MiniToolbarButton(symbol: "arrow.down.circle.fill", active: true, accent: .cyan)
-                    .scaleEffect(phase == 0 ? 1.12 : 1.0)
-                MiniToolbarButton(symbol: "shuffle")
+                MiniBrowseToolbar(highlight: .download, downloadPulse: phase == 0)
             } else {
+                Text(L("place.settings"))
+                    .font(.system(size: 11.5, weight: .semibold))
+                Spacer()
                 Text("JSON")
                     .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                     .foregroundStyle(.cyan)
@@ -830,7 +918,7 @@ private struct DownloadBatchStage: View {
                         }
                         .fill(Color.cyan.opacity(0.45))
                         .frame(width: 12, height: 6)
-                        .padding(.trailing, 33)
+                        .padding(.trailing, 31)
 
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(spacing: 6) {
@@ -876,10 +964,11 @@ private struct DownloadBatchStage: View {
                         )
                         .shadow(color: .black.opacity(scheme == .dark ? 0.32 : 0.12), radius: 12, y: 5)
                     }
-                    .padding(.top, 2)
+                    .padding(.top, 1)
                     .padding(.trailing, 12)
                     .transition(.scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity))
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             } else {
                 // Real Settings -> Downloads -> JSON Batch Import card
                 VStack(spacing: 12) {
@@ -1022,17 +1111,17 @@ private struct AIModelTagStage: View {
                     .frame(height: 104)
                     .clipped()
 
-                    // Card bottom tag strip receiving AI tags
+                    // Card bottom tag strip receiving AI tags (Finder-style neutral box + purple dot)
                     HStack(spacing: 5) {
                         ForEach(0..<3, id: \.self) { idx in
-                            HStack(spacing: 3) {
-                                Image(systemName: "sparkles").font(.system(size: 7.5, weight: .bold))
-                                RoundedRectangle(cornerRadius: 1.5).fill(Color.purple.opacity(0.75)).frame(width: CGFloat(18 + idx * 6), height: 4)
+                            HStack(spacing: 4) {
+                                Circle().fill(Color.purple).frame(width: 5, height: 5)
+                                RoundedRectangle(cornerRadius: 1.5).fill(Color.primary.opacity(0.28)).frame(width: CGFloat(18 + idx * 6), height: 4)
                             }
-                            .foregroundStyle(.purple)
                             .padding(.horizontal, 6)
-                            .padding(.vertical, 3.5)
-                            .background(Color.purple.opacity(0.16), in: Capsule())
+                            .padding(.vertical, 4)
+                            .background(Color.primary.opacity(scheme == .dark ? 0.08 : 0.045), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).inset(by: 0.4).stroke(Color.primary.opacity(0.12), lineWidth: 0.7))
                             .scaleEffect(step == 2 ? 1.0 : 0.5)
                             .opacity(step == 2 ? 1.0 : 0.0)
                             .animation(.spring(response: 0.42, dampingFraction: 0.72).delay(Double(idx) * 0.09), value: step)
@@ -1096,47 +1185,55 @@ private struct TagTrioStage: View {
                     }
 
                     HStack(spacing: 7) {
-                        // First tag: transitions from Purple AI (✦) -> Green Common (✓) when approved!
+                        // First tag: neutral Finder-style box, purple dot -> green dot when approved
                         let approved = phase == 2
-                        HStack(spacing: 4) {
-                            Image(systemName: approved ? "checkmark" : "sparkles")
-                                .font(.system(size: 10, weight: .bold))
+                        let dotColor: Color = approved ? .green : .purple
+                        HStack(spacing: 5) {
+                            Circle().fill(dotColor).frame(width: 6.5, height: 6.5)
                             Text(approved ? L("welcome.p5.chip.common") : L("welcome.p5.chip.ai"))
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.primary)
                         }
-                        .foregroundStyle(approved ? .green : .purple)
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 5)
-                        .background((approved ? Color.green : Color.purple).opacity(0.16), in: Capsule())
+                        .background(Color.primary.opacity(scheme == .dark ? 0.07 : 0.04), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                         .overlay(
-                            Capsule().inset(by: 0.75).stroke((approved ? Color.green : Color.purple).opacity(0.55), lineWidth: 1.2)
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .inset(by: 0.5)
+                                .stroke((phase == 0 || phase == 2) ? dotColor.opacity(0.65) : Color.primary.opacity(0.12), lineWidth: (phase == 0 || phase == 2) ? 1.2 : 1)
                         )
-                        .scaleEffect(phase == 0 || phase == 2 ? 1.06 : 1.0)
+                        .scaleEffect(phase == 0 || phase == 2 ? 1.05 : 1.0)
 
-                        // Second tag: Blue "Mine" tag added by clicking +
+                        // Second tag: blue dot "Mine" tag added by clicking +
                         if phase >= 1 {
-                            HStack(spacing: 4) {
-                                Image(systemName: "tag.fill")
-                                    .font(.system(size: 9.5, weight: .semibold))
+                            HStack(spacing: 5) {
+                                Circle().fill(Color.blue).frame(width: 6.5, height: 6.5)
                                 Text(L("welcome.p5.chip.mine"))
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.primary)
                             }
-                            .foregroundStyle(.blue)
-                            .padding(.horizontal, 10)
+                            .padding(.horizontal, 9)
                             .padding(.vertical, 5)
-                            .background(Color.blue.opacity(0.16), in: Capsule())
+                            .background(Color.primary.opacity(scheme == .dark ? 0.07 : 0.04), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                             .overlay(
-                                Capsule().inset(by: 0.75).stroke(Color.blue.opacity(0.55), lineWidth: 1.2)
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .inset(by: 0.5)
+                                    .stroke(phase == 1 ? Color.blue.opacity(0.65) : Color.primary.opacity(0.12), lineWidth: phase == 1 ? 1.2 : 1)
                             )
                             .transition(.scale.combined(with: .opacity))
                         }
 
                         Spacer()
 
-                        // Real "+" add-tag button at end of strip
-                        Circle()
-                            .fill(Color.primary.opacity(phase == 1 ? 0.18 : 0.09))
+                        // Real "+" add-tag button at end of strip (same neutral rounded square)
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.primary.opacity(phase == 1 ? 0.12 : (scheme == .dark ? 0.07 : 0.04)))
                             .frame(width: 24, height: 24)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .inset(by: 0.5)
+                                    .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+                            )
                             .overlay(
                                 Image(systemName: "plus")
                                     .font(.system(size: 10.5, weight: .bold))
@@ -1160,9 +1257,9 @@ private struct TagTrioStage: View {
 
             // Synchronized 3-origin legend bar
             HStack(spacing: 14) {
-                legendChip(icon: "sparkles", label: L("welcome.p5.chip.ai"), color: .purple, active: phase == 0)
-                legendChip(icon: "tag.fill", label: L("welcome.p5.chip.mine"), color: .blue, active: phase == 1)
-                legendChip(icon: "checkmark.seal.fill", label: L("welcome.p5.chip.common"), color: .green, active: phase == 2)
+                legendChip(label: L("welcome.p5.chip.ai"), color: .purple, active: phase == 0)
+                legendChip(label: L("welcome.p5.chip.mine"), color: .blue, active: phase == 1)
+                legendChip(label: L("welcome.p5.chip.common"), color: .green, active: phase == 2)
             }
         }
         .animation(.spring(response: 0.48, dampingFraction: 0.78), value: phase)
@@ -1175,17 +1272,18 @@ private struct TagTrioStage: View {
         }
     }
 
-    private func legendChip(icon: String, label: String, color: Color, active: Bool) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: icon).font(.system(size: 11, weight: .semibold))
-            Text(label).font(.system(size: 12, weight: .semibold))
+    private func legendChip(label: String, color: Color, active: Bool) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(label).font(.system(size: 12, weight: .medium)).foregroundStyle(.primary)
         }
-        .foregroundStyle(color)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 11)
         .padding(.vertical, 6)
-        .background(color.opacity(active ? 0.20 : 0.09), in: Capsule())
+        .background(Color.primary.opacity(active ? (scheme == .dark ? 0.12 : 0.07) : (scheme == .dark ? 0.06 : 0.03)), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .overlay(
-            Capsule().inset(by: 0.75).stroke(color.opacity(active ? 0.65 : 0.22), lineWidth: active ? 1.3 : 1)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .inset(by: 0.5)
+                .stroke(active ? color.opacity(0.65) : Color.primary.opacity(0.12), lineWidth: active ? 1.2 : 1)
         )
         .scaleEffect(active ? 1.06 : 0.96)
     }
@@ -1222,19 +1320,19 @@ private struct TokenSearchStage: View {
 
     var body: some View {
         MiniAppWindow(selected: .browse, accent: .indigo) {
-            // Real MacTokenSearch capsule right inside the unified toolbar
-            HStack(spacing: 5) {
+            // Real MacTokenSearch field (inline rounded-rect tokens, one magnifying glass, no search button) + Export button
+            HStack(spacing: 4) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)
                 if tokenCount >= 1 {
-                    tokenPill(symbol: "sparkles", text: L("search.kw.ai.word"), color: .purple)
+                    tokenPill(text: L("search.kw.ai.word"), excluded: false)
                 }
                 if tokenCount >= 2 {
-                    tokenPill(symbol: "video", text: L("search.kw.video.word"), color: .blue)
+                    tokenPill(text: L("search.kw.video.word"), excluded: false)
                 }
                 if tokenCount >= 3 {
-                    tokenPill(symbol: "folder", text: "-" + L("search.kw.folder.word"), color: .red)
+                    tokenPill(text: "−" + L("search.kw.folder.word"), excluded: true)
                 }
                 Spacer(minLength: 0)
             }
@@ -1243,6 +1341,7 @@ private struct TokenSearchStage: View {
             .frame(height: 24)
             .background(Color.primary.opacity(scheme == .dark ? 0.08 : 0.05), in: Capsule())
             .overlay(Capsule().inset(by: 0.75).stroke(Color.indigo.opacity(0.40), lineWidth: 1))
+            MiniToolbarButton(symbol: "square.and.arrow.up")
         } bodyContent: {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
                 ForEach(cards) { c in
@@ -1298,16 +1397,14 @@ private struct TokenSearchStage: View {
         }
     }
 
-    private func tokenPill(symbol: String, text: String, color: Color) -> some View {
-        HStack(spacing: 3) {
-            Image(systemName: symbol).font(.system(size: 8.5, weight: .semibold))
-            Text(text).font(.system(size: 10, weight: .semibold))
-        }
-        .foregroundStyle(color)
-        .padding(.horizontal, 7)
-        .padding(.vertical, 2.5)
-        .background(color.opacity(0.16), in: Capsule())
-        .transition(.scale.combined(with: .opacity))
+    private func tokenPill(text: String, excluded: Bool) -> some View {
+        Text(text)
+            .font(.system(size: 9.5, weight: .medium))
+            .foregroundStyle(excluded ? Color.red : .primary)
+            .padding(.horizontal, 6.5)
+            .padding(.vertical, 2.5)
+            .background(excluded ? Color.red.opacity(0.18) : Color.primary.opacity(0.10), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+            .transition(.scale.combined(with: .opacity))
     }
 }
 

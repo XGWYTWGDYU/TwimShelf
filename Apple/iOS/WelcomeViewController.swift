@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 // MARK: - Welcome Presentation Controller (iPhone full screen; iPad a large sheet showing the
-// app in its tab bar layout)
+// app in its bottom-right vertical navigation rail layout)
 
 @MainActor
 enum IOSWelcomeController {
@@ -45,7 +45,7 @@ enum IOSWelcomeController {
     }
 }
 
-/// The welcome on an iPad: the pages show the app as an iPad shows it (tab bar at the top).
+/// The welcome on an iPad: the pages show the app as an iPad shows it (bottom-right vertical rail).
 private struct WelcomeTabletKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
     var welcomeTablet: Bool {
@@ -327,10 +327,10 @@ private enum IOSTabItem: CaseIterable {
 
     var symbol: String {
         switch self {
-        case .browse: "square.grid.2x2.fill"
+        case .browse: "photo.on.rectangle.angled"
         case .search: "magnifyingglass"
-        case .folders: "folder.fill"
-        case .settings: "gearshape.fill"
+        case .folders: "folder"
+        case .settings: "gearshape"
         }
     }
 
@@ -376,52 +376,63 @@ private struct MiniPhoneFrame<NavBar: View, BodyContent: View>: View {
         if tablet { tabletBody } else { phoneBody }
     }
 
-    /// An iPad in the tab bar layout: the floating tab bar at the top (浏览, 文件夹, 设置 and the
-    /// search tab at its end), 浏览's two buttons on the same row at the right; other pages show
-    /// their own bar under it.
+    /// An iPad in its wide layout (`AdaptiveRootViewController`): the page's own bar at the top
+    /// and the floating vertical Liquid Glass navigation rail at the bottom-right.
     private var tabletBody: some View {
         ZStack {
             (groupedBackground ? Color(uiColor: .systemGroupedBackground) : Color(uiColor: .systemBackground))
+
             bodyContent()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            // Top bar (same page header as iPhone, without Dynamic Island)
             VStack(spacing: 0) {
-                ZStack {
-                    HStack(spacing: 1) {
-                        // (search is the bar's last item, drawn as an icon below)
-                        ForEach(IOSTabItem.allCases.filter { $0 != .search }, id: \.self) { tab in
-                            let active = tab == selected
-                            Text(tab.title)
-                                .font(.system(size: 7.5, weight: active ? .semibold : .regular))
-                                .foregroundStyle(active ? accent : .primary)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3.5)
-                                .background(Capsule().fill(active ? Color.primary.opacity(scheme == .dark ? 0.16 : 0.08) : Color.clear))
-                                .overlay(Capsule().stroke(tab == pulseTab ? accent.opacity(0.75) : Color.clear, lineWidth: 1))
-                        }
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 7.5, weight: .medium))
-                            .padding(.horizontal, 7)
-                    }
-                    .padding(2.5)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().inset(by: 0.4).stroke(Color.primary.opacity(scheme == .dark ? 0.18 : 0.12), lineWidth: 0.7))
-                    .shadow(color: .black.opacity(scheme == .dark ? 0.30 : 0.08), radius: 5, y: 2)
-                    if selected == .browse {
-                        HStack { Spacer(); navBar() }
-                    }
+                HStack(spacing: 5) {
+                    navBar()
                 }
-                .padding(.horizontal, 10)
-                .padding(.top, 9)
-                // 浏览's two orderings sit in a row under the bar
-                if selected == .browse {
-                    MiniHomeTabs().padding(.top, 6)
-                }
-                if selected != .browse {
-                    HStack(spacing: 5) { navBar() }
-                        .padding(.horizontal, 12)
-                        .padding(.top, 6)
-                }
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 6)
                 Spacer(minLength: 0)
+            }
+
+            // Bottom-right VerticalNavigationRail (Liquid Glass capsule of 4 icons)
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    VStack(spacing: 2) {
+                        ForEach(IOSTabItem.allCases, id: \.self) { tab in
+                            let active = tab == selected
+                            let pulsing = tab == pulseTab
+                            Image(systemName: tab.symbol)
+                                .font(.system(size: 10, weight: active ? .semibold : .regular))
+                                .scaleEffect(pulsing ? 0.84 : 1.0)
+                                .accessibilityLabel(tab.title)
+                                .foregroundStyle(active ? accent : .primary)
+                                .frame(width: 24, height: 24)
+                                .background(
+                                    Capsule()
+                                        .fill(active ? Color.primary.opacity(scheme == .dark ? 0.22 : 0.12) : Color.clear)
+                                        .overlay(
+                                            Capsule()
+                                                .stroke(pulsing ? accent.opacity(0.75) : Color.clear, lineWidth: 1)
+                                                .scaleEffect(pulsing ? 1.12 : 1.0)
+                                        )
+                                )
+                        }
+                    }
+                    .padding(3)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .inset(by: 0.4)
+                            .stroke(Color.primary.opacity(scheme == .dark ? 0.18 : 0.12), lineWidth: 0.7)
+                    )
+                    .shadow(color: .black.opacity(scheme == .dark ? 0.30 : 0.10), radius: 6, y: 2)
+                    .padding(.trailing, 10)
+                    .padding(.bottom, 10)
+                }
             }
         }
         .frame(width: 440, height: 330)
@@ -514,17 +525,16 @@ private struct MiniPhoneFrame<NavBar: View, BodyContent: View>: View {
     }
 }
 
-/// The real 浏览 header: the two orderings in the middle and one download button at the right
-/// (an iPad shows the orderings under its tab bar, so only the button here).
+/// The real 浏览 header (`HomeViewController`): the two orderings in the middle and one download
+/// button at the right, on both iPhone and iPad.
 private struct MiniBrowseHeader: View {
     var highlightDownload: Bool = false
     var accent: Color = .cyan
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.welcomeTablet) private var tablet
 
     var body: some View {
         ZStack {
-            if !tablet { MiniHomeTabs() }
+            MiniHomeTabs()
             HStack {
                 Spacer(minLength: 0)
                 Circle()
@@ -543,7 +553,7 @@ private struct MiniBrowseHeader: View {
                     )
             }
         }
-        .frame(maxWidth: tablet ? nil : .infinity)
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -551,6 +561,7 @@ private struct MiniBrowseHeader: View {
 
 private struct IOSShuffleStage: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.welcomeTablet) private var tablet
     @State private var step = 0
     @State private var pulling = false
     @State private var tabPulse = false
@@ -584,7 +595,8 @@ private struct IOSShuffleStage: View {
                 let pad: CGFloat = 8
                 let gap: CGFloat = 6
                 let colW = (geo.size.width - pad * 2 - gap) / 2
-                let topShift: CGFloat = pulling ? 76 : 54
+                let baseTop: CGFloat = tablet ? 40 : 54
+                let topShift: CGFloat = pulling ? baseTop + 22 : baseTop
                 let rects = layoutTwoCol(order: order, colW: colW, gap: gap, pad: pad, top: topShift)
 
                 ZStack(alignment: .top) {
@@ -594,7 +606,7 @@ private struct IOSShuffleStage: View {
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(.orange)
                             .rotationEffect(.degrees(Double(step) * 180))
-                            .padding(.top, 55)
+                            .padding(.top, baseTop + 1)
                             .transition(.scale.combined(with: .opacity))
                     }
 
@@ -688,8 +700,7 @@ private struct IOSGridZoomStage: View {
             GeometryReader { geo in
                 let pad: CGFloat = 3
                 let gap: CGFloat = 2
-                // under the bar with 图片: an iPad shows it below the floating tab bar, lower than a phone
-                let topInset: CGFloat = tablet ? 64 : 52
+                let topInset: CGFloat = tablet ? 38 : 52
                 let side = (geo.size.width - pad * 2 - gap * CGFloat(cols - 1)) / CGFloat(cols)
                 let rows = Int(ceil((geo.size.height - topInset) / (side + gap))) + 1
                 let anchorR = max(0, min(rows - 1, rows / 2 - 1))
@@ -743,6 +754,7 @@ private struct IOSGridZoomStage: View {
 
 private struct IOSDownloadStage: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.welcomeTablet) private var tablet
     @State private var phase = 0
     private var inSettings: Bool { phase >= 2 }
 
@@ -770,7 +782,7 @@ private struct IOSDownloadStage: View {
                         Spacer()
                     }
                     .padding(.horizontal, 8)
-                    .padding(.top, 54)
+                    .padding(.top, tablet ? 40 : 54)
 
                     // Native iOS Bottom Sheet for Quick Download
                     VStack(spacing: 7) {
@@ -806,7 +818,7 @@ private struct IOSDownloadStage: View {
                     .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).inset(by: 0.5).stroke(Color.cyan.opacity(0.45), lineWidth: 1))
                     .padding(.horizontal, 7)
-                    .padding(.bottom, 54)
+                    .padding(.bottom, tablet ? 14 : 54)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             } else {
@@ -845,8 +857,8 @@ private struct IOSDownloadStage: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 10)
-                .padding(.top, 56)
-                .padding(.bottom, 56)
+                .padding(.top, tablet ? 40 : 56)
+                .padding(.bottom, tablet ? 14 : 56)
                 .transition(.opacity)
             }
         }
@@ -925,14 +937,14 @@ private struct IOSAIModelStage: View {
 
                     HStack(spacing: 4) {
                         ForEach(0..<3, id: \.self) { idx in
-                            HStack(spacing: 2) {
-                                Image(systemName: "sparkles").font(.system(size: 6.5, weight: .bold))
-                                RoundedRectangle(cornerRadius: 1.5).fill(Color.purple.opacity(0.7)).frame(width: CGFloat(13 + idx * 4), height: 3.5)
+                            HStack(spacing: 3) {
+                                Circle().fill(Color.purple).frame(width: 4, height: 4)
+                                RoundedRectangle(cornerRadius: 1.5).fill(Color.primary.opacity(0.30)).frame(width: CGFloat(13 + idx * 4), height: 3.5)
                             }
-                            .foregroundStyle(.purple)
                             .padding(.horizontal, 5)
-                            .padding(.vertical, 2.5)
-                            .background(Color.purple.opacity(0.16), in: Capsule())
+                            .padding(.vertical, 3)
+                            .background(Color.primary.opacity(scheme == .dark ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 4.5, style: .continuous).inset(by: 0.4).stroke(Color.primary.opacity(0.12), lineWidth: 0.6))
                             .scaleEffect(step == 2 ? 1 : 0.5)
                             .opacity(step == 2 ? 1 : 0)
                             .animation(.spring(response: 0.4, dampingFraction: 0.72).delay(Double(idx) * 0.08), value: step)
@@ -948,9 +960,8 @@ private struct IOSAIModelStage: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 10)
-            // under the bar with its title: lower on an iPad, below the floating tab bar
-            .padding(.top, tablet ? 64 : 56)
-            .padding(.bottom, 56)
+            .padding(.top, tablet ? 40 : 56)
+            .padding(.bottom, tablet ? 14 : 56)
         }
         .animation(.spring(response: 0.48, dampingFraction: 0.8), value: step)
         .task {
@@ -988,33 +999,45 @@ private struct IOSTagTrioStage: View {
                     }
                     HStack(spacing: 7) {
                         let approved = phase == 2
-                        HStack(spacing: 4) {
-                            Image(systemName: approved ? "checkmark" : "sparkles").font(.system(size: 10, weight: .bold))
-                            Text(approved ? L("welcome.p5.chip.common") : L("welcome.p5.chip.ai")).font(.system(size: 12, weight: .semibold))
+                        let dotColor: Color = approved ? .green : .purple
+                        HStack(spacing: 5) {
+                            Circle().fill(dotColor).frame(width: 6.5, height: 6.5)
+                            Text(approved ? L("welcome.p5.chip.common") : L("welcome.p5.chip.ai"))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.primary)
                         }
-                        .foregroundStyle(approved ? .green : .purple)
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 5)
-                        .background((approved ? Color.green : Color.purple).opacity(0.16), in: Capsule())
-                        .overlay(Capsule().inset(by: 0.75).stroke((approved ? Color.green : Color.purple).opacity(0.55), lineWidth: 1.2))
-                        .scaleEffect(phase == 0 || phase == 2 ? 1.06 : 1.0)
+                        .background(Color.primary.opacity(scheme == .dark ? 0.07 : 0.035), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .inset(by: 0.5)
+                                .stroke((phase == 0 || phase == 2) ? dotColor.opacity(0.65) : Color.primary.opacity(0.12), lineWidth: (phase == 0 || phase == 2) ? 1.2 : 1)
+                        )
+                        .scaleEffect(phase == 0 || phase == 2 ? 1.05 : 1.0)
 
                         if phase >= 1 {
-                            HStack(spacing: 4) {
-                                Image(systemName: "tag.fill").font(.system(size: 9.5, weight: .semibold))
-                                Text(L("welcome.p5.chip.mine")).font(.system(size: 12, weight: .semibold))
+                            HStack(spacing: 5) {
+                                Circle().fill(Color.blue).frame(width: 6.5, height: 6.5)
+                                Text(L("welcome.p5.chip.mine"))
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.primary)
                             }
-                            .foregroundStyle(.blue)
-                            .padding(.horizontal, 10)
+                            .padding(.horizontal, 9)
                             .padding(.vertical, 5)
-                            .background(Color.blue.opacity(0.16), in: Capsule())
-                            .overlay(Capsule().inset(by: 0.75).stroke(Color.blue.opacity(0.55), lineWidth: 1.2))
+                            .background(Color.primary.opacity(scheme == .dark ? 0.07 : 0.035), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .inset(by: 0.5)
+                                    .stroke(phase == 1 ? Color.blue.opacity(0.65) : Color.primary.opacity(0.12), lineWidth: phase == 1 ? 1.2 : 1)
+                            )
                             .transition(.scale.combined(with: .opacity))
                         }
                         Spacer()
-                        Circle()
-                            .fill(Color.primary.opacity(phase == 1 ? 0.18 : 0.09))
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.primary.opacity(scheme == .dark ? 0.07 : 0.035))
                             .frame(width: 24, height: 24)
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).inset(by: 0.5).stroke(Color.primary.opacity(0.12), lineWidth: 1))
                             .overlay(Image(systemName: "plus").font(.system(size: 10.5, weight: .bold)).foregroundStyle(phase == 1 ? .blue : .secondary))
                     }
                 }
@@ -1028,9 +1051,9 @@ private struct IOSTagTrioStage: View {
             .shadow(color: .black.opacity(scheme == .dark ? 0.28 : 0.08), radius: 12, y: 4)
 
             HStack(spacing: 10) {
-                legendChip(icon: "sparkles", label: L("welcome.p5.chip.ai"), color: .purple, active: phase == 0)
-                legendChip(icon: "tag.fill", label: L("welcome.p5.chip.mine"), color: .blue, active: phase == 1)
-                legendChip(icon: "checkmark.seal.fill", label: L("welcome.p5.chip.common"), color: .green, active: phase == 2)
+                legendChip(label: L("welcome.p5.chip.ai"), color: .purple, active: phase == 0)
+                legendChip(label: L("welcome.p5.chip.mine"), color: .blue, active: phase == 1)
+                legendChip(label: L("welcome.p5.chip.common"), color: .green, active: phase == 2)
             }
         }
         .animation(.spring(response: 0.48, dampingFraction: 0.78), value: phase)
@@ -1043,16 +1066,15 @@ private struct IOSTagTrioStage: View {
         }
     }
 
-    private func legendChip(icon: String, label: String, color: Color, active: Bool) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon).font(.system(size: 10.5, weight: .semibold))
-            Text(label).font(.system(size: 11.5, weight: .semibold))
+    private func legendChip(label: String, color: Color, active: Bool) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 6.5, height: 6.5)
+            Text(label).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.primary)
         }
-        .foregroundStyle(color)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5.5)
-        .background(color.opacity(active ? 0.20 : 0.09), in: Capsule())
-        .overlay(Capsule().inset(by: 0.75).stroke(color.opacity(active ? 0.65 : 0.22), lineWidth: active ? 1.3 : 1))
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(Color.primary.opacity(active ? (scheme == .dark ? 0.12 : 0.07) : (scheme == .dark ? 0.06 : 0.03)), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).inset(by: 0.5).stroke(active ? color.opacity(0.65) : Color.primary.opacity(0.12), lineWidth: active ? 1.2 : 1))
         .scaleEffect(active ? 1.06 : 0.96)
     }
 }
@@ -1061,6 +1083,7 @@ private struct IOSTagTrioStage: View {
 
 private struct IOSTokenSearchStage: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.welcomeTablet) private var tablet
     @State private var tokenCount = 1
 
     private struct CardMatch: Identifiable {
@@ -1082,17 +1105,17 @@ private struct IOSTokenSearchStage: View {
     }
 
     var body: some View {
-        MiniPhoneFrame(selected: .browse, accent: .indigo) {
+        MiniPhoneFrame(selected: .search, accent: .indigo) {
             HStack(spacing: 3) {
                 Image(systemName: "magnifyingglass").font(.system(size: 8)).foregroundStyle(.secondary)
                 if tokenCount >= 1 {
-                    chip(L("search.kw.ai.word"), color: .purple)
+                    chip(L("search.kw.ai.word"), excluded: false)
                 }
                 if tokenCount >= 2 {
-                    chip(L("search.kw.video.word"), color: .blue)
+                    chip(L("search.kw.video.word"), excluded: false)
                 }
                 if tokenCount >= 3 {
-                    chip("-" + L("search.kw.folder.word"), color: .red)
+                    chip("−" + L("search.kw.folder.word"), excluded: true)
                 }
                 Spacer(minLength: 0)
             }
@@ -1102,11 +1125,11 @@ private struct IOSTokenSearchStage: View {
             .background(.ultraThinMaterial, in: Capsule())
             .overlay(Capsule().inset(by: 0.5).stroke(Color.indigo.opacity(0.50), lineWidth: 0.8))
 
-            // Real FeedViewController separate round × exit button beside the search capsule
+            // Real Search tab round Export button beside the search capsule
             Circle()
                 .fill(.ultraThinMaterial)
                 .frame(width: 20, height: 20)
-                .overlay(Image(systemName: "xmark").font(.system(size: 7.5, weight: .semibold)).foregroundStyle(.secondary))
+                .overlay(Image(systemName: "square.and.arrow.up").font(.system(size: 7.5, weight: .semibold)).foregroundStyle(.secondary))
                 .overlay(Circle().inset(by: 0.4).stroke(Color.primary.opacity(scheme == .dark ? 0.18 : 0.10), lineWidth: 0.75))
         } bodyContent: {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
@@ -1142,8 +1165,8 @@ private struct IOSTokenSearchStage: View {
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.top, 54)
-            .padding(.bottom, 56)
+            .padding(.top, tablet ? 40 : 54)
+            .padding(.bottom, tablet ? 14 : 56)
             .frame(maxHeight: .infinity, alignment: .top)
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.8), value: tokenCount)
@@ -1156,13 +1179,13 @@ private struct IOSTokenSearchStage: View {
         }
     }
 
-    private func chip(_ text: String, color: Color) -> some View {
+    private func chip(_ text: String, excluded: Bool) -> some View {
         Text(text)
-            .font(.system(size: 8.5, weight: .semibold))
-            .foregroundStyle(color)
+            .font(.system(size: 8, weight: .medium))
+            .foregroundStyle(excluded ? Color.red : .primary)
             .padding(.horizontal, 5)
             .padding(.vertical, 2)
-            .background(color.opacity(0.16), in: Capsule())
+            .background(excluded ? Color.red.opacity(0.16) : Color.primary.opacity(scheme == .dark ? 0.16 : 0.09), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
             .lineLimit(1)
             .transition(.scale.combined(with: .opacity))
     }
@@ -1244,9 +1267,13 @@ private struct IOSImportExportStage: View {
     @State private var phase = 0
 
     var body: some View {
-        MiniPhoneFrame(selected: .settings, accent: .pink) {
-            Image(systemName: "arrow.left.arrow.right.circle.fill").font(.system(size: 11, weight: .semibold)).foregroundStyle(.pink)
-            Text(L("welcome.p8.badge")).font(.system(size: 11.5, weight: .bold))
+        MiniPhoneFrame(selected: .settings, accent: .pink, groupedBackground: true) {
+            Circle()
+                .fill(.ultraThinMaterial)
+                .frame(width: 20, height: 20)
+                .overlay(Image(systemName: "chevron.left").font(.system(size: 8.5, weight: .semibold)).foregroundStyle(.primary))
+                .overlay(Circle().inset(by: 0.4).stroke(Color.primary.opacity(scheme == .dark ? 0.18 : 0.10), lineWidth: 0.75))
+            Text(L("welcome.p8.badge")).font(.system(size: 11, weight: .bold))
             Spacer()
         } bodyContent: {
             VStack(spacing: 12) {

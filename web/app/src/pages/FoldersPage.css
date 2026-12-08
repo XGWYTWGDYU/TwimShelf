@@ -1,7 +1,7 @@
 /* MacFoldersOverview: 20 at the sides, 16 between tiles, 22 between rows, 12 above and 24 below;
    a cover with 8 rounded corners, the name in 13 medium 6 under it, the count in 11 secondary. */
 .folders-page { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
-.folders-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.folders-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 .folders-tiles { display: grid; column-gap: 16px; row-gap: 22px; padding: 12px 20px 24px; }
 .folder-tile { display: flex; flex-direction: column; min-width: 0; }
 .folder-cover { position: relative; width: 100%; border-radius: 10px; overflow: hidden; background: var(--placeholder-tile); }

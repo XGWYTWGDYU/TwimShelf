@@ -48,6 +48,7 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
     private let dockSurface = NSView()
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
+    private var readiness: NSKeyValueObservation?
     private var hideTimer: Timer?
     private var scrubbing = false
     private let dockRow = NSStackView()
@@ -68,8 +69,9 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         l.translatesAutoresizingMaskIntoConstraints = false
         return l
     }()
-    /// Shown as a page of the media viewer: the viewer handles the keys.
-    var embedded = false
+    /// Shown as a page of the media viewer: the viewer handles the keys, and its backdrop stays
+    /// clear so the page's poster image shows seamlessly until the first video frame is ready.
+    var embedded = false { didSet { applyBackdropColor() } }
 
     private var duration: Double { let d = player.currentItem?.duration.seconds ?? 0; return d.isFinite ? d : 0 }
     var playbackPosition: CMTime { initialSeekTime ?? player.currentTime() }
@@ -106,6 +108,19 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         applyBackdropColor()
         playerLayer.player = player
         playerLayer.videoGravity = .resizeAspect
+        if !isLent {
+            playerLayer.opacity = 0
+            readiness = playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
+                guard layer.isReadyForDisplay else { return }
+                DispatchQueue.main.async {
+                    guard let self, !self.restoringFromPiP, self.playerLayer.isReadyForDisplay else { return }
+                    CATransaction.begin(); CATransaction.setDisableActions(true)
+                    self.playerLayer.opacity = 1
+                    CATransaction.commit()
+                    self.readiness = nil
+                }
+            }
+        }
         layer?.addSublayer(playerLayer)
 
         hudBox.wantsLayer = true
@@ -333,6 +348,7 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         let returned: AVPlayer? = isLent ? { handedBack = true; return player }() : nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        readiness = nil
         playerLayer.player = nil
         playerLayer.removeFromSuperlayer()
         playerLayer.frame = .zero
@@ -357,6 +373,7 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
     func handBack() -> AVPlayer {
         handedBack = true
         teardown()
+        readiness = nil
         playerLayer.player = nil
         return player
     }
@@ -369,7 +386,7 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
     }
 
     private func applyBackdropColor() {
-        layer?.backgroundColor = NSColor.black.cgColor
+        layer?.backgroundColor = embedded ? NSColor.clear.cgColor : NSColor.black.cgColor
     }
 
     override func layout() {

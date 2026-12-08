@@ -1301,11 +1301,14 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
                 guard let self else { return nil }
                 let visible = self.collectionView.visibleCells.compactMap { $0 as? FeedCell }
                 let live = visible.first(where: { $0.currentItem?.mediaId == media.mediaId })?.currentPageView
-                let tapped = cell.flatMap { card -> MediaPageView? in
+                // Only fall back to the originally tapped card when closing that exact same media;
+                // if the user swiped to another media that is off-screen, return nil (fade out)
+                // instead of animating media A into media B's card.
+                let tapped = media.mediaId == item.mediaId ? cell.flatMap { card -> MediaPageView? in
                     guard card.currentItem?.mediaId == item.mediaId, card.isDescendant(of: self.collectionView),
                           card.frame.intersects(self.collectionView.bounds), card.currentPageView?.window != nil else { return nil }
                     return card.currentPageView
-                }
+                } : nil
                 guard let pageView = live ?? tapped, pageView.window != nil else { return nil }
                 let img: UIImage?
                 if !scrollToVisible {
