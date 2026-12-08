@@ -35,9 +35,13 @@ class CapsuleSearch extends StatefulWidget {
     this.addKey,
     this.setKeys,
     this.flat = false,
+    this.resultCount,
   });
   /// On a capsule of its own: no fill of its own.
   final bool flat;
+  /// While editing inline with something searched for: how many media match (the tonal 查看 N 条
+  ///结果 bar above the suggestions); null: no bar.
+  final int? resultCount;
   /// Set to a key (a term, a folder…) to add it as a capsule from outside (a card's 搜索此标签).
   final ValueNotifier<String?>? addKey;
   /// Set to a whole list of capsules to put in the field's place (a filter of 浏览 becomes a
@@ -467,7 +471,10 @@ class CapsuleSearchState extends State<CapsuleSearch> {
                     key: const ValueKey('searchSuggestions'),
                     keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: const EdgeInsets.only(top: 4, bottom: 100),
-                    children: _groupedSections(context),
+                    children: [
+                      if (widget.resultCount != null) _resultsBar(context, widget.resultCount!),
+                      ..._groupedSections(context),
+                    ],
                   )
                 : widget.results!,
           ),
@@ -492,6 +499,31 @@ class CapsuleSearchState extends State<CapsuleSearch> {
     });
   }
 
+  /// Material 3's tonal bar above the suggestions: straight to the results (after picking
+  /// capsules, without the keyboard's Search key).
+  Widget _resultsBar(BuildContext context, int count) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      child: Material(
+        color: scheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          key: const ValueKey('searchResultsBar'),
+          borderRadius: BorderRadius.circular(16),
+          onTap: _submit,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(children: [
+              Expanded(child: Text(L('search.resultsBar', [count]), style: TextStyle(color: scheme.onSecondaryContainer, fontWeight: FontWeight.w600))),
+              Icon(Icons.arrow_forward, color: scheme.onSecondaryContainer),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _field(BuildContext context, double width) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
@@ -500,7 +532,18 @@ class CapsuleSearchState extends State<CapsuleSearch> {
             decoration: BoxDecoration(color: widget.flat ? Colors.transparent : scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(24)),
             child: Row(children: [
               // once something is searched for
-              MascotIcon(_keys.isEmpty ? null : 'search', fallback: Icon(Icons.search, color: scheme.onSurfaceVariant)),
+              // Material 3: while editing inline the magnifying glass becomes ← (the keyboard and
+              // the suggestions go, the results show); otherwise it is the field's mark
+              if (widget.inline && _editing)
+                IconButton(
+                  key: const ValueKey('searchBack'),
+                  visualDensity: VisualDensity.compact,
+                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                  icon: Icon(Icons.arrow_back, color: scheme.onSurfaceVariant),
+                  onPressed: _submit,
+                )
+              else
+                MascotIcon(_keys.isEmpty ? null : 'search', fallback: Icon(Icons.search, color: scheme.onSurfaceVariant)),
               const SizedBox(width: 8),
               // the capsules (at most about 60% of the field, scrolling, the newest in view), then
               // the text field in all the room left: what is typed always starts at its own edge

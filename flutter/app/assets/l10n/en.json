@@ -1078,6 +1078,7 @@
   "search.noMatchingFolders": "No matching folders",
   "search.page.empty": "Search tags, text, authors and folders",
   "search.placeholder": "Search tags, text, users, folders",
+  "search.resultsBar": "See %lld Results",
   "search.row.exclude": "Leave out media containing “%@”",
   "search.row.excludeTag": "Leave out tag “%@”",
   "search.row.mediaCount": {
@@ -1089,6 +1090,7 @@
     "other": "Only this folder (%lld items)"
   },
   "search.row.searchFor": "Search for “%@”",
+  "search.runRow": "Search “%@”",
   "search.section.conditions": "Conditions",
   "search.section.content": "Search for",
   "search.section.exclude": "Exclude",

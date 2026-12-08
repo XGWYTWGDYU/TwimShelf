@@ -3,7 +3,7 @@
 // post, or per media with 按帖子分组 off. The title and the totals on the left of the toolbar, the
 // search capsule and its round buttons on the right; the cards scroll under the toolbar.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, Clock, Layers, Share, Shuffle, X } from 'lucide-react';
+import { ArrowDown, Clock, Layers, Share, Shuffle } from 'lucide-react';
 import { L, KEYWORDS, keywordWord, TokenQuery, quoteSearchWord, type FeedItem, type FeedQuery } from '@twimshelf/core';
 import { Spinner } from '../../components/ui';
 import { Toolbar } from '../../components/Toolbar';
@@ -183,9 +183,9 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
     <>
       {searching && (
         <>
+          {/* only Export: the field's ⊗ empties the search and leaves it */}
           <button className="round-btn" aria-label={L('search.export')} title={L('search.export')} disabled={items.length === 0}
             onClick={() => setExportOpen(true)}><Share size={14} strokeWidth={2} /></button>
-          <button className="round-btn" aria-label={L('search.exit')} title={L('search.exit')} onClick={() => search('')}><X size={14} strokeWidth={2.2} /></button>
         </>
       )}
       {!searching && <>

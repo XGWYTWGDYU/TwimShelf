@@ -49,20 +49,19 @@ extension FeedViewController {
     func textFieldDidBeginEditing(_ tf: UITextField) { enterSearch(); updateGoButton() }
     func textFieldDidEndEditing(_ tf: UITextField) { updateGoButton() }
 
-    /// 搜索 shows while the field is being edited and has something to search.
+    /// Editing begins or ends: Export shows only once the results are looked at.
     func updateGoButton() { updateExitButton() }
 
     /// The header, then the round buttons shown, 8 apart, the last at the edge (switched as a whole:
     /// the old constraints off before the new ones on, never two required ones at odds).
-    func chainTrailingButtons(go: Bool, export: Bool, exit: Bool) {
+    func chainTrailingButtons(export: Bool, exit: Bool) {
         NSLayoutConstraint.deactivate(trailingChain)
         var row: [UIView] = [header]
-        if go { row.append(goButton) }
         if export { row.append(exportButton) }
         if exit { row.append(exitButton) }
         var c = zip(row, row.dropFirst()).map { $0.trailingAnchor.constraint(equalTo: $1.leadingAnchor, constant: -8) }
         c.append(row.last!.trailingAnchor.constraint(equalTo: searchChrome.trailingAnchor))
-        for b in [goButton, exportButton, exitButton] where !row.contains(b) {
+        for b in [exportButton, exitButton] where !row.contains(b) {
             c.append(b.trailingAnchor.constraint(equalTo: searchChrome.trailingAnchor))
         }
         trailingChain = c
@@ -267,22 +266,22 @@ extension FeedViewController {
         // the search tab's page has no × to leave by (another tab leaves it); the field's own
         // clear button empties it
         let show = role == .browse && (searching || !words.isEmpty)
-        // exporting is offered while a search or a filter is in effect (not while only typing begins)
-        let showExport = !words.isEmpty || !currentFilter.isEmpty
-        // 搜索 (what the keyboard's Search key does) while a search is typed in the field
-        let showGo = searchField.isFirstResponder && (!tokenKeys.isEmpty || !(searchField.text ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
+        // exporting is offered on the results (a search or a filter in effect), not while typing:
+        // the field keeps its width (one button beside it at most, the ×); there is no search
+        // button either (the field's magnifying glass, the keyboard's Search key and the list's
+        // 查看 N 条结果 row do that)
+        let showExport = !searchField.isFirstResponder && (!words.isEmpty || !currentFilter.isEmpty)
         // These buttons are siblings of the header, so hiding the header cannot hide them.
         exitButton.isHidden = !show
         exportButton.isHidden = !showExport
-        goButton.isHidden = !showGo
         exitButton.accessibilityValue = words.joined(separator: L("list.separator"))
         // (the search tab's page has no ×: its export button says what the search is)
         exportButton.accessibilityValue = exitButton.accessibilityValue
-        guard show != exitShown || showExport != exportShown || showGo != goShown else { return }
-        exitShown = show; exportShown = showExport; goShown = showGo
-        chainTrailingButtons(go: showGo, export: showExport, exit: show)
+        guard show != exitShown || showExport != exportShown else { return }
+        exitShown = show; exportShown = showExport
+        chainTrailingButtons(export: showExport, exit: show)
         UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0) {
-            for (b, on) in [(self.exitButton, show), (self.exportButton, showExport), (self.goButton, showGo)] {
+            for (b, on) in [(self.exitButton, show), (self.exportButton, showExport)] {
                 b.alpha = on ? 1 : 0
                 b.transform = on ? .identity : CGAffineTransform(scaleX: 0.6, y: 0.6)
             }
@@ -290,7 +289,6 @@ extension FeedViewController {
         } completion: { _ in
             if !self.exitShown && self.exitButton.alpha == 0 { self.exitButton.isHidden = true }
             if !self.exportShown && self.exportButton.alpha == 0 { self.exportButton.isHidden = true }
-            if !self.goShown && self.goButton.alpha == 0 { self.goButton.isHidden = true }
         }
     }
 
@@ -341,7 +339,14 @@ extension FeedViewController {
     /// The shared list (conditions, words, tags, folders, recent searches; with a minus typed,
     /// the same as exclusions) as system list rows.
     func tokenSuggestions(_ text: String) -> [SearchSuggestionsView.Section] {
-        SearchSuggestions.sections(text: text, keys: tokenKeys, tags: tagCache, folders: folderCache).map { sec in
+        // first, while something is searched for: 查看 N 条结果, straight to the cards (after
+        // picking capsules the keyboard need not come up for it)
+        let searched = !tokenKeys.isEmpty || !text.trimmingCharacters(in: .whitespaces).isEmpty
+        let results: [SearchSuggestionsView.Section] = searched ? [.init(title: nil, rows: [
+            SearchSuggestionsView.Row(id: "results", title: L("search.resultsBar", allItems.count), subtitle: nil, symbol: "arrow.right.circle.fill", tint: .tintColor, destructive: false,
+                                      action: { [weak self] in self?.exitSearch() }),
+        ])] : []
+        return results + SearchSuggestions.sections(text: text, keys: tokenKeys, tags: tagCache, folders: folderCache).map { sec in
             .init(title: sec.title, rows: sec.rows.map { r in
                 let tint: UIColor = switch r.tint { case .accent: .tintColor; case .folder: .systemTeal; case .secondary: .secondaryLabel; case .exclude: .systemRed }
                 return SearchSuggestionsView.Row(id: r.id, title: r.title, subtitle: r.subtitle, symbol: r.symbol, tint: tint, destructive: r.destructive,

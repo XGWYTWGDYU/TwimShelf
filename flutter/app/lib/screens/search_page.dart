@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:tl_core/tl_core.dart';
@@ -35,6 +37,21 @@ class _SearchPageState extends State<SearchPage> {
   final _field = GlobalKey<CapsuleSearchState>();
   List<FeedItem> _items = const [];
   bool _editing = false;
+  /// How many media the search matches (for the suggestions' 查看 N 条结果 bar while typing).
+  int? _count;
+  int _counting = 0;
+
+  /// Counts what [_query] matches (the latest search only).
+  Future<void> _countResults() async {
+    final q = _query;
+    final mine = ++_counting;
+    if (q.keys.isEmpty) {
+      setState(() => _count = null);
+      return;
+    }
+    final n = q.isContradictory ? 0 : (await widget.library.feed(q.request(newestFirst: true, wholePosts: false))).length;
+    if (mounted && mine == _counting) setState(() => _count = n);
+  }
 
   @override
   void initState() {
@@ -99,19 +116,15 @@ class _SearchPageState extends State<SearchPage> {
           addKey: _addKeys,
           setKeys: _setKeys,
           folders: () => [for (final f in widget.library.folders?.folders ?? const <Folder>[]) (name: f.name, count: f.count)],
-          onChanged: (q) => setState(() => _query = q),
+          onChanged: (q) {
+            setState(() => _query = q);
+            unawaited(_countResults());
+          },
+          resultCount: _editing && searched ? _count : null,
           onEditingChanged: (e) => setState(() => _editing = e),
           trailing: (keys) {
-            // while a search is typed: a round button beside the field that does what Enter does
-            if (_editing && keys.isNotEmpty) {
-              return SearchRoundButton(
-                key: const ValueKey('searchGo'),
-                tooltip: L('common.search'),
-                icon: Icons.search,
-                dense: true,
-                onPressed: () => _field.currentState?.submit(),
-              );
-            }
+            // Material 3: nothing beside the field while editing (its ← and the tonal bar lead to
+            // the results); on the results, Export
             if (searched && !_editing) {
               return SearchRoundButton(
                 key: const ValueKey('searchExport'),

@@ -209,7 +209,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             if q != TokenQuery(), self.root.content.place != .browse { self.root.go(.browse) }
         }
         tokenSearch.onActiveChanged = { [weak self] _ in self?.refreshChrome() }
-        tokenSearch.onTypingSearchChanged = { [weak self] _ in self?.refreshChrome() }
         feed.onByAddedChanged = { [weak self] _ in self?.refreshChrome() }
         feed.onSearchKeys = { [weak self] keys, replacing in self?.tokenSearch.search(keys: keys, replacing: replacing) }
         feed.currentKeys = { [weak self] in self?.tokenSearch.keys ?? [] }
@@ -1254,7 +1253,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         static let quickDownload = NSToolbarItem.Identifier("quickDownload")
         static let reshuffle = NSToolbarItem.Identifier("reshuffle")
         static let searchExport = NSToolbarItem.Identifier("searchExport")
-        static let searchGo = NSToolbarItem.Identifier("searchGo")
         static let manage = NSToolbarItem.Identifier("manage")
         static let zoom = NSToolbarItem.Identifier("zoom")
         static let select = NSToolbarItem.Identifier("select")
@@ -1520,7 +1518,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
     /// Every page's items, in one fixed order; a page shows its own (`visibleItems`).
     private static let pageItems: [NSToolbarItem.Identifier] = [ID.back, ID.zoom, ID.select, ID.more, ID.newFolder,
                                                                ID.selectAll, ID.share, ID.addTo, ID.takeOut, ID.unfavorite, ID.trash, ID.restore, ID.purge, ID.done,
-                                                               ID.search, ID.searchGo, ID.searchExport, ID.sortByAdded, ID.groupByPost, ID.quickDownload, ID.reshuffle]
+                                                               ID.search, ID.searchExport, ID.sortByAdded, ID.groupByPost, ID.quickDownload, ID.reshuffle]
 
     /// What a page shows. Search belongs to 浏览 (results show there); elsewhere the toolbar
     /// has only the view's own controls.
@@ -1528,7 +1526,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         switch mode {
         case .browse:
             // while a search is typed: 搜索 beside the field (what Return does)
-            if tokenSearch.isActive { return [ID.search] + (tokenSearch.isTypingSearch ? [ID.searchGo] : []) + [ID.searchExport] }
+            // (the same two items while typing and after: the toolbar never moves under the typing)
+            if tokenSearch.isActive { return [ID.search, ID.searchExport] }
             return [ID.search, ID.sortByAdded, ID.groupByPost, ID.quickDownload] + (LibraryPrefs.feedByAdded ? [] : [ID.reshuffle])
         case .grid: return [ID.zoom, ID.select, ID.more]
         case .folderGrid: return [ID.back, ID.zoom, ID.select, ID.more]
@@ -1623,10 +1622,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             let item = button("shuffle", L("feed.reshuffle"), #selector(reshuffle))
             item.isBordered = true
             return item
-        case ID.searchGo:
-            let item = button("magnifyingglass", L("common.search"), #selector(searchGoToolbarTapped(_:)))
-            item.isBordered = true
-            return item
         case ID.searchExport:
             let item = button("square.and.arrow.up", L("search.export"), #selector(searchExportToolbarTapped(_:)))
             item.isBordered = true
@@ -1711,7 +1706,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
     @objc private func toggleGrouped() { tokenSearch.closeList(); feed.grouped.toggle(); refreshChrome() }
     @objc private func reshuffle() { feed.reshuffle() }
     @objc private func quickDownloadToolbarTapped(_ sender: Any?) { tokenSearch.closeList(); showQuickDownload(from: sender as? NSToolbarItem ?? toolbarItem(ID.quickDownload)) }
-    @objc private func searchGoToolbarTapped(_ sender: Any?) { tokenSearch.submit() }
     @objc private func searchExportToolbarTapped(_ sender: Any?) { tokenSearch.closeList(); showSearchExport(from: sender as? NSToolbarItem ?? toolbarItem(ID.searchExport)) }
     @objc func openSettings() { main.togglePanel() }
     @objc private func zoomClicked(_ g: NSToolbarItemGroup) { g.selectedIndex == 0 ? page?.zoomOut() : page?.zoomIn() }

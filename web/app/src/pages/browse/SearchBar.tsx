@@ -4,10 +4,7 @@
 // for, matching tags and folders, recent searches, and a short guide with the library's totals.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  AlertTriangle, BadgeCheck, CheckCircle2, CircleDashed, CircleUser, Clock, Download, Folder, History, Image, Images,
-  LayoutGrid, MinusCircle, Quote, Search, Sparkles, Star, Tag, User, Video, X,
-} from 'lucide-react';
+import { AlertTriangle, BadgeCheck, CheckCircle2, CircleDashed, CircleUser, Clock, CornerDownLeft, Download, Folder, History, Image, Images, LayoutGrid, MinusCircle, Quote, Search, Sparkles, Star, Tag, User, Video, X } from 'lucide-react';
 import { KEYWORDS, appendWords, folderKey, keyTitle, keywordAliases, keywordHint, keywordWord, isExcluded, L, PENDING_FOLDER, quoteSearchWord, searchTerm, searchWords, splitConditions, typedWord, type SearchKeyword, type TagCount } from '@twimshelf/core';
 import { core } from '../../lib/core';
 import { useStore } from '../../lib/hooks';
@@ -159,7 +156,6 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
   const [keys, setKeys] = useState<string[]>(() => shown(value).keys);
   const [text, setText] = useState(() => shown(value).rest);
   const [open, setOpen] = useState(false);
-  const [focused, setFocused] = useState(false);
   const [pick, setPick] = useState(-1);
   const [tags, setTags] = useState<TagCount[]>([]);
   const [, redraw] = useState(0);
@@ -192,9 +188,17 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
     if (s) { setKeys(ks); setText(rest); }
     return { ks, rest };
   };
-  const search = (ks: string[], words: string) => onSearch(
-    [...ks.filter((k) => k.replace(/^-/, '') !== PENDING_FOLDER).map(wordOf), ...searchWords(words)].join(' '),
-  );
+  const pending = useRef<number | undefined>(undefined);
+  const search = (ks: string[], words: string) => {
+    window.clearTimeout(pending.current);
+    onSearch([...ks.filter((k) => k.replace(/^-/, '') !== PENDING_FOLDER).map(wordOf), ...searchWords(words)].join(' '));
+  };
+  /** The results follow the typing, 180 ms after the last key (as the other versions, at once). */
+  const searchSoon = (ks: string[], words: string) => {
+    window.clearTimeout(pending.current);
+    pending.current = window.setTimeout(() => search(ks, words), 180);
+  };
+  useEffect(() => () => window.clearTimeout(pending.current), []);
 
   /** A row chosen: what was typed gives way to it, the search runs and the list stays. */
   const perform = (a: Action) => {
@@ -246,15 +250,17 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
         </span>
       ))}
       <input ref={input} value={text} placeholder={keys.length ? '' : L('search.placeholder')}
-        onFocus={() => { setFocused(true); if (keepClosed.current) keepClosed.current = false; else setOpen(true); }}
-        onBlur={() => { setFocused(false); keepClosed.current = false; setOpen(false); }}
+        onFocus={() => { if (keepClosed.current) keepClosed.current = false; else setOpen(true); }}
+        onBlur={() => { keepClosed.current = false; setOpen(false); }}
         onChange={(e) => {
           const v = e.target.value;
           setOpen(true);
           // a condition followed by a space becomes a capsule; words to search for stay text
-          const s = (e.nativeEvent as InputEvent).isComposing ? null : splitConditions(v, keys);
-          if (s) { setKeys(s.keys); setText(s.rest); return; }
+          const composing = (e.nativeEvent as InputEvent).isComposing;
+          const s = composing ? null : splitConditions(v, keys);
+          if (s) { setKeys(s.keys); setText(s.rest); searchSoon(s.keys, s.rest); return; }
           setText(v);
+          if (!composing) searchSoon(keys, v);
         }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
@@ -274,18 +280,23 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
             setKeys([]); setText(''); search([], ''); input.current?.blur();
           }
         }} />
-      {/* what Enter does, while typing a search: a round button beside the field, like the
-          toolbar's others (pressed, the field keeps its focus until it runs) */}
-      {focused && (keys.length > 0 || text.trim() !== '') && (
-        <button className="round-btn search-go" aria-label={L('common.search')} title={L('common.search')}
-          onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); submit(); }}>
-          <Search size={14} strokeWidth={2.2} />
-        </button>
-      )}
-      {(keys.length > 0 || text) && <button className="search-clear" onClick={(e) => { e.stopPropagation(); setKeys([]); setText(''); search([], ''); }} aria-label={L('common.clear')}><X size={13} /></button>}
+      {/* one magnifying glass (the field's mark, at the start); at the end only ⊗, which empties
+          the search and so leaves it */}
+      {(keys.length > 0 || text) && <button className="search-clear" onMouseDown={(e) => e.preventDefault()}
+        onClick={(e) => { e.stopPropagation(); setKeys([]); setText(''); search([], ''); }} aria-label={L('common.clear')} title={L('common.clear')}><X size={10} strokeWidth={3} /></button>}
       {/* in the body: the toolbar's glass would otherwise clip it */}
       {open && createPortal(
         <div className="suggest" style={suggestPlace(root.current)} onMouseDown={(e) => e.preventDefault()} onMouseLeave={() => setPick(-1)}>
+          {/* first, what Enter does (for the mouse): commits the search and closes the list */}
+          {text.trim() !== '' && (
+            <div className="suggest-section">
+              <button className="suggest-row run" onClick={submit}>
+                <span className="suggest-icon secondary"><CornerDownLeft size={14} /></span>
+                <span className="suggest-label">{L('search.runRow', text.trim())}</span>
+                <kbd className="suggest-key">↵</kbd>
+              </button>
+            </div>
+          )}
           {sections.map((s) => (
             <div className="suggest-section" key={s.title}>
               <div className="suggest-title">{s.title}</div>

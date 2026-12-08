@@ -162,20 +162,23 @@ void main() {
     expect(t.getTopLeft(find.byKey(randomTab)).dy, greaterThanOrEqualTo(52));
   });
 
-  testWidgets('the search button does what Enter does: shown while typing, it runs the search', (t) async {
+  testWidgets('Material 3 search: no search button; ← and the results bar lead to the results', (t) async {
     await pump(t, const Size(390, 750), (l) => SearchPage(library: l), items: photos(3));
-    const go = ValueKey('searchGo');
-    expect(find.byKey(go), findsNothing, reason: 'nothing typed yet');
+    const back = ValueKey('searchBack');
+    const bar = ValueKey('searchResultsBar');
+    expect(find.byKey(const ValueKey('searchGo')), findsNothing, reason: 'one magnifying glass, the field\'s');
     await t.tap(find.byType(TextField));
     await t.pump();
-    expect(find.byKey(go), findsNothing, reason: 'an empty field has nothing to search');
+    expect(find.byKey(back), findsOneWidget, reason: 'editing: the magnifying glass becomes ←');
+    expect(find.byKey(bar), findsNothing, reason: 'nothing searched for yet');
     await t.enterText(find.byType(TextField), 'cat');
     await t.pumpAndSettle();
-    expect(find.byKey(go), findsOneWidget);
+    expect(find.byKey(const ValueKey('searchGo')), findsNothing);
+    expect(find.byKey(bar), findsOneWidget, reason: 'the tonal 查看 N 条结果 bar above the suggestions');
     expect(find.byKey(const ValueKey('searchResults')), findsNothing, reason: 'the suggestions while typing');
-    await t.tap(find.byKey(go));
+    await t.tap(find.byKey(bar));
     await t.pumpAndSettle();
-    expect(find.byKey(go), findsNothing, reason: 'the field is left');
+    expect(find.byKey(back), findsNothing, reason: 'the field is left: its magnifying glass again');
     expect(find.byKey(const ValueKey('searchResults')), findsOneWidget);
     expect(t.widget<TextField>(find.byType(TextField)).controller!.text, contains('cat'));
   });
