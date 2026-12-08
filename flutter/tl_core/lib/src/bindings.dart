@@ -110,6 +110,9 @@ class CoreBindings {
       Pointer<Utf8> Function(Pointer<Utf8>, int)>('tl_sync_with');
   late final tl_sync_reset =
       library.lookupFunction<Void Function(), void Function()>('tl_sync_reset');
+  late final tl_originals_away = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_originals_away');
   late final tl_offload_status =
       library.lookupFunction<Pointer<Utf8> Function(), Pointer<Utf8> Function()>(
           'tl_offload_status');

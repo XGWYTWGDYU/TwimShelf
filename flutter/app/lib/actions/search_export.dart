@@ -8,6 +8,7 @@ import 'package:tl_core/tl_core.dart';
 import '../l10n/l10n.dart';
 import '../platform/apple_platform.dart';
 import '../platform/os.dart';
+import '../services/offload_support.dart';
 import '../widgets/haptics.dart';
 
 /// 导出搜索结果, as the native button beside the search field: the media of the current result
@@ -37,6 +38,20 @@ String searchExportName(List<String> terms) {
 /// Exports [ids] with [options] to a file named [name], handed on (Files, AirDrop, another app)
 /// afterwards; then what was exported and what was left out, with each media's reason.
 Future<void> exportToFile(BuildContext context, List<String> ids, ExportOptions options, String name) async {
+  // originals on other devices come back first, all of them (or nothing is exported)
+  final release = await OffloadSupport.fetchBeforeExport(context, ids);
+  if (release == null || !context.mounted) {
+    release?.call();
+    return;
+  }
+  try {
+    await _exportToFile(context, ids, options, name);
+  } finally {
+    release();
+  }
+}
+
+Future<void> _exportToFile(BuildContext context, List<String> ids, ExportOptions options, String name) async {
   final path = '${(await getTemporaryDirectory()).path}${OS.pathSeparator}$name';
   if (!context.mounted) return;
   final messenger = ScaffoldMessenger.of(context);

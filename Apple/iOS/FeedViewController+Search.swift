@@ -305,7 +305,7 @@ extension FeedViewController {
         let host = UIHostingController(rootView: SearchExportView(count: ids.count) { [weak self] in
             self?.dismiss(animated: true) {
                 let options = SearchExportPrefs.options
-                self?.exportAndShare(fileName: SearchExportPrefs.fileName(terms: self?.query.terms ?? [])) { out in try Core.exportMedia(ids, options: options, to: out) }
+                self?.exportAndShare(fileName: SearchExportPrefs.fileName(terms: self?.query.terms ?? []), ids: ids) { out in try Core.exportMedia(ids, options: options, to: out) }
             }
         })
         host.view.backgroundColor = .clear

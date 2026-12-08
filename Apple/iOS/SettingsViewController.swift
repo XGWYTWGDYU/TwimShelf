@@ -305,8 +305,9 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
                 .navigation(L("common.importRecords"), detail: nil, icon: .init("list.bullet.rectangle", .systemGray)) { [weak self] in
                     self?.navigationController?.pushViewController(ImportHistoryViewController(), animated: true) },
             ]),
-            Section(id: "export", header: L("common.backup"), footer: L("settings.backup.footer"), rows: [
-                .button(L("settings.backup.button"), icon: .init("externaldrive.fill.badge.timemachine", .systemPurple), id: "b:backup") { [weak self] in self?.pick(.backupFolder) },
+            // a backup holds every original: not while some are only on other devices (why, below)
+            Section(id: "export", header: L("common.backup"), footer: OffloadSupport.backupBlocked() ?? L("settings.backup.footer"), rows: [
+                .button(L("settings.backup.button"), icon: .init("externaldrive.fill.badge.timemachine", .systemPurple), enabled: OffloadSupport.backupBlocked() == nil, id: "b:backup") { [weak self] in self?.pick(.backupFolder) },
             ]),
         ]
     }
@@ -586,14 +587,8 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
     // MARK: Document picking
 
     private func pick(_ kind: PickerKind) {
-        // originals kept on other devices (optimize storage) are not in a backup made here: said first
-        if kind == .backupFolder, let st = Core.offloadStatus(), st.offloaded > 0 {
-            let a = UIAlertController(title: L("offload.backup.title"), message: L("offload.backup.message", st.offloaded, OffloadSupport.formatBytes(st.offloadedBytes)), preferredStyle: .alert)
-            a.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel))
-            a.addAction(UIAlertAction(title: L("offload.backup.continue"), style: .default) { [weak self] _ in self?.presentPicker(kind) })
-            present(a, animated: true)
-            return
-        }
+        // (the backup button is off while originals are on other devices: this is the last word)
+        if kind == .backupFolder, let why = OffloadSupport.backupBlocked() { return alert(L("export.failed"), why) }
         presentPicker(kind)
     }
 

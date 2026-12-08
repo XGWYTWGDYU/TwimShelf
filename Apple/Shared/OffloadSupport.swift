@@ -40,6 +40,39 @@ enum OffloadSupport {
         return L("offload.fewFull.warning", st.fullApps)
     }
 
+    /// Why a backup is not possible here now (nil: it is): offloading, or originals still coming
+    /// back after switching off. A backup holds every original.
+    static func backupBlocked() -> String? {
+        guard let st = Core.offloadStatus() else { return nil }
+        if st.offloading { return L("settings.backup.offloading") }
+        if let away = st.away, away > 0 { return L("settings.backup.comingBack", away) }
+        return nil
+    }
+
+    /// Fetches the originals of `ids` from the account's other devices, one after another
+    /// (blocking: call it off the main thread). Returns how many could not be fetched, or nil
+    /// when `cancelled` said stop.
+    static func fetchAll(_ ids: [String], progress: @escaping (Int, Int) -> Void, cancelled: @escaping () -> Bool) -> Int? {
+        var failed = 0
+        for (i, id) in ids.enumerated() {
+            if cancelled() { return nil }
+            progress(i, ids.count)
+            if Core.mediaViewPath(id)?.original == true { continue }
+            do { try Core.mediaEnsure(id) } catch { failed += 1; continue }
+            while true {
+                if cancelled() { Core.mediaEnsureCancel(id); return nil }
+                if Core.mediaViewPath(id)?.original == true { break }
+                guard let st = Core.mediaEnsureStatus(id), st.state == "running" else {
+                    if Core.mediaViewPath(id)?.original != true { failed += 1 }
+                    break
+                }
+                Thread.sleep(forTimeInterval: 0.15)
+            }
+        }
+        progress(ids.count, ids.count)
+        return failed
+    }
+
     /// For the leave-account question: originals that are only on the account's other devices.
     static func leaveWarning() -> String? {
         guard let st = Core.offloadStatus(), st.offloaded > 0 else { return nil }
@@ -252,4 +285,12 @@ enum OffloadSupport {
             Core.mediaEnsureCancel(mediaId)
         }
     }
+}
+
+/// A stop asked for on one thread and read on another (a cancel button and the work it stops).
+final class StopFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    func set() { lock.lock(); value = true; lock.unlock() }
+    var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
 }

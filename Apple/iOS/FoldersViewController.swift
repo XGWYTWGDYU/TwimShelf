@@ -358,14 +358,53 @@ extension UIViewController {
 
     /// Exports one folder's media as a plain zip (readable without this app) and offers to share it.
     func exportFolderZip(_ name: String) {
-        exportAndShare(fileName: name.replacingOccurrences(of: "/", with: "_") + ".zip") { out in
-            try Core.exportMedia(Core.mediaIds(inFolder: name), options: ExportOptions(tags: false, folders: false, mediaOnly: true), to: out)
+        let ids = Core.mediaIds(inFolder: name)
+        exportAndShare(fileName: name.replacingOccurrences(of: "/", with: "_") + ".zip", ids: ids) { out in
+            try Core.exportMedia(ids, options: ExportOptions(tags: false, folders: false, mediaOnly: true), to: out)
         }
     }
 
     /// Runs an export into a temporary file under a busy overlay, then offers the file for
     /// sharing; anything left out is said first, with each media's reason.
-    func exportAndShare(fileName: String, _ work: @escaping (URL) throws -> ExportReport) {
+    /// Originals of `ids` that are on other devices (optimize storage) are fetched first, when the
+    /// person agrees (cancel: no export); all of them, or nothing is exported. They are kept from
+    /// being removed until the export is over.
+    func exportAndShare(fileName: String, ids: [String], _ work: @escaping (URL) throws -> ExportReport) {
+        let away = Core.originalsAway(ids)
+        guard !away.isEmpty else { return runExport(fileName: fileName, ids: ids, work) }
+        let a = UIAlertController(title: L("export.fetch.title"), message: L("export.fetch.message", away.count), preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel))
+        a.addAction(UIAlertAction(title: L("export.fetch.continue"), style: .default) { [weak self] _ in
+            guard let self else { return }
+            ids.forEach { Core.mediaHold($0, held: true) }
+            let release = { ids.forEach { Core.mediaHold($0, held: false) } }
+            let hud = BusyOverlay(title: L("offload.fetching"))
+            let stop = StopFlag()
+            hud.onCancel = { stop.set() }
+            hud.show(in: self.view.window ?? self.view)
+            Task.detached(priority: .userInitiated) {
+                let failed = OffloadSupport.fetchAll(away, progress: { done, total in
+                    DispatchQueue.main.async { hud.detail = L("export.fetch.progress", done, total) }
+                }, cancelled: { stop.isSet })
+                await MainActor.run {
+                    hud.dismiss { [weak self] in
+                        NotificationCenter.default.post(name: .libraryChanged, object: nil)
+                        guard let self, let failed else { return release() }
+                        if failed > 0 {
+                            release()
+                            let e = UIAlertController(title: L("export.failed"), message: L("export.fetch.failed", failed), preferredStyle: .alert)
+                            e.addAction(UIAlertAction(title: L("common.ok"), style: .default))
+                            return self.present(e, animated: true)
+                        }
+                        self.runExport(fileName: fileName, ids: ids, work, then: release)
+                    }
+                }
+            }
+        })
+        present(a, animated: true)
+    }
+
+    private func runExport(fileName: String, ids: [String], _ work: @escaping (URL) throws -> ExportReport, then: @escaping () -> Void = {}) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("export", isDirectory: true)
         try? FileManager.default.removeItem(at: dir)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -382,6 +421,7 @@ extension UIViewController {
         Task.detached(priority: .userInitiated) {
             let r = Result { try work(out) }
             await MainActor.run {
+                then()
                 timer.invalidate()
                 hud.dismiss { [weak self] in
                     guard let self else { return }

@@ -16,7 +16,7 @@ import { useAsync, useStore } from '../../lib/hooks';
 import { folders, libraryChanged, libraryVersion, loadFirstCounts } from '../../lib/library';
 import { folderRoute, go, type GridPlace } from '../../lib/router';
 import { cachedThumb } from '../../lib/thumbs';
-import { holdOriginals } from '../../lib/offload';
+import { fetchBeforeExport, holdOriginals } from '../../lib/offload';
 import { openViewer } from '../../viewer/Viewer';
 import { revealInBrowse } from '../browse/reveal';
 import { exportFile, size } from '../settings/serverFiles';
@@ -265,6 +265,9 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
     if (!folder) return;
     const ids = entries.flatMap((e) => e.map((m) => m.media_id));
     if (!ids.length) { toast(L('export.search.none')); return; }
+    // originals on other devices come back first, all of them (or nothing is exported)
+    const release = await fetchBeforeExport(ids);
+    if (!release) return;
     toast(L('export.running', ids.length));
     try {
       const safe = folder.replace(/[\\/:*?"<>|]/g, '_');
@@ -288,6 +291,8 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
       }
     } catch (e) {
       await alertMessage(L('export.failed'), e instanceof Error ? L(e.message) : L('common.notDone'));
+    } finally {
+      release();
     }
   };
 

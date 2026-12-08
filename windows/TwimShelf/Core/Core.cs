@@ -167,6 +167,8 @@ public static unsafe class TlCore
 
     public static LibraryStats Stats() => Ok(Native.tl_stats(), J.LibraryStats);
     public static OffloadStatus OffloadStatus() => Ok(Native.tl_offload_status(), J.OffloadStatus);
+    /// Of `ids`, those whose original is on the account's other devices (fetched before an export).
+    public static List<string> OriginalsAway(IEnumerable<string> ids) => Ok(Native.tl_originals_away(Json(new JsonArray([.. ids.Select(i => (JsonNode?)JsonValue.Create(i))]))), J.ListString);
     public static OffloadSwitchResult OffloadSwitch(bool on) => Ok(Native.tl_offload_switch(on), J.OffloadSwitchResult);
     public static void OffloadSetPolicy(OffloadPolicy policy) => Done(Native.tl_offload_set_policy(Json(policy, J.OffloadPolicy)));
     public static OffloadRunResult OffloadRun() => Ok(Native.tl_offload_run(), J.OffloadRunResult);

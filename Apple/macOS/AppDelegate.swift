@@ -1358,17 +1358,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
     private func exportSearchResult(_ ids: [String]) {
         let name = SearchExportPrefs.fileName(terms: searchTerms)
         let options = SearchExportPrefs.options
+        // originals on other devices come back first (or nothing is exported)
+        macFetchBeforeExport(window, ids) { [weak self] release in
+        guard let self else { return release() }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name
-        panel.beginSheetModal(for: window) { [weak self] r in
-            guard r == .OK, let url = panel.url, let self else { return }
+        panel.beginSheetModal(for: self.window) { [weak self] r in
+            guard r == .OK, let url = panel.url, let self else { return release() }
             macRunProgress(self.window, title: L("export.running", ids.count), progress: {
                 guard let p = Core.exportStatus(), p.total > 0 else { return nil }
                 return L("settings.backup.progress", p.done, p.total, ActivityCenter.bytes(p.bytes))
-            }, cancel: { Core.cancelExport() }, { try Core.exportMedia(ids, options: options, to: url) }) { [weak self] r in
+            }, cancel: { Core.cancelExport() }, { defer { release() }; return try Core.exportMedia(ids, options: options, to: url) }) { [weak self] r in
                 let more = r.skippedText
                 macAlert(self?.window, more.isEmpty ? L("export.done") : L("export.doneIncomplete"), L("export.summary", r.posts, r.media, ActivityCenter.bytes(r.bytes)) + (more.isEmpty ? "" : "\n\n" + more))
             }
+        }
         }
     }
 

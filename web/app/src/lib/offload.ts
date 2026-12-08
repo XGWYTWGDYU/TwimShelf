@@ -1,7 +1,9 @@
 import { L, type MediaEnsureStatus, type MediaViewPath, type OffloadStatus, type OffloadSwitchResult, type PeerInfo } from '@twimshelf/core';
 import { core } from './core';
 import { posterFrame } from './thumbs';
-import { libraryVersion } from './library';
+import { libraryChanged, libraryVersion } from './library';
+import { alertMessage, choose } from '../components/pickers';
+import { progressToast } from '../components/toast';
 import { info, removeFile, serverFetch, upload } from '../pages/settings/serverFiles';
 import { size } from '../pages/settings/serverFiles';
 
@@ -112,6 +114,42 @@ export async function holdOriginals(ids: string[], opts?: { onFetching?: () => v
     if ((await ensureOriginal(id)).kind !== 'done') unavailable.add(id);
   }
   return { unavailable, release };
+}
+
+/** Before an export of `ids`: originals on the account's other devices are fetched first, when
+ *  the person agrees. Returns what to call when the export is over (the originals are kept from
+ *  being removed until then), or null: cancelled, or one could not be fetched (said so), and
+ *  nothing is to be exported. */
+export async function fetchBeforeExport(ids: string[]): Promise<(() => void) | null> {
+  const away = await core.read<string[]>(core.b.tl_originals_away(JSON.stringify(ids))).catch(() => [] as string[]);
+  if (!away.length) return () => {};
+  const go = await choose(L('export.fetch.title'), L('export.fetch.message', away.length), [L('export.fetch.continue')]);
+  if (go == null) return null;
+  for (const id of ids) void core.b.tl_media_hold(id, true);
+  const release = () => { for (const id of ids) void core.b.tl_media_hold(id, false); };
+  const ac = new AbortController();
+  const shown = progressToast(L('export.fetch.progress', 0, away.length), { label: L('common.cancel'), run: () => ac.abort() });
+  let failed = 0;
+  for (let i = 0; i < away.length && !ac.signal.aborted; i++) {
+    const r = await ensureOriginal(away[i], { signal: ac.signal });
+    if (r.kind === 'cancelled' && ac.signal.aborted) break;
+    if (r.kind !== 'done') failed++;
+    shown.update(L('export.fetch.progress', i + 1, away.length));
+  }
+  shown.close();
+  libraryChanged();
+  if (ac.signal.aborted) { release(); return null; }
+  if (failed) { release(); await alertMessage(L('export.failed'), L('export.fetch.failed', failed)); return null; }
+  return release;
+}
+
+/** Why a backup is not possible here now (null: it is): offloading, or originals still coming
+ *  back after switching off. A backup holds every original. */
+export function backupBlocked(st: OffloadStatus | null | undefined): string | null {
+  if (!st) return null;
+  if (st.offloading) return L('settings.backup.offloading');
+  if ((st.away ?? 0) > 0) return L('settings.backup.comingBack', st.away ?? 0);
+  return null;
 }
 
 let postersRunning = false;

@@ -219,6 +219,13 @@ fn snapshot<'a>(db: &Store, items: impl Iterator<Item = &'a FeedItem>, opts: &Ex
 /// rules and "最近添加" marks. Not included: AI models (local by design),
 /// sync identity and device pairings, import reports.
 pub fn export_backup(lib: &Library, out: &Path) -> anyhow::Result<ExportReport> {
+    // a backup holds every original: none while some are only on the account's other devices
+    {
+        let db = lib.db();
+        if db.offload_role()?.0 == crate::offload::Role::Offloading { bail!(tr!("export.backupOffloading")); }
+        let away = db.originals_away_count()?;
+        if away > 0 { bail!(tr!("export.backupComingBack", n = away)); }
+    }
     let (live, bin, folders_all, renames, pending, snap, also_claimed) = {
         let db = lib.db();
         let live = db.export_items(&[], &[])?;
@@ -433,9 +440,12 @@ fn import_pack_inner(lib: &Library, path: &Path, folder: Option<&str>) -> anyhow
             let photo = m.kind == MediaKind::Photo;
             let sn = crate::rules::sniff(&head);
             if !crate::rules::sniff_ok(sn, photo) { let _ = fs::remove_file(&tmp); rep.issue("not_media", &m.file, Library::not_media_reason(sn, photo), None); continue; }
+            // optimize storage leaves this original alone from now until it is recorded below: a
+            // file already here that it removed in between would be recorded as present
+            let lease = crate::offloader::lease(&sha);
             let rel = lib.commit_tmp(&tmp, &sha, &ext)?;
             crate::import::set_progress(|pr| { pr.files_done += 1; pr.current = Some(lib.dir.join(&rel).to_string_lossy().into_owned()); });
-            stored.push((m, rel));
+            stored.push((m, rel, lease));
         }
         crate::import::set_progress(|pr| { pr.folders_done += 1; pr.issues = rep.issues.len(); });
         if stored.is_empty() { continue; }
@@ -448,7 +458,7 @@ fn import_pack_inner(lib: &Library, path: &Path, folder: Option<&str>) -> anyhow
             let (meta, cut) = p.meta.clamped();
             for field in cut { rep.issue("post_text_truncated", &p.meta.id, tr!("import.fieldCut", id = p.meta.id, field = crate::i18n::text(field)), None); }
             db.upsert_post_checked(&meta, |id, ext| lib.dir.join(crate::oplog::blob_rel(id, ext)).exists())?;
-            for (m, rel) in &stored {
+            for (m, rel, _) in &stored {
                 rep.note_file(&m.sha256, &m.file, &p.meta.id);
                 let existed = db.media_row(&m.sha256)?.is_some();
                 // a backup's binned media goes back to the bin only when it is new here

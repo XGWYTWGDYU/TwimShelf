@@ -668,6 +668,8 @@ public sealed class OffloadStatus
     public long FullApps { get; init; }
     public bool FullServer { get; init; }
     public bool CanSwitchOn { get; init; }
+    /// Originals not here (offloaded, or still coming back after switching off): no backup then.
+    public long Away { get; init; }
 }
 
 public sealed class OffloadSwitchResult

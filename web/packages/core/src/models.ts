@@ -461,6 +461,8 @@ export interface OffloadStatus {
   policy: OffloadPolicy;
   offloaded: number;
   offloaded_bytes: number;
+  /** Originals not here (offloaded, or still coming back after switching off): no backup then. */
+  away?: number;
   full_apps: number;
   full_server: boolean;
   can_switch_on: boolean;

@@ -2,6 +2,7 @@
 // (offloaded) shows its preview, and its original is fetched from another device of the account
 // when it is needed (to view, play, share or save). The core does the work (`tl_media_ensure`);
 // this waits on it with progress and a way to stop.
+using TwimShelf.Controls;
 using TwimShelf.Core;
 using static TwimShelf.Services.Strings;
 
@@ -78,6 +79,60 @@ public static class Offload
         EnsureOutcome.Failed => L("offload.failed"),
         _ => null,
     };
+
+    /// Why a backup is not possible here now (null: it is): offloading, or originals still coming
+    /// back after switching off. A backup holds every original.
+    public static string? BackupBlocked()
+    {
+        OffloadStatus? st;
+        try { st = TlCore.OffloadStatus(); } catch { return null; }
+        if (st.Offloading) return L("settings.backup.offloading");
+        if (st.Away > 0) return L("settings.backup.comingBack", st.Away);
+        return null;
+    }
+
+    /// Before an export of `ids`: originals on the account's other devices are fetched first, when
+    /// the person agrees. Returns what to call when the export is over (the originals are kept from
+    /// being removed until then), or null: cancelled, or one could not be fetched (said so), and
+    /// nothing is to be exported.
+    public static async Task<Action?> FetchBeforeExport(IReadOnlyList<string> ids)
+    {
+        var w = MainWindow.Current!;
+        List<string> away;
+        try { away = await TlCore.Run(() => TlCore.OriginalsAway(ids)); } catch { away = []; }
+        if (away.Count == 0) return () => { };
+        if (!await Dialogs.Confirm(w, L("export.fetch.title"), L("export.fetch.message", away.Count), L("export.fetch.continue"))) return null;
+        foreach (var id in ids) TlCore.MediaHold(id, true);
+        void Release() { foreach (var id in ids) TlCore.MediaHold(id, false); }
+        var stop = false;
+        var done = 0;
+        var failed = await Dialogs.Progress(w, L("offload.fetching"), () =>
+        {
+            var bad = 0;
+            foreach (var id in away)
+            {
+                if (Volatile.Read(ref stop)) return -1;
+                if (TlCore.MediaViewPath(id)?.Original != true)
+                {
+                    try { TlCore.MediaEnsure(id); } catch { bad++; Interlocked.Increment(ref done); continue; }
+                    while (true)
+                    {
+                        if (Volatile.Read(ref stop)) { TlCore.MediaEnsureCancel(id); return -1; }
+                        if (TlCore.MediaViewPath(id)?.Original == true) break;
+                        var st = TlCore.MediaEnsureStatus(id);
+                        if (st == null || st.State != "running") { if (TlCore.MediaViewPath(id)?.Original != true) bad++; break; }
+                        Thread.Sleep(150);
+                    }
+                }
+                Interlocked.Increment(ref done);
+            }
+            return bad;
+        }, () => L("export.fetch.progress", Volatile.Read(ref done), away.Count), () => Volatile.Write(ref stop, true));
+        _ = Models.LibraryModel.Current.Refresh();
+        if (failed < 0) { Release(); return null; }
+        if (failed > 0) { Release(); await Dialogs.Alert(w, L("export.failed"), L("export.fetch.failed", failed)); return null; }
+        return Release;
+    }
 
     static Task<int>? _posters;
 

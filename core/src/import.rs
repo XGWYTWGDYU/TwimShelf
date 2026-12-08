@@ -133,11 +133,22 @@ pub fn begin(kind: &str) -> std::sync::MutexGuard<'static, ()> {
 /// library was wiped is dropped: what it was going to import was meant for the library that is
 /// gone, and must not fill the new one (the wipe cancels the running import and waits for the
 /// lock, but an import already waiting for it would run after the wipe).
-pub(crate) fn begin_in(lib: &Library, kind: &str) -> anyhow::Result<std::sync::MutexGuard<'static, ()>> {
+pub fn begin_in<'a>(lib: &'a Library, kind: &str) -> anyhow::Result<ImportGuard<'a>> {
     let epoch = lib.epoch();
     let g = begin(kind);
     if lib.epoch() != epoch { end(); anyhow::bail!(tr!("import.wipedWhileWaiting")); }
-    Ok(g)
+    lib.importing.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    Ok(ImportGuard { _lock: g, lib })
+}
+/// An import (legacy ZIP, folder, .tlpack, loose files) is storing and recording files into `lib`
+/// now. Optimize storage removes no original meanwhile: an import stores a file, then records it,
+/// and a file already here that was removed in between would be recorded as present.
+pub(crate) fn busy(lib: &Library) -> bool { lib.importing.load(std::sync::atomic::Ordering::SeqCst) > 0 }
+
+/// Held while an import runs: the import lock, and `lib`'s count of imports (`busy`).
+pub struct ImportGuard<'a> { _lock: std::sync::MutexGuard<'static, ()>, lib: &'a Library }
+impl Drop for ImportGuard<'_> {
+    fn drop(&mut self) { self.lib.importing.fetch_sub(1, std::sync::atomic::Ordering::SeqCst); }
 }
 /// Stops a running import and waits until it has left the library (for "clear all data").
 pub fn stop_and_wait() -> std::sync::MutexGuard<'static, ()> {

@@ -79,7 +79,8 @@ fn removal_allowed(lib: &Library, db: &crate::store::Store, media_id: &str, as_i
     let (role, _) = db.offload_role()?;
     let enough = db.enough_copies(media_id, now)?;
     let complete = crate::previews::previews_complete(lib, db, media_id)?;
-    Ok(offload::may_remove_original(role, as_if, enough, complete, leased(media_id)))
+    // (in use: leased by a front end or the core, or any import running: see `import::busy`)
+    Ok(offload::may_remove_original(role, as_if, enough, complete, leased(media_id) || crate::import::busy(lib)))
 }
 
 /// Removes the original of one media if every rule allows it now. Returns whether it was removed.

@@ -133,6 +133,99 @@ class OffloadSupport {
     }
   }
 
+  /// Why a backup is not possible here now (null: it is): offloading, or originals still coming
+  /// back after switching off. A backup holds every original.
+  static String? backupBlocked() {
+    final st = status();
+    if (st == null) return null;
+    if (st.offloading) return L('settings.backup.offloading');
+    if (st.away > 0) return L('settings.backup.comingBack', [st.away]);
+    return null;
+  }
+
+  /// Before an export of [ids]: originals on the account's other devices are fetched first, when
+  /// the person agrees. Returns what to call when the export is over (the originals are kept from
+  /// being removed until then), or null: cancelled, or one could not be fetched (said so), and
+  /// nothing is to be exported.
+  static Future<void Function()?> fetchBeforeExport(BuildContext context, List<String> ids) async {
+    List<String> away;
+    try {
+      away = await coreRunAsync(() => Core.originalsAway(ids));
+    } catch (_) {
+      away = const [];
+    }
+    if (away.isEmpty) return () {};
+    if (!context.mounted) return null;
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(L('export.fetch.title')),
+        content: Text(L('export.fetch.message', [away.length])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: Text(L('common.cancel'))),
+          FilledButton(key: const ValueKey('exportFetch'), onPressed: () => Navigator.pop(c, true), child: Text(L('export.fetch.continue'))),
+        ],
+      ),
+    );
+    if (go != true || !context.mounted) return null;
+    for (final id in ids) {
+      Core.mediaHold(id, true);
+    }
+    void release() {
+      for (final id in ids) {
+        Core.mediaHold(id, false);
+      }
+    }
+    final stop = ValueNotifier<bool>(false);
+    final done = ValueNotifier<int>(0);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (c) => AlertDialog(
+        title: Text(L('offload.fetching')),
+        content: ValueListenableBuilder<int>(
+          valueListenable: done,
+          builder: (_, n, _) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(L('export.fetch.progress', [n, away.length])),
+            const SizedBox(height: 12),
+            LinearProgressIndicator(value: away.isEmpty ? null : n / away.length),
+          ]),
+        ),
+        actions: [TextButton(onPressed: () => stop.value = true, child: Text(L('common.cancel')))],
+      ),
+    );
+    unawaited(navigator.push(route));
+    var failed = 0;
+    for (final id in away) {
+      if (stop.value) break;
+      final r = await ensureOriginal(id, cancelled: stop);
+      if (r.kind == EnsureOutcomeKind.cancelled && stop.value) break;
+      if (r.kind != EnsureOutcomeKind.done) failed++;
+      done.value++;
+    }
+    if (route.isActive) navigator.removeRoute(route);
+    if (stop.value) {
+      release();
+      return null;
+    }
+    if (failed > 0) {
+      release();
+      if (context.mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: Text(L('export.failed')),
+            content: Text(L('export.fetch.failed', [failed])),
+            actions: [TextButton(onPressed: () => Navigator.pop(c), child: Text(L('common.ok')))],
+          ),
+        );
+      }
+      return null;
+    }
+    return release;
+  }
+
   /// Fetches a single original on demand with polling and cancellation.
   static Future<EnsureOutcome> ensureOriginal(
     String mediaId, {

@@ -52,6 +52,8 @@ void tl_sync_pair_cancel(void);
 char *tl_sync_join(const char *host, uint16_t port, const char *code);
 char *tl_sync_with(const char *host, uint16_t port);
 void tl_sync_reset(void);
+/* Of a JSON array of media ids, those whose original is on other devices (fetch before exporting). */
+char *tl_originals_away(const char *ids_json);
 char *tl_offload_status(void);
 char *tl_offload_switch(bool on);
 char *tl_offload_set_policy(const char *policy_json);

@@ -378,14 +378,14 @@ async fn process_with(lib: &Library, cookie_lib: Option<&Library>, url: &str, o:
         // a sync may have removed after this download found it already there. Removals of such
         // files happen under this same lock, so what is seen here stays true until the media is
         // recorded: a media must never come back without its file.
-        if revive { for (_, rel, _) in &stored { if !lib.dir.join(rel).exists() { bail!(tr!("download.cleanedUp")); } } }
+        if revive { for (_, rel, _, _) in &stored { if !lib.dir.join(rel).exists() { bail!(tr!("download.cleanedUp")); } } }
         let tx = db.conn().unchecked_transaction()?;
         db.upsert_post_checked(&post.meta, |id, ext| lib.dir.join(crate::oplog::blob_rel(id, ext)).exists())?;
         let mut added = false;
         // a media in the bin keeps the file that came (as an import does: an offloaded one is
         // present again); one deleted for good does not
         let mut drop_files = vec![];
-        for (i, (sha, rel, kind)) in stored.iter().enumerate() {
+        for (i, (sha, rel, kind, _)) in stored.iter().enumerate() {
             if db.add_media(sha, &post.meta.id, i as i64, kind, rel, revive)? { added = true; continue; }
             if db.trash_reg(sha)?.state == crate::rules::PURGED { drop_files.push((sha.clone(), rel.clone())); } else { lib.imported_blob_arrived(&db, sha, rel)?; }
         }
@@ -397,7 +397,7 @@ async fn process_with(lib: &Library, cookie_lib: Option<&Library>, url: &str, o:
         for (sha, rel) in drop_files { lib.drop_purged_copy(&db, &sha, &rel); }
     }
     if o.staged { return Ok(true); }
-    update(|s| for (_, rel, _) in &stored {
+    update(|s| for (_, rel, _, _) in &stored {
         s.recent.push_back(lib.dir.join(rel).to_string_lossy().into_owned());
         if s.recent.len() > 12 { s.recent.pop_front(); }
     });
@@ -480,7 +480,10 @@ pub async fn repair(lib: &Library, media_id: &str) -> anyhow::Result<Repair> {
 }
 
 /// Streams a URL into the blob store, hashing as it goes. Only MP4 is accepted for video.
-async fn fetch_blob(lib: &Library, url: &str, kind: &MediaKind, headers: &[(String, String)], epoch: u64, queue_cancel: bool) -> anyhow::Result<(String, String, MediaKind)> {
+/// The file stored, its media kind, and a lease that keeps optimize storage from removing it
+/// until the caller has recorded it (a file already here, removed in between, would be recorded
+/// as present).
+async fn fetch_blob(lib: &Library, url: &str, kind: &MediaKind, headers: &[(String, String)], epoch: u64, queue_cancel: bool) -> anyhow::Result<(String, String, MediaKind, crate::offloader::Lease)> {
     let mut last = None;
     for attempt in 0..3u32 {
         if attempt > 0 { tokio::time::sleep(std::time::Duration::from_millis(800 * 2u64.pow(attempt))).await; }
@@ -489,12 +492,13 @@ async fn fetch_blob(lib: &Library, url: &str, kind: &MediaKind, headers: &[(Stri
     Err(last.unwrap())
 }
 
-async fn fetch_once(lib: &Library, url: &str, kind: &MediaKind, headers: &[(String, String)], epoch: u64, queue_cancel: bool) -> anyhow::Result<(String, String, MediaKind)> {
+async fn fetch_once(lib: &Library, url: &str, kind: &MediaKind, headers: &[(String, String)], epoch: u64, queue_cancel: bool) -> anyhow::Result<(String, String, MediaKind, crate::offloader::Lease)> {
     let (tmp, sha, ext) = fetch_tmp(lib, url, kind, headers, queue_cancel).await?;
     let _cleanup = crate::library::TempFile(tmp.clone());
+    let lease = crate::offloader::lease(&sha);
     let db = lib.db_at(epoch)?;
     let rel = lib.commit_tmp_locked(&db, &tmp, &sha, ext)?;
-    Ok((sha, rel, kind.clone()))
+    Ok((sha, rel, kind.clone(), lease))
 }
 
 /// Streams a URL into a temp file (fsynced), hashing as it goes: (temp path, sha256, ext).

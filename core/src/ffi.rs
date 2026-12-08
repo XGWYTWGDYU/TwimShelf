@@ -740,6 +740,13 @@ pub extern "C" fn tl_sync_pull_model(host: *const c_char, port: u16, id: *const 
 
 // ---------- optimize storage (优化存储) ----------
 
+/// Of the media ids given (a JSON array), those whose original is on the account's other devices
+/// (offloaded, or not back yet after switching off): fetch them before exporting.
+#[no_mangle]
+pub extern "C" fn tl_originals_away(ids_json: *const c_char) -> *mut c_char {
+    with(|l| { let ids: Vec<String> = serde_json::from_str(&s(ids_json))?; Ok(l.db().originals_away(&ids)?) })
+}
+
 /// Role, policy, what is offloaded and whether switching on is allowed now.
 #[no_mangle]
 pub extern "C" fn tl_offload_status() -> *mut c_char { with(|l| crate::offload_policy::status(&l)) }

@@ -119,6 +119,18 @@
   "zh-Hans": "文件过大（超过 {gb} GB）",
   "zh-Hant": "檔案過大（超過 {gb} GB）"
  },
+ "export.backupComingBack": {
+  "en": "{n} originals are still coming back from your other devices. Back up once they are all here.",
+  "ja": "{n} 件のオリジナルをまだほかのデバイスから取り戻しています。すべて戻ってからバックアップしてください。",
+  "zh-Hans": "还有 {n} 项原图正在从其他设备拉回，全部拉回后才能备份。",
+  "zh-Hant": "還有 {n} 項原圖正在從其他裝置拉回，全部拉回後才能備份。"
+ },
+ "export.backupOffloading": {
+  "en": "Optimize Storage is on: some originals are only on your other devices, so a backup made here would not be complete. Back up on a device that keeps every original.",
+  "ja": "ストレージの最適化がオンです。一部のオリジナルはほかのデバイスにしかないため、ここでは完全なバックアップを作成できません。すべてのオリジナルを残しているデバイスでバックアップしてください。",
+  "zh-Hans": "已开启优化存储空间：部分原图只在其他设备上，在这里无法做完整的备份。请在保留全部原图的设备上备份。",
+  "zh-Hant": "已開啟最佳化儲存空間：部分原圖只在其他裝置上，在這裡無法做完整的備份。請在保留全部原圖的裝置上備份。"
+ },
  "export.cancelled": {
   "en": "Export canceled",
   "ja": "書き出しをキャンセルしました",

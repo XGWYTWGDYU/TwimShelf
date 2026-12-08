@@ -5,6 +5,7 @@ import { Button, Dialog, Toggle } from '../../components/ui';
 import { alertMessage } from '../../components/pickers';
 import { toast } from '../../components/toast';
 import { core } from '../../lib/core';
+import { fetchBeforeExport } from '../../lib/offload';
 import { exportFile, size } from '../settings/serverFiles';
 
 export function SearchExportDialog({
@@ -26,6 +27,9 @@ export function SearchExportDialog({
   const run = async () => {
     if (!count || busy) return;
     setBusy(true);
+    // originals on other devices come back first, all of them (or nothing is exported)
+    const release = await fetchBeforeExport(mediaIds);
+    if (!release) { setBusy(false); return; }
     try {
       const clean = queryLabel.trim().replace(/[\\/:*?"<>|]/g, '_').slice(0, 40);
       const base = (clean
@@ -65,6 +69,7 @@ export function SearchExportDialog({
       const msg = e instanceof Error ? L(e.message) : L('common.notDone');
       await alertMessage(L('export.failed'), msg);
     } finally {
+      release();
       setBusy(false);
     }
   };

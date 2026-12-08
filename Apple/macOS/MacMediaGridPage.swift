@@ -544,14 +544,18 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
     }
 
     private func exportZip(_ name: String) {
+        let ids = Core.mediaIds(inFolder: name)
+        // originals on other devices come back first (or nothing is exported)
+        macFetchBeforeExport(window, ids) { [weak self] release in
         let p = NSSavePanel()
         p.nameFieldStringValue = name.replacingOccurrences(of: "/", with: "_") + ".zip"
-        p.beginSheetModal(for: window ?? NSWindow()) { [weak self] r in
-            guard r == .OK, let url = p.url else { return }
-            macRun(self?.window, { try Core.exportMedia(Core.mediaIds(inFolder: name), options: ExportOptions(tags: false, folders: false, mediaOnly: true), to: url) }) { r in
+        p.beginSheetModal(for: self?.window ?? NSWindow()) { [weak self] r in
+            guard r == .OK, let url = p.url else { return release() }
+            macRun(self?.window, { defer { release() }; return try Core.exportMedia(ids, options: ExportOptions(tags: false, folders: false, mediaOnly: true), to: url) }) { r in
                 let more = r.skippedText
                 macAlert(self?.window, more.isEmpty ? L("export.done") : L("export.doneIncomplete"), L("export.summaryMedia", r.media, ActivityCenter.bytes(r.bytes)) + (more.isEmpty ? "" : "\n\n" + more))
             }
+        }
         }
     }
 }

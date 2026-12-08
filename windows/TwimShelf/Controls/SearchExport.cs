@@ -70,9 +70,11 @@ public static class SearchExport
     public static async Task ToFile(List<string> ids, ExportOptions options, string name)
     {
         var w = MainWindow.Current!;
+        // originals on other devices come back first, all of them (or nothing is exported)
+        if (await Offload.FetchBeforeExport(ids) is not { } release) return;
         var ext = Path.GetExtension(name);
         var path = await Pickers.SaveFile(w, name, (ext == ".zip" ? "ZIP" : "TwimShelf", ext));
-        if (path == null) return;
+        if (path == null) { release(); return; }
         try
         {
             var r = await Dialogs.Progress(w, L("export.running", ids.Count), () => TlCore.ExportMedia(ids, path, options),
@@ -81,5 +83,6 @@ public static class SearchExport
             await Dialogs.Alert(w, more.Length == 0 ? L("export.done") : L("export.doneIncomplete"), L("export.summary", r.Posts, r.Media, Format.Bytes(r.Bytes)) + (more.Length == 0 ? "" : "\n\n" + more));
         }
         catch (Exception e) { await Dialogs.Alert(w, L("common.notDone"), e.Message); }
+        finally { release(); }
     }
 }

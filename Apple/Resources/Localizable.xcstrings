@@ -8942,6 +8942,151 @@
         }
       }
     },
+    "export.fetch.continue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fetch and Export"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取り戻して書き出す"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拉回并导出"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拉回並匯出"
+          }
+        }
+      }
+    },
+    "export.fetch.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld originals could not be fetched (your other devices aren't nearby), so nothing was exported. Try again when they are on the local network."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 件のオリジナルを取り戻せなかったため（ほかのデバイスが近くにありません）、書き出しませんでした。ローカルネットワークにつながったらもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 %lld 项原图无法拉回（其他设备不在附近），没有导出。请在局域网连上其他设备后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 %lld 項原圖無法拉回（其他裝置不在附近），沒有匯出。請在區域網路連上其他裝置後再試。"
+          }
+        }
+      }
+    },
+    "export.fetch.message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld originals are on your other devices (Optimize Storage). To export, all of them are first fetched to this device over the local network."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 件のオリジナルはほかのデバイスにあります（ストレージを最適化）。書き出すには、まずローカルネットワーク経由ですべてこのデバイスに取り戻します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 %lld 项原图在其他设备上（优化存储空间）。导出前需要先通过局域网把它们全部拉回到这台设备。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 %lld 項原圖在其他裝置上（最佳化儲存空間）。匯出前需要先透過區域網路把它們全部拉回到這台裝置。"
+          }
+        }
+      }
+    },
+    "export.fetch.progress" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fetching originals… %1$lld of %2$lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オリジナルを取り戻しています… %1$lld / %2$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在拉回原图… %1$lld / %2$lld"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在拉回原圖… %1$lld / %2$lld"
+          }
+        }
+      }
+    },
+    "export.fetch.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fetch Originals First?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先にオリジナルを取り戻しますか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要先拉回原图"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要先拉回原圖"
+          }
+        }
+      }
+    },
     "export.go" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -24037,93 +24182,6 @@
         }
       }
     },
-    "offload.backup.continue" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Back Up Anyway"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このままバックアップ"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仍要备份"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仍要備份"
-          }
-        }
-      }
-    },
-    "offload.backup.message" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld originals (%2$@) are kept on your other devices (Optimize Storage) and won't be in this backup; their posts and tags will. For a complete backup, back up on a device that keeps every original."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld 件のオリジナル（%2$@）はほかのデバイスに保存されていて（ストレージを最適化）、このバックアップには含まれません。投稿とタグは含まれます。完全なバックアップは、すべてのオリジナルを残しているデバイスで作成してください。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有 %1$lld 项原图（%2$@）保存在其他设备上（优化存储空间），不会包含在这份备份里；它们的帖子和标签会包含。完整的备份请在保留全部原图的设备上做。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有 %1$lld 項原圖（%2$@）儲存在其他裝置上（最佳化儲存空間），不會包含在這份備份裡；它們的貼文和標籤會包含。完整的備份請在保留全部原圖的裝置上做。"
-          }
-        }
-      }
-    },
-    "offload.backup.title" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This Backup Won't Be Complete"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このバックアップは完全ではありません"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这份备份不会完整"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這份備份不會完整"
-          }
-        }
-      }
-    },
     "offload.cannotDisable.space" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -29467,6 +29525,35 @@
         }
       }
     },
+    "settings.backup.comingBack" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld originals are still coming back from your other devices. You can back up once they are all here."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 件のオリジナルをまだほかのデバイスから取り戻しています。すべて戻ったらバックアップできます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还有 %lld 项原图正在从其他设备拉回，全部拉回后才能备份。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還有 %lld 項原圖正在從其他裝置拉回，全部拉回後才能備份。"
+          }
+        }
+      }
+    },
     "settings.backup.done" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -29579,6 +29666,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "備份包是包含整個資料庫全部內容的包。"
+          }
+        }
+      }
+    },
+    "settings.backup.offloading" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backups are off while Optimize Storage is on: some originals are only on your other devices. Back up on a device that keeps every original."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ストレージの最適化がオンの間はバックアップできません。一部のオリジナルはほかのデバイスにしかありません。すべてのオリジナルを残しているデバイスでバックアップしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启优化存储空间时无法备份：部分原图只在其他设备上。请在保留全部原图的设备上备份。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟最佳化儲存空間時無法備份：部分原圖只在其他裝置上。請在保留全部原圖的裝置上備份。"
           }
         }
       }

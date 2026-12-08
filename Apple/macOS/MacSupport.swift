@@ -615,3 +615,37 @@ final class MacSettingsCard: NSView {
         layer?.borderColor = (translucent ? NSColor.clear : NSColor.separatorColor).cgColor
     }
 }
+
+/// Before an export of `ids`: originals on the account's other devices (optimize storage) are
+/// fetched first, when the person agrees; cancel, or one that cannot be fetched, and nothing is
+/// exported. `export` runs once every original is here, and calls `release` when it is over (the
+/// originals are kept from being removed until then).
+func macFetchBeforeExport(_ window: NSWindow?, _ ids: [String], export: @escaping (_ release: @escaping () -> Void) -> Void) {
+    let away = Core.originalsAway(ids)
+    guard !away.isEmpty else { return export({}) }
+    macChoose(window, title: L("export.fetch.title"), message: L("export.fetch.message", away.count), options: [L("export.fetch.continue")]) { _ in
+        ids.forEach { Core.mediaHold($0, held: true) }
+        let release = { ids.forEach { Core.mediaHold($0, held: false) } }
+        let stop = StopFlag()
+        let shown = LockedBox("")
+        macRunProgress(window, title: L("offload.fetching"), progress: { shown.value.isEmpty ? nil : shown.value }, cancel: { stop.set() }, {
+            OffloadSupport.fetchAll(away, progress: { done, total in shown.value = L("export.fetch.progress", done, total) }, cancelled: { stop.isSet })
+        }) { failed in
+            NotificationCenter.default.post(name: .libraryChanged, object: nil)
+            guard let failed else { return release() }
+            if failed > 0 { release(); return macAlert(window, L("export.failed"), L("export.fetch.failed", failed)) }
+            export(release)
+        }
+    }
+}
+
+/// A value written on one thread and read on another.
+final class LockedBox<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: T
+    init(_ v: T) { stored = v }
+    var value: T {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
+    }
+}

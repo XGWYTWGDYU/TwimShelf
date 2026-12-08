@@ -400,16 +400,20 @@ public sealed partial class GridPage : UserControl, IShellPage
     async Task ExportZip(string name)
     {
         var w = MainWindow.Current!;
+        var ids = await TlCore.Run(() => TlCore.MediaIds(name));
+        // originals on other devices come back first, all of them (or nothing is exported)
+        if (await Offload.FetchBeforeExport(ids) is not { } release) return;
         var path = await Pickers.SaveFile(w, string.Concat(name.Split(Path.GetInvalidFileNameChars())) + ".zip", ("ZIP", ".zip"));
-        if (path == null) return;
+        if (path == null) { release(); return; }
         try
         {
-            var r = await Dialogs.Progress(w, L("export.running", _items.Count), () => TlCore.ExportMedia(TlCore.MediaIds(name), path, new ExportOptions { Tags = false, Folders = false, MediaOnly = true }),
+            var r = await Dialogs.Progress(w, L("export.running", _items.Count), () => TlCore.ExportMedia(ids, path, new ExportOptions { Tags = false, Folders = false, MediaOnly = true }),
                 () => TlCore.ExportStatus() is { Total: > 0 } p ? L("settings.backup.progress", p.Done, p.Total, Format.Bytes(p.Bytes)) : null, () => TlCore.CancelExport());
             var more = Format.Skipped(r);
             await Dialogs.Alert(w, more.Length == 0 ? L("export.done") : L("export.doneIncomplete"), L("export.summaryMedia", r.Media, Format.Bytes(r.Bytes)) + (more.Length == 0 ? "" : "\n\n" + more));
         }
         catch (Exception e) { await Dialogs.Alert(w, L("common.notDone"), e.Message); }
+        finally { release(); }
     }
 
     public void Shown()

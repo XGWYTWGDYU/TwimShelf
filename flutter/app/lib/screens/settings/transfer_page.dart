@@ -93,22 +93,11 @@ class TransferPage extends StatelessWidget {
   }
 
   Future<void> _backup(BuildContext context) async {
-    // originals kept on other devices (optimize storage) are not in a backup made here: said first
-    final off = await coreRunAsync(() { try { return Core.offloadStatus(); } on CoreError { return null; } });
-    if (off != null && off.offloaded > 0) {
-      if (!context.mounted) return;
-      final go = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-          title: Text(L('offload.backup.title')),
-          content: Text(L('offload.backup.message', [off.offloaded, OffloadSupport.formatBytes(off.offloadedBytes)])),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c), child: Text(L('common.cancel'))),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(L('offload.backup.continue'))),
-          ],
-        ),
-      );
-      if (go != true) return;
+    // (the button is off while originals are on other devices: this is the last word)
+    final why = OffloadSupport.backupBlocked();
+    if (why != null) {
+      await showDialog<void>(context: context, builder: (c) => AlertDialog(title: Text(L('export.failed')), content: Text(why), actions: [TextButton(onPressed: () => Navigator.pop(c), child: Text(L('common.ok')))]));
+      return;
     }
     final now = DateTime.now();
     final stamp = '${now.year}-${_two(now.month)}-${_two(now.day)} ${_two(now.hour)}.${_two(now.minute)}';
@@ -206,8 +195,15 @@ class TransferPage extends StatelessWidget {
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ImportRecordsPage(ownedRoots: library.shares.ownedRoots))),
             ),
           ]),
-          SettingsSection(title: L('common.backup'), footer: L('settings.backup.footer'), children: [
-            ListTile(leading: const Icon(Icons.backup_outlined), title: Text(L('settings.backup.button')), onTap: () => _backup(context)),
+          // a backup holds every original: not while some are only on other devices (why, below)
+          SettingsSection(title: L('common.backup'), footer: OffloadSupport.backupBlocked() ?? L('settings.backup.footer'), children: [
+            ListTile(
+              key: const ValueKey('backup'),
+              enabled: OffloadSupport.backupBlocked() == null,
+              leading: const Icon(Icons.backup_outlined),
+              title: Text(L('settings.backup.button')),
+              onTap: () => _backup(context),
+            ),
           ]),
         ]),
       );

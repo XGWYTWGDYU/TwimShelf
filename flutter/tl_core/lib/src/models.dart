@@ -1907,7 +1907,10 @@ class OffloadStatus {
     required this.fullApps,
     required this.fullServer,
     required this.canSwitchOn,
+    this.away = 0,
   });
+  /// Originals not here (offloaded, or still coming back after switching off): no backup then.
+  final int away;
   final bool offloading;
   final OffloadPolicy policy;
   final int offloaded;
@@ -1918,6 +1921,7 @@ class OffloadStatus {
 
   factory OffloadStatus.fromJson(Map<String, dynamic> j) => OffloadStatus(
         offloading: j['offloading'] as bool? ?? false,
+        away: (j['away'] as num?)?.toInt() ?? 0,
         policy: OffloadPolicy.fromJson(j['policy'] as Map<String, dynamic>),
         offloaded: (j['offloaded'] as num?)?.toInt() ?? 0,
         offloadedBytes: (j['offloaded_bytes'] as num?)?.toInt() ?? 0,

@@ -554,9 +554,14 @@ struct TransferPageView: View {
                             Text(L("mac.backup.title")).font(.system(size: 15, weight: .semibold))
                             Text(L("mac.backup.detail"))
                                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            // a backup holds every original: not while some are only on other devices
+                            if let why = OffloadSupport.backupBlocked() {
+                                Label(why, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                         Spacer(minLength: 8)
                         Button { backup() } label: { Label(L("mac.backup.button"), systemImage: "arrow.down.doc.fill") }.buttonStyle(.borderedProminent).controlSize(.large)
+                            .disabled(OffloadSupport.backupBlocked() != nil)
                     }
                 }
             }
@@ -619,13 +624,7 @@ struct TransferPageView: View {
 
     private func backup() {
         let window = env.window
-        // originals kept on other devices (optimize storage) are not in a backup made here: said first
-        if let st = Core.offloadStatus(), st.offloaded > 0 {
-            macChoose(window, title: L("offload.backup.title"), message: L("offload.backup.message", st.offloaded, OffloadSupport.formatBytes(st.offloadedBytes)), options: [L("offload.backup.continue")]) { _ in
-                self.saveBackup()
-            }
-            return
-        }
+        if let why = OffloadSupport.backupBlocked() { return macAlert(window, L("export.failed"), why) }
         saveBackup()
     }
 

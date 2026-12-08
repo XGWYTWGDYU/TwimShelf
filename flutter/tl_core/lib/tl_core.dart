@@ -908,6 +908,11 @@ class Core {
 
   // Optimize storage (offloading)
 
+  /// Of [ids], those whose original is on the account's other devices (offloaded, or not back
+  /// yet after switching off): fetched before an export.
+  static List<String> originalsAway(List<String> ids) => _call((arena) =>
+      (_read(_bindings.tl_originals_away(_string(jsonEncode(ids), arena))) as List).cast<String>());
+
   static OffloadStatus offloadStatus() =>
       OffloadStatus.fromJson(_read(_bindings.tl_offload_status()) as Map<String, dynamic>);
 

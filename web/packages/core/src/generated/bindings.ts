@@ -52,6 +52,7 @@ export class CoreBindings {
   tl_sync_join(a0: string | null, a1: number, a2: string | null): Promise<string | null> { return this.t.call('tl_sync_join', [a0, a1, a2]) as Promise<string | null>; }
   tl_sync_with(a0: string | null, a1: number): Promise<string | null> { return this.t.call('tl_sync_with', [a0, a1]) as Promise<string | null>; }
   tl_sync_reset(): Promise<void> { return this.t.call('tl_sync_reset', []) as Promise<void>; }
+  tl_originals_away(a0: string | null): Promise<string | null> { return this.t.call('tl_originals_away', [a0]) as Promise<string | null>; }
   tl_offload_status(): Promise<string | null> { return this.t.call('tl_offload_status', []) as Promise<string | null>; }
   tl_offload_switch(a0: boolean): Promise<string | null> { return this.t.call('tl_offload_switch', [a0]) as Promise<string | null>; }
   tl_offload_set_policy(a0: string | null): Promise<string | null> { return this.t.call('tl_offload_set_policy', [a0]) as Promise<string | null>; }

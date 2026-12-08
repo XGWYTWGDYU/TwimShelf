@@ -191,6 +191,9 @@ pub struct Status {
     pub can_switch_on: bool,
     /// This device is the server: it keeps every original, and has no switch.
     pub server: bool,
+    /// Originals not here: offloaded, or still coming back after switching off. A backup is
+    /// refused while this is above 0 or while offloading.
+    pub away: u64,
 }
 
 pub fn status(lib: &Library) -> anyhow::Result<Status> {
@@ -198,8 +201,9 @@ pub fn status(lib: &Library) -> anyhow::Result<Status> {
     let (role, _) = db.offload_role()?;
     let (offloaded, offloaded_bytes) = db.offloaded_totals()?;
     let (full_apps, full_server) = db.full_peers(now_ms())?;
+    let away = db.originals_away_count()?;
     drop(db);
-    Ok(Status {
+    Ok(Status { away,
         offloading: role == Role::Offloading, policy: policy(lib)?, offloaded, offloaded_bytes, full_apps, full_server,
         can_switch_on: role == Role::Full && !crate::sync::is_server() && (full_apps >= offload::FULL_COPIES_REQUIRED || full_server),
         server: crate::sync::is_server(),

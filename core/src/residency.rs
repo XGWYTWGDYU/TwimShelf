@@ -89,6 +89,24 @@ impl Store {
         self.conn().query_row("SELECT count(*), coalesce(sum(bytes), 0) FROM offload WHERE state=3", [], |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64)))
     }
 
+    /// How many originals are not on this device because of optimize storage: offloaded, or
+    /// asked for again after it was switched off and not back yet (a missing file with the
+    /// preview kept for it).
+    pub fn originals_away_count(&self) -> rusqlite::Result<u64> {
+        self.conn().query_row(
+            "SELECT (SELECT count(*) FROM offload WHERE state=3) + (SELECT count(*) FROM bad_media b WHERE b.reason='missing' AND EXISTS(SELECT 1 FROM preview p WHERE p.media_id=b.media_id) AND EXISTS(SELECT 1 FROM media m WHERE m.id=b.media_id))",
+            [], |r| r.get::<_, i64>(0)).map(|n| n.max(0) as u64)
+    }
+
+    /// Of `ids`, those whose original is away in that sense (in the order given).
+    pub fn originals_away(&self, ids: &[String]) -> rusqlite::Result<Vec<String>> {
+        let mut st = self.conn().prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM offload WHERE media_id=?1 AND state=3) OR (EXISTS(SELECT 1 FROM bad_media WHERE media_id=?1 AND reason='missing') AND EXISTS(SELECT 1 FROM preview WHERE media_id=?1))")?;
+        let mut out = vec![];
+        for id in ids { if st.query_row([id], |r| r.get::<_, bool>(0))? { out.push(id.clone()); } }
+        Ok(out)
+    }
+
     /// The original of an offloaded media is being stored (`Library::open` looks at it next time).
     pub fn note_arrival(&self, media_id: &str) -> rusqlite::Result<()> {
         self.meta_set(&format!("arrival:{media_id}"), "1")

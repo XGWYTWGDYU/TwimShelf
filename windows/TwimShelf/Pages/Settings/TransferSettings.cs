@@ -26,8 +26,11 @@ public sealed partial class TransferSettings(LibraryModel library) : SettingsSub
         Footer(L("settings.import.footer"));
 
         Header(L("common.backup"));
-        Action(L("settings.backup.button"), L("mac.backup.detail"), "\uE7B8", () => _ = Backup());
-        Footer(L("settings.backup.footer"));
+        // a backup holds every original: not while some are only on other devices (why, below)
+        var blocked = Offload.BackupBlocked();
+        var backup = Action(L("settings.backup.button"), L("mac.backup.detail"), "\uE7B8", () => _ = Backup());
+        backup.IsEnabled = blocked == null;
+        Footer(blocked ?? L("settings.backup.footer"));
     }
 
     /// 导入到文件夹？ an existing one, a new one named after the file by default, or none.
@@ -77,10 +80,8 @@ public sealed partial class TransferSettings(LibraryModel library) : SettingsSub
 
     async Task Backup()
     {
-        // originals kept on other devices (optimize storage) are not in a backup made here: said first
-        var off = await TlCore.Run(() => { try { return TlCore.OffloadStatus(); } catch { return null; } });
-        if (off is { Offloaded: > 0 } && !await Dialogs.Confirm(W, L("offload.backup.title"), L("offload.backup.message", off.Offloaded, Format.Bytes((long)off.OffloadedBytes)), L("offload.backup.continue")))
-            return;
+        // (the button is off while originals are on other devices: this is the last word)
+        if (Offload.BackupBlocked() is { } why) { await Dialogs.Alert(W, L("export.failed"), why); return; }
         var dir = await Pickers.Folder(W);
         if (dir == null) return;
         var out_ = Path.Combine(dir, L("settings.backup.fileName", DateTime.Now.ToString("yyyy-MM-dd HH.mm")) + ".tlpack");

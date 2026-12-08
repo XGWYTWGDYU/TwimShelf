@@ -8,6 +8,7 @@ import { Button, Dialog, TextField } from '../../components/ui';
 import { change, useTask } from '../../components/libraryControls';
 import { alertMessage, choose } from '../../components/pickers';
 import { core } from '../../lib/core';
+import { backupBlocked } from '../../lib/offload';
 import { useAsync, useInterval, useStore } from '../../lib/hooks';
 import { folders, libraryVersion } from '../../lib/library';
 import {
@@ -59,6 +60,8 @@ export default function TransferPage() {
   const pendingKind = useRef<ImportKind>('legacy');
   const fileInput = useRef<HTMLInputElement>(null);
   const task = useTask();
+  const offload = useAsync(() => core.read<OffloadStatus>(core.b.tl_offload_status()).catch(() => null), [version]);
+  const blocked = backupBlocked(offload.data);
   const cancel = useTask();
 
   const records = useAsync(() => core.read<RecordRow[]>(core.b.tl_import_reports()), [version]);
@@ -126,12 +129,9 @@ export default function TransferPage() {
 
   function backup() {
     void task.run(async () => {
-      // originals kept on other devices (optimize storage) are not in a backup made here: said first
-      const off = await core.read<OffloadStatus>(core.b.tl_offload_status()).catch(() => null);
-      if (off && off.offloaded > 0) {
-        const go = await choose(L('offload.backup.title'), L('offload.backup.message', off.offloaded, size(off.offloaded_bytes)), [L('offload.backup.continue')]);
-        if (go == null) return;
-      }
+      // (the button is off while originals are on other devices: this is the last word)
+      const why = backupBlocked(await core.read<OffloadStatus>(core.b.tl_offload_status()).catch(() => null));
+      if (why) { await alertMessage(L('export.failed'), why); return; }
       setPhase('backup');
       try {
         const name = `${L('settings.backup.fileName', dateStamp()).replaceAll('{app}', L('web.appName'))}.tlpack`;
@@ -256,8 +256,10 @@ export default function TransferPage() {
             <div className="card-row-texts" style={{ gap: 6 }}>
               <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--fg)' }}>{L('mac.backup.title')}</div>
               <div className="card-row-detail" style={{ fontSize: 12.5 }}>{L('mac.backup.detail')}</div>
+              {/* a backup holds every original: not while some are only on other devices */}
+              {blocked && <div className="card-row-detail" style={{ fontSize: 12.5, color: 'var(--orange)' }}>{blocked}</div>}
             </div>
-            <Button kind="primary" disabled={task.busy} onClick={backup}>
+            <Button kind="primary" disabled={task.busy || !!blocked} onClick={backup}>
               <Download size={14} strokeWidth={2.2} />
               <span>{L('mac.backup.button')}</span>
             </Button>

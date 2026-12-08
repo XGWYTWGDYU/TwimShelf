@@ -46,6 +46,9 @@ pub struct Library {
     /// are already fetched, a sync session) checks it with `db_at` and stops instead of writing
     /// the old content into the emptied library.
     epoch: std::sync::atomic::AtomicU64,
+    /// Imports into this library running now (see `import::ImportGuard`): optimize storage
+    /// removes no original meanwhile.
+    pub(crate) importing: std::sync::atomic::AtomicUsize,
 }
 
 
@@ -324,7 +327,7 @@ impl Library {
         let _ = fs::remove_dir_all(dir.join("tmp"));
         let models = dir.join("models");
         crate::models::prune_embedders(&models);
-        let lib = Library { dir, store: Mutex::new(store), models: Mutex::new(models), epoch: Default::default() };
+        let lib = Library { dir, store: Mutex::new(store), models: Mutex::new(models), epoch: Default::default(), importing: Default::default() };
         // Replay ready records before settling deletes or sweeping files they may still reference.
         let applied = lib.db().retry_pending_ops(|id, ext| lib.dir.join(crate::oplog::blob_rel(id, ext)).exists());
         if let Ok(n) = applied {

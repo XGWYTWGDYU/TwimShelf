@@ -159,6 +159,9 @@ internal static unsafe partial class Native
     internal static partial void tl_sync_reset();
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_originals_away(string? @ids_json);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_offload_status();
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]

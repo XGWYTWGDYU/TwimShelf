@@ -1003,6 +1003,8 @@ enum Core {
         let fullApps: Int
         let fullServer: Bool
         let canSwitchOn: Bool
+        /// Originals not here (offloaded, or still coming back after switching off): no backup then.
+        var away: Int? = nil
     }
 
     struct OffloadSwitchResult: Decodable, Equatable {
@@ -1040,6 +1042,8 @@ enum Core {
     }
 
     static func offloadStatus() -> OffloadStatus? { try? call(tl_offload_status(), as: OffloadStatus.self) }
+    /// Of `ids`, those whose original is on the account's other devices (fetched before an export).
+    static func originalsAway(_ ids: [String]) -> [String] { (try? call(tl_originals_away(json(ids)), as: [String].self)) ?? [] }
     static func offloadSwitch(_ on: Bool) throws -> OffloadSwitchResult { try call(tl_offload_switch(on), as: OffloadSwitchResult.self) }
     static func offloadSetPolicy(_ policy: OffloadPolicy) throws { try callUnit(tl_offload_set_policy(json(policy))) }
     /// Runs one pass of the space policy (makes previews, then evicts LRU). Blocking: call off the main thread.

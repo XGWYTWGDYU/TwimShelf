@@ -15,6 +15,16 @@ export function toast(text: string, action?: Toast['action'], ms = 4000): void {
   setTimeout(() => toasts.set((t) => t.filter((x) => x.id !== id)), ms + 200);
 }
 
+/** A message that stays while work runs, its text updated as it goes (fetching originals). */
+export function progressToast(text: string, action?: Toast['action']): { update(text: string): void; close(): void } {
+  const id = next++;
+  toasts.set((t) => [...t, { id, text, action }]);
+  return {
+    update: (s) => toasts.set((t) => t.map((x) => x.id === id ? { ...x, text: s } : x)),
+    close: () => toasts.set((t) => t.filter((x) => x.id !== id)),
+  };
+}
+
 export function Toasts() {
   const list = useStore(toasts);
   return (
