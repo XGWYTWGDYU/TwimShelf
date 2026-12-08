@@ -76,6 +76,17 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
     private var duration: Double { let d = player.currentItem?.duration.seconds ?? 0; return d.isFinite ? d : 0 }
     var playbackPosition: CMTime { initialSeekTime ?? player.currentTime() }
 
+    /// A second layer on this player for a viewer transition's morph: the video goes on playing in
+    /// it (the same player as the card's and the viewer's) instead of a still, which for a video
+    /// is its first frame. Opening, only a player taken over from its card has a picture already.
+    func transitionVideoLayer(opening: Bool) -> AVPlayerLayer? {
+        guard !handedBack, player.currentItem?.status == .readyToPlay,
+              opening ? isLent : playerLayer.isReadyForDisplay else { return nil }
+        let l = AVPlayerLayer(player: player)
+        l.videoGravity = .resizeAspectFill
+        return l
+    }
+
     func mediaFrame(size: CGSize) -> CGRect {
         let frame = playerLayer.videoRect
         return frame.isEmpty ? AVMakeRect(aspectRatio: size, insideRect: bounds) : frame
@@ -787,6 +798,10 @@ final class MacPhotoView: NSView, MacViewerChrome {
 
     func showTransitionPoster(_ image: NSImage) {
         page?.showTransitionPoster(image)
+    }
+
+    func transitionVideoLayer(opening: Bool) -> AVPlayerLayer? {
+        page?.player?.transitionVideoLayer(opening: opening)
     }
 
     /// `turnedTo`: reached by moving between pages. Only the media the viewer opened on goes on

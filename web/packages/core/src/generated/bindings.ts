@@ -139,6 +139,7 @@ export class CoreBindings {
   tl_integrity_summary(): Promise<string | null> { return this.t.call('tl_integrity_summary', []) as Promise<string | null>; }
   tl_media_sizes_filling(): Promise<boolean> { return this.t.call('tl_media_sizes_filling', []) as Promise<boolean>; }
   tl_thumbnail(a0: string | null, a1: number, a2: string | null): Promise<string | null> { return this.t.call('tl_thumbnail', [a0, a1, a2]) as Promise<string | null>; }
+  tl_thumbnail_store(a0: string | null, a1: number, a2: string | null, a3: string | null): Promise<string | null> { return this.t.call('tl_thumbnail_store', [a0, a1, a2, a3]) as Promise<string | null>; }
   tl_display_image(a0: string | null, a1: number, a2: string | null): Promise<string | null> { return this.t.call('tl_display_image', [a0, a1, a2]) as Promise<string | null>; }
   tl_thumbnails_warm(a0: string | null, a1: number, a2: string | null): Promise<string | null> { return this.t.call('tl_thumbnails_warm', [a0, a1, a2]) as Promise<string | null>; }
   tl_thumbnails_warm_cancel(): Promise<void> { return this.t.call('tl_thumbnails_warm_cancel', []) as Promise<void>; }

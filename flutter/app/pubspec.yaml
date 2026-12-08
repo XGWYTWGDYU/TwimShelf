@@ -1,7 +1,7 @@
 name: twimshelf
 description: "The Flutter app."
 publish_to: 'none'
-version: 2.1.5+19
+version: 2.2.0+20
 
 environment:
   sdk: ^3.13.7

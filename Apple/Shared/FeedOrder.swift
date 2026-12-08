@@ -139,8 +139,19 @@ enum LibraryPrefs {
         if UIDevice.current.userInterfaceIdiom == .phone && width <= height { return phoneTwoColumns ? 2 : 1 }
         let level = width > height ? cardDensityLandscape : cardDensityPortrait
         #endif
-        let per = base * [1.35, 1.0, 0.72][min(max(level, 0), 2)]
-        return max(1, min(maxColumns + (level == 2 ? 2 : 0), Int(width / per)))
+        // each level its own count where the width allows (an 11" iPad upright, 820 pt, had two
+        // columns at 适中 and at 多): 少 at least one fewer than 适中, 多 one more, cards ≥ 200 pt
+        let medium = max(1, min(maxColumns, Int(width / base)))
+        switch min(max(level, 0), 2) {
+        case 0:
+            let fewer = max(1, Int(width / (base * 1.35)))
+            return min(fewer, max(1, medium - 1))
+        case 2:
+            let most = max(1, min(maxColumns + 2, Int(width / 200)))
+            return min(most, max(medium + 1, Int(width / (base * 0.72))))
+        default:
+            return medium
+        }
     }
 
     /// Settings of features that are gone (整理 mode): removed from this device at every launch.

@@ -6,7 +6,7 @@
 // selecting a click toggles it; drag across tiles to select several); right-click gives its menu.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import type { FeedItem } from '@twimshelf/core';
-import { cachedThumb, directThumbUrl, rememberThumb, thumb, videoFrameBlob, warmThumbs } from '../../lib/thumbs';
+import { cachedThumb, directThumbUrl, nextAskRound, rememberThumb, thumb, touchThumb, warmThumbs } from '../../lib/thumbs';
 import { GridScene, type ZoomGridTile } from './scene';
 import { GridConfig, type Tile } from './zoom';
 
@@ -62,14 +62,58 @@ function keep(id: string, side: number, img: ImageBitmap) {
   }
 }
 
+/** The tiles' badges, drawn once with their shadow at the screen's scale and then only copied:
+ *  a canvas shadow is a blur on every draw, and the 视频 page drew one on every tile each frame
+ *  (its scrolling stuttered with every thumbnail ready). `PAD` leaves room for the shadow. */
+const PAD = 4;
+const sprites = new Map<string, HTMLCanvasElement>();
+function sprite(key: string, w: number, h: number, dpr: number, paint: (g: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+  const k = `${key}@${dpr}`;
+  let c = sprites.get(k);
+  if (!c) {
+    c = document.createElement('canvas');
+    c.width = Math.ceil((w + PAD * 2) * dpr);
+    c.height = Math.ceil((h + PAD * 2) * dpr);
+    const g = c.getContext('2d')!;
+    g.setTransform(dpr, 0, 0, dpr, PAD * dpr, PAD * dpr);
+    paint(g);
+    sprites.set(k, c);
+  }
+  return c;
+}
+function stamp(ctx: CanvasRenderingContext2D, c: HTMLCanvasElement, x: number, y: number, dpr: number) {
+  ctx.drawImage(c, x - PAD, y - PAD, c.width / dpr, c.height / dpr);
+}
+/** A white five-pointed star in a 13×13 box, with its shadow. */
+function paintStar(g: CanvasRenderingContext2D) {
+  const cx = 6.5, cy = 6.5, r = 6.5, rf = 0.46;
+  g.beginPath();
+  for (let k = 0; k < 10; k++) {
+    const a = -Math.PI / 2 + (k * Math.PI) / 5;
+    const rad = k % 2 === 0 ? r : r * rf;
+    const sx = cx + Math.cos(a) * rad, sy = cy + Math.sin(a) * rad;
+    if (k === 0) g.moveTo(sx, sy); else g.lineTo(sx, sy);
+  }
+  g.closePath();
+  g.shadowColor = 'rgba(0,0,0,0.38)'; g.shadowBlur = 2.5;
+  g.fillStyle = '#fff'; g.fill();
+}
+/** A white play triangle in a 12×12 box, with its shadow. */
+function paintPlay(g: CanvasRenderingContext2D) {
+  g.beginPath(); g.moveTo(1.5, 0); g.lineTo(1.5, 12); g.lineTo(12, 6); g.closePath();
+  g.shadowColor = 'rgba(0,0,0,0.35)'; g.shadowBlur = 2;
+  g.fillStyle = '#fff'; g.fill();
+}
+
 function picture(item: FeedItem, side: number, priority: number, onLoad: () => void): ImageBitmap | null {
   const have = pictures.get(item.media_id);
   // the map's order is the order of last use
   if (have) { pictures.delete(item.media_id); pictures.set(item.media_id, have); }
   if (!(have && have.side >= side)) {
     const key = `${item.media_id}@${side}`;
+    if (loading.has(key)) touchThumb(item, side, priority);
     // at most a few new requests per frame (the rest are asked for in the next frames)
-    if (!loading.has(key) && started < 48) {
+    else if (started < 48) {
       started++;
       if (!have) for (const s of SIDES) { const u = cachedThumb(item, s); if (u) { load(item.media_id, s, u, onLoad); break; } }
       loading.add(key);
@@ -90,14 +134,9 @@ function decodeSquare(blob: Blob): Promise<ImageBitmap> {
 
 async function loadTile(item: FeedItem, side: number, priority: number, onLoad: () => void): Promise<void> {
   try {
-    if (item.kind === 'video' && !item.offloaded) {
-      const bmp = await decodeSquare(await videoFrameBlob(item.path));
-      const now = pictures.get(item.media_id);
-      if (!now || now.side < side) keep(item.media_id, side, bmp); else bmp.close();
-      onLoad();
-      return;
-    }
-    // Fast path for photos: fetch the deterministic disk-cached thumbnail directly (1 HTTP call, no RPC)
+    // Fast path for photos: fetch the deterministic disk-cached thumbnail directly (1 HTTP call, no RPC).
+    // A video goes through thumb(): its frame made at the tile's size and kept by URL (the whole
+    // still decoded for every tile filled the picture budget after a hundred tiles).
     const hit = cachedThumb(item, side) ?? (item.kind === 'photo' ? directThumbUrl(item.media_id, side) : null);
     if (hit) {
       const r = await fetch(hit, { credentials: 'same-origin' });
@@ -191,6 +230,7 @@ export const ZoomGrid = forwardRef<ZoomGridHandle, ZoomGridProps>(function ZoomG
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     const ctx = c.getContext('2d', { alpha: false })!;
     started = 0;
+    nextAskRound();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
     ctx.fillStyle = colors.current.bg;
@@ -233,36 +273,21 @@ export const ZoomGrid = forwardRef<ZoomGridHandle, ZoomGridProps>(function ZoomG
       const sd = tile.side;
       // favorited: a white five-pointed star bottom left, on tiles of 40 and up
       const hasStar = Boolean(info?.favorited && sd >= 40);
-      if (hasStar) {
-        const cx = tile.x + 12.5, cy = tile.y + sd - 12.5, r = 6.5, rf = 0.46;
-        ctx.beginPath();
-        for (let k = 0; k < 10; k++) {
-          const a = -Math.PI / 2 + (k * Math.PI) / 5;
-          const rad = k % 2 === 0 ? r : r * rf;
-          const sx = cx + Math.cos(a) * rad, sy = cy + Math.sin(a) * rad;
-          if (k === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
-        }
-        ctx.closePath();
-        ctx.shadowColor = 'rgba(0,0,0,0.38)'; ctx.shadowBlur = 2.5;
-        ctx.fillStyle = '#fff'; ctx.fill();
-        ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0;
-      }
+      if (hasStar) stamp(ctx, sprite('star', 13, 13, dpr, paintStar), tile.x + 6, tile.y + sd - 19, dpr);
       // a video: a small play triangle bottom left (shifted right when favorited), on tiles of 40 and up
       if (info?.item.kind === 'video' && sd >= 40) {
-        const ox = tile.x + (hasStar ? 22 : 6), oy = tile.y + sd - 18;
-        ctx.beginPath(); ctx.moveTo(ox + 1.5, oy); ctx.lineTo(ox + 1.5, oy + 12); ctx.lineTo(ox + 12, oy + 6); ctx.closePath();
-        ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 2;
-        ctx.fillStyle = '#fff'; ctx.fill();
-        ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0;
+        stamp(ctx, sprite('play', 12, 12, dpr, paintPlay), tile.x + (hasStar ? 22 : 6), tile.y + sd - 18, dpr);
       }
       // a post of several media: their number bottom right, on tiles of 50 and up
       if (info && info.count > 1 && sd >= 50) {
-        ctx.font = '600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
-        ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
-        ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 2; ctx.shadowOffsetY = 0.5;
-        ctx.fillStyle = '#fff';
-        ctx.fillText(String(info.count), tile.x + sd - 6, tile.y + sd - 6);
-        ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+        // (right-aligned on its baseline: a 40×16 box whose right edge and baseline are the point)
+        stamp(ctx, sprite(`count${info.count}`, 40, 16, dpr, (g) => {
+          g.font = '600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
+          g.textAlign = 'right'; g.textBaseline = 'alphabetic';
+          g.shadowColor = 'rgba(0,0,0,0.45)'; g.shadowBlur = 2; g.shadowOffsetY = 0.5;
+          g.fillStyle = '#fff';
+          g.fillText(String(info.count), 40, 13);
+        }), tile.x + sd - 6 - 40, tile.y + sd - 6 - 13, dpr);
       }
       ctx.restore();
     }

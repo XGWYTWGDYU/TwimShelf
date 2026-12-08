@@ -1123,6 +1123,13 @@ pub extern "C" fn tl_thumbnail(media_id: *const c_char, side: u32, cache_dir: *c
     with(|l| crate::thumbs::thumbnail(&l, &s(media_id), side, Path::new(&s(cache_dir))))
 }
 
+/// A video's grid thumbnail made from a frame the front end took of it (`frame_path`, a picture),
+/// kept in the cache so `tl_thumbnail` returns it from then on.
+#[no_mangle]
+pub extern "C" fn tl_thumbnail_store(media_id: *const c_char, side: u32, frame_path: *const c_char, cache_dir: *const c_char) -> *mut c_char {
+    with(|l| crate::thumbs::store_video_thumbnail(&l, &s(media_id), side, Path::new(&s(frame_path)), Path::new(&s(cache_dir))))
+}
+
 /// A HEIC or AVIF file as a JPEG the front end can show; needs no open library.
 #[no_mangle]
 pub extern "C" fn tl_display_image(path: *const c_char, max_side: u32, cache_dir: *const c_char) -> *mut c_char {

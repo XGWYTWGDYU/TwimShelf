@@ -145,13 +145,17 @@ fn thumbnail_inner(
     } else {
         None
     };
-    if kind == "video" && source.is_none() {
-        return Ok((ThumbResult::Video { video: true }, false));
-    }
-    let original = source.unwrap_or_else(|| lib.dir.join(relative));
     let result = || ThumbResult::Image {
         path: cache.to_string_lossy().into_owned(),
     };
+    if kind == "video" && source.is_none() {
+        // made from a frame the front end took (`store_video_thumbnail`): kept until the video changes
+        if fresh(&cache, &lib.dir.join(&relative), side) {
+            return Ok((result(), false));
+        }
+        return Ok((ThumbResult::Video { video: true }, false));
+    }
+    let original = source.unwrap_or_else(|| lib.dir.join(relative));
     if fresh(&cache, &original, side) {
         return Ok((result(), false));
     }
@@ -163,6 +167,32 @@ fn thumbnail_inner(
     let image = square(&original, side)?;
     publish(&image, &cache)?;
     Ok((result(), true))
+}
+
+/// A video's square thumbnail from a frame the front end took of it (the core decodes no video;
+/// the web front end takes it with the browser's decoder): made into the cache as a photo's is,
+/// so the next `thumbnail` finds it there, this start or the next, instead of the video being
+/// opened again.
+pub fn store_video_thumbnail(
+    lib: &Library,
+    media_id: &str,
+    side: u32,
+    frame: &Path,
+    cache_dir: &Path,
+) -> anyhow::Result<ThumbResult> {
+    let cache = cache_path(media_id, side, cache_dir)?;
+    let kind: String = lib
+        .db()
+        .conn()
+        .query_row("SELECT kind FROM media WHERE id=?1", [media_id], |row| row.get(0))
+        .optional()?
+        .ok_or(ThumbError::NotFound)?;
+    anyhow::ensure!(kind == "video", "not a video");
+    let image = square(frame, side)?;
+    let lock = image_lock(&cache);
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    publish(&image, &cache)?;
+    Ok(ThumbResult::Image { path: cache.to_string_lossy().into_owned() })
 }
 
 /// A picture as decoded, with what is needed to show it the right way up and in its colours.

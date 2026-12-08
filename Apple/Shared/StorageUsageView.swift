@@ -177,7 +177,7 @@ struct StorageUsageView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(L("storage.recommendations"))
                         .font(StorageLook.isMac ? .system(size: 13, weight: .semibold) : .system(size: 15, weight: .semibold))
-                        .foregroundStyle(StorageLook.isMac ? .primary : .secondary)
+                        .foregroundStyle(.primary)
                         .padding(.horizontal, 4)
                     card {
                         ForEach(Array(m.recommendations.enumerated()), id: \.element) { i, key in
@@ -221,7 +221,7 @@ struct StorageUsageView: View {
                 Text(m.total > 0 ? StorageReport.bytes(m.total) : L("storage.measuring"))
                     .font(StorageLook.isMac ? .system(size: 13) : .system(size: 15))
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
                     .contentTransition(.numericText())
             }
             StorageSegmentedBar(parts: m.parts.filter { m.bytes($0) > 0 }.map { (key: $0, bytes: m.bytes($0)) }, colorOf: StorageLook.color)
@@ -231,7 +231,7 @@ struct StorageUsageView: View {
                 ForEach(m.parts.filter { m.bytes($0) > 0 }, id: \.self) { key in
                     HStack(spacing: 5) {
                         Circle().fill(StorageLook.color(key)).frame(width: 8, height: 8)
-                        Text(StorageReport.title(key)).font(.system(size: StorageLook.isMac ? 11.5 : 12)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(StorageReport.title(key)).font(.system(size: StorageLook.isMac ? 11.5 : 12)).foregroundStyle(.primary).lineLimit(1)
                     }
                 }
             }
@@ -243,7 +243,8 @@ struct StorageUsageView: View {
     private func recommendationRow(_ key: String) -> some View {
         Button { open(key) } label: {
             HStack(alignment: .top, spacing: 0) {
-                StorageBadge(key: key).frame(width: 56, height: 42)
+                // its top level with the title's (the text starts 11 pt down, its glyphs a little lower)
+                StorageBadge(key: key).padding(.top, 12).frame(width: 56, alignment: .top)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(actionTitle(key)).font(.system(size: StorageLook.isMac ? 13.5 : 16)).foregroundStyle(.primary)
                     Text(L("storage.rec.free", StorageReport.bytes(m.bytes(key))) + " " + StorageReport.detail(key))
@@ -271,7 +272,7 @@ struct StorageUsageView: View {
                 Text(m.known(key) ? StorageReport.bytes(m.bytes(key)) : "—")
                     .font(.system(size: StorageLook.isMac ? 13 : 15))
                     .monospacedDigit()
-                    .foregroundStyle(m.isFresh(key) || !m.measuring ? .secondary : .tertiary)
+                    .foregroundStyle(m.isFresh(key) || !m.measuring ? .primary : .tertiary)
                     .contentTransition(.numericText())
                 #if os(macOS)
                 Image(systemName: "info.circle").font(.system(size: 16)).foregroundStyle(.secondary)
@@ -292,11 +293,11 @@ struct StorageUsageView: View {
         VStack(spacing: 0) { content() }.background(cardBackground)
     }
 
-    /// Each section on a gray of its own, as System Settings › Storage on the Mac (iOS: the page
-    /// behind it is plain, see StorageViewController).
+    /// Each section on a gray of its own, as System Settings › Storage on the Mac; iOS: white
+    /// sections on the grouped gray of every settings page (see StorageViewController).
     @ViewBuilder private var cardBackground: some View {
         #if os(iOS)
-        RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(uiColor: .secondarySystemBackground))
+        RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(uiColor: .secondarySystemGroupedBackground))
         #else
         RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(nsColor: .quaternarySystemFill))
         #endif

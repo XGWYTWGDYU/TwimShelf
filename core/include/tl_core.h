@@ -177,6 +177,7 @@ void tl_grid_set_hidden(TlGrid *g, int64_t index);
 
 // Cached square JPEG thumbnail, or {"video":true} for front-end poster generation.
 char *tl_thumbnail(const char *media_id, uint32_t side, const char *cache_dir);
+char *tl_thumbnail_store(const char *media_id, uint32_t side, const char *frame_path, const char *cache_dir);
 char *tl_display_image(const char *path, uint32_t max_side, const char *cache_dir);
 char *tl_thumbnails_warm(const char *ids_json, uint32_t side, const char *cache_dir);
 void tl_thumbnails_warm_cancel(void);

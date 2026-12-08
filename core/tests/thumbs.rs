@@ -2,7 +2,7 @@ use image::{ImageEncoder, Rgb, RgbImage, Rgba, RgbaImage};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tl_core::library::Library;
-use tl_core::thumbs::{thumbnail, warm, ThumbError, ThumbResult};
+use tl_core::thumbs::{store_video_thumbnail, thumbnail, warm, ThumbError, ThumbResult};
 
 struct TestDir(PathBuf);
 impl Drop for TestDir {
@@ -223,6 +223,36 @@ fn video_is_a_distinct_result_without_reading_the_original() {
         serde_json::json!({"video": true})
     );
     assert!(!f.cache().exists());
+}
+
+#[test]
+fn a_video_frame_from_the_front_end_is_kept_until_the_video_changes() {
+    let f = Fixture::new();
+    let original = f.register("video", "mp4", "video", b"synthetic video");
+    f.photo("frame-src", &RgbImage::from_pixel(64, 36, Rgb([0, 0, 255])));
+    let frame = f.lib.dir.join("synthetic-frame-src.jpg");
+    // only a video takes a frame, and only at a valid size
+    assert!(store_video_thumbnail(&f.lib, "frame-src", 384, &frame, &f.cache()).is_err());
+    assert!(store_video_thumbnail(&f.lib, "video", 0, &frame, &f.cache()).is_err());
+    let stored = match store_video_thumbnail(&f.lib, "video", 384, &frame, &f.cache()).unwrap() {
+        ThumbResult::Image { path } => PathBuf::from(path),
+        _ => panic!("no picture"),
+    };
+    assert_eq!(image::image_dimensions(&stored).unwrap(), (384, 384));
+    // the next ask (this start or the next) finds it, without the front end opening the video
+    assert_eq!(cached(&f.lib, "video", 384, &f.cache()), stored);
+    // another size was not made
+    assert_eq!(
+        serde_json::to_value(thumbnail(&f.lib, "video", 768, &f.cache()).unwrap()).unwrap(),
+        serde_json::json!({"video": true})
+    );
+    // a video changed after its frame was taken asks for a new one
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    std::fs::write(&original, b"another video").unwrap();
+    assert_eq!(
+        serde_json::to_value(thumbnail(&f.lib, "video", 384, &f.cache()).unwrap()).unwrap(),
+        serde_json::json!({"video": true})
+    );
 }
 
 #[test]

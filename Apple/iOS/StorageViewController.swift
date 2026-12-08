@@ -12,17 +12,17 @@ final class StorageViewController: UIHostingController<AnyView> {
                 StorageUsageView(links: links)
                     .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 24)
             }
-            // one plain colour for the whole page, whatever the content's height (it was grey over
-            // white under a short page); the sections are gray on it
+            // one colour for the whole page, whatever the content's height: the grouped gray of the
+            // other settings pages, the sections white on it
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         )
         navigationItem.largeTitleDisplayMode = .never
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = .systemGroupedBackground
     }
 
     private var links: StorageLinks {

@@ -6,6 +6,7 @@
 import type { FeedItem } from '@twimshelf/core';
 import { core } from './core';
 import { mediaViewPath } from './offload';
+import { removeFile, upload } from '../pages/settings/serverFiles';
 
 let cacheDir: Promise<string> | null = null;
 let resolvedCacheDir: string | null = null;
@@ -44,7 +45,17 @@ const done = new Map<string, string>();
  *  every frame, and a broken file at the front of the queue would keep the others waiting. */
 const failed = new Map<string, number>();
 const RETRY_AFTER_MS = 30_000;
-const waiting = new Map<string, { item: FeedItem; side: number; kind: PictureKind; resolve: (u: string) => void; reject: (e: unknown) => void; priority: number }>();
+const waiting = new Map<string, { item: FeedItem; side: number; kind: PictureKind; resolve: (u: string) => void; reject: (e: unknown) => void; priority: number; round: number }>();
+/** A grid asks again on every frame: what it asked for in the latest frame goes first, then by
+ *  distance. A request kept its first place before, so tiles scrolled past were made ahead of the
+ *  ones on screen (the odd order in which a fast scroll's tiles came in). */
+let round = 0;
+export function nextAskRound(): void { round++; }
+/** Asked again for a picture already on its way: it is wanted now, at this distance. */
+export function touchThumb(item: FeedItem, side: number, priority: number): void {
+  const queued = waiting.get(`${item.media_id}@${side}`);
+  if (queued) { queued.round = round; queued.priority = priority; }
+}
 /** Pictures being made at the same time, photos and videos each on their own: a video waits for
  *  its decoder, and must not keep the photos behind it waiting too. */
 const running = { photo: 0, video: 0 };
@@ -66,7 +77,8 @@ export function thumb(item: FeedItem, side: number, priority = 0, kind: PictureK
   if (lastTry !== undefined && Date.now() - lastTry < RETRY_AFTER_MS) return Promise.reject(new Error('failed recently'));
   const queued = waiting.get(key);
   if (queued) {
-    queued.priority = Math.min(queued.priority, priority);
+    queued.round = round;
+    queued.priority = priority;
     return new Promise((resolve, reject) => {
       const old = queued.resolve, oldReject = queued.reject;
       queued.resolve = (u) => { old(u); resolve(u); };
@@ -74,7 +86,7 @@ export function thumb(item: FeedItem, side: number, priority = 0, kind: PictureK
     });
   }
   return new Promise((resolve, reject) => {
-    waiting.set(key, { item, side, kind, resolve, reject, priority });
+    waiting.set(key, { item, side, kind, resolve, reject, priority, round });
     pump();
   });
 }
@@ -89,7 +101,7 @@ function pump(): void {
     let best: [string, typeof waiting extends Map<string, infer V> ? V : never] | null = null;
     for (const e of waiting) {
       if (running[lane(e[1].item)] >= LIMIT[lane(e[1].item)]) continue;
-      if (!best || e[1].priority < best[1].priority) best = e;
+      if (!best || e[1].round > best[1].round || (e[1].round === best[1].round && e[1].priority < best[1].priority)) best = e;
     }
     if (!best) return;
     const [key, w] = best;
@@ -125,17 +137,28 @@ async function make(item: FeedItem, side: number, kind: PictureKind): Promise<st
   }
   const r = await core.read<{ path?: string; video?: boolean }>(core.b.tl_thumbnail(item.media_id, side, await cache()));
   if (r.path) return core.fileUrl(r.path);
-  return poster(item.path, side, false);
+  const url = await poster(item.path, side, false);
+  void keepVideoThumb(item.media_id, side, url);
+  return url;
+}
+
+/** A video's tile, taken here with the browser's decoder, handed to the core for its thumbnail
+ *  cache on disk: `tl_thumbnail` returns it from then on, this start and the next, instead of the
+ *  video being opened again (it was kept only in this page before). */
+async function keepVideoThumb(mediaId: string, side: number, url: string): Promise<void> {
+  let uploaded: string | null = null;
+  try {
+    const blob = await (await fetch(url)).blob();
+    uploaded = await upload(new File([blob], `thumb-${mediaId.slice(0, 16)}-${side}.jpg`, { type: 'image/jpeg' }));
+    await core.read(core.b.tl_thumbnail_store(mediaId, side, uploaded, await cache()));
+  } catch { /* made here again next time */ } finally {
+    if (uploaded) void removeFile(uploaded).catch(() => {});
+  }
 }
 
 /** A video's frame as a JPEG, its long edge at most `longSide` (for the poster the core keeps). */
 export async function posterFrame(path: string, longSide: number): Promise<Blob> {
   return resized(await videoStill(path), longSide, true);
-}
-
-/** A video's cached still JPEG blob (extracted once and kept in IndexedDB). */
-export function videoFrameBlob(path: string): Promise<Blob> {
-  return videoStill(path);
 }
 
 /** A video's frame, taken here from the video itself and kept in this browser: `whole` has `side`

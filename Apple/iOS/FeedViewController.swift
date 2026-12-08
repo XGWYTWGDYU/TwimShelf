@@ -1268,12 +1268,24 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         vc.videoPosition = { [weak self] in self?.inline.position(for: $0.mediaId) ?? .zero }
         vc.saveVideoPosition = { [weak self] in self?.inline.savePosition($1, for: $0.mediaId) }
         weak var hiddenBrowsePageView: UIView?
-        let setHiddenBrowseMedia: (String?) -> Void = { [weak self, weak cell] mediaId in
+        // The card on screen that shows `mediaId`; one holding it on another page turns to it first
+        // (A3 of a post shown at A1 closes into that card, not into the card the viewer opened from).
+        let visibleCard: (String) -> FeedCell? = { [weak self] mediaId in
+            guard let self else { return nil }
+            let visible = self.collectionView.visibleCells.compactMap { $0 as? FeedCell }
+                .filter { $0.frame.intersects(self.collectionView.bounds) }
+            if let showing = visible.first(where: { $0.currentItem?.mediaId == mediaId }) { return showing }
+            guard let card = visible.first(where: { $0.items.contains { $0.mediaId == mediaId } }),
+                  let p = card.items.firstIndex(where: { $0.mediaId == mediaId }) else { return nil }
+            card.show(page: p)
+            self.collectionView.layoutIfNeeded()
+            return card.currentItem?.mediaId == mediaId ? card : nil
+        }
+        let setHiddenBrowseMedia: (String?) -> Void = { [weak cell] mediaId in
             hiddenBrowsePageView?.alpha = 1
             hiddenBrowsePageView = nil
-            guard let self, let mediaId else { return }
-            let visible = self.collectionView.visibleCells.compactMap { $0 as? FeedCell }
-            let target = visible.first(where: { $0.currentItem?.mediaId == mediaId })?.currentPageView
+            guard let mediaId else { return }
+            let target = visibleCard(mediaId)?.currentPageView
                 ?? (cell?.currentItem?.mediaId == mediaId ? cell?.currentPageView : nil)
             target?.alpha = 0
             hiddenBrowsePageView = target
@@ -1299,11 +1311,9 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         vc.setGridTransition(
             source: { [weak self, weak cell] media, space, scrollToVisible in
                 guard let self else { return nil }
-                let visible = self.collectionView.visibleCells.compactMap { $0 as? FeedCell }
-                let live = visible.first(where: { $0.currentItem?.mediaId == media.mediaId })?.currentPageView
-                // Only fall back to the originally tapped card when closing that exact same media;
-                // if the user swiped to another media that is off-screen, return nil (fade out)
-                // instead of animating media A into media B's card.
+                let live = visibleCard(media.mediaId)?.currentPageView
+                // the card opened from, only for the media it was opened on (another media would
+                // shrink into a card that does not show it)
                 let tapped = media.mediaId == item.mediaId ? cell.flatMap { card -> MediaPageView? in
                     guard card.currentItem?.mediaId == item.mediaId, card.isDescendant(of: self.collectionView),
                           card.frame.intersects(self.collectionView.bounds), card.currentPageView?.window != nil else { return nil }
@@ -1311,7 +1321,11 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
                 } : nil
                 guard let pageView = live ?? tapped, pageView.window != nil else { return nil }
                 let img: UIImage?
-                if !scrollToVisible {
+                if media.kind == .video, let still = pageView.currentInlineStill {
+                    // the card's frame where its video stopped (the viewer goes on from there);
+                    // a video's loaded picture is its first frame
+                    img = still
+                } else if !scrollToVisible {
                     let maxPx: CGFloat = media.kind == .video ? 1280 : 2048
                     img = MediaLoader.shared.loadSync(media, maxPixel: maxPx) ?? pageView.transitionImage
                 } else {

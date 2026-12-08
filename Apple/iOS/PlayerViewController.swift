@@ -151,6 +151,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         if let lent {
             player = lent
             self.startAt = .zero
+            isLentPlayer = true
         } else {
             let item = AVPlayerItem(asset: AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: false]))
             item.preferredForwardBufferDuration = 2
@@ -159,6 +160,21 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         }
         player.automaticallyWaitsToMinimizeStalling = false
         super.init(nibName: nil, bundle: nil)
+    }
+
+    /// The card's own player, taken over as it played (it already shows its picture).
+    private var isLentPlayer = false
+
+    /// A second layer on this page's player for an opening transition's morph: the card's video
+    /// goes on playing in it as it grows, the same player as the card's and the viewer's, so no
+    /// still (a video's poster is its first frame) stands in for it. Only for a player taken over
+    /// from its card: a new one has no picture yet.
+    func transitionVideoView() -> UIView? {
+        guard isLentPlayer, !handedBack, player.currentItem?.status == .readyToPlay else { return nil }
+        let v = TransitionVideoView()
+        v.playerLayer.videoGravity = .resizeAspectFill
+        v.playerLayer.player = player
+        return v
     }
 
     /// The player went back to its feed card: this screen no longer pauses or seeks it.
@@ -1686,6 +1702,12 @@ struct GridTileTransitionInfo {
     var corners: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
 }
 
+/// A view drawn by an `AVPlayerLayer`: it follows its view's animated frame.
+private final class TransitionVideoView: UIView {
+    override static var layerClass: AnyClass { AVPlayerLayer.self }
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+}
+
 /// Apple Photos-style custom modal transition for the Metal photo grid (`UIViewControllerAnimatedTransitioning`
 /// over `.overFullScreen`, instead of UIKit's `.zoom`). The Metal grid stays live underneath and only hides
 /// the active tile (`setHiddenMediaId`) while the morph view animates between the tile rect and full screen.
@@ -1794,6 +1816,13 @@ private final class GridViewerTransition: NSObject, UIViewControllerTransitionin
         let contentSize = morphImage?.size ?? destFrame.size
         inner.frame = Self.aspectFillFrame(of: contentSize, inside: source.frame.size)
         morphContainer.addSubview(inner)
+        // a video playing in its card goes on playing as it grows (the same player); the still
+        // stays under it only until its first frame is drawn
+        if let live = viewer.currentTransitionVideoView() {
+            live.frame = inner.bounds
+            live.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            inner.addSubview(live)
+        }
 
         let animator = UIViewPropertyAnimator(duration: transitionDuration(using: context), dampingRatio: 0.88) {
             morphContainer.frame = destInHost
@@ -2049,6 +2078,11 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         let localRect = player.view.convert(rectInView, from: view)
         guard !localRect.isEmpty else { return nil }
         return player.view.resizableSnapshotView(from: localRect, afterScreenUpdates: false, withCapInsets: .zero)
+    }
+
+    fileprivate func currentTransitionVideoView() -> UIView? {
+        loadViewIfNeeded()
+        return currentPlayer?.transitionVideoView()
     }
 
     fileprivate func showInitialTransitionPoster(_ image: UIImage) {
@@ -2742,7 +2776,12 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
 
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
+        // only the caption's insets follow the safe area: while the viewer opens or closes its
+        // chrome keeps the transition's alpha (updateCaption would show it again mid-morph)
+        guard hasAppeared, !isBeingDismissed, !isBeingPresented else { return }
+        let alpha = captionHost.alpha
         updateCaption()
+        captionHost.alpha = alpha
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {

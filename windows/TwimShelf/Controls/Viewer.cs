@@ -49,6 +49,8 @@ public sealed class ViewerOpenOptions
     /// Optional hook called right before measuring the close target (e.g., sync a visible multi-media Browse card's page).
     public Action<FeedItem>? SyncBeforeClose { get; init; }
     public double SourceCornerRadius { get; init; }
+    /// True: the viewer appears and disappears at once (no zoom and no fade), as in Browse.
+    public bool Instant { get; init; }
     /// True when the source crops the media to fill its rect (a square grid tile).
     public bool CropSource { get; init; }
     /// Optional already-decoded ImageSource from a Browse card for instant Frame-0 display.
@@ -557,13 +559,22 @@ public sealed partial class Viewer : UserControl
 
     void BeginOpenTransition()
     {
+        _sourceHidden = false;
+        _unhiddenForClose = false;
+        if (_options.Instant)
+        {
+            _flight = null;
+            _flightPrimed = true;
+            SyncNeighborVisibility();
+            ApplyTransitionVisual(CurrentRestFrame());
+            SetUnderlayCovered(true);
+            return;
+        }
         var source = _options.SourceRect?.Invoke(Current);
         var media = CurrentMediaFrame();
         _flight = ZoomFlight.StartOpen(ViewportRect, media, source, _options.CropSource, _options.SourceCornerRadius);
         _flightCreateTime = Now();
         _flightPrimed = false;
-        _sourceHidden = false;
-        _unhiddenForClose = false;
 
         SyncNeighborVisibility();
         var f0 = _flight.CurrentFrame();
@@ -599,6 +610,12 @@ public sealed partial class Viewer : UserControl
         try { _options.SyncBeforeClose?.Invoke(Current); } catch { }
         if (_sourceHidden) _options.ActiveMediaChanged?.Invoke(Current.MediaId);
         SetUnderlayCovered(false);
+        if (_options.Instant)
+        {
+            _flight = null;
+            FinishClose();
+            return;
+        }
 
         var targetSource = _options.SourceRect?.Invoke(Current);
 
@@ -626,12 +643,7 @@ public sealed partial class Viewer : UserControl
     void ApplyTransitionVisual(TransitionFrame f)
     {
         _backdrop.Opacity = Math.Clamp(f.BackdropOpacity, 0, 1);
-        // For a live video closing back onto its visible Browse card, keep the viewer's video
-        // fully opaque through the dissolve tail until FinishClose hands the MediaPlayer straight
-        // to the card — otherwise fading _surface to 0 exposes the card's blank/poster background
-        // before the player is returned.
-        var keepVideoOpaque = _flight is { Closing: true, Source: not null } && ActiveVideo != null;
-        _surface.Opacity = keepVideoOpaque ? 1.0 : Math.Clamp(f.SurfaceOpacity, 0, 1);
+        _surface.Opacity = Math.Clamp(f.SurfaceOpacity, 0, 1);
 
         var chromeVisible = !_chromeHidden && !(Current.IsVideo && _videoIdle);
         _chromeLayer.Opacity = chromeVisible ? Math.Clamp(f.ChromeOpacity, 0, 1) : 0;

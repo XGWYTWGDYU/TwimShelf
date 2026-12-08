@@ -371,8 +371,8 @@ public sealed partial class BrowsePage : UserControl, IShellPage
         var all = (_cards ?? []).SelectMany(c => c).ToList();
         Viewer.Open(all, Math.Max(0, all.FindIndex(i => i.MediaId == item.MediaId)), new ViewerOpenOptions
         {
-            // Browse uses a clean fade open/close (no card-rect zoom morph); GridPage keeps its
-            // zoom transition. Player handover, paging, SyncBeforeClose and PreviewImage stay intact.
+            // Browse: no zoom and no fade; the viewer appears and disappears at once. Media grids zoom.
+            Instant = true,
             SyncBeforeClose = current => _masonry.SyncCardPageForMedia(current),
             PreviewImage = current => _masonry.PreviewImageFor(current.MediaId),
         });

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tl_core/tl_core.dart';
@@ -114,8 +115,12 @@ class Prefs extends ChangeNotifier {
   int feedColumns(double width, double height, {bool phone = false}) {
     if (phone && width <= height) return phoneTwoColumns ? 2 : 1;
     final level = (width > height ? densityLandscape : densityPortrait).clamp(0, 2);
-    final per = 400 * const [1.35, 1.0, 0.72][level];
-    return (width / per).floor().clamp(1, 4 + (level == 2 ? 2 : 0));
+    // each level its own count where the width allows (an 11" iPad upright had two columns at
+    // 适中 and at 多): 少 at least one fewer than 适中, 多 one more, cards at least 200 wide
+    final medium = (width / 400).floor().clamp(1, 4);
+    if (level == 0) return math.min(math.max(1, (width / (400 * 1.35)).floor()), math.max(1, medium - 1));
+    if (level == 2) return math.min((width / 200).floor().clamp(1, 6), math.max(medium + 1, (width / (400 * 0.72)).floor()));
+    return medium;
   }
 
   /// The sidebar's width (drawn by its edge), between 200 and 420.

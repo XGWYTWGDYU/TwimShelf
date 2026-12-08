@@ -115,8 +115,15 @@ public sealed class Prefs
     public int FeedColumns(double width, double height)
     {
         var level = Math.Clamp(DensityLandscape, 0, 2);
-        var per = 400 * new[] { 1.35, 1.0, 0.72 }[level];
-        return (int)Math.Clamp(Math.Floor(width / per), 1, 4 + (level == 2 ? 2 : 0));
+        // each level its own count where the width allows: 少 at least one fewer than 适中, 多 one
+        // more, cards at least 200 wide
+        var medium = (int)Math.Clamp(Math.Floor(width / 400), 1, 4);
+        return level switch
+        {
+            0 => Math.Min(Math.Max(1, (int)Math.Floor(width / (400 * 1.35))), Math.Max(1, medium - 1)),
+            2 => Math.Min((int)Math.Clamp(Math.Floor(width / 200), 1, 6), Math.Max(medium + 1, (int)Math.Floor(width / (400 * 0.72)))),
+            _ => medium,
+        };
     }
 
     /// The sidebar's width, between 200 and 420.

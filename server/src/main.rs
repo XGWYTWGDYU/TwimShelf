@@ -336,6 +336,8 @@ fn paths_allowed(cfg: &Config, name: &str, args: &[Value]) -> bool {
         "tl_store_poster" => in_dir("uploads", text(1), false),
         "tl_share_pack" => in_dir("uploads", text(0), false) && (output(text(1)) || in_dir("uploads", text(1), false)),
         "tl_thumbnail" | "tl_thumbnails_warm" => in_dir("cache", text(2), true),
+        // a video's frame the web front end took and uploaded, made into its grid thumbnail
+        "tl_thumbnail_store" => in_dir("uploads", text(2), false) && in_dir("cache", text(3), true),
         "tl_display_image" => read(0) && in_dir("cache", text(2), true),
         // a report names the folder its problem files are copied from
         "tl_import_export_issues" => read(0) && output(text(1)) && std::fs::read(text(0)).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok())

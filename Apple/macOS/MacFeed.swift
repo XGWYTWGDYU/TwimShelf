@@ -26,6 +26,9 @@ final class FeedCard: NSCollectionViewItem {
     private var inlineReadiness: NSKeyValueObservation?
     private var videoShape: NSKeyValueObservation?
     private var resumeImage: NSImage?
+    /// The frame where the card's video stopped (nil while it plays or before it played).
+    var inlineStill: NSImage? { resumeImage }
+    private let playBadge = NSImageView()
     private let badBadge = NSTextField(labelWithString: L("card.badge.damaged"))
     private let cloudBadge = NSImageView()
     private let counter = NSTextField(labelWithString: "")
@@ -76,6 +79,9 @@ final class FeedCard: NSCollectionViewItem {
         mediaView.layer?.backgroundColor = MacCardView.mediaFill.cgColor
         playerLayer.videoGravity = .resizeAspect
         mediaView.layer?.addSublayer(playerLayer)
+        playBadge.image = NSImage(systemSymbolName: "play.circle.fill", accessibilityDescription: L("place.videos"))
+        playBadge.symbolConfiguration = .init(pointSize: 40, weight: .regular)
+        playBadge.contentTintColor = .white.withAlphaComponent(0.9)
         counter.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
         counter.textColor = .white
         counter.wantsLayer = true
@@ -103,10 +109,10 @@ final class FeedCard: NSCollectionViewItem {
         cloudBadge.layer?.cornerRadius = 11
         cloudBadge.isHidden = true
         cloudBadge.setAccessibilityIdentifier("offloadedBadge")
-        [mediaImage, counter, prevButton, nextButton, badBadge, cloudBadge].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; mediaView.addSubview($0) }
+        [mediaImage, playBadge, counter, prevButton, nextButton, badBadge, cloudBadge].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; mediaView.addSubview($0) }
         // back to front: the still picture, the playing video over it, the card's controls on top
         playerLayer.zPosition = 1
-        for v in [counter, prevButton, nextButton, badBadge, cloudBadge] as [NSView] { v.wantsLayer = true; v.layer?.zPosition = 2 }
+        for v in [playBadge, counter, prevButton, nextButton, badBadge, cloudBadge] as [NSView] { v.wantsLayer = true; v.layer?.zPosition = 2 }
         NSLayoutConstraint.activate([
             // bottom left: the page counter is at the top right (and next to the bottom right on a short media)
             cloudBadge.bottomAnchor.constraint(equalTo: mediaView.bottomAnchor, constant: -10),
@@ -139,6 +145,7 @@ final class FeedCard: NSCollectionViewItem {
         NSLayoutConstraint.activate([
             mediaImage.topAnchor.constraint(equalTo: mediaView.topAnchor), mediaImage.bottomAnchor.constraint(equalTo: mediaView.bottomAnchor),
             mediaImage.leadingAnchor.constraint(equalTo: mediaView.leadingAnchor), mediaImage.trailingAnchor.constraint(equalTo: mediaView.trailingAnchor),
+            playBadge.centerXAnchor.constraint(equalTo: mediaView.centerXAnchor), playBadge.centerYAnchor.constraint(equalTo: mediaView.centerYAnchor),
             counter.topAnchor.constraint(equalTo: mediaView.topAnchor, constant: 10), counter.trailingAnchor.constraint(equalTo: mediaView.trailingAnchor, constant: -10),
             badBadge.topAnchor.constraint(equalTo: mediaView.topAnchor, constant: 10), badBadge.leadingAnchor.constraint(equalTo: mediaView.leadingAnchor, constant: 10),
             prevButton.leadingAnchor.constraint(equalTo: mediaView.leadingAnchor, constant: 8), prevButton.centerYAnchor.constraint(equalTo: mediaView.centerYAnchor),
@@ -153,6 +160,26 @@ final class FeedCard: NSCollectionViewItem {
         }
     }
 
+    /// The white part of the card under a layer of glass, its lower corners the card's (one per
+    /// card, created once).
+    private lazy var captionGlass: NSView? = {
+        guard #available(macOS 26.0, *), ProcessInfo.processInfo.environment["TL_NO_CARD_GLASS"] == nil else { return nil }
+        let clip = NSView()
+        clip.wantsLayer = true
+        clip.layer?.cornerRadius = 18
+        clip.layer?.cornerCurve = .continuous
+        clip.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        clip.layer?.masksToBounds = true
+        let g = NSGlassEffectView()
+        g.cornerRadius = 0
+        // past the clip's sides and bottom: the glass's own rim light would show there as a line
+        g.frame = NSRect(x: -3, y: -3, width: 6, height: 6)
+        g.autoresizingMask = [.width, .height]
+        clip.addSubview(g)
+        view.addSubview(clip, positioned: .above, relativeTo: mediaView)
+        return clip
+    }()
+
     override func viewDidLayout() {
         super.viewDidLayout()
         let b = view.bounds
@@ -163,6 +190,7 @@ final class FeedCard: NSCollectionViewItem {
         // AppKit's y runs upwards: every part placed from the top edge
         func top(_ r: CGRect) -> NSRect { NSRect(x: r.minX, y: b.height - r.maxY, width: r.width, height: r.height) }
         mediaView.frame = top(CGRect(x: 0, y: 0, width: b.width, height: l.mediaHeight))
+        captionGlass?.frame = NSRect(x: 0, y: 0, width: b.width, height: b.height - l.mediaHeight)
         author.frame = l.author.map(top) ?? .zero
         body.frame = l.body.map(top) ?? .zero
         link.frame = l.link.map(top) ?? .zero
@@ -227,6 +255,7 @@ final class FeedCard: NSCollectionViewItem {
         let still = NSImage(cgImage: image, size: .zero)
         resumeImage = still
         mediaImage.image = still
+        playBadge.isHidden = true
     }
 
     /// A video of the card's own shape covers its media area exactly. Fitted inside it, the part
@@ -255,6 +284,7 @@ final class FeedCard: NSCollectionViewItem {
             videoShape = nil
             playerLayer.player = nil
         }
+        playBadge.isHidden = current?.kind != .video || player != nil || resumeImage != nil
     }
 
     private func show() {
@@ -1000,14 +1030,26 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         let lent = fromBrowse && item.kind == .video ? card.flatMap { inline.lend(for: $0, item: item) } : nil
         let t = fromBrowse ? inline.position(for: item.mediaId) : .zero
         let giveBack: (AVPlayer) -> Void = { [weak self] p in self?.inline.giveBack(p) }
-        let sourceFrame: (FeedItem) -> NSRect? = { [weak self, weak card] current in
+        // The card on screen that shows `mediaId`; one holding it on another page turns to it first
+        // (A3 of a post shown at A1 closes into that card, not into the card the viewer opened from).
+        let visibleCard: (String) -> FeedCard? = { [weak self] mediaId in
+            guard let self else { return nil }
+            let visible = self.collection.visibleItems().compactMap { $0 as? FeedCard }
+            if let showing = visible.first(where: { $0.current?.mediaId == mediaId }) { return showing }
+            guard let c = visible.first(where: { $0.items.contains { $0.mediaId == mediaId } }),
+                  let p = c.items.firstIndex(where: { $0.mediaId == mediaId }) else { return nil }
+            c.show(page: p)
+            self.collection.layoutSubtreeIfNeeded()
+            return c.current?.mediaId == mediaId ? c : nil
+        }
+        // the card opened from, only for the media it was opened on (another media would shrink
+        // into a card that does not show it)
+        let tappedCard: (String) -> FeedCard? = { [weak card] mediaId in
+            mediaId == item.mediaId && card?.current?.mediaId == item.mediaId ? card : nil
+        }
+        let sourceFrame: (FeedItem) -> NSRect? = { current in
             if let source { return source(current) }
-            let visible = self?.collection.visibleItems().compactMap { $0 as? FeedCard } ?? []
-            let matching = visible.first { $0.current?.mediaId == current.mediaId }
-            if let frame = matching?.viewerSourceFrame { return frame }
-            // Only fall back to the originally tapped card when closing that exact same media.
-            guard current.mediaId == item.mediaId, card?.current?.mediaId == item.mediaId else { return nil }
-            return card?.viewerSourceFrame
+            return visibleCard(current.mediaId)?.viewerSourceFrame ?? tappedCard(current.mediaId)?.viewerSourceFrame
         }
         detachInline()
         teardownPiPViewer()
@@ -1062,21 +1104,20 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
             effectiveSetHidden = setHiddenMediaId
         } else {
             weak var hiddenCardMediaView: NSView?
-            effectiveGridTransition = { [weak self, weak card] current, scrollToVisible in
-                guard let self else { return nil }
-                let visible = self.collection.visibleItems().compactMap { $0 as? FeedCard }
-                let matching = visible.first { $0.current?.mediaId == current.mediaId }
-                let tapped = current.mediaId == item.mediaId && card?.current?.mediaId == item.mediaId ? card?.viewerSourceFrame : nil
-                let frameInWindow = matching?.viewerSourceFrame ?? tapped
-                guard let frameInWindow, !frameInWindow.isEmpty else { return nil }
+            effectiveGridTransition = { current, scrollToVisible in
+                let targetCard = visibleCard(current.mediaId) ?? tappedCard(current.mediaId)
+                guard let frameInWindow = targetCard?.viewerSourceFrame, !frameInWindow.isEmpty else { return nil }
                 let img: NSImage?
-                if !scrollToVisible {
+                if current.kind == .video, let still = targetCard?.inlineStill {
+                    // where the card's video stopped (the viewer goes on from there); a video's
+                    // loaded picture is its first frame
+                    img = still
+                } else if !scrollToVisible {
                     let maxPx: CGFloat = current.kind == .video ? 1280 : 2048
                     img = MacMediaLoader.shared.loadSync(current, maxPixel: maxPx)
                 } else {
                     img = MacMediaLoader.shared.anyCached(current, near: 2048)
                 }
-                let targetCard = matching ?? (current.mediaId == item.mediaId ? card : nil)
                 return MacGridTileTransitionInfo(
                     mediaId: current.mediaId,
                     frameInWindow: frameInWindow,
@@ -1085,13 +1126,11 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
                     corners: targetCard?.viewerSourceCorners(for: frameInWindow) ?? []
                 )
             }
-            effectiveSetHidden = { [weak self, weak card] mediaId in
+            effectiveSetHidden = { mediaId in
                 hiddenCardMediaView?.alphaValue = 1
                 hiddenCardMediaView = nil
-                guard let self, let mediaId else { return }
-                let visible = self.collection.visibleItems().compactMap { $0 as? FeedCard }
-                let targetCard = visible.first { $0.current?.mediaId == mediaId }
-                    ?? (card?.current?.mediaId == mediaId ? card : nil)
+                guard let mediaId else { return }
+                let targetCard = visibleCard(mediaId) ?? tappedCard(mediaId)
                 targetCard?.mediaView.alphaValue = 0
                 hiddenCardMediaView = targetCard?.mediaView
             }
@@ -1348,6 +1387,13 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         inner.frame = fromInner
         morph.addSublayer(inner)
         rootLayer.addSublayer(morph)
+        // a playing video goes on playing in the morph (the same player); the still stays under
+        // it only until its first frame is drawn
+        let live = photoViewer.transitionVideoLayer(opening: opening)
+        if let live {
+            live.frame = CGRect(origin: .zero, size: fromInner.size)
+            inner.addSublayer(live)
+        }
 
         viewer.alphaValue = 0
 
@@ -1410,6 +1456,14 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         morph.add(spring("cornerRadius", from: opening ? info.cornerRadius : 0, to: opening ? 0 : info.cornerRadius), forKey: "cornerRadius")
         inner.add(spring("bounds", from: fromInnerBounds, to: toInnerBounds), forKey: "bounds")
         inner.add(spring("position", from: fromInnerPos, to: toInnerPos), forKey: "position")
+        if let live {
+            let fromLivePos = CGPoint(x: fromInner.width / 2, y: fromInner.height / 2)
+            let toLivePos = CGPoint(x: toInner.width / 2, y: toInner.height / 2)
+            live.bounds = toInnerBounds
+            live.position = toLivePos
+            live.add(spring("bounds", from: fromInnerBounds, to: toInnerBounds), forKey: "bounds")
+            live.add(spring("position", from: fromLivePos, to: toLivePos), forKey: "position")
+        }
         backdrop.add(spring("opacity", from: opening ? 0 : 1, to: opening ? 1 : 0), forKey: "opacity")
 
         CATransaction.commit()
