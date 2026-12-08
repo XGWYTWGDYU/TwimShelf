@@ -79,7 +79,9 @@ fn local(s: &Store, st: &Step) {
         }
         Step::ImportPost { post, text, author, .. } => {
             let val = |n: u8, w: &str| match n { 0 => String::new(), 1 => "  ".into(), n => format!("{w}{n}") };
-            s.upsert_post(&PostMeta { id: format!("p{post}"), text: text.map(|t| val(t, "正文")), author_name: author.map(|a| val(a, "作者")), ..Default::default() }).unwrap()
+            // as an import or a download does: an awaited file of the post's media is looked for
+            // on disk, here always there (as `Deliver` applies remote records: every file present)
+            s.upsert_post_checked(&PostMeta { id: format!("p{post}"), text: text.map(|t| val(t, "正文")), author_name: author.map(|a| val(a, "作者")), ..Default::default() }, |_, _| true).unwrap()
         }
         Step::ClaimKnown { media, post, ordinal, .. } => {
             let known: bool = s.conn().prepare("SELECT 1 FROM post WHERE id=?1").unwrap().exists([format!("p{post}")]).unwrap();
