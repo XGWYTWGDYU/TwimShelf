@@ -806,6 +806,11 @@ enum Core {
         struct P: Encodable { let key: String; let path: String }
         return try call(tl_storage_usage(json(extra.map { P(key: $0.key, path: $0.url.path) })), as: StorageUsage.self)
     }
+    /// One group of `storageUsage`, measured on its own (a page fills in as each comes).
+    static func storageGroup(_ key: String, extra: [(key: String, url: URL)]) throws -> StorageGroup {
+        struct P: Encodable { let key: String; let path: String }
+        return try call(tl_storage_group(key, json(extra.map { P(key: $0.key, path: $0.url.path) })), as: StorageGroup.self)
+    }
     /// Deletes posts, media, tags and sync state; AI models only when `includeModels`.
     static func wipe(includeModels: Bool) throws { try callUnit(tl_wipe(includeModels)) }
 

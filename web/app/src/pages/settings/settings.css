@@ -326,17 +326,17 @@
 
 .nav-row-btn {
   display: flex;
-  width: calc(100% + 16px);
-  margin: -6px -8px;
-  padding: 6px 8px;
+  /* the whole width of its card and up to the divider (or the card's edge) above and below, not
+     the row's text alone: the card's padding (18) and the gaps around a divider (14) were dead */
+  width: calc(100% + 36px);
+  margin: -14px -18px;
+  padding: 14px 18px;
   border: 0;
   border-radius: 10px;
   background: none;
   text-align: left;
 }
-.nav-row-btn:active {
-  background: var(--bg-active);
-}
+/* (no gray while pressed: the press opens the subpage at once, the gray only flashed for a few frames) */
 
 .row-divider {
   height: 1px;
@@ -372,9 +372,7 @@
   text-align: left;
   min-width: 0;
 }
-.nav-tile:active {
-  background: var(--bg-active);
-}
+/* (no gray while pressed: the press opens the subpage at once, the gray only flashed for a few frames) */
 .nav-tile-top {
   display: flex;
   align-items: flex-start;
@@ -1323,3 +1321,73 @@
     --storage-teal: #40c8e0; --storage-purple: #bf5af2; --storage-green: #30d158; --storage-gray: #8e8e93;
   }
 }
+
+/* 下载帖子, laid out as on iOS (DownloadsPage) */
+/* a whole row that is a button: no fill of its own, no gray while pressed */
+.row-btn { display: flex; width: 100%; flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: default; }
+.row-btn:disabled { opacity: 0.45; }
+.row-btn > .card-row { flex: 1; min-width: 0; }
+.action-row .card-row-title { color: var(--accent); }
+.action-row.danger .card-row-title { color: var(--danger); }
+.row-value { font-size: 13px; color: var(--fg-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.batch-pick-row { display: flex; align-items: center; gap: 8px; margin: -4px; padding: 4px; border-radius: 10px; }
+.batch-pick-row.targeted { background: var(--accent-soft); }
+.number-stepper { display: inline-flex; align-items: center; gap: 10px; }
+.number-stepper-buttons { display: inline-flex; height: 26px; border-radius: 8px; border: 1px solid var(--control-edge); background: var(--control); overflow: hidden; }
+.number-stepper-buttons button { width: 32px; border: 0; background: none; color: var(--fg); display: grid; place-items: center; padding: 0; }
+.number-stepper-buttons button + button { border-left: 1px solid var(--control-edge); }
+.number-stepper-buttons button:disabled { opacity: 0.35; }
+.cookie-editor { display: flex; flex-direction: column; gap: 12px; padding: 0 0 4px 42px; }
+.cookie-field { display: flex; flex-direction: column; gap: 5px; }
+.cookie-field > span { font-size: 12px; color: var(--fg-2); }
+.cookie-field.mono > span, .cookie-field.mono input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.cookie-result { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; white-space: pre-line; color: var(--fg); }
+.cookie-result svg { flex: none; margin-top: 1px; }
+.cookie-result.ok svg { color: var(--green, #34c759); }
+.cookie-result.bad svg { color: var(--danger); }
+.cookie-editor-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 4px; }
+.cookie-editor-bar .btn { display: inline-flex; align-items: center; gap: 6px; }
+
+/* 存储空间, as System Settings › Storage on the Mac (StoragePage) */
+.storage-head { display: flex; align-items: baseline; gap: 10px; }
+.storage-head-title { font-size: 14px; font-weight: 600; color: var(--fg); }
+.storage-head-total { flex: 1; text-align: right; font-size: 13px; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.storage-bar { display: flex; gap: 1.5px; height: 20px; border-radius: 6px; overflow: hidden; background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.storage-bar > span { min-width: 4px; flex-basis: 0; }
+.storage-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11.5px; color: var(--fg-2); }
+.storage-legend > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.storage-legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.storage-list { padding-top: 4px !important; padding-bottom: 4px !important; }
+.storage-line { display: flex; align-items: center; gap: 12px; min-height: 42px; }
+.storage-badge { flex: none; width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; color: #fff; }
+.storage-badge.large { width: 40px; height: 40px; border-radius: 10px; }
+.storage-badge.large svg { width: 20px; height: 20px; }
+.storage-line-title { flex: 1; min-width: 0; font-size: 13.5px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.storage-line-size { font-size: 13px; color: var(--fg-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.storage-info { flex: none; width: 30px; height: 30px; padding: 0; border: 0; background: none; color: var(--fg-2); display: grid; place-items: center; }
+.storage-panel { display: flex; align-items: flex-start; gap: 14px; }
+.storage-panel-texts { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.storage-panel-title { font-size: 14px; color: var(--fg-2); }
+.storage-panel-title b { font-weight: 600; color: var(--fg); }
+.storage-panel-detail { font-size: 12.5px; line-height: 1.45; color: var(--fg-2); }
+.storage-panel-actions { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 16px; }
+.storage-head-total { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.storage-failure { font-size: 12px; color: var(--fg-2); padding: 0 4px; }
+.storage-line-size.stale { color: var(--fg-3); }
+.storage-rec { width: 100%; padding: 8px 0; border: 0; background: none; color: inherit; text-align: left; align-items: flex-start; }
+.storage-rec .storage-badge { margin-top: 2px; }
+.storage-rec-texts { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.storage-rec-detail { font-size: 12px; line-height: 1.4; color: var(--fg-2); }
+.storage-chevron-right { flex: none; color: var(--fg-3); margin: 6px 8px 0 0; }
+.storage-facts { margin-top: 16px; border-radius: 10px; background: color-mix(in srgb, var(--fg) 4%, transparent); padding: 2px 12px; }
+.storage-fact { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; font-size: 13px; color: var(--fg); }
+.storage-fact + .storage-fact { border-top: 0.5px solid var(--line); }
+.storage-fact > span:last-child { color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.storage-panel-heading { margin: 18px 0 6px; font-size: 12px; font-weight: 600; color: var(--fg); }
+.storage-panel-text { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--fg-2); }
+.storage-panel-title { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* the storage page's sections on a gray of their own, as the Mac's System Settings › Storage */
+.s-card.storage-gray { background: color-mix(in srgb, var(--fg) 5%, var(--bg)); box-shadow: none; border-color: transparent; }
+.s-card > .nav-row-btn:first-child { margin-top: -18px; padding-top: 18px; }
+.s-card > .nav-row-btn:last-child { margin-bottom: -18px; padding-bottom: 18px; }

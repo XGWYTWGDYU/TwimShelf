@@ -419,6 +419,7 @@ function DisplayPage() {
 
   return (
     <SettingsScreen title={L('settings.display')}>
+      <SectionGroup title={L('cards.title')}>
       <Card spacing={14}>
         <CardRow
           icon={<Columns3 size={15} />}
@@ -440,6 +441,7 @@ function DisplayPage() {
           )}
         />
       </Card>
+      </SectionGroup>
 
       <SectionGroup title={L('mascot.title')}>
       <Card spacing={14}>

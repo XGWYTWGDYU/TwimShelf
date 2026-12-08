@@ -149,6 +149,7 @@
   "cards.more": "More",
   "cards.portrait": "Cards in Portrait",
   "cards.section": "Browse Cards",
+  "cards.title": "Cards",
   "catalog.gguf.qwen25vl3b": "Qwen2.5-VL 3B",
   "catalog.gguf.qwen25vl7b": "Qwen2.5-VL 7B",
   "catalog.note.embedder": "Semantic search · multilingual (good with Chinese)",

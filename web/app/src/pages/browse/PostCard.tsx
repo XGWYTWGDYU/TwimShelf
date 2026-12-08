@@ -14,7 +14,6 @@ import type { Post } from './posts';
 import { WheelStream } from '../../lib/wheelGesture';
 import { viewerState } from '../../viewer/Viewer';
 import { markMatches } from './SearchMarks';
-import { Glass } from 'glisse';
 import './PostCard.css';
 
 interface Marks {
@@ -34,7 +33,8 @@ export interface PostCardProps {
   onTagMenu?: (item: FeedItem, label: string, e: React.MouseEvent) => void;
   onFavorite?: () => void;
   onFavoriteMenu?: (item: FeedItem, e: React.MouseEvent) => void;
-  onAddTag?: (item: FeedItem) => void;
+  /** 添加标签 on a media of the card: the media and its post's media (the picker offers the post). */
+  onAddTag?: (item: FeedItem, post: FeedItem[]) => void;
   /** Shown from elsewhere: turned to this page and briefly marked. */
   highlight?: number;
 }
@@ -125,7 +125,11 @@ export const PostCard = memo(function PostCard({ post, width, onOpen, onContext,
         {/* the media's lower edge mirrored and softened under the glass's top: system glass takes
             on the colour of what is next to it, this glass bends only what is behind it */}
         <div className="card-glow" style={{ height: mediaH }}><Picture item={m} width={width} /></div>
-        <Glass variant="regular" className="card-glass" />
+        {/* the glass drawn, not computed: behind it is only the glow above, so the glass's frost
+            and colour are put on the glow itself and the glass is its tint and top edge. A real
+            glass on every card (a backdrop filter with a displacement map) is worked out on the
+            CPU for each card on every frame, and made 浏览 stutter while scrolling. */}
+        <div className="card-glass" />
       </div>
       {(loose || m.author_name || m.screen_name || m.text || m.url) && (
         <div className="card-caption">
@@ -136,7 +140,7 @@ export const PostCard = memo(function PostCard({ post, width, onOpen, onContext,
             : <span className="card-link">{m.url}</span>)}
         </div>
       )}
-      <TagStrip item={m} marks={marks} onTag={onTag} onTagMenu={onTagMenu} onFavorite={onFavorite} onFavoriteMenu={onFavoriteMenu} onAdd={onAddTag} />
+      <TagStrip item={m} marks={marks} onTag={onTag} onTagMenu={onTagMenu} onFavorite={onFavorite} onFavoriteMenu={onFavoriteMenu} onAdd={onAddTag && ((it) => onAddTag(it, post.media))} />
     </article>
   );
 });

@@ -32,6 +32,32 @@ enum StorageReport {
         }
     }
 
+    /// The groups one at a time, quickest first (the core's own order, the app's places among the
+    /// quick ones): `group` on the main thread as each comes, `done` at the end with the first error.
+    static let order = ["database", "models", "app", "thumbnails", "cache", "previews", "bin", "videos", "photos", "libraryOther"]
+
+    static func measureEach(_ keys: [String] = order, group: @escaping @MainActor (Core.StorageGroup) -> Void, done: @escaping @MainActor (Error?) -> Void) {
+        let places = extraPlaces
+        DispatchQueue.global(qos: .userInitiated).async {
+            var failure: Error?
+            for key in keys {
+                do {
+                    let g = try Core.storageGroup(key, extra: places)
+                    DispatchQueue.main.async { MainActor.assumeIsolated { group(g) } }
+                } catch { if failure == nil { failure = error } }
+            }
+            DispatchQueue.main.async { MainActor.assumeIsolated { done(failure) } }
+        }
+    }
+
+    /// The last finished measurement, shown at once the next time the page opens (and replaced
+    /// group by group as the new one comes in).
+    private static let lastKey = "storage.last"
+    static var last: [Core.StorageGroup] {
+        get { UserDefaults.standard.data(forKey: lastKey).flatMap { try? JSONDecoder().decode([Core.StorageGroup].self, from: $0) } ?? [] }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: lastKey) }
+    }
+
     static func title(_ key: String) -> String { L("storage.group." + key) }            // i18n-keys: storage.group.*
     static func detail(_ key: String) -> String { L("storage.group." + key + ".detail") } // i18n-keys: storage.group.*.detail
     static func bytes(_ n: UInt64) -> String { ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file) }

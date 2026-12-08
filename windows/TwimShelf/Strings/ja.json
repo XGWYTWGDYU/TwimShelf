@@ -143,6 +143,7 @@
   "cards.more": "多め",
   "cards.portrait": "縦向きのカード",
   "cards.section": "ブラウズのカード数",
+  "cards.title": "カード",
   "catalog.gguf.qwen25vl3b": "Qwen2.5-VL 3B",
   "catalog.gguf.qwen25vl7b": "Qwen2.5-VL 7B",
   "catalog.note.embedder": "意味検索 · 多言語（中国語に強い）",

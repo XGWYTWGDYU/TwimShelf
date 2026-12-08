@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { L, type DiscoveredPeer, type DiscoveryStatus, type OffloadStatus, type PeerInfo, type SyncStatus } from '@twimshelf/core';
 import {
-  ArrowUpCircle, Check, ClockAlert, CloudDownload, Laptop, LogOut, Monitor,
-  Plus, RefreshCw, Scan, Smartphone, Tablet, TriangleAlert,
-  UserCircle, UserPlus, Users, WifiOff,
+  ArrowUpCircle, ClockAlert, CloudDownload, Laptop, LogOut, Monitor,
+  Plus, Scan, Smartphone, Tablet, TriangleAlert,
+  UserPlus, Users, WifiOff,
 } from 'lucide-react';
 import { Button, Spinner } from '../../components/ui';
 import type { MascotName } from '../../components/Mascot';
@@ -15,8 +15,8 @@ import { libraryChanged, stats } from '../../lib/library';
 import { entryDetail, leaveWarning, mattersOutsideAccount } from '../../lib/offload';
 import { info, size, updateSecrets } from './serverFiles';
 import {
-  ActivityRow, Banner, Card, CardRow, IconTile, NavRow, Pill, RowDivider,
-  runWipeFlow, SectionGroup, settings, SettingsScreen, StatsStrip,
+  ActivityRow, Banner, Card, CardRow, IconTile, NavRow, RowDivider,
+  runWipeFlow, SectionGroup, settings, SettingsScreen,
 } from './settingsControls';
 
 async function start(key: string) {
@@ -284,48 +284,12 @@ export default function SyncPage() {
 
           {account ? (
             <>
-              <div className="s-hero">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-                  <IconTile icon={<Laptop size={24} strokeWidth={2} />} color="green" size={52} mascot="laptop" />
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5, flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--fg)' }}>
-                      {status?.device_name || L('sync.thisMac')}
-                    </div>
-                    <div className="chips-row" style={{ gap: 6 }}>
-                      <Pill
-                        text={L('sync.accountId', account.slice(0, 8).toUpperCase())}
-                        color="secondary"
-                        icon={<UserCircle size={10} strokeWidth={2.5} />}
-                      />
-                      {syncing ? (
-                        <Pill text={L('mac.sync.syncing')} color="blue" icon={<RefreshCw size={10} strokeWidth={2.5} />} />
-                      ) : (
-                        <Pill text={L('sync.idle')} color="green" icon={<Check size={10} strokeWidth={3} />} />
-                      )}
-                    </div>
-                  </div>
-                  <Button
-                    kind="primary"
-                    disabled={task.busy}
-                    onClick={() => void task.run(async () => {
-                      await core.b.tl_discovery_sync_now();
-                      state.reload();
-                    })}>
-                    <RefreshCw size={14} strokeWidth={2.2} />
-                    <span>{L('sync.now')}</span>
-                  </Button>
-                </div>
-
-                <StatsStrip stats={counts} />
-
-                <div style={{ fontSize: 11, color: 'var(--fg-2)', lineHeight: 1.45 }}>
-                  {L('sync.devices.footer.mac')}
-                  {status?.renewed_from && <><br /><br />{L('sync.identityRenewed.note')}</>}
-                </div>
-              </div>
+              {/* (no card of this device's own, as on the Mac: the devices of the account and adding one are the page) */}
+              {status?.renewed_from && <Banner text={L('sync.identityRenewed.note')} color="blue" />}
 
               <SectionGroup
                 title={L('sync.devices')}
+                footer={L('sync.devices.footer.mac')}
                 note={
                   mine.length === 0 && known.length === 0
                     ? undefined

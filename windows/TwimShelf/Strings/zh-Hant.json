@@ -143,6 +143,7 @@
   "cards.more": "多",
   "cards.portrait": "直向時的卡片",
   "cards.section": "瀏覽頁卡片數量",
+  "cards.title": "卡片",
   "catalog.gguf.qwen25vl3b": "Qwen2.5-VL 3B",
   "catalog.gguf.qwen25vl7b": "Qwen2.5-VL 7B",
   "catalog.note.embedder": "語意搜尋 · 多語言（中文效果好）",

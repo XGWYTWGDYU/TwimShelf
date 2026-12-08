@@ -132,6 +132,9 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
     const point = { clientX: e.clientX, clientY: e.clientY };
     openMenu(point, await cardMenu(p.media[media], p.media, host));
   }, [host]);
+  // the cards' callbacks stay the same objects, so a card (memo) is not drawn again on every
+  // scroll or render of the page: a new arrow each time made every card on screen render anew
+  const onContext = useCallback((post: Post, m: number, e: React.MouseEvent) => void context(post, m, e), [context]);
   const onTag = useCallback((label: string) => {
     const quoted = quoteSearchWord(label);
     const k = KEYWORDS.find((x) => x.id === 'tags');
@@ -220,8 +223,8 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
       {feed.loading && !feed.data ? <div className="center"><Spinner /></div>
         : posts.length === 0 ? <div className="browse-empty">{L(route.q ? 'feed.empty.noMatch' : 'feed.empty.library')}</div>
         : <Masonry ref={masonry} items={posts} active={active} density={density} keyOf={(p) => p.id} estimate={estimateCard} top={52 + 12} footer={end}
-          render={(p, w) => <PostCard post={p} width={w} onOpen={openPost} onContext={(post, m, e) => void context(post, m, e)}
-            onTag={onTag} onTagMenu={onTagMenu} onFavorite={onFavorite} onFavoriteMenu={onFavoriteMenu} onAddTag={(it) => onAddTag(it, p.media)}
+          render={(p, w) => <PostCard post={p} width={w} onOpen={openPost} onContext={onContext}
+            onTag={onTag} onTagMenu={onTagMenu} onFavorite={onFavorite} onFavoriteMenu={onFavoriteMenu} onAddTag={onAddTag}
             marks={marks} highlight={flash?.id === p.id ? flash.page : undefined} />} />}
       {toolbar}
     </div>

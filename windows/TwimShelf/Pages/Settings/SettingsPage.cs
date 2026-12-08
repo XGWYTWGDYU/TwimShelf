@@ -336,6 +336,7 @@ public sealed partial class DisplaySettings : SettingsSubpage
     {
         Clear();
         var prefs = Prefs.Instance;
+        Header(L("cards.title"));
         (int, string)[] density = [(0, L("cards.fewer")), (1, L("cards.medium")), (2, L("cards.more"))];
         Choice(L("cards.section"), null, "", density, prefs.DensityLandscape, v => { prefs.DensityLandscape = v; prefs.DensityPortrait = v; });
 

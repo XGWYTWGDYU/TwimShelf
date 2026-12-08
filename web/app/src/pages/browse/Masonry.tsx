@@ -106,7 +106,13 @@ function MasonryInner<T>({ items, active, density, keyOf, estimate, render, top,
   const visible = layout.placed.filter((p) => p.y + p.h >= from && p.y <= to);
 
   return (
-    <div className="masonry-scroller" ref={scroller} tabIndex={-1} onScroll={(e) => { setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight }); onScrollTop?.(e.currentTarget.scrollTop); }}>
+    <div className="masonry-scroller" ref={scroller} tabIndex={-1} onScroll={(e) => {
+      const { scrollTop, clientHeight } = e.currentTarget;
+      // the cards kept reach a screen above and two below: the range moves (and the grid renders)
+      // once per quarter screen scrolled, not on every scroll event
+      setView((v) => (Math.abs(scrollTop - v.top) < clientHeight / 4 && v.height === clientHeight ? v : { top: scrollTop, height: clientHeight }));
+      onScrollTop?.(scrollTop);
+    }}>
       <div className={`masonry${resizing ? ' resizing' : ''}`} style={{ height: layout.height + FOOTER }}>
         {width > 0 && visible.map((p) => (
           <Cell key={p.key} id={p.key} x={p.x} y={p.y} w={colW} report={report}>

@@ -174,6 +174,25 @@ export const ZoomGrid = forwardRef<ZoomGridHandle, ZoomGridProps>(function ZoomG
       ctx.beginPath();
       ctx.roundRect(tile.x, tile.y, tile.side, tile.side, tile.radii);
       ctx.clip();
+      // selected (while selecting, or as in Photos picked by a click outside selection mode): a
+      // blue frame along the tile's edge, a gap of the background, and the whole picture (badges
+      // too) stepped back inside it
+      if (info && s.selected.has(info.item.media_id) && tile.side >= 24) {
+        const frameW = 3, inset = frameW + 2.5, k = (tile.side - 2 * inset) / tile.side;
+        ctx.fillStyle = '#007aff';
+        ctx.fillRect(tile.x, tile.y, tile.side, tile.side);
+        ctx.beginPath();
+        ctx.roundRect(tile.x + frameW, tile.y + frameW, tile.side - 2 * frameW, tile.side - 2 * frameW, tile.radii.map((r) => Math.max(0, r - frameW)));
+        ctx.fillStyle = colors.current.bg;
+        ctx.fill();
+        ctx.translate(tile.x + inset, tile.y + inset);
+        ctx.scale(k, k);
+        ctx.translate(-tile.x, -tile.y);
+        // (the inner corners rounder by the inset less, as the frame's)
+        ctx.beginPath();
+        ctx.roundRect(tile.x, tile.y, tile.side, tile.side, tile.radii.map((r) => Math.max(0, r - inset) / k));
+        ctx.clip();
+      }
       const img = info ? picture(info.item, SIDES.find((x) => x >= tile.side * dpr) ?? 1024, Math.abs(tile.y), onLoad) : null;
       if (img) {
         ctx.drawImage(img, tile.x, tile.y, tile.side, tile.side);
@@ -214,19 +233,6 @@ export const ZoomGrid = forwardRef<ZoomGridHandle, ZoomGridProps>(function ZoomG
         ctx.fillStyle = '#fff';
         ctx.fillText(String(info.count), tile.x + sd - 6, tile.y + sd - 6);
         ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
-      }
-      // selected: a light veil and a blue check circle top right
-      // selected while selecting, or (as in Photos) picked by a click outside selection mode
-      if (info && s.selected.has(info.item.media_id)) {
-        ctx.fillStyle = 'rgba(255,255,255,0.25)';
-        ctx.fillRect(tile.x, tile.y, sd, sd);
-        const cx = tile.x + sd - 16, cy = tile.y + 16;
-        ctx.shadowColor = 'rgba(0,0,0,0.3)'; ctx.shadowBlur = 3;
-        ctx.beginPath(); ctx.arc(cx, cy, 11, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
-        ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0;
-        ctx.beginPath(); ctx.arc(cx, cy, 9.5, 0, Math.PI * 2); ctx.fillStyle = '#007aff'; ctx.fill();
-        ctx.beginPath(); ctx.moveTo(cx - 4.2, cy + 0.2 - 0.5); ctx.lineTo(cx - 1.2, cy + 3.4 - 0.5); ctx.lineTo(cx + 4.4, cy - 3.4 - 0.5);
-        ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke();
       }
       ctx.restore();
     }

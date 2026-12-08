@@ -211,10 +211,29 @@ class _DownloadsPageState extends State<DownloadsPage> {
                     key: const ValueKey('download-folder'),
                     leading: const SettingsIcon(Icons.folder),
                     title: Text(L('settings.intoFolder')),
-                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Text(d.folder ?? L('common.notIntoFolder')),
-                      const Icon(Icons.unfold_more, size: 18),
-                    ]),
+                    // the same light grey capsule as 下载方式 above
+                    trailing: Material(
+                      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                      shape: const StadiumBorder(),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: _chooseFolder,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 170),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Flexible(
+                                child: Text(d.folder ?? L('common.notIntoFolder'),
+                                    maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelLarge),
+                              ),
+                              const SizedBox(width: 2),
+                              Icon(Icons.unfold_more, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                            ]),
+                          ),
+                        ),
+                      ),
+                    ),
                     onTap: _chooseFolder,
                   ),
                 ]),

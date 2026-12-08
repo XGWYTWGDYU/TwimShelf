@@ -202,6 +202,10 @@ final class DownloadModel: ObservableObject {
     }
 }
 
+/// 下载帖子, laid out as on iOS: the running download (and what failed, or waits) first, then the
+/// way and the folder as two menu rows (they hold for the batch too), the batch import as rows
+/// (choose the file, its options behind the arrow, start), and the account Cookies as rows that
+/// open their editor under them.
 struct DownloadPageView: View {
     @EnvironmentObject private var env: PaneEnv
     @StateObject private var live = LiveTick()
@@ -212,209 +216,170 @@ struct DownloadPageView: View {
     var body: some View {
         let _ = live.count
         let status = Core.downloadStatus()
-        let folders = Core.folders().map(\.name)
         SettingsCanvas {
-            if status?.running == true, let a = ActivityCenter.shared.activities.first(where: { $0.kind == .download }) {
+            if let a = ActivityCenter.shared.activities.first(where: { $0.kind == .download }) {
                 Card(tint: .accentColor, spacing: 14) {
                     ActivityRow(activity: a)
-                    HStack { Spacer()
-                        Button(L("mac.pause")) { do { try Core.stopDownload(pause: true) } catch { macAlert(env.window, L("settings.pauseFailed"), error.localizedDescription) } }
-                        Button(L("settings.cancelDownload"), role: .destructive) { do { try Core.stopDownload(pause: false) } catch { macAlert(env.window, L("common.couldNotCancel"), error.localizedDescription) } }
+                    if status?.running == true {
+                        RowDivider()
+                        actionRow(L("settings.pause"), symbol: "pause", color: .orange) {
+                            do { try Core.stopDownload(pause: true) } catch { macAlert(env.window, L("settings.pauseFailed"), error.localizedDescription) }
+                        }
+                        RowDivider(inset: 42)
+                        actionRow(L("settings.cancelDownload"), symbol: "xmark", color: .red, destructive: true) {
+                            do { try Core.stopDownload(pause: false) } catch { macAlert(env.window, L("common.couldNotCancel"), error.localizedDescription) }
+                        }
                     }
                 }
             }
 
-            if let d = status, !d.running, d.total > 0 { Text(d.outcomeText + L("mac.download.progress", d.done, d.failed)).foregroundStyle(.secondary) }
             if let d = status, !d.running, d.paused > 0 {
-                HStack {
-                    Text(L("mac.download.paused", d.paused))
-                    Button(L("settings.resume")) { do { try Core.resumeDownload() } catch { macAlert(env.window, L("settings.resumeFailed"), error.localizedDescription) } }
-                    Button(L("settings.cancelJobs"), role: .destructive) { do { try Core.stopDownload(pause: false) } catch { macAlert(env.window, L("common.couldNotCancel"), error.localizedDescription) } }
-                }
-            }
-            Text(L("settings.paused.footer")).font(.caption).foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 10) {
-                SectionHeading(L("settings.method"), note: L("mac.method.footer"))
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 12, alignment: .top)], spacing: 12) {
-                    ForEach(Array(DownloadModel.routes.enumerated()), id: \.offset) { i, r in
-                        OptionCard(title: r.title, detail: r.detail, symbol: r.symbol, color: r.color, selected: m.route == i) { m.route = i }
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionHeading(L("settings.paused", d.paused), note: L("settings.paused.footer"))
+                    Card(spacing: 14) {
+                        actionRow(L("settings.resume"), symbol: "play.fill", color: .blue) {
+                            do { try Core.resumeDownload() } catch { macAlert(env.window, L("settings.resumeFailed"), error.localizedDescription) }
+                        }
+                        RowDivider(inset: 42)
+                        actionRow(L("settings.cancelJobs"), symbol: "xmark", color: .red, destructive: true) {
+                            do { try Core.stopDownload(pause: false) } catch { macAlert(env.window, L("common.couldNotCancel"), error.localizedDescription) }
+                        }
                     }
                 }
-                Card(spacing: 10) {
-                    Label(L("mac.saveToFolder"), systemImage: "folder").font(.system(size: 13, weight: .medium))
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ChipButton(title: L("mac.noFolder"), selected: m.folder.isEmpty) { m.folder = "" }
-                            ForEach(folders, id: \.self) { f in ChipButton(title: f, symbol: "folder", selected: m.folder == f) { m.folder = f } }
-                            ChipButton(title: L("common.newFolderEllipsis"), symbol: "plus", dashed: true) { m.newFolder(env.window) }
-                        }
+            }
+
+            FailedDownloadsSection(failures: Core.downloadFailures())
+
+            // the way and the folder first and apart: they hold for the batch import below too
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeading(L("settings.section.method"), note: L("settings.method.footer"))
+                Card(spacing: 14) {
+                    CardRow(symbol: "point.3.connected.trianglepath.dotted", color: .indigo, title: L("settings.method")) {
+                        Picker("", selection: $m.route) {
+                            ForEach(Array(DownloadModel.routes.enumerated()), id: \.offset) { i, r in Text(r.title).tag(i) }
+                        }.labelsHidden().pickerStyle(.menu).fixedSize()
+                    }
+                    RowDivider(inset: 42)
+                    CardRow(symbol: "folder.fill", color: .teal, title: L("settings.intoFolder")) {
+                        Menu {
+                            Picker("", selection: $m.folder) {
+                                Text(L("common.notIntoFolder")).tag("")
+                                ForEach(Core.folders().map(\.name), id: \.self) { Text($0).tag($0) }
+                            }.pickerStyle(.inline).labelsHidden()
+                            Divider()
+                            Button(L("common.newFolderEllipsis")) { m.newFolder(env.window) }
+                        } label: {
+                            Text(m.folder.isEmpty ? L("common.notIntoFolder") : m.folder)
+                        }.menuStyle(.button).fixedSize()
                     }
                 }
             }
 
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading(L("settings.batch"))
-                Card(spacing: 16) {
-                    dropZone
-                    if batchOptionsExpanded {
-                        VStack(spacing: 12) {
-                            sliderRow(L("mac.batch.concurrency"), L("mac.batch.concurrency.detail"), value: Double(m.concurrency), display: "\(m.concurrency)") {
-                                Slider(value: Binding(get: { Double(m.concurrency) }, set: { m.concurrency = Int($0.rounded()) }), in: 1...16, step: 1)
-                            }
-                            sliderRow(L("settings.batch.interval"), L("mac.batch.interval.detail"), value: Double(m.interval), display: String(format: L("settings.batch.seconds"), Double(m.interval) / 1000)) {
-                                Slider(value: Binding(get: { Double(m.interval) }, set: { m.interval = Int($0.rounded()) }), in: 0...10000, step: 250)
-                            }
+                Card(spacing: 14) {
+                    // the file: the row chooses it (or takes one dropped on it); the arrow shows the options
+                    HStack(spacing: 10) {
+                        Button { m.chooseBatch(env.window) } label: {
+                            CardRow(symbol: "doc.badge.plus", color: .indigo, title: L("settings.batch.pick")) { EmptyView() }
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.16)) { batchOptionsExpanded.toggle() }
+                        } label: {
+                            Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)).foregroundStyle(.tertiary)
+                                .rotationEffect(.degrees(batchOptionsExpanded ? 180 : 0))
+                                .frame(width: 24, height: 24).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel(L("models.expand"))
+                    }
+                    .padding(4)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(dropTargeted ? Color.accentColor.opacity(0.12) : .clear))
+                    .padding(-4)
+                    .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+                        guard let p = providers.first else { return false }
+                        let window = env.window
+                        _ = p.loadObject(ofClass: URL.self) { url, _ in
+                            guard let url else { return }
+                            DispatchQueue.main.async { m.loadBatch(url, window) }
+                        }
+                        return true
+                    }
+                    if let name = m.batchName {
+                        RowDivider(inset: 42)
+                        CardRow(symbol: "doc.text.fill", color: .green, title: name) {
+                            Text(L("mac.batch.count", m.batch.count)).foregroundStyle(.secondary)
                         }
                     }
-                    HStack { Spacer(); Button { m.startBatch(env.window) } label: { Label(L("settings.batch.start"), systemImage: "square.and.arrow.down.on.square.fill") }
-                        .buttonStyle(.borderedProminent).controlSize(.large).disabled(m.batch.isEmpty) }
+                    if batchOptionsExpanded {
+                        RowDivider(inset: 42)
+                        CardRow(symbol: "number", color: .gray, title: L("settings.batch.posts")) {
+                            Text(m.batch.isEmpty ? "—" : "\(m.batch.count)").foregroundStyle(.secondary).monospacedDigit()
+                        }
+                        RowDivider(inset: 42)
+                        CardRow(symbol: "arrow.triangle.branch", color: .teal, title: L("settings.batch.concurrency")) {
+                            Stepper(value: $m.concurrency, in: 1...16) { Text("\(m.concurrency)").monospacedDigit() }.fixedSize()
+                        }
+                        RowDivider(inset: 42)
+                        CardRow(symbol: "timer", color: .orange, title: L("settings.batch.interval")) {
+                            Stepper(value: $m.interval, in: 0...10_000, step: 250) {
+                                Text(String(format: L("settings.batch.seconds"), Double(m.interval) / 1000)).monospacedDigit()
+                            }.fixedSize()
+                        }
+                    }
+                    RowDivider(inset: 42)
+                    actionRow(L("settings.batch.start"), symbol: "square.and.arrow.down.on.square", color: .green, enabled: !m.batch.isEmpty) {
+                        m.startBatch(env.window)
+                    }
                 }
             }
 
             MacCookiesSection()
-
-            FailedDownloadsSection(failures: Core.downloadFailures())
         }
         .onAppear { live.start(every: 1) }
         .onDisappear { live.stop() }
     }
 
-    // MARK: Pieces
-
-    /// The place to drop (or choose) a bookmarks JSON.
-    private var dropZone: some View {
-        HStack(spacing: 10) {
-            Button { m.chooseBatch(env.window) } label: {
-                HStack(spacing: 14) {
-                    IconTile(symbol: m.batchName == nil ? "tray.and.arrow.down.fill" : "doc.text.fill", color: m.batchName == nil ? .indigo : .green, size: 42)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(m.batchName ?? L("mac.batch.drop")).font(.system(size: 14, weight: .semibold))
-                        Text(m.batchName == nil ? L("mac.batch.drop.detail") : L("mac.batch.loaded", m.batch.count)).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if m.batchName != nil { Pill(text: L("mac.batch.count", m.batch.count), color: .green, symbol: "checkmark") }
-                }
-                .contentShape(Rectangle())
+    /// A row that is a button, as iOS's: the symbol, the title in the accent colour (red when it
+    /// deletes or stops).
+    private func actionRow(_ title: String, symbol: String, color: Color, destructive: Bool = false, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                IconTile(symbol: symbol, color: destructive ? .red : color, size: 30)
+                Text(title).font(.system(size: 13.5, weight: .medium)).foregroundStyle(destructive ? Color.red : Color.accentColor)
+                Spacer(minLength: 10)
             }
-            .buttonStyle(.plain)
-            Button {
-                withAnimation(.easeInOut(duration: 0.16)) { batchOptionsExpanded.toggle() }
-            } label: {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(batchOptionsExpanded ? 180 : 0))
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            .contentShape(Rectangle())
         }
-        .padding(14)
-        .frame(maxWidth: .infinity)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(dropTargeted ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(dropTargeted ? Color.accentColor : Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
-        .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-            guard let p = providers.first else { return false }
-            let window = env.window
-            _ = p.loadObject(ofClass: URL.self) { url, _ in
-                guard let url else { return }
-                DispatchQueue.main.async { m.loadBatch(url, window) }
-            }
-            return true
-        }
-    }
-
-    private func sliderRow<S: View>(_ title: String, _ note: String, value: Double, display: String, @ViewBuilder slider: () -> S) -> some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 13.5, weight: .medium))
-                Text(note).font(.caption).foregroundStyle(.secondary)
-            }
-            .frame(width: 130, alignment: .leading)
-            slider()
-            Text(display).font(.system(size: 13, weight: .semibold, design: .rounded)).monospacedDigit().frame(width: 70, alignment: .trailing)
-        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.45)
     }
 }
 
-/// Multi-account X Cookie management, modeled after the expandable AI model / prompt cards:
-/// all accounts are equal (no default/primary) and synced across devices via the Rust core.
+/// The account Cookies, as on iOS: one card, a row for each account and one for 添加账号 Cookie;
+/// a row opens its editor under it (one at a time).
 private struct MacCookiesSection: View {
     @EnvironmentObject private var env: PaneEnv
     @State private var accounts: [Core.CookieAccount] = Core.cookiesList()
-    @State private var expanded: Set<String> = []
-    @State private var adding = false
+    /// The open editor: an account's id, "" for a new one, nil when every row is closed.
+    @State private var open: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeading(
-                L("mac.cookie"),
-                note: L("cookie.multi.footer"),
-                trailing: AnyView(Pill(
-                    text: accounts.isEmpty ? L("mac.notSet") : L("cookie.count", "\(accounts.count)"),
-                    color: accounts.isEmpty ? .secondary : .green,
-                    symbol: accounts.isEmpty ? "lock.open" : "lock.fill"
-                ))
-            )
-            VStack(spacing: 12) {
-                if accounts.isEmpty && !adding {
-                    Card { Text(L("cookie.noneAdded")).foregroundStyle(.secondary) }
-                }
+            SectionHeading(L("settings.cookie.header"), note: L("cookie.multi.footer"))
+            Card(spacing: 14) {
                 ForEach(accounts) { acc in
-                    Card(spacing: 12) {
-                        HStack(alignment: .center, spacing: 12) {
-                            IconTile(symbol: "key.fill", color: .orange, size: 36)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(acc.displayName).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                                HStack(spacing: 5) {
-                                    if let sn = acc.screenName, !sn.isEmpty {
-                                        Pill(text: "@\(sn)", color: .blue)
-                                    }
-                                    Pill(text: acc.authToken.count > 4 ? "••••\(acc.authToken.suffix(4))" : "••••", color: .secondary)
-                                }
-                            }
-                            Spacer(minLength: 8)
-                            Button {
-                                withAnimation(.snappy) { if !expanded.insert(acc.id).inserted { expanded.remove(acc.id) } }
-                            } label: {
-                                Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
-                                    .rotationEffect(.degrees(expanded.contains(acc.id) ? 180 : 0))
-                                    .frame(width: 24, height: 24).contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain).foregroundStyle(.secondary)
-                            .accessibilityLabel(L("models.expand"))
-                        }
-                        if expanded.contains(acc.id) {
-                            Divider()
-                            MacCookieEditor(account: acc, onSaved: { saved in
-                                reload()
-                                expanded.insert(saved.id)
-                            }, onDelete: {
-                                confirmDelete(acc)
-                            }, onCancel: nil)
-                        }
+                    expanderRow(symbol: "key.fill", color: .orange, title: acc.displayName, detail: acc.detailLine, isOpen: open == acc.id) { toggle(acc.id) }
+                    if open == acc.id {
+                        MacCookieEditor(account: acc, onChanged: reload, onDone: { open = nil; reload() }, onDelete: { confirmDelete(acc) })
+                            .id(acc.id)
                     }
+                    RowDivider(inset: 42)
                 }
-                if adding {
-                    Card(spacing: 12) {
-                        Text(L("cookie.add")).font(.system(size: 14, weight: .semibold))
-                        MacCookieEditor(account: nil, onSaved: { saved in
-                            adding = false
-                            reload()
-                            expanded.insert(saved.id)
-                        }, onDelete: nil, onCancel: { adding = false })
-                    }
-                } else {
-                    Button { withAnimation(.snappy) { adding = true } } label: {
-                        Card(spacing: 0) {
-                            HStack(spacing: 12) {
-                                IconTile(symbol: "plus.circle.fill", color: .blue, size: 32)
-                                Text(L("cookie.add")).font(.system(size: 13.5, weight: .semibold))
-                                Spacer()
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
+                expanderRow(symbol: "plus.circle.fill", color: .blue, title: L("cookie.add"), detail: nil, isOpen: open == "") { toggle("") }
+                if open == "" {
+                    MacCookieEditor(account: nil, onChanged: reload, onDone: { open = nil; reload() }, onDelete: nil)
+                        .id("new")
                 }
             }
         }
@@ -422,13 +387,32 @@ private struct MacCookiesSection: View {
         .onReceive(NotificationCenter.default.publisher(for: SyncService.changed)) { _ in reload() }
     }
 
-    private func reload() { accounts = Core.cookiesList() }
+    private func expanderRow(symbol: String, color: Color, title: String, detail: String?, isOpen: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            CardRow(symbol: symbol, color: color, title: title, detail: detail) {
+                Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)).foregroundStyle(.tertiary)
+                    .rotationEffect(.degrees(isOpen ? 180 : 0))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func toggle(_ id: String) {
+        withAnimation(.snappy) { open = open == id ? nil : id }
+    }
+
+    private func reload() {
+        accounts = Core.cookiesList()
+        // removed meanwhile (on another device): its editor goes with it
+        if let o = open, !o.isEmpty, !accounts.contains(where: { $0.id == o }) { open = nil }
+    }
 
     private func confirmDelete(_ acc: Core.CookieAccount) {
         macChoose(env.window, title: L("cookie.delete.title", acc.displayName), message: L("cookie.delete.message"), options: [L("common.delete")]) { _ in
             do {
                 _ = try Core.deleteCookie(acc.id)
-                expanded.remove(acc.id)
+                open = nil
                 reload()
             } catch {
                 macAlert(env.window, L("mac.deleteFailed"), error.localizedDescription)
@@ -437,80 +421,124 @@ private struct MacCookiesSection: View {
     }
 }
 
+/// The editor under a Cookie row, as on iOS: the three fields with their names above them, what
+/// the last check found (in place), and 检查 Cookie on the left (gray, not the accent colour),
+/// 取消 or 删除 and 保存 on the right. 保存 waits for both tokens.
 private struct MacCookieEditor: View {
     let account: Core.CookieAccount?
-    let onSaved: (Core.CookieAccount) -> Void
+    let onChanged: () -> Void
+    let onDone: () -> Void
     let onDelete: (() -> Void)?
-    let onCancel: (() -> Void)?
     @EnvironmentObject private var env: PaneEnv
+    @State private var current: Core.CookieAccount?
     @State private var label: String
     @State private var authToken: String
     @State private var ct0: String
     @State private var screenName: String?
+    @State private var checking = false
+    @State private var result: (ok: Bool, text: String)?
 
-    init(account: Core.CookieAccount?, onSaved: @escaping (Core.CookieAccount) -> Void, onDelete: (() -> Void)?, onCancel: (() -> Void)?) {
+    init(account: Core.CookieAccount?, onChanged: @escaping () -> Void, onDone: @escaping () -> Void, onDelete: (() -> Void)?) {
         self.account = account
-        self.onSaved = onSaved
+        self.onChanged = onChanged
+        self.onDone = onDone
         self.onDelete = onDelete
-        self.onCancel = onCancel
+        _current = State(initialValue: account)
         _label = State(initialValue: account?.label ?? "")
         _authToken = State(initialValue: account?.authToken ?? "")
         _ct0 = State(initialValue: account?.ct0 ?? "")
         _screenName = State(initialValue: account?.screenName)
     }
 
+    private var tokens: (String, String)? {
+        let a = authToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        let c = ct0.trimmingCharacters(in: .whitespacesAndNewlines)
+        return a.isEmpty || c.isEmpty ? nil : (a, c)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                Text(L("cookie.label")).font(.system(size: 13, weight: .medium)).frame(width: 110, alignment: .leading)
-                TextField("", text: $label).labelsHidden().accessibilityLabel(L("cookie.label")).textFieldStyle(.roundedBorder)
-            }
-            HStack(spacing: 12) {
-                Text("auth_token").font(.system(size: 13, weight: .medium, design: .monospaced)).frame(width: 110, alignment: .leading)
-                TextField("", text: $authToken).labelsHidden().accessibilityLabel("auth_token").textFieldStyle(.roundedBorder)
-            }
-            HStack(spacing: 12) {
-                Text("ct0").font(.system(size: 13, weight: .medium, design: .monospaced)).frame(width: 110, alignment: .leading)
-                TextField("", text: $ct0).labelsHidden().accessibilityLabel("ct0").textFieldStyle(.roundedBorder)
+        VStack(alignment: .leading, spacing: 12) {
+            field(L("cookie.label"), monospaced: false, text: $label)
+            field("auth_token", monospaced: true, text: $authToken)
+            field("ct0", monospaced: true, text: $ct0)
+            if let r = result {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: r.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(r.ok ? Color.green : Color.red)
+                    Text(r.text).font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
             }
             HStack(spacing: 8) {
-                if let onDelete {
-                    Button(L("common.delete"), role: .destructive, action: onDelete)
-                }
-                if let onCancel {
-                    Button(L("common.cancel"), action: onCancel)
-                }
-                Spacer()
-                Button(L("settings.cookie.check")) {
-                    let a = authToken.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let c = ct0.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let w = env.window
-                    macRun(w, { Core.checkCookies(authToken: a, ct0: c) }) { r in
-                        if r.ok, let sn = r.screenName, !sn.isEmpty {
-                            screenName = sn
-                            if let existing = account, let updated = try? Core.saveCookie(id: existing.id, label: label, authToken: a, ct0: c, screenName: sn) {
-                                onSaved(updated)
-                            }
-                        }
-                        macAlert(w, r.title, r.detail)
+                Button { check() } label: {
+                    HStack(spacing: 5) {
+                        if checking { ProgressView().controlSize(.small) } else { Image(systemName: "checkmark.shield") }
+                        Text(checking ? L("settings.cookie.checking") : L("settings.cookie.check"))
                     }
+                }
+                .disabled(checking)
+                Spacer()
+                if let onDelete {
+                    Button(L("common.delete"), role: .destructive, action: onDelete).disabled(checking)
+                } else {
+                    Button(L("common.cancel"), action: onDone).disabled(checking)
                 }
                 Button(L("common.save")) { save() }
                     .buttonStyle(.borderedProminent)
+                    .disabled(checking || tokens == nil)
+            }
+            .padding(.top, 4)
+        }
+        .padding(.leading, 42)
+        .padding(.bottom, 4)
+        .onChange(of: authToken) { _, _ in tokensChanged() }
+        .onChange(of: ct0) { _, _ in tokensChanged() }
+    }
+
+    private func field(_ title: String, monospaced: Bool, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.system(size: 12, design: monospaced ? .monospaced : .default)).foregroundStyle(.secondary)
+            TextField("", text: text).labelsHidden().accessibilityLabel(title).textFieldStyle(.roundedBorder)
+                .font(.system(size: 13, design: monospaced ? .monospaced : .default))
+        }
+    }
+
+    /// What was checked is not what is typed now.
+    private func tokensChanged() {
+        guard result != nil else { return }
+        result = nil
+        screenName = current?.screenName
+    }
+
+    private func check() {
+        guard let t = tokens else { return macAlert(env.window, L("cookie.fillBoth")) }
+        let (a, c) = t
+        checking = true
+        result = nil
+        // a network request of up to ~30 s: never on the main thread
+        DispatchQueue.global(qos: .userInitiated).async {
+            let r = Core.checkCookies(authToken: a, ct0: c)
+            DispatchQueue.main.async {
+                checking = false
+                if r.ok, let sn = r.screenName, !sn.isEmpty {
+                    screenName = sn
+                    result = (true, L("cookie.signedIn", sn))
+                    // a saved account learns whom it signs in as right away
+                    if let acc = current, let updated = try? Core.saveCookie(id: acc.id, label: label, authToken: a, ct0: c, screenName: sn) {
+                        current = updated
+                        onChanged()
+                    }
+                } else {
+                    result = (false, r.detail.isEmpty ? r.title : "\(r.title)\n\(r.detail)")
+                }
             }
         }
     }
 
     private func save() {
-        let a = authToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        let c = ct0.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !a.isEmpty, !c.isEmpty else {
-            macAlert(env.window, L("cookie.fillBoth"))
-            return
-        }
+        guard let t = tokens else { return macAlert(env.window, L("cookie.fillBoth")) }
+        let (a, c) = t
         do {
-            let saved = try Core.saveCookie(id: account?.id, label: label, authToken: a, ct0: c, screenName: screenName)
-            onSaved(saved)
+            _ = try Core.saveCookie(id: current?.id, label: label, authToken: a, ct0: c, screenName: screenName)
+            onDone()
         } catch {
             macAlert(env.window, L("settings.cookie.notSaved"), error.localizedDescription)
         }
@@ -695,12 +723,15 @@ struct DisplayPageView: View {
     var body: some View {
         let _ = live.count
         SettingsCanvas {
+            VStack(alignment: .leading, spacing: 10) {
+            SectionHeading(L("cards.title"))
             Card(spacing: 14) {
                 CardRow(symbol: "rectangle.split.3x1", color: .teal, title: L("cards.section")) {
                     Picker("", selection: Binding(get: { LibraryPrefs.cardDensityLandscape }, set: { LibraryPrefs.cardDensityLandscape = $0 })) {
                         ForEach(0..<3, id: \.self) { Text(LibraryPrefs.densityNames[$0]).tag($0) }
                     }.labelsHidden().pickerStyle(.menu).fixedSize()
                 }
+            }
             }
             VStack(alignment: .leading, spacing: 10) {
             SectionHeading(L("mascot.title"))
@@ -767,7 +798,13 @@ private struct AppLockRow: View {
 struct StoragePageView: View {
     @EnvironmentObject private var env: PaneEnv
     var body: some View {
-        SettingsCanvas { StorageUsageView(showsTitle: false) { env.open(L("common.aiModels"), MacSettingsPages.models()) } }
+        // a part opens as a sheet over the page (its ⓘ), as in System Settings › Storage
+        SettingsCanvas {
+            StorageUsageView(links: StorageLinks(
+                models: { env.open(L("common.aiModels"), MacSettingsPages.models()) },
+                optimizeStorage: { env.open(L("offload.title"), MacSettingsPages.optimizeStorage()) },
+                importRecords: { env.open(L("common.importAndBackup"), MacSettingsPages.transfer()) }))
+        }
     }
 }
 

@@ -77,7 +77,6 @@ export function Sidebar() {
       <div className="side-scroll">
         <Section title={L('sidebar.library')}>
           <Row to={{ page: 'browse' }} mascotName="home" icon={<Layers2 size={z} strokeWidth={sw} />} label={L('place.browse')} />
-          <Row to={{ page: 'settings' }} mascotName="settings" icon={<Settings size={z} strokeWidth={sw} />} label={L('place.settings')} />
         </Section>
         <Section title={L('sidebar.mediaTypes')}>
           <Row to={{ page: 'grid', place: 'photos' }} mascotName="image" icon={<Image size={z} strokeWidth={sw} />} label={L('place.photos')} count={f?.photos ?? s?.photos} />
@@ -97,6 +96,10 @@ export function Sidebar() {
           <Row to={{ page: 'grid', place: 'reviewed' }} icon={<CheckCircle2 size={z} strokeWidth={sw} />} label={L('place.reviewed')} />
           {(s?.bad ?? 0) > 0 && <Row to={{ page: 'grid', place: 'bad' }} icon={<TriangleAlert size={z} strokeWidth={sw} />} label={L('place.bad')} count={s?.bad} tint="var(--danger)" />}
           <Row to={{ page: 'grid', place: 'trash' }} icon={<Trash2 size={z} strokeWidth={sw} />} label={L('place.trash')} count={trashed > 0 ? trashed : null} />
+        </Section>
+        {/* last, in a section of its own, as in the native Mac app */}
+        <Section title={L('sidebar.app')}>
+          <Row to={{ page: 'settings' }} mascotName="settings" icon={<Settings size={z} strokeWidth={sw} />} label={L('place.settings')} />
         </Section>
       </div>
       {!window.twimshelf && (

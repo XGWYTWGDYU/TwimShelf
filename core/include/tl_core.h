@@ -24,6 +24,7 @@ char *tl_untag(const char *media_id, const char *label);
 char *tl_all_tags(void);
 char *tl_stats(void);
 char *tl_storage_usage(const char *extra_json);
+char *tl_storage_group(const char *key, const char *extra_json);
 char *tl_report_thumbnail_failed(const char *media_id);
 char *tl_db_snapshot(const char *out_path);
 void tl_import_cancel(void);

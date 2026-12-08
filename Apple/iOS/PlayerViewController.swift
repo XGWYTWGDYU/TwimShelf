@@ -1,4 +1,5 @@
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import AVFoundation
 import MediaPlayer
 import AVKit
@@ -1463,6 +1464,7 @@ final class IOSTopEdgeScrubBar: UIControl {
         fillView.isUserInteractionEnabled = false
         addSubview(trackView)
         trackView.addSubview(fillView)
+        addGestureRecognizer(ScrubTouchGuard(target: nil, action: nil))
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -1538,6 +1540,52 @@ final class IOSTopEdgeScrubBar: UIControl {
         let fillW = max(0, min(w, w * CGFloat(progress)))
         fillView.frame = CGRect(x: 0, y: 0, width: fillW, height: h)
         fillView.layer.cornerRadius = dragging ? h / 2 : 0
+    }
+}
+
+/// Holds the drags of the views around the scrub bar (the pages' sideways swipe, the viewer's
+/// drag down, the player's own seek / volume / brightness drags) while a finger is on the bar,
+/// wherever along the bar it went down: the whole touch scrubs. Asking those drags not to begin
+/// (`gestureRecognizerShouldBegin`) is not enough on its own, so they are switched off from the
+/// moment the finger lands (a recognizer sees the touch before the page scroller's delayed
+/// touches reach the bar) until it lifts. It never recognizes anything itself.
+private final class ScrubTouchGuard: UIGestureRecognizer {
+    private var held: [UIGestureRecognizer] = []
+
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesBegan(touches, with: event)
+        guard held.isEmpty else { return }
+        var v = view?.superview
+        while let cur = v {
+            for g in cur.gestureRecognizers ?? [] where g.isEnabled && (g is UIPanGestureRecognizer || g is UISwipeGestureRecognizer) {
+                g.isEnabled = false
+                held.append(g)
+            }
+            v = cur.superview
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesEnded(touches, with: event)
+        state = .failed
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesCancelled(touches, with: event)
+        state = .failed
+    }
+
+    override func reset() {
+        super.reset()
+        held.forEach { $0.isEnabled = true }
+        held.removeAll()
     }
 }
 
@@ -2629,7 +2677,34 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         updateCaption()
         let scroll = pages.view.subviews.compactMap { $0 as? UIScrollView }.first
         scroll?.isScrollEnabled = items.count > 1 && (video?.dragGestures != true) && !turned
+        if photoChromeFaded {
+            // on a video the photo pieces are hidden now; back on a photo (a swipe given up) they return
+            photoChromeFaded = false
+            if video == nil {
+                UIView.animate(withDuration: 0.15, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { self.setPhotoChromeAlpha(1) }
+            } else {
+                setPhotoChromeAlpha(1)
+            }
+        }
         setNeedsUpdateOfHomeIndicatorAutoHidden()
+    }
+
+    /// A swipe from a photo toward a video: the photo's bar, capsule, counter and caption fade as
+    /// the swipe starts. They are the viewer's (they do not move with the page), and the video
+    /// page reports itself only once it has appeared, a few frames after it has settled, so
+    /// until then they would stand over the video's own controls.
+    private var photoChromeFaded = false
+    func pageViewController(_ pvc: UIPageViewController, willTransitionTo pending: [UIViewController]) {
+        guard pending.first is PlayerViewController, currentPlayer == nil, hasAppeared else { return }
+        photoChromeFaded = true
+        UIView.animate(withDuration: 0.15, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { self.setPhotoChromeAlpha(0) }
+    }
+
+    private func setPhotoChromeAlpha(_ a: CGFloat) {
+        photoDock.alpha = a
+        photoGlassPill.alpha = a
+        topCounter.alpha = a
+        captionHost.alpha = a
     }
 
     /// The arrows of a video page.
@@ -2758,6 +2833,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         return page(p.viewerIndex + 1)
     }
     func pageViewController(_ pvc: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
+        if !completed, photoChromeFaded { pageChanged() }
         guard completed, let p = pvc.viewControllers?.first as? ViewerPage else { return }
         index = p.viewerIndex
         updateCounter()

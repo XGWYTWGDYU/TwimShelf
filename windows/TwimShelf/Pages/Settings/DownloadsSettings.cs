@@ -28,23 +28,19 @@ public sealed partial class DownloadsSettings : SettingsSubpage
         D.Changed += OnChanged;
     }
 
-    readonly Dictionary<string, CookieEditor> _cookieEditors = [];
-    readonly HashSet<string> _cookieExpanded = [];
-    bool _addingCookie;
-    CookieEditor? _newCookieEditor;
+    /// The Cookie being added (no account) or edited, open under its row; null when every row is closed.
+    CookieEditor? _cookieDraft;
 
     /// The download's progress redraws the page, but never under someone typing in it.
     void OnChanged() => DispatcherQueue.TryEnqueue(() =>
     {
-        if (_cookieEditors.Values.Any(e => e.HasFocus)
-            || (_newCookieEditor?.HasFocus ?? false)) return;
+        if (_cookieDraft?.HasFocus ?? false) return;
         Build();
     });
     public override void Closed()
     {
         D.Changed -= OnChanged;
-        foreach (var e in _cookieEditors.Values) e.Release();
-        _newCookieEditor?.Release();
+        _cookieDraft?.Release();
     }
 
     async Task Run(Func<Task> action)
@@ -190,91 +186,71 @@ public sealed partial class DownloadsSettings : SettingsSubpage
         });
     }
 
-    /// Multi-account X cookies (all equal, synced across devices), modeled after AiSettings' expandable model/prompt cards.
+    /// Multi-account X cookies (all equal, synced across devices), edited in place as in the iOS
+    /// app: each account and 添加账号 Cookie is a row that opens its editor under it; one at a time.
     void CookieSection()
     {
         Header(L("settings.cookie.header"));
         List<CookieAccount> accounts;
         try { accounts = TlCore.CookiesList(); } catch { accounts = []; }
+        // removed meanwhile (on another device): its editor goes with it
+        if (_cookieDraft?.Account is { } open && !accounts.Any(a => a.Id == open.Id)) CloseCookieEditor();
+        var adding = _cookieDraft != null && _cookieDraft.Account == null;
 
-        if (accounts.Count == 0 && !_addingCookie) Card(L("cookie.noneAdded"), null, "");
-
+        if (accounts.Count == 0 && !adding) Card(L("cookie.noneAdded"), null, "");
         foreach (var acc in accounts)
-        {
-            var item = acc;
-            var title = DisplayName(item);
-            var desc = DetailLine(item);
-            var ex = new SettingsExpander { Header = title, Description = desc, HeaderIcon = Icon("") };
-            ex.IsExpanded = _cookieExpanded.Contains(item.Id);
-            ex.Expanded += (_, _) => _cookieExpanded.Add(item.Id);
-            ex.Collapsed += (_, _) => _cookieExpanded.Remove(item.Id);
-
-            if (!_cookieEditors.TryGetValue(item.Id, out var editor))
-                _cookieEditors[item.Id] = editor = new CookieEditor(item, OnCookieSaved, null);
-            var editCard = new SettingsCard { ContentAlignment = ContentAlignment.Vertical, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-            editCard.Content = Detach.From(editor);
-            Detach.Owned(editCard, editor);
-            ex.Items.Add(editCard);
-
-            var del = new SettingsCard { Header = L("common.delete"), HeaderIcon = Icon(""), IsClickEnabled = true };
-            del.Click += async (_, _) =>
-            {
-                if (!await Dialogs.Confirm(W, L("cookie.delete.title", title), L("cookie.delete.message"), L("common.delete"), destructive: true)) return;
-                try
-                {
-                    TlCore.CookieDelete(item.Id);
-                    _cookieExpanded.Remove(item.Id);
-                    _cookieEditors.Remove(item.Id);
-                    Build();
-                }
-                catch (Exception e) { Dialogs.Toast(W, e.Message); }
-            };
-            ex.Items.Add(del);
-            Add(ex);
-        }
-
-        if (_addingCookie)
-        {
-            _newCookieEditor ??= new CookieEditor(null, saved =>
-            {
-                _addingCookie = false;
-                _newCookieEditor?.Release();
-                _newCookieEditor = null;
-                _cookieExpanded.Add(saved.Id);
-                OnCookieSaved(saved);
-            }, () =>
-            {
-                _addingCookie = false;
-                _newCookieEditor?.Release();
-                _newCookieEditor = null;
-                Build();
-            });
-            var addCard = new SettingsCard
-            {
-                Header = L("cookie.add"),
-                HeaderIcon = Icon(""),
-                ContentAlignment = ContentAlignment.Vertical,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            };
-            addCard.Content = Detach.From(_newCookieEditor);
-            Detach.Owned(addCard, _newCookieEditor);
-            Add(addCard);
-        }
-        else
-        {
-            Action(L("cookie.add"), null, "", () =>
-            {
-                _newCookieEditor = null;
-                _addingCookie = true;
-                Build();
-            });
-        }
+            Add(CookieRow(DisplayName(acc), DetailLine(acc), Icon("\uE8D7"), acc, _cookieDraft?.Account?.Id == acc.Id));
+        Add(CookieRow(L("cookie.add"), null, Icon("\uE710"), null, adding));
         Footer(L("cookie.multi.footer"));
     }
 
-    void OnCookieSaved(CookieAccount saved)
+    /// A row that opens [account]'s editor (null: a new one) under it.
+    SettingsExpander CookieRow(string header, string? description, IconElement icon, CookieAccount? account, bool open)
     {
-        _cookieEditors.Remove(saved.Id);
+        var ex = new SettingsExpander { Header = header, Description = description, HeaderIcon = icon, IsExpanded = open };
+        if (open && _cookieDraft != null)
+        {
+            var card = new SettingsCard { ContentAlignment = ContentAlignment.Vertical, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            card.Content = Detach.From(_cookieDraft);
+            Detach.Owned(card, _cookieDraft);
+            ex.Items.Add(card);
+        }
+        // (after IsExpanded is set: only the user's opening and closing count)
+        ex.Expanded += (_, _) => DispatcherQueue.TryEnqueue(() => OpenCookieEditor(account));
+        ex.Collapsed += (_, _) => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_cookieDraft != null && _cookieDraft.Account?.Id == account?.Id) { CloseCookieEditor(); Build(); }
+        });
+        return ex;
+    }
+
+    /// Opens [account]'s editor (null: a new one), closing any other.
+    void OpenCookieEditor(CookieAccount? account)
+    {
+        if (_cookieDraft != null && _cookieDraft.Account?.Id == account?.Id) return;
+        CloseCookieEditor();
+        CookieEditor? editor = null;
+        editor = new CookieEditor(account,
+            changed: () => Build(),
+            done: () => { if (_cookieDraft == editor) CloseCookieEditor(); Build(); },
+            delete: account == null ? null : (Action)(() => _ = DeleteCookie(account)));
+        _cookieDraft = editor;
+        Build();
+        editor.FocusFirstEmpty();
+    }
+
+    void CloseCookieEditor()
+    {
+        _cookieDraft?.Release();
+        _cookieDraft = null;
+    }
+
+    async Task DeleteCookie(CookieAccount acc)
+    {
+        if (!await Dialogs.Confirm(W, L("cookie.delete.title", DisplayName(acc)), L("cookie.delete.message"), L("common.delete"), destructive: true)) return;
+        try { TlCore.CookieDelete(acc.Id); }
+        catch (Exception e) { await Dialogs.Alert(W, L("mac.deleteFailed"), e.Message); }
+        CloseCookieEditor();
         Build();
     }
 
@@ -294,71 +270,173 @@ public sealed partial class DownloadsSettings : SettingsSubpage
         return string.Join(" · ", parts);
     }
 
+    /// The editor under an account's row or 添加账号 Cookie, as in the iOS app: the three fields, what
+    /// the last check found (in place, not in a dialog), and a bar with 检查 Cookie on the left and
+    /// 取消 (a new one) or 删除 (an account) and 保存 on the right. 保存 waits for both tokens.
     sealed partial class CookieEditor : StackPanel
     {
-        readonly CookieAccount? _account;
+        public CookieAccount? Account { get; private set; }
         readonly TextBox _label;
         readonly TextBox _auth;
         readonly TextBox _ct0;
+        readonly FontIcon _statusIcon = new() { FontSize = 16, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) };
+        readonly TextBlock _statusText = new() { TextWrapping = TextWrapping.Wrap };
+        readonly StackPanel _status;
+        readonly Button _check;
+        readonly TextBlock _checkText = new();
+        readonly ProgressRing _checkRing = new() { IsActive = false, Width = 16, Height = 16, Visibility = Visibility.Collapsed };
+        readonly FontIcon _checkIcon = new() { Glyph = "\uEA18", FontSize = 14 };
+        readonly Button _secondary;
+        readonly Button _save;
+        readonly Action _changed;
         string? _screenName;
+        bool _checking;
+        (bool Ok, string Text)? _result;
 
         public bool HasFocus => _label.FocusState != FocusState.Unfocused
             || _auth.FocusState != FocusState.Unfocused
             || _ct0.FocusState != FocusState.Unfocused;
 
-        public CookieEditor(CookieAccount? account, Action<CookieAccount> onSaved, Action? onCancel)
+        public CookieEditor(CookieAccount? account, Action changed, Action done, Action? delete)
         {
-            _account = account;
+            Account = account;
             _screenName = account?.ScreenName;
-            Spacing = 10;
+            _changed = changed;
+            Spacing = 12;
+            Padding = new Thickness(0, 4, 0, 4);
+            var mono = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas");
             _label = new TextBox { Header = L("cookie.label"), Text = account?.Label ?? "" };
-            _auth = new TextBox { Header = "auth_token", Text = account?.AuthToken ?? "", FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas") };
-            _ct0 = new TextBox { Header = "ct0", Text = account?.Ct0 ?? "", FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas") };
-            Children.Add(_label);
-            Children.Add(_auth);
-            Children.Add(_ct0);
-
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
-            if (onCancel != null)
+            _auth = new TextBox { Header = "auth_token", Text = account?.AuthToken ?? "", FontFamily = mono };
+            _ct0 = new TextBox { Header = "ct0", Text = account?.Ct0 ?? "", FontFamily = mono };
+            TextBox[] fields = [_label, _auth, _ct0];
+            for (var i = 0; i < fields.Length; i++)
             {
-                var cancel = new Button { Content = L("common.cancel") };
-                cancel.Click += (_, _) => onCancel();
-                buttons.Children.Add(cancel);
+                var next = i + 1 < fields.Length ? fields[i + 1] : null;
+                fields[i].KeyDown += (_, e) =>
+                {
+                    if (e.Key != Windows.System.VirtualKey.Enter) return;
+                    e.Handled = true;
+                    if (next != null) next.Focus(FocusState.Keyboard); else Save(done);
+                };
+                Children.Add(fields[i]);
             }
-            var check = new Button { Content = L("settings.cookie.check") };
-            check.Click += async (_, _) =>
+            foreach (var f in new[] { _auth, _ct0 })
+                f.TextChanged += (_, _) =>
+                {
+                    // what was checked is not what is typed now
+                    if (_result != null) { _result = null; _screenName = Account?.ScreenName; }
+                    Update();
+                };
+
+            _status = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Visibility = Visibility.Collapsed, Children = { _statusIcon, _statusText } };
+            Children.Add(_status);
+
+            // 检查 Cookie: a plain button, not the accent colour (that is 保存's)
+            _check = new Button
+            {
+                Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _checkRing, _checkIcon, _checkText } },
+            };
+            _check.Click += (_, _) => _ = Check();
+            _secondary = new Button { Content = delete == null ? L("common.cancel") : L("common.delete") };
+            if (delete != null) _secondary.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCriticalBrush"];
+            _secondary.Click += (_, _) => (delete ?? done)();
+            _save = new Button { Content = L("common.save"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+            _save.Click += (_, _) => Save(done);
+
+            var bar = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _secondary, _save } };
+            Grid.SetColumn(right, 2);
+            bar.Children.Add(_check);
+            bar.Children.Add(right);
+            Children.Add(bar);
+            Update();
+        }
+
+        (string Auth, string Ct0)? Tokens
+        {
+            get
             {
                 var a = _auth.Text.Trim();
                 var c = _ct0.Text.Trim();
-                if (a.Length == 0 || c.Length == 0) { Dialogs.Toast(W, L("cookie.fillBoth")); return; }
-                var r = await Dialogs.Progress(W, L("settings.cookie.checking"), () => TlCore.CheckCookies(a, c));
-                if (r.Error == null && !string.IsNullOrWhiteSpace(r.ScreenName))
-                {
-                    _screenName = r.ScreenName;
-                    if (_account != null)
-                    {
-                        try { onSaved(TlCore.CookieSave(_account.Id, _label.Text, a, c, _screenName)); } catch { }
-                    }
-                }
-                await Dialogs.Alert(W, r.Error == null ? "@" + (r.ScreenName ?? "") : L("cookie.invalid"), r.Error ?? r.Name);
-            };
-            var save = new Button { Content = L("common.save"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-            save.Click += (_, _) =>
+                return a.Length == 0 || c.Length == 0 ? null : (a, c);
+            }
+        }
+
+        void Update()
+        {
+            if (_result is { } r)
             {
-                var a = _auth.Text.Trim();
-                var c = _ct0.Text.Trim();
-                if (a.Length == 0 || c.Length == 0) { Dialogs.Toast(W, L("cookie.fillBoth")); return; }
-                try
+                _statusIcon.Glyph = r.Ok ? "\uE73E" : "\uE7BA";
+                _statusIcon.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[r.Ok ? "SystemFillColorSuccessBrush" : "SystemFillColorCriticalBrush"];
+                _statusText.Text = r.Text;
+                _status.Visibility = Visibility.Visible;
+            }
+            else _status.Visibility = Visibility.Collapsed;
+            _checkText.Text = _checking ? L("settings.cookie.checking") : L("settings.cookie.check");
+            _checkRing.IsActive = _checking;
+            _checkRing.Visibility = _checking ? Visibility.Visible : Visibility.Collapsed;
+            _checkIcon.Visibility = _checking ? Visibility.Collapsed : Visibility.Visible;
+            _check.IsEnabled = !_checking;
+            _secondary.IsEnabled = !_checking;
+            _save.IsEnabled = !_checking && Tokens != null;
+        }
+
+        async Task Check()
+        {
+            if (Tokens is not { } t) { await Dialogs.Alert(W, L("cookie.fillBoth"), null); return; }
+            var (a, c) = t;
+            _checking = true;
+            _result = null;
+            Update();
+            // a network request of up to ~30 s: never on the UI thread
+            CookieCheck r;
+            try { r = await Task.Run(() => TlCore.CheckCookies(a, c)); }
+            catch (Exception e) { r = new CookieCheck { Error = e.Message }; }
+            _checking = false;
+            if (r.Error == null && !string.IsNullOrWhiteSpace(r.ScreenName))
+            {
+                _screenName = r.ScreenName;
+                _result = (true, L("cookie.signedIn", r.ScreenName));
+                // a saved account learns whom it signs in as right away
+                if (Account != null)
                 {
-                    var saved = TlCore.CookieSave(_account?.Id, _label.Text, a, c, _screenName);
-                    Dialogs.Toast(W, L("settings.cookie.saved"));
-                    onSaved(saved);
+                    try { Account = TlCore.CookieSave(Account.Id, _label.Text, a, c, _screenName); _changed(); } catch { }
                 }
-                catch (Exception e) { Dialogs.Toast(W, e.Message); }
-            };
-            buttons.Children.Add(check);
-            buttons.Children.Add(save);
-            Children.Add(buttons);
+            }
+            else
+            {
+                var detail = r.Error ?? r.Name;
+                _result = (false, string.IsNullOrWhiteSpace(detail) ? L("cookie.invalid") : L("cookie.invalid") + "\n" + detail);
+            }
+            Update();
+        }
+
+        void Save(Action done)
+        {
+            if (Tokens is not { } t) { _ = Dialogs.Alert(W, L("cookie.fillBoth"), null); return; }
+            var (a, c) = t;
+            try
+            {
+                TlCore.CookieSave(Account?.Id, _label.Text, a, c, _screenName);
+                Dialogs.Toast(W, L("settings.cookie.saved"));
+                done();
+            }
+            catch (Exception e) { _ = Dialogs.Alert(W, L("settings.cookie.notSaved"), e.Message); }
+        }
+
+        /// The first empty field of a new one (the name of an account), once it is on screen.
+        public void FocusFirstEmpty()
+        {
+            var target = Account == null ? (new[] { _label, _auth, _ct0 }.FirstOrDefault(f => f.Text.Length == 0) ?? _label) : _label;
+            if (target.IsLoaded) target.Focus(FocusState.Programmatic);
+            else
+            {
+                void OnLoaded(object s, RoutedEventArgs e) { target.Loaded -= OnLoaded; target.Focus(FocusState.Programmatic); }
+                target.Loaded += OnLoaded;
+            }
         }
 
         public void Release() => Detach.From(this);

@@ -35,9 +35,13 @@
 /* the caption's glass (MacFeed captionGlass, FeedCell captionGlass): below the media to the card's
    bottom, the lower corners the card's */
 .card-glass-clip { position: absolute; left: 0; right: 0; bottom: 0; overflow: hidden; border-radius: 0 0 18px 18px; pointer-events: none; z-index: 0; transition: top 0.32s cubic-bezier(0.25, 0.9, 0.3, 1); }
-.card-glow { position: absolute; top: 0; left: 0; right: 0; transform: scaleY(-1); background: var(--card-media); filter: blur(10px) saturate(1.6); -webkit-mask-image: linear-gradient(to top, #000 0, rgba(0,0,0,0.5) 14px, transparent 44px); mask-image: linear-gradient(to top, #000 0, rgba(0,0,0,0.5) 14px, transparent 44px); }
+.card-glow { position: absolute; top: 0; left: 0; right: 0; transform: scaleY(-1); background: var(--card-media); filter: blur(19px) saturate(2.4); -webkit-mask-image: linear-gradient(to top, #000 0, rgba(0,0,0,0.5) 14px, transparent 44px); mask-image: linear-gradient(to top, #000 0, rgba(0,0,0,0.5) 14px, transparent 44px); }
 .card-glow img, .card-glow .card-missing { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
-.card-glass { position: absolute; top: 0; left: -3px; right: -3px; bottom: -3px; border-radius: 0; }
+/* Liquid Glass regular's colour (white 60 %, or dark grey) and its hairline edge, without a backdrop
+   filter: the glow under it already carries the glass's frost (blur 10 + 16, saturate 1.6 × 1.5) */
+.card-glass { position: absolute; top: 0; left: -3px; right: -3px; bottom: -3px; border-radius: 0;
+  background: color-mix(in srgb, var(--card) 60%, transparent);
+  box-shadow: inset 0 0.5px 0 color-mix(in srgb, var(--fg) 8%, transparent); }
 .card-author { font-size: 13px; font-weight: 600; line-height: 17px; height: 17px; white-space: pre; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
 .card-author.loose { color: var(--indigo); }
 .card-text { margin: 0; font-size: 13px; line-height: 16px; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }

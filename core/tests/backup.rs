@@ -429,4 +429,9 @@ fn storage_usage_groups() {
     assert_eq!(g("thumbnails").bytes, 300, "the cache is its own group…");
     assert!(g("libraryOther").bytes < 300 || !std::fs::read_dir(d.join("lib")).unwrap().any(|e| e.unwrap().path() == cache.join("t.jpg")), "…and not part of the library's other data");
     assert_eq!(u.total, u.groups.iter().map(|g| g.bytes).sum::<u64>());
+    // one group at a time (a page showing each as it comes): the same numbers as the whole report
+    let extra = [tl_core::storage::ExtraPlace { key: "thumbnails".into(), path: cache.to_string_lossy().into() }];
+    for group in &u.groups {
+        assert_eq!(&tl_core::storage::usage_group(&lib, &extra, &group.key).unwrap(), group, "{}", group.key);
+    }
 }

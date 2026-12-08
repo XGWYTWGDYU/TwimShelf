@@ -9,7 +9,8 @@ struct GridTileInstance {
     float2 origin;      // points
     float  side;        // points
     float  alpha;
-    uint   flags;       // bit0 has picture, bit1 video, bit2 selected, bit3 favorited
+    uint   flags;       // bit0 has picture, bit1 video, bit2 selected (veil and check), bit3 favorited,
+                        // bit4 selected (a frame, as in the Mac's Photos)
     uint   count;       // media in the post (badge when > 1)
     float2 pad;
     float4 radii;       // tl, tr, br, bl (points)
@@ -110,6 +111,12 @@ fragment float4 gridTileFragment(GridVOut in [[stage_in]],
     if (coverage <= 0) discard_fragment();
     float s = in.side;
     float2 p = in.local;
+    // selected on the Mac, as in Photos: a blue frame along the tile's edge, a gap of the
+    // background, and the whole picture (badges too) stepped back inside it
+    bool framed = (in.flags & 16u) != 0u && s >= 24;
+    const float frameW = 3.0, gapW = 2.5;
+    float inset = framed ? frameW + gapW : 0.0;
+    if (framed) p = (p - inset) * s / (s - 2 * inset);
     float3 rgb = (in.flags & 1u) ? picture.sample(smp, clamp(p / s, 0.0, 1.0)).rgb : in.placeholder.rgb;
 
     // favorited: a white five-pointed star bottom left, on tiles of 40 pt and up
@@ -159,6 +166,16 @@ fragment float4 gridTileFragment(GridVOut in [[stage_in]],
         float tick = min(segmentDistance(p, cc + float2(-4.2, 0.2), cc + float2(-1.2, 3.4)),
                          segmentDistance(p, cc + float2(-1.2, 3.4), cc + float2(4.4, -3.4)));
         rgb = mix(rgb, float3(1), cover(tick - 1.1, u.scale));
+    }
+
+    if (framed) {
+        // (the inner edge: the tile's outline moved in, its corners rounder by as much less)
+        float picture = cover(d + inset, u.scale);
+        float frame = coverage * (1.0 - cover(d + frameW, u.scale));
+        float3 blue = float3(0.0, 0.48, 1.0);
+        float3 c = rgb * picture + blue * frame;
+        float fa = picture + frame;
+        return float4(c * in.alpha, fa * in.alpha);   // premultiplied; the gap stays clear
     }
 
     float a = coverage * in.alpha;

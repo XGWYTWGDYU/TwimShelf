@@ -1,34 +1,24 @@
-import { useEffect, useState } from 'react';
-import { L, type IntegritySummary, type StorageGroup, type StorageUsage } from '@twimshelf/core';
-import { AlertTriangle, Check, CheckCircle2, ChevronDown, FileArchive, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
-import { Button, Empty, Row, Section, TextField, Toggle } from '../../components/ui';
-import { change, LoadState, useTask } from '../../components/libraryControls';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { L, type IntegritySummary, type StorageGroup } from '@twimshelf/core';
+import {
+  AlertTriangle, AppWindow, CheckCircle2, Database, FileArchive, FileText, HardDrive, Image as ImageIcon, Images,
+  ChevronRight, Info, LayoutGrid, RefreshCw, ShieldCheck, Sparkles, Trash2, Video,
+} from 'lucide-react';
+import { Button, Dialog, Empty, Row, Section, Spinner, TextField, Toggle } from '../../components/ui';
+import { change, errorText, LoadState, useTask } from '../../components/libraryControls';
 import { alertMessage, choose } from '../../components/pickers';
 import { toast } from '../../components/toast';
 import { showWelcomeModal } from '../../components/WelcomeModal';
 import { core } from '../../lib/core';
 import { clearVideoFrames, thumbnailDirectories } from '../../lib/thumbs';
 import { useAsync, useInterval, useStore } from '../../lib/hooks';
-import { libraryChanged, libraryVersion } from '../../lib/library';
+import { libraryChanged, libraryVersion, stats } from '../../lib/library';
 import { clearSecrets, dateStamp, exportFile, info, readText, removeFile, size } from './serverFiles';
 import { setAuto, selectTagger, stopTagging } from './aiTagging';
 import {
-  Card, CardRow, NavRow, Pill, RowDivider, SectionHeading, SettingsScreen, SlimBar, settings,
+  Card, CardRow, NavRow, Pill, RowDivider, SectionGroup, SectionHeading, SettingsScreen, SlimBar, settings,
   type TileColor,
 } from './settingsControls';
-
-const STORAGE_ORDER = [
-  'app',
-  'photos',
-  'videos',
-  'previews',
-  'bin',
-  'database',
-  'libraryOther',
-  'models',
-  'thumbnails',
-  'cache',
-] as const;
 
 const CLEARABLE_KEYS = new Set(['thumbnails', 'cache', 'bin']);
 
@@ -51,227 +41,254 @@ function groupColor(key: string): string {
   return GROUP_COLORS[key] ?? 'var(--storage-gray)';
 }
 
-function polarToCartesian(cx: number, cy: number, r: number, angleRad: number) {
-  return {
-    x: cx + r * Math.cos(angleRad),
-    y: cy + r * Math.sin(angleRad),
-  };
+const GROUP_ICONS: Record<string, ReactNode> = {
+  app: <AppWindow size={14} strokeWidth={2.2} />,
+  photos: <ImageIcon size={14} strokeWidth={2.2} />,
+  videos: <Video size={14} strokeWidth={2.2} />,
+  previews: <Images size={14} strokeWidth={2.2} />,
+  bin: <Trash2 size={14} strokeWidth={2.2} />,
+  database: <Database size={14} strokeWidth={2.2} />,
+  libraryOther: <FileText size={14} strokeWidth={2.2} />,
+  models: <Sparkles size={14} strokeWidth={2.2} />,
+  thumbnails: <LayoutGrid size={14} strokeWidth={2.2} />,
+  cache: <HardDrive size={14} strokeWidth={2.2} />,
+};
+
+function GroupBadge({ group, large }: { group: string; large?: boolean }) {
+  return <span className={`storage-badge${large ? ' large' : ''}`} style={{ background: groupColor(group) }}>{GROUP_ICONS[group]}</span>;
 }
 
-function describeArc(cx: number, cy: number, r: number, startAngle: number, endAngle: number): string {
-  const span = Math.max(0, endAngle - startAngle);
-  if (span >= Math.PI * 2 - 0.001) {
-    const mid = startAngle + Math.PI;
-    const p1 = polarToCartesian(cx, cy, r, startAngle);
-    const p2 = polarToCartesian(cx, cy, r, mid);
-    const p3 = polarToCartesian(cx, cy, r, endAngle - 0.001);
-    return `M ${p1.x} ${p1.y} A ${r} ${r} 0 1 1 ${p2.x} ${p2.y} A ${r} ${r} 0 1 1 ${p3.x} ${p3.y}`;
-  }
-  const start = polarToCartesian(cx, cy, r, startAngle);
-  const end = polarToCartesian(cx, cy, r, endAngle);
-  const largeArcFlag = span > Math.PI ? 1 : 0;
-  return `M ${start.x} ${start.y} A ${r} ${r} 0 ${largeArcFlag} 1 ${end.x} ${end.y}`;
+/** The groups one at a time, quickest first (as the native apps): the page fills in as each comes. */
+const MEASURE_ORDER = ['database', 'models', 'app', 'thumbnails', 'cache', 'previews', 'bin', 'videos', 'photos', 'libraryOther'];
+/** Shown while measuring before they come, so the page has its shape from the start. */
+const ALWAYS = new Set(['photos', 'videos', 'database', 'app']);
+const LAST_KEY = 'storage.last';
+
+function lastMeasured(): Record<string, StorageGroup> {
+  try {
+    const list = JSON.parse(localStorage.getItem(LAST_KEY) ?? '[]') as StorageGroup[];
+    return Object.fromEntries(list.map((g) => [g.key, g]));
+  } catch { return {}; }
 }
 
-function StorageRing({ groups }: { groups: StorageGroup[] }) {
-  const diameter = 200;
-  const stroke = 50;
-  const cx = diameter / 2;
-  const cy = diameter / 2;
-  const r = (diameter - stroke) / 2;
-  const nonZero = groups.filter((g) => g.bytes > 0).sort((a, b) => b.bytes - a.bytes);
-  const sum = nonZero.reduce((acc, g) => acc + g.bytes, 0);
-  const gap = nonZero.length > 1 ? 0.024 : 0;
-
-  let cursor = -Math.PI / 2;
-  const slices = nonZero.map((group) => {
-    const share = sum > 0 ? group.bytes / sum : 0;
-    const rawSpan = share * Math.PI * 2;
-    const start = cursor + gap / 2;
-    const end = Math.max(start + 0.01, cursor + rawSpan - gap / 2);
-    const mid = (start + end) / 2;
-    cursor += rawSpan;
-    return {
-      key: group.key,
-      color: groupColor(group.key),
-      share,
-      start,
-      end,
-      mid,
-      span: end - start,
-    };
-  });
-
-  return <div className="storage-ring-wrap">
-    <svg width={diameter} height={diameter} viewBox={`0 0 ${diameter} ${diameter}`} aria-hidden="true">
-      {slices.map((slice) => <path
-        key={slice.key}
-        d={describeArc(cx, cy, r, slice.start, slice.end)}
-        fill="none"
-        stroke={slice.color}
-        strokeWidth={stroke}
-        strokeLinecap="butt"
-      />)}
-      {slices.filter((slice) => slice.span >= 0.42).map((slice) => {
-        const pt = polarToCartesian(cx, cy, r, slice.mid);
-        const pct = Math.max(1, Math.round(slice.share * 100));
-        return <text
-          key={`${slice.key}-label`}
-          x={pt.x}
-          y={pt.y}
-          textAnchor="middle"
-          dominantBaseline="central"
-          fill="#ffffff"
-          fontSize="14"
-          fontWeight="600"
-        >
-          {pct}%
-        </text>;
-      })}
-    </svg>
-  </div>;
+function percentOf(part: number, total: number): string {
+  if (total <= 0) return '—';
+  const p = (part / total) * 100;
+  if (p < 0.1) return '<0.1%';
+  return p >= 10 ? `${Math.round(p)}%` : `${p.toFixed(1)}%`;
 }
 
+function actionTitle(key: string): string {
+  return key === 'bin' ? L('trash.emptyEllipsis') : key === 'thumbnails' ? L('storage.action.thumbnails') : key === 'cache' ? L('storage.action.cache') : L(`storage.group.${key}`);
+}
+
+/** 存储空间, as the system's Storage page on the Mac: the library's total over a bar of its parts,
+ *  推荐 (what can be cleared and how much it frees), and a row for each part with its size and an ⓘ
+ *  that opens the part's panel — what it is, its numbers, and what can be done about it. The last
+ *  measurement shows at once; each group is replaced as it is measured again. */
 export function StoragePage() {
   const version = useStore(libraryVersion);
-  const usage = useAsync(async () => {
+  const libraryStats = useStore(stats);
+  const [groups, setGroups] = useState<Record<string, StorageGroup>>(lastMeasured);
+  const [fresh, setFresh] = useState<Set<string>>(() => new Set());
+  const [measuring, setMeasuring] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [panel, setPanel] = useState<string | null>(null);
+  const [clearing, setClearing] = useState<string | null>(null);
+  const places = useRef<{ extra: { key: string; path: string }[]; clearable: Record<string, string[]> } | null>(null);
+  const round = useRef(0);
+
+  async function placesOnce() {
+    if (places.current) return places.current;
     const server = await info();
-    const clearable: Record<string, string[]> = {
-      thumbnails: thumbnailDirectories(server.cache),
-      cache: [`${server.cache}/fonts`],
-    };
-    const data = await core.readJson<StorageUsage>('tl_storage_usage', [
+    const clearable: Record<string, string[]> = { thumbnails: thumbnailDirectories(server.cache), cache: [`${server.cache}/fonts`] };
+    const extra = [
       ...Object.entries(clearable).flatMap(([key, paths]) => paths.map((path) => ({ key, path }))),
       { key: 'libraryOther', path: server.uploads },
       { key: 'libraryOther', path: server.exports },
-    ]);
-    return { data, clearable };
-  }, [version]);
+    ];
+    places.current = { extra, clearable };
+    return places.current;
+  }
 
-  const [selected, setSelected] = useState<Set<string>>(() => new Set(['thumbnails', 'cache']));
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const [clearing, setClearing] = useState(false);
+  async function measureGroup(key: string): Promise<StorageGroup> {
+    const { extra } = await placesOnce();
+    return core.read<StorageGroup>(core.b.tl_storage_group(key, JSON.stringify(extra)));
+  }
 
-  const data = usage.data?.data;
-
-  useEffect(() => {
-    if (!data) return;
-    setSelected((prev) => {
-      const next = new Set<string>();
-      for (const key of prev) {
-        const g = data.groups.find((item) => item.key === key);
-        if (g && g.bytes > 0 && CLEARABLE_KEYS.has(key)) next.add(key);
+  async function measure() {
+    const me = ++round.current;
+    setMeasuring(true);
+    setFailure(null);
+    setFresh(new Set());
+    const got: Record<string, StorageGroup> = {};
+    let failed: string | null = null;
+    for (const key of MEASURE_ORDER) {
+      try {
+        const g = await measureGroup(key);
+        if (me !== round.current) return;
+        got[key] = g;
+        setGroups((prev) => ({ ...prev, [key]: g }));
+        setFresh((prev) => new Set(prev).add(key));
+      } catch (e) {
+        failed ??= errorText(e);
       }
-      if (next.size === 0) {
-        for (const key of ['thumbnails', 'cache']) {
-          const g = data.groups.find((item) => item.key === key);
-          if (g && g.bytes > 0) next.add(key);
-        }
-      }
-      return next;
-    });
-  }, [data]);
+    }
+    if (me !== round.current) return;
+    setMeasuring(false);
+    if (failed) setFailure(failed);
+    else try { localStorage.setItem(LAST_KEY, JSON.stringify(MEASURE_ORDER.map((k) => got[k]).filter(Boolean))); } catch { /* private window */ }
+  }
 
-  // Show every category, sorted by usage.
-  const orderedGroups: StorageGroup[] = data
-    ? STORAGE_ORDER.map((key) => data.groups.find((g) => g.key === key) ?? { key, bytes: 0, files: 0 }).sort((a, b) => b.bytes - a.bytes)
-    : [];
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { void measure(); }, [version]);
 
-  const selectedBytes = orderedGroups
-    .filter((g) => selected.has(g.key) && CLEARABLE_KEYS.has(g.key))
-    .reduce((sum, g) => sum + g.bytes, 0);
+  const bytes = (key: string) => groups[key]?.bytes ?? 0;
+  const parts = MEASURE_ORDER
+    .filter((key) => bytes(key) > 0 || (measuring && !fresh.has(key) && ALWAYS.has(key)))
+    .sort((a, b) => bytes(b) - bytes(a));
+  const shown = parts.filter((key) => bytes(key) > 0);
+  const total = shown.reduce((sum, key) => sum + bytes(key), 0);
+  const recommendations = [...CLEARABLE_KEYS].filter((key) => bytes(key) > 0).sort((a, b) => bytes(b) - bytes(a));
 
-  const toggleExpanded = (key: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
-
-  const toggleSelected = (key: string) => {
-    if (!CLEARABLE_KEYS.has(key)) return;
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
-
-  const confirmAndClear = async () => {
-    if (!usage.data || selectedBytes <= 0 || clearing) return;
+  async function clearPart(key: string) {
+    if (clearing) return;
+    const before = bytes(key);
     const pick = await choose(
-      L('storage.clear.title'),
-      L('storage.clear.message', size(selectedBytes)) + (selected.has('bin') ? '\n' + L('storage.clear.binWarning') : ''),
+      key === 'bin' ? L('trash.emptyTitle') : L('storage.clearGroup.title', L(`storage.group.${key}`)),
+      L('storage.clear.message', size(before)) + (key === 'bin' ? '\n' + L('storage.clear.binWarning') : ''),
       [L('storage.clear.confirm')],
       { destructive: true },
     );
     if (pick !== 0) return;
-    setClearing(true);
+    setClearing(key);
     try {
-      const freed = selectedBytes;
-      for (const key of selected) {
-        if (key === 'bin') {
-          await change(core.read(core.b.tl_trash_empty()));
-        } else {
-          if (key === 'thumbnails') await clearVideoFrames();
-          await Promise.all((usage.data.clearable[key] ?? []).map(removeFile));
-        }
+      if (key === 'bin') {
+        await change(core.read(core.b.tl_trash_empty()));
+      } else {
+        if (key === 'thumbnails') await clearVideoFrames();
+        const { clearable } = await placesOnce();
+        await Promise.all((clearable[key] ?? []).map(removeFile));
       }
-      await usage.reload();
-      await alertMessage(L('storage.clear.done', size(freed)));
+      const g = await measureGroup(key);
+      setGroups((prev) => ({ ...prev, [key]: g }));
+      await alertMessage(L('storage.clear.done', size(Math.max(0, before - g.bytes))));
     } catch (err) {
-      toast(err instanceof Error ? err.message : String(err));
+      toast(errorText(err));
     } finally {
-      setClearing(false);
+      setClearing(null);
     }
-  };
+  }
 
-  const total = Math.max(1, data?.total ?? 1);
-  const percent = (b: number) => { const p = (b / total) * 100; return p > 0 && p < 1 ? '<1%' : `${Math.round(p)}%`; };
+  const sizeText = (key: string) => (groups[key] ? size(bytes(key)) : '—');
+  const stale = (key: string) => measuring && !fresh.has(key);
+
   return <SettingsScreen title={L('storage.title')}>
-    {!data || usage.error ? <LoadState error={usage.error} reload={usage.reload} /> : <div className="storage-layout">
-      <StorageRing groups={orderedGroups} />
-      <div className="storage-card">
-        {orderedGroups.map((group) => {
-          const isOpen = expanded.has(group.key);
-          const canClear = CLEARABLE_KEYS.has(group.key) && group.bytes > 0;
-          const isChecked = canClear && selected.has(group.key);
-          const color = groupColor(group.key);
-          return <div key={group.key} className="storage-group">
-            <div className="storage-row">
-              <div className="storage-lead">
-                {CLEARABLE_KEYS.has(group.key) ? <button type="button" className={`storage-check${isChecked ? ' checked' : ''}`} disabled={!canClear}
-                  style={isChecked ? { background: color, borderColor: color } : undefined} aria-pressed={isChecked}
-                  onClick={() => toggleSelected(group.key)}>{isChecked && <Check size={12} strokeWidth={3.2} />}</button>
-                  : <span className="storage-dot" style={{ background: color }} />}
-              </div>
-              <button type="button" className="storage-row-main" aria-expanded={isOpen} onClick={() => toggleExpanded(group.key)}>
-                <span className="storage-row-title">{L(`storage.group.${group.key}`)}</span>
-                <span className="storage-row-percent">{percent(group.bytes)}</span>
-                <span className="storage-row-size">{size(group.bytes)}</span>
-                <ChevronDown size={13} strokeWidth={2.6} className={`storage-chevron${isOpen ? ' open' : ''}`} />
-              </button>
-              {group.key === 'models' && <Button kind="plain" onClick={() => settings('ai')}>{L('storage.manage')}</Button>}
-            </div>
-            <div className={`storage-detail${isOpen ? ' open' : ''}`}><div>
-              <div className="storage-detail-text">
-                {L(`storage.group.${group.key}.detail`)}
-                {group.files > 0 && group.key !== 'app' ? ` · ${L('storage.files', group.files)}` : ''}
-              </div>
-            </div></div>
-          </div>;
-        })}
-        <button type="button" className="storage-clear-btn" disabled={selectedBytes <= 0 || clearing} onClick={() => void confirmAndClear()}>
-          <span className="storage-clear-label">{L('storage.clear.selected')}</span>
-          {selectedBytes > 0 && <span className="storage-clear-size">{size(selectedBytes)}</span>}
-        </button>
+    <Card spacing={12} className="storage-gray">
+      <div className="storage-head">
+        <span className="storage-head-title">{L('common.library')}</span>
+        <span className="storage-head-total">{measuring && <Spinner />}{total > 0 ? size(total) : L('storage.measuring')}</span>
+        <Button onClick={() => void measure()} disabled={measuring || !!clearing}>{L('storage.refresh')}</Button>
       </div>
-      <Button onClick={usage.reload} disabled={usage.loading || clearing}>{L('storage.refresh')}</Button>
-    </div>}
+      <div className="storage-bar" aria-hidden="true">
+        {shown.map((key) => <span key={key} style={{ flexGrow: bytes(key), background: groupColor(key) }} />)}
+      </div>
+      <div className="storage-legend">
+        {shown.map((key) => <span key={key}><i style={{ background: groupColor(key) }} />{L(`storage.group.${key}`)}</span>)}
+      </div>
+    </Card>
+    {failure && <div className="storage-failure">{L('storage.failed', failure)}</div>}
+
+    {recommendations.length > 0 && <SectionGroup title={L('storage.recommendations')}>
+      <Card spacing={0} className="storage-list storage-gray">
+        {recommendations.map((key, i) => <Fragment key={key}>
+          {i > 0 && <RowDivider inset={44} />}
+          <button type="button" className="storage-line storage-rec" onClick={() => setPanel(key)}>
+            <GroupBadge group={key} />
+            <span className="storage-rec-texts">
+              <span className="storage-line-title">{actionTitle(key)}</span>
+              <span className="storage-rec-detail">{L('storage.rec.free', size(bytes(key)))} {L(`storage.group.${key}.detail`)}</span>
+            </span>
+            <ChevronRight size={14} strokeWidth={2.2} className="storage-chevron-right" />
+          </button>
+        </Fragment>)}
+      </Card>
+    </SectionGroup>}
+
+    <Card spacing={0} className="storage-list storage-gray">
+      {parts.map((key, i) => <Fragment key={key}>
+        {i > 0 && <RowDivider inset={44} />}
+        <div className="storage-line">
+          <GroupBadge group={key} />
+          <span className="storage-line-title">{L(`storage.group.${key}`)}</span>
+          {stale(key) && <Spinner />}
+          <span className={`storage-line-size${stale(key) ? ' stale' : ''}`}>{sizeText(key)}</span>
+          <button type="button" className="storage-info" aria-label={L(`storage.group.${key}`)} data-testid={`storage-${key}`}
+            onClick={() => setPanel(key)}><Info size={17} strokeWidth={1.8} /></button>
+        </div>
+      </Fragment>)}
+    </Card>
+
+    {panel && <StoragePartPanel
+      part={panel}
+      group={groups[panel]}
+      total={total}
+      stale={stale(panel)}
+      clearing={clearing === panel}
+      busy={!!clearing}
+      posts={libraryStats?.posts}
+      tags={libraryStats?.tags}
+      onClear={() => void clearPart(panel)}
+      onClose={() => setPanel(null)} />}
   </SettingsScreen>;
+}
+
+/** A part's panel (its ⓘ), as the Mac's Storage page opens one: its size and numbers, what it is,
+ *  and what can be done about it — clearing it (asked first, with what clearing means), the page
+ *  where it is managed, or why it stays. */
+function StoragePartPanel({ part, group, total, stale, clearing, busy, posts, tags, onClear, onClose }: {
+  part: string; group?: StorageGroup; total: number; stale: boolean; clearing: boolean; busy: boolean;
+  posts?: number; tags?: number; onClear: () => void; onClose: () => void;
+}) {
+  const bytes = group?.bytes ?? 0;
+  const files = group?.files ?? 0;
+  const canClear = CLEARABLE_KEYS.has(part);
+  const note = ({
+    bin: 'storage.after.bin', thumbnails: 'storage.after.thumbnails', cache: 'storage.after.cache',
+    photos: 'storage.keep.media', videos: 'storage.keep.media', previews: 'storage.keep.previews',
+    models: 'storage.keep.models', database: 'storage.keep.database', libraryOther: 'storage.keep.libraryOther',
+  } as Record<string, string>)[part] ?? 'storage.keep.app';
+  const link: [string, () => void] | null =
+    part === 'photos' || part === 'videos' || part === 'previews' ? [L('offload.title'), () => settings('optimize-storage')]
+    : part === 'models' ? [L('common.aiModels'), () => settings('ai')]
+    : part === 'libraryOther' ? [L('common.importRecords'), () => settings('import-records')]
+    : null;
+  const facts: [string, string][] = [[L('storage.fact.share'), percentOf(bytes, total)]];
+  if (files > 0 && part !== 'app') {
+    facts.push([L('storage.fact.files'), String(files)]);
+    if (['photos', 'videos', 'bin', 'previews', 'thumbnails'].includes(part)) facts.push([L('storage.fact.average'), size(bytes / files)]);
+  }
+  if (part === 'database' && posts != null && tags != null) facts.push([L('common.posts'), String(posts)], [L('common.tags'), String(tags)]);
+  return <Dialog onClose={onClose} wide
+    actions={<>{clearing && <Spinner />}<Button kind="primary" onClick={onClose}>{L('common.done')}</Button></>}>
+    <div className="storage-panel">
+      <GroupBadge group={part} large />
+      <div className="storage-panel-texts">
+        <div className="storage-panel-title"><b>{L(`storage.group.${part}`)}</b> – {group ? size(bytes) : L('storage.measuring')}{stale && <Spinner />}</div>
+      </div>
+    </div>
+    <div className="storage-facts">
+      {facts.map(([name, value]) => <div key={name} className="storage-fact"><span>{name}</span><span>{value}</span></div>)}
+    </div>
+    <h4 className="storage-panel-heading">{L('storage.section.about')}</h4>
+    <p className="storage-panel-text">{L(`storage.group.${part}.detail`)}</p>
+    <h4 className="storage-panel-heading">{L('storage.section.actions')}</h4>
+    <p className="storage-panel-text">{L(note)}</p>
+    {(canClear || link) && <div className="storage-panel-actions">
+      {link && <Button onClick={() => { onClose(); link[1](); }}>{link[0]}</Button>}
+      {canClear && <Button kind="danger" disabled={busy || bytes === 0} onClick={onClear}>{actionTitle(part)}</Button>}
+    </div>}
+  </Dialog>;
 }
 
 function integrityText(summary: IntegritySummary): string {

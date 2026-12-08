@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { L, type CookieCheck, type DownloadRequest, type DownloadStatus } from '@twimshelf/core';
 import {
-  Check, ChevronDown, Download, FileText, Folder, Globe, Inbox, KeyRound,
-  Lock, LockOpen, Plus, WandSparkles,
+  CheckCircle2, ChevronDown, Download, FilePlus, FileText, Folder, GitBranch, Hash, KeyRound,
+  Minus, Pause, Play, Plus, Route, ShieldCheck, Timer, TriangleAlert, X,
 } from 'lucide-react';
-import { Button, TextField } from '../../components/ui';
+import { Button, Spinner, TextField } from '../../components/ui';
 import { change, errorText, LoadState, useTask } from '../../components/libraryControls';
 import { alertMessage, choose, prompt } from '../../components/pickers';
 import { toast } from '../../components/toast';
@@ -18,8 +18,7 @@ import {
   readDownloadOptionFile, type DownloadOptions,
 } from './downloadLinks';
 import {
-  ActivityRow, Card, ChipButton, CustomSlider, IconTile, OptionCard,
-  Pill, RowDivider, SectionGroup, SettingsScreen,
+  ActivityRow, Card, CardRow, PopupSelect, RowDivider, SectionGroup, SettingsScreen, type TileColor,
 } from './settingsControls';
 
 type Options = DownloadOptions;
@@ -129,23 +128,23 @@ export default function DownloadsPage() {
   const concurrency = localConcurrency ?? config?.concurrency ?? defaults.concurrency;
   const intervalMs = localInterval ?? config?.intervalMs ?? defaults.intervalMs;
 
-  const phaseKey = !current
-    ? 'download.notYet'
-    : current.running
-      ? 'settings.downloading'
-      : current.paused
-        ? 'download.paused'
-        : current.outcome === 'cancelled'
-          ? 'download.cancelled'
-          : current.failed
-            ? 'download.partial'
-            : current.total
-              ? 'download.done'
-              : 'download.notYet';
-
   const finishedCount = (current?.done ?? 0) + (current?.skipped ?? 0) + (current?.failed ?? 0);
   const recentPath = current?.recent.at(-1);
 
+  const folderOptions = [
+    { value: '', label: L('common.notIntoFolder') },
+    ...(folderList?.folders ?? []).map((f) => ({ value: f.name, label: f.name })),
+    ...(config?.folder && !(folderList?.folders ?? []).some((f) => f.name === config.folder) ? [{ value: config.folder, label: config.folder }] : []),
+    'separator' as const,
+    { value: NEW_FOLDER, label: L('common.newFolderEllipsis') },
+  ];
+  const stop = (pause: boolean) => void task.run(async () => {
+    await change(core.read(core.b.tl_download_stop(pause)));
+    status.reload();
+  });
+
+  // laid out as on iOS: the running download (what failed, what waits) first; the way and the
+  // folder as two menu rows (they hold for the batch too); the batch as rows; the Cookies as rows
   return (
     <SettingsScreen title={L('common.downloadPosts')}>
       {current?.running && (
@@ -158,118 +157,43 @@ export default function DownloadsPage() {
             previewPath={recentPath}
             previewIsVideo={recentPath ? /\.(mp4|mov|m4v|webm)$/i.test(recentPath) : false}
           />
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <Button disabled={task.busy} onClick={() => void task.run(async () => {
-              await change(core.read(core.b.tl_download_stop(true)));
-              status.reload();
-            })}>{L('mac.pause')}</Button>
-            <Button kind="danger" disabled={task.busy} onClick={() => void task.run(async () => {
-              await change(core.read(core.b.tl_download_stop(false)));
-              status.reload();
-            })}>{L('settings.cancelDownload')}</Button>
-          </div>
+          <RowDivider />
+          <ActionRow icon={<Pause size={15} strokeWidth={2} />} color="orange" title={L('settings.pause')} disabled={task.busy} onClick={() => stop(true)} />
+          <RowDivider inset={42} />
+          <ActionRow icon={<X size={15} strokeWidth={2} />} danger title={L('settings.cancelDownload')} disabled={task.busy} onClick={() => stop(false)} />
         </Card>
-      )}
-
-      {current && !current.running && current.total > 0 && (
-        <div style={{ fontSize: 12, color: 'var(--fg-2)', padding: '0 4px' }}>
-          {L(phaseKey)}{L('mac.download.progress', current.done, current.failed)}
-        </div>
       )}
 
       {current && !current.running && current.paused > 0 && (
-        <Card spacing={12}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 13.5, fontWeight: 500 }}>{L('mac.download.paused', current.paused)}</span>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <Button kind="primary" disabled={!canConfigure} onClick={() => download([], false, true)}>{L('settings.resume')}</Button>
-              <Button kind="danger" disabled={task.busy} onClick={() => void task.run(async () => {
-                await change(core.read(core.b.tl_download_stop(false)));
-                status.reload();
-              })}>{L('settings.cancelJobs')}</Button>
-            </div>
-          </div>
-          <div style={{ fontSize: 11, color: 'var(--fg-2)' }}>{L('settings.paused.footer')}</div>
-        </Card>
+        <SectionGroup title={L('settings.paused', current.paused)} note={L('settings.paused.footer')}>
+          <Card spacing={14}>
+            <ActionRow icon={<Play size={15} strokeWidth={2} />} color="blue" title={L('settings.resume')} disabled={!canConfigure} onClick={() => download([], false, true)} />
+            <RowDivider inset={42} />
+            <ActionRow icon={<X size={15} strokeWidth={2} />} danger title={L('settings.cancelJobs')} disabled={task.busy} onClick={() => stop(false)} />
+          </Card>
+        </SectionGroup>
       )}
+
+      <FailedDownloads options={{ concurrency, intervalMs }} refreshKey={`${current?.generation ?? 0}/${current?.failed ?? 0}/${current?.running ?? false}`} />
 
       {!!options.error && <LoadState error={options.error} reload={options.reload} />}
       {!!status.error && <LoadState error={status.error} reload={status.reload} />}
-      <SectionGroup title={L('settings.method')} note={L('mac.method.footer')}>
-        <div className="option-cards-grid">
-          <OptionCard
-            title={L('common.auto')}
-            detail={L('mac.method.auto')}
-            icon={<WandSparkles size={16} strokeWidth={2} />}
-            color="blue"
-            disabled={!canConfigure}
-            selected={config?.route === 'auto'}
-            onClick={() => update({ route: 'auto' })}
-          />
-          <OptionCard
-            title={L('settings.method.fx')}
-            detail={L('mac.method.fx')}
-            icon={<Globe size={16} strokeWidth={2} />}
-            color="teal"
-            disabled={!canConfigure}
-            selected={config?.route === 'fx'}
-            onClick={() => update({ route: 'fx' })}
-          />
-          <OptionCard
-            title={L('settings.method.cookie')}
-            detail={L('mac.method.cookie')}
-            icon={<KeyRound size={16} strokeWidth={2} />}
-            color="orange"
-            disabled={!canConfigure}
-            selected={config?.route === 'cookie'}
-            onClick={() => update({ route: 'cookie' })}
-          />
-        </div>
-
-        <Card spacing={10}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 500 }}>
-            <Folder size={15} strokeWidth={2} />
-            <span>{L('mac.saveToFolder')}</span>
-          </div>
-          <div className="chips-row">
-            <ChipButton
-              title={L('mac.noFolder')}
-              disabled={!canConfigure}
-              selected={config?.folder === null}
-              onClick={() => update({ folder: null })}
-            />
-            {(folderList?.folders ?? []).map((f) => (
-              <ChipButton
-                key={f.name}
-                title={f.name}
-                icon={<Folder size={11} strokeWidth={2.2} />}
-                disabled={!canConfigure}
-                selected={config?.folder === f.name}
-                onClick={() => update({ folder: f.name })}
-              />
-            ))}
-            {config?.folder && !(folderList?.folders ?? []).some((f) => f.name === config.folder) && (
-              <ChipButton
-                title={config.folder}
-                icon={<Folder size={11} strokeWidth={2.2} />}
-                selected
-                disabled
-                onClick={() => {}}
-              />
-            )}
-            <ChipButton
-              title={L('common.newFolderEllipsis')}
-              icon={<Plus size={11} strokeWidth={2.4} />}
-              dashed
-              disabled={!canConfigure}
-              onClick={() => void createNewFolder()}
-            />
-          </div>
+      {/* the way and the folder first and apart: they hold for the batch import below too */}
+      <SectionGroup title={L('settings.section.method')} footer={L('settings.method.footer')}>
+        <Card spacing={14}>
+          <CardRow icon={<Route size={15} strokeWidth={2} />} color="indigo" title={L('settings.method')}
+            trailing={<PopupSelect label={L('settings.method')} value={config?.route ?? defaults.route} disabled={!canConfigure}
+              options={[{ value: 'auto', label: L('common.auto') }, { value: 'fx', label: L('settings.method.fx') }, { value: 'cookie', label: L('settings.method.cookie') }]}
+              onChange={(v) => update({ route: v as Options['route'] })} />} />
+          <RowDivider inset={42} />
+          <CardRow icon={<Folder size={15} strokeWidth={2} />} color="teal" title={L('settings.intoFolder')}
+            trailing={<PopupSelect label={L('settings.intoFolder')} value={config?.folder ?? ''} disabled={!canConfigure} options={folderOptions}
+              onChange={(v) => { if (v === NEW_FOLDER) void createNewFolder(); else update({ folder: v || null }); }} />} />
         </Card>
       </SectionGroup>
 
       <SectionGroup title={L('settings.batch')}>
-        <Card spacing={16}>
+        <Card spacing={14}>
           <input
             ref={fileInput}
             type="file"
@@ -281,122 +205,86 @@ export default function DownloadsPage() {
               if (file) loadBatchFile(file);
             }}
           />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <button
-              type="button"
-              className={`batch-dropzone${dropTargeted ? ' targeted' : ''}`}
-              style={{ flex: 1 }}
-              disabled={task.busy}
-              onClick={() => fileInput.current?.click()}
-              onDragEnter={(e) => { e.preventDefault(); e.stopPropagation(); setDropTargeted(true); }}
-              onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDropTargeted(true); }}
-              onDragLeave={(e) => { e.preventDefault(); e.stopPropagation(); setDropTargeted(false); }}
-              onDrop={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setDropTargeted(false);
-                const file = e.dataTransfer?.files?.[0];
-                if (file) loadBatchFile(file);
-              }}>
-              <IconTile
-                icon={batch ? <FileText size={20} strokeWidth={2} /> : <Inbox size={20} strokeWidth={2} />}
-                color={batch ? 'green' : 'indigo'}
-                size={42}
-              />
-              <div className="card-row-texts">
-                <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--fg)' }}>
-                  {batch ? batch.name : L('mac.batch.drop')}
-                </div>
-                <div className="card-row-detail">
-                  {batch ? L('mac.batch.loaded', batch.urls.length) : L('mac.batch.drop.detail')}
-                </div>
-              </div>
-              {batch && (
-                <Pill text={L('mac.batch.count', batch.urls.length)} color="green" icon={<Check size={10} strokeWidth={3} />} />
-              )}
+          {/* the file: the row chooses it (or takes one dropped on it); the arrow shows the options */}
+          <div
+            className={`batch-pick-row${dropTargeted ? ' targeted' : ''}`}
+            onDragEnter={(e) => { e.preventDefault(); e.stopPropagation(); setDropTargeted(true); }}
+            onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDropTargeted(true); }}
+            onDragLeave={(e) => { e.preventDefault(); e.stopPropagation(); setDropTargeted(false); }}
+            onDrop={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setDropTargeted(false);
+              const file = e.dataTransfer?.files?.[0];
+              if (file) loadBatchFile(file);
+            }}>
+            <button type="button" className="row-btn" disabled={task.busy} onClick={() => fileInput.current?.click()}>
+              <CardRow icon={<FilePlus size={15} strokeWidth={2} />} color="indigo" title={L('settings.batch.pick')} />
             </button>
-            <button
-              type="button"
-              onClick={() => setBatchOptionsExpanded((open) => !open)}
-              aria-expanded={batchOptionsExpanded}
-              style={{
-                display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                width: 32, height: 32, borderRadius: 8, background: 'none', border: 'none',
-                cursor: 'pointer', color: 'var(--fg-2)', flexShrink: 0,
-              }}>
-              <ChevronDown
-                size={15}
-                strokeWidth={2}
-                style={{
-                  transform: batchOptionsExpanded ? 'rotate(180deg)' : 'rotate(0deg)',
-                  transition: 'transform 160ms ease',
-                }}
-              />
+            <button type="button" className="icon-btn" aria-label={L('models.expand')} aria-expanded={batchOptionsExpanded}
+              onClick={() => setBatchOptionsExpanded((open) => !open)}>
+              <ChevronDown size={15} strokeWidth={2.2} style={{ transform: batchOptionsExpanded ? 'rotate(180deg)' : undefined, transition: 'transform 160ms ease' }} />
             </button>
           </div>
-
-          {batchOptionsExpanded && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div className="slider-row">
-                <div className="slider-row-meta">
-                  <div className="slider-row-title">{L('mac.batch.concurrency')}</div>
-                  <div className="slider-row-note">{L('mac.batch.concurrency.detail')}</div>
-                </div>
-                <CustomSlider
-                  label={L('mac.batch.concurrency')}
-                  value={concurrency}
-                  min={1}
-                  max={16}
-                  step={1}
-                  disabled={!canConfigure}
-                  onChange={(v) => {
-                    setLocalConcurrency(v);
-                    scheduleSave({ concurrency: v });
-                  }}
-                />
-                <div className="slider-row-value">{config ? concurrency : '–'}</div>
-              </div>
-
-              <div className="slider-row">
-                <div className="slider-row-meta">
-                  <div className="slider-row-title">{L('settings.batch.interval')}</div>
-                  <div className="slider-row-note">{L('mac.batch.interval.detail')}</div>
-                </div>
-                <CustomSlider
-                  label={L('settings.batch.interval')}
-                  value={intervalMs}
-                  min={0}
-                  max={10000}
-                  step={250}
-                  disabled={!canConfigure}
-                  onChange={(v) => {
-                    setLocalInterval(v);
-                    scheduleSave({ intervalMs: v });
-                  }}
-                />
-                <div className="slider-row-value">
-                  {config ? L('settings.batch.seconds', (intervalMs / 1000).toFixed(2)) : '–'}
-                </div>
-              </div>
-            </div>
+          {batch && (
+            <>
+              <RowDivider inset={42} />
+              <CardRow icon={<FileText size={15} strokeWidth={2} />} color="green" title={batch.name} trailing={<span className="row-value">{L('mac.batch.count', batch.urls.length)}</span>} />
+            </>
           )}
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <Button
-              kind="primary"
-              disabled={!canConfigure || !batch?.urls.length}
-              onClick={() => batch && download(batch.urls, true)}>
-              <Download size={14} strokeWidth={2.2} />
-              <span>{L('settings.batch.start')}</span>
-            </Button>
-          </div>
+          {batchOptionsExpanded && (
+            <>
+              <RowDivider inset={42} />
+              <CardRow icon={<Hash size={15} strokeWidth={2} />} color="gray" title={L('settings.batch.posts')}
+                trailing={<span className="row-value">{batch?.urls.length ? batch.urls.length : '—'}</span>} />
+              <RowDivider inset={42} />
+              <CardRow icon={<GitBranch size={15} strokeWidth={2} />} color="teal" title={L('settings.batch.concurrency')}
+                trailing={<NumberStepper label={L('settings.batch.concurrency')} value={concurrency} min={1} max={16} step={1} disabled={!canConfigure}
+                  display={config ? String(concurrency) : '–'}
+                  onChange={(v) => { setLocalConcurrency(v); scheduleSave({ concurrency: v }); }} />} />
+              <RowDivider inset={42} />
+              <CardRow icon={<Timer size={15} strokeWidth={2} />} color="orange" title={L('settings.batch.interval')}
+                trailing={<NumberStepper label={L('settings.batch.interval')} value={intervalMs} min={0} max={10000} step={250} disabled={!canConfigure}
+                  display={config ? L('settings.batch.seconds', (intervalMs / 1000).toFixed(2)) : '–'}
+                  onChange={(v) => { setLocalInterval(v); scheduleSave({ intervalMs: v }); }} />} />
+            </>
+          )}
+          <RowDivider inset={42} />
+          <ActionRow icon={<Download size={15} strokeWidth={2} />} color="green" title={L('settings.batch.start')}
+            disabled={!canConfigure || !batch?.urls.length} onClick={() => batch && download(batch.urls, true)} />
         </Card>
       </SectionGroup>
 
       <CookieSettings />
-
-      <FailedDownloads options={{ concurrency, intervalMs }} refreshKey={`${current?.generation ?? 0}/${current?.failed ?? 0}/${current?.running ?? false}`} />
     </SettingsScreen>
+  );
+}
+
+const NEW_FOLDER = '\u0000new-folder';
+
+/** A row that is a button, as iOS's: the symbol and the title in the accent colour (red when it stops or deletes). */
+function ActionRow({ icon, color = 'blue', title, danger, disabled, onClick }: {
+  icon: ReactNode; color?: TileColor; title: string; danger?: boolean; disabled?: boolean; onClick: () => void;
+}) {
+  return (
+    <button type="button" className={`row-btn action-row${danger ? ' danger' : ''}`} disabled={disabled} onClick={onClick}>
+      <CardRow icon={icon} color={color} danger={danger} title={title} />
+    </button>
+  );
+}
+
+/** − and + on one piece, the value beside them (UIStepper with its value). */
+function NumberStepper({ label, value, min, max, step, display, disabled, onChange }: {
+  label: string; value: number; min: number; max: number; step: number; display: string; disabled?: boolean; onChange: (v: number) => void;
+}) {
+  return (
+    <span className="number-stepper">
+      <span className="row-value">{display}</span>
+      <span className="number-stepper-buttons" role="group" aria-label={label}>
+        <button type="button" aria-label="−" disabled={disabled || value <= min} onClick={() => onChange(Math.max(min, value - step))}><Minus size={13} strokeWidth={2.4} /></button>
+        <button type="button" aria-label="+" disabled={disabled || value >= max} onClick={() => onChange(Math.min(max, value + step))}><Plus size={13} strokeWidth={2.4} /></button>
+      </span>
+    </span>
   );
 }
 
@@ -415,223 +303,157 @@ function cookieDisplayName(a: CookieAccount): string {
   return L('cookie.unnamed');
 }
 
+/** The account Cookies, as on iOS: one card, a row for each account and one for 添加账号 Cookie;
+ *  a row opens its editor under it (one at a time). */
 function CookieSettings() {
   const accounts = useAsync(() => core.read<CookieAccount[]>(core.b.tl_cookies_list()), []);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const [adding, setAdding] = useState(false);
-
+  /** The open editor: an account's id, '' for a new one, null when every row is closed. */
+  const [open, setOpen] = useState<string | null>(null);
   const list = accounts.data ?? [];
-  const loading = !accounts.data && !accounts.error;
-
-  function toggleExpand(id: string) {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
+  // removed meanwhile (on another device): its editor goes with it
+  useEffect(() => {
+    if (open && accounts.data && !accounts.data.some((a) => a.id === open)) setOpen(null);
+  }, [accounts.data, open]);
 
   async function removeAccount(acc: CookieAccount) {
-    const ok = await choose(
-      L('cookie.delete.title', cookieDisplayName(acc)),
-      L('cookie.delete.message'),
-      [L('common.delete')],
-      { destructive: true },
-    );
+    const ok = await choose(L('cookie.delete.title', cookieDisplayName(acc)), L('cookie.delete.message'), [L('common.delete')], { destructive: true });
     if (ok == null) return;
-    await core.read(core.b.tl_cookie_delete(acc.id));
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      next.delete(acc.id);
-      return next;
-    });
+    try { await core.read(core.b.tl_cookie_delete(acc.id)); } catch (e) { await alertMessage(L('mac.deleteFailed'), errorText(e)); }
+    setOpen(null);
     accounts.reload();
   }
 
+  const row = (id: string, icon: ReactNode, color: TileColor, title: string, detail?: string) => (
+    <button type="button" className="row-btn" aria-expanded={open === id} onClick={() => setOpen((o) => (o === id ? null : id))}>
+      <CardRow icon={icon} color={color} title={title} detail={detail}
+        trailing={<ChevronDown size={14} strokeWidth={2.2} style={{ transform: open === id ? 'rotate(180deg)' : undefined, transition: 'transform 0.18s' }} />} />
+    </button>
+  );
+
   return (
-    <SectionGroup
-      title={L('mac.cookie')}
-      note={L('cookie.multi.footer')}
-      trailing={
-        <Pill
-          text={loading ? L('mac.preparing') : list.length ? L('cookie.count', String(list.length)) : L('mac.notSet')}
-          color={list.length ? 'green' : 'secondary'}
-          icon={list.length ? <Lock size={10} strokeWidth={2.5} /> : <LockOpen size={10} strokeWidth={2.5} />}
-        />
-      }>
+    <SectionGroup title={L('settings.cookie.header')} footer={L('cookie.multi.footer')}>
       {accounts.error ? (
         <LoadState error={accounts.error} reload={accounts.reload} />
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {!list.length && !adding && (
-            <Card><span style={{ fontSize: 13, color: 'var(--fg-2)' }}>{L('cookie.noneAdded')}</span></Card>
+        <Card spacing={14}>
+          {list.map((acc) => (
+            <Fragment key={acc.id}>
+              {row(acc.id, <KeyRound size={15} strokeWidth={2} />, 'orange', cookieDisplayName(acc), cookieDetailLine(acc))}
+              {open === acc.id && (
+                <CookieAccountEditor account={acc} onChanged={accounts.reload}
+                  onDone={() => { setOpen(null); accounts.reload(); }} onDelete={() => void removeAccount(acc)} />
+              )}
+              <RowDivider inset={42} />
+            </Fragment>
+          ))}
+          {row('', <Plus size={15} strokeWidth={2.2} />, 'blue', L('cookie.add'))}
+          {open === '' && (
+            <CookieAccountEditor onChanged={accounts.reload} onDone={() => { setOpen(null); accounts.reload(); }} />
           )}
-          {list.map((acc) => {
-            const open = expanded.has(acc.id);
-            const masked = acc.auth_token.length > 4 ? `••••${acc.auth_token.slice(-4)}` : '••••';
-            return (
-              <Card key={acc.id} spacing={12}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <IconTile icon={<KeyRound size={17} strokeWidth={2} />} color="orange" size={36} />
-                  <div className="card-row-texts" style={{ gap: 4 }}>
-                    <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--fg)' }}>{cookieDisplayName(acc)}</div>
-                    <div className="chips-row" style={{ gap: 5 }}>
-                      {acc.screen_name && <Pill text={`@${acc.screen_name}`} color="blue" />}
-                      <Pill text={masked} color="secondary" />
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    aria-label={L('models.expand')}
-                    onClick={() => toggleExpand(acc.id)}>
-                    <ChevronDown
-                      size={15}
-                      strokeWidth={2.2}
-                      style={{ transform: open ? 'rotate(180deg)' : undefined, transition: 'transform 0.18s' }}
-                    />
-                  </button>
-                </div>
-                {open && (
-                  <>
-                    <RowDivider />
-                    <CookieAccountEditor
-                      account={acc}
-                      onSaved={() => accounts.reload()}
-                      onDelete={() => void removeAccount(acc)}
-                    />
-                  </>
-                )}
-              </Card>
-            );
-          })}
-          {adding ? (
-            <Card spacing={12}>
-              <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--fg)' }}>{L('cookie.add')}</div>
-              <CookieAccountEditor
-                onSaved={(saved) => {
-                  setAdding(false);
-                  setExpanded((prev) => new Set(prev).add(saved.id));
-                  accounts.reload();
-                }}
-                onCancel={() => setAdding(false)}
-              />
-            </Card>
-          ) : (
-            <Card spacing={0}>
-              <button
-                type="button"
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 12, width: '100%',
-                  background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--fg)', textAlign: 'left',
-                }}
-                onClick={() => setAdding(true)}>
-                <IconTile icon={<Plus size={16} strokeWidth={2.4} />} color="blue" size={32} />
-                <span style={{ fontSize: 13.5, fontWeight: 600 }}>{L('cookie.add')}</span>
-              </button>
-            </Card>
-          )}
-        </div>
+        </Card>
       )}
     </SectionGroup>
   );
 }
 
-function CookieAccountEditor({
-  account,
-  onSaved,
-  onDelete,
-  onCancel,
-}: {
+function cookieDetailLine(a: CookieAccount): string {
+  const parts: string[] = [];
+  if (a.screen_name && a.label.trim()) parts.push(`@${a.screen_name}`);
+  parts.push(a.auth_token.length > 4 ? `••••${a.auth_token.slice(-4)}` : '••••');
+  return parts.join(' · ');
+}
+
+/** The editor under a Cookie row, as on iOS: the three fields with their names above them, what
+ *  the last check found (in place, not in a dialog), and 检查 Cookie on the left (not the accent
+ *  colour), 取消 or 删除 and 保存 on the right. 保存 waits for both tokens. */
+function CookieAccountEditor({ account, onChanged, onDone, onDelete }: {
   account?: CookieAccount;
-  onSaved: (saved: CookieAccount) => void;
+  onChanged: () => void;
+  onDone: () => void;
   onDelete?: () => void;
-  onCancel?: () => void;
 }) {
+  const [current, setCurrent] = useState(account);
   const [label, setLabel] = useState(account?.label ?? '');
   const [authToken, setAuthToken] = useState(account?.auth_token ?? '');
   const [ct0, setCt0] = useState(account?.ct0 ?? '');
   const [screenName, setScreenName] = useState<string | null>(account?.screen_name ?? null);
-  const task = useTask();
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const tokens = authToken.trim() && ct0.trim() ? { a: authToken.trim(), c: ct0.trim() } : null;
+
+  // what was checked is not what is typed now
+  const typed = (set: (v: string) => void) => (v: string) => {
+    set(v);
+    if (result) { setResult(null); setScreenName(current?.screen_name ?? null); }
+  };
 
   async function save() {
-    const a = authToken.trim();
-    const c = ct0.trim();
-    if (!a || !c) {
-      await alertMessage(L('cookie.fillBoth'));
-      return;
-    }
-    await task.run(async () => {
-      const saved = await core.read<CookieAccount>(
-        core.b.tl_cookie_save(JSON.stringify({
-          id: account?.id ?? null,
-          label: label.trim(),
-          auth_token: a,
-          ct0: c,
-          screen_name: screenName,
-        })),
-      );
+    if (!tokens) { await alertMessage(L('cookie.fillBoth')); return; }
+    setSaving(true);
+    try {
+      await core.read<CookieAccount>(core.b.tl_cookie_save(JSON.stringify({
+        id: current?.id ?? null, label: label.trim(), auth_token: tokens.a, ct0: tokens.c, screen_name: screenName,
+      })));
       toast(L('settings.cookie.saved'));
-      onSaved(saved);
-    });
+      onDone();
+    } catch (e) {
+      await alertMessage(L('settings.cookie.notSaved'), errorText(e));
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function check() {
-    const a = authToken.trim();
-    const c = ct0.trim();
-    if (!a || !c) {
-      await alertMessage(L('cookie.fillBoth'));
-      return;
-    }
-    await task.run(async () => {
-      const result = await core.read<CookieCheck>(core.b.tl_check_cookies(a, c));
-      if (!result.error && result.screen_name) {
-        setScreenName(result.screen_name);
-        if (account) {
-          const saved = await core.read<CookieAccount>(
-            core.b.tl_cookie_save(JSON.stringify({
-              id: account.id,
-              label: label.trim(),
-              auth_token: a,
-              ct0: c,
-              screen_name: result.screen_name,
-            })),
-          );
-          onSaved(saved);
+    if (!tokens) { await alertMessage(L('cookie.fillBoth')); return; }
+    setChecking(true);
+    setResult(null);
+    try {
+      const r = await core.read<CookieCheck>(core.b.tl_check_cookies(tokens.a, tokens.c));
+      if (!r.error && r.screen_name) {
+        setScreenName(r.screen_name);
+        setResult({ ok: true, text: L('cookie.signedIn', r.screen_name) });
+        // a saved account learns whom it signs in as right away
+        if (current) {
+          const saved = await core.read<CookieAccount>(core.b.tl_cookie_save(JSON.stringify({
+            id: current.id, label: label.trim(), auth_token: tokens.a, ct0: tokens.c, screen_name: r.screen_name,
+          })));
+          setCurrent(saved);
+          onChanged();
         }
+      } else {
+        const detail = r.error ? L(r.error) : (r.name ?? '');
+        setResult({ ok: false, text: detail ? `${L('cookie.invalid')}\n${detail}` : L('cookie.invalid') });
       }
-      await alertMessage(
-        result.error ? L('cookie.invalid') : L('cookie.signedIn', result.screen_name ?? ''),
-        result.error ? L(result.error) : (result.name ?? ''),
-      );
-    });
+    } catch (e) {
+      setResult({ ok: false, text: `${L('cookie.checkFailed')}\n${errorText(e)}` });
+    } finally {
+      setChecking(false);
+    }
   }
 
+  const busy = checking || saving;
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div className="secret-field-row">
-        <span className="secret-field-name">{L('cookie.label')}</span>
-        <TextField value={label} onChange={setLabel} />
-      </div>
-      <div className="secret-field-row">
-        <span className="secret-field-name">auth_token</span>
-        <TextField value={authToken} onChange={setAuthToken} />
-      </div>
-      <div className="secret-field-row">
-        <span className="secret-field-name">ct0</span>
-        <TextField value={ct0} onChange={setCt0} />
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        {onDelete && (
-          <Button kind="danger" disabled={task.busy} onClick={onDelete}>{L('common.delete')}</Button>
-        )}
-        {onCancel && (
-          <Button disabled={task.busy} onClick={onCancel}>{L('common.cancel')}</Button>
-        )}
+    <div className="cookie-editor">
+      <label className="cookie-field"><span>{L('cookie.label')}</span><TextField value={label} onChange={setLabel} /></label>
+      <label className="cookie-field mono"><span>auth_token</span><TextField value={authToken} onChange={typed(setAuthToken)} /></label>
+      <label className="cookie-field mono"><span>ct0</span><TextField value={ct0} onChange={typed(setCt0)} /></label>
+      {result && (
+        <div className={`cookie-result${result.ok ? ' ok' : ' bad'}`}>
+          {result.ok ? <CheckCircle2 size={15} strokeWidth={2.2} /> : <TriangleAlert size={15} strokeWidth={2.2} />}
+          <span>{result.text}</span>
+        </div>
+      )}
+      <div className="cookie-editor-bar">
+        <Button disabled={busy} onClick={() => void check()}>
+          {checking ? <Spinner /> : <ShieldCheck size={14} strokeWidth={2.2} />}
+          <span>{checking ? L('settings.cookie.checking') : L('settings.cookie.check')}</span>
+        </Button>
         <div style={{ flex: 1 }} />
-        <Button disabled={task.busy} onClick={() => void check()}>{L('settings.cookie.check')}</Button>
-        <Button kind="primary" disabled={task.busy} onClick={() => void save()}>{L('common.save')}</Button>
+        {onDelete
+          ? <Button kind="danger" disabled={busy} onClick={onDelete}>{L('common.delete')}</Button>
+          : <Button disabled={busy} onClick={onDone}>{L('common.cancel')}</Button>}
+        <Button kind="primary" disabled={busy || !tokens} onClick={() => void save()}>{L('common.save')}</Button>
       </div>
     </div>
   );

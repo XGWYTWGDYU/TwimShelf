@@ -28,10 +28,10 @@ export function fmt(s: number): string {
   return i >= 3600 ? `${Math.floor(i / 3600)}:${mm}:${ss}` : `${Math.floor(i / 60)}:${ss}`;
 }
 
-export const Player = forwardRef<PlayerHandle, { item: FeedItem; poster?: string; squarePreview?: { url: string; side: number }; favorited?: boolean; resume?: boolean; onToggleFavorite?: () => void; onClose: () => void; onShare: (el: Element) => void; onIdle: (idle: boolean) => void }>(
+export const Player = forwardRef<PlayerHandle, { item: FeedItem; poster?: string; squarePreview?: { url: string; side: number }; favorited?: boolean; resume?: boolean; onToggleFavorite?: () => void; onClose: () => void; onShare: (el: Element) => void; onIdle: (idle: boolean) => void; onScrubbing?: (scrubbing: boolean) => void }>(
   // resume: go on from where its card was (only the media the viewer opened on); a video turned
   // to starts from its beginning (a seek after loading would flash its first frame first)
-  function Player({ item, poster, squarePreview, favorited = false, resume = false, onToggleFavorite, onClose, onShare, onIdle }, ref) {
+  function Player({ item, poster, squarePreview, favorited = false, resume = false, onToggleFavorite, onClose, onShare, onIdle, onScrubbing }, ref) {
     const video = useRef<HTMLVideoElement>(null);
     const [t, setT] = useState(resume ? position(item.media_id) : 0);
     const [d, setD] = useState(0);
@@ -134,6 +134,11 @@ export const Player = forwardRef<PlayerHandle, { item: FeedItem; poster?: string
     };
 
     const [isScrubbing, setIsScrubbing] = useState(false);
+    // the viewer's caption (and its shade) sits right above the dock, over the bar's upper half
+    // once it thickens: it steps aside while scrubbing, as on iOS
+    useEffect(() => { onScrubbing?.(isScrubbing); }, [isScrubbing, onScrubbing]);
+    // (gone mid-drag, turned away: the caption comes back)
+    useEffect(() => () => onScrubbing?.(false), [onScrubbing]);
     const bar = useRef<HTMLDivElement>(null);
     const scrub = (e: React.PointerEvent) => {
       e.stopPropagation();

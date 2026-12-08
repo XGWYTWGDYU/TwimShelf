@@ -134,6 +134,76 @@ pub fn usage(lib: &Library, extra: &[ExtraPlace]) -> anyhow::Result<StorageUsage
     Ok(StorageUsage { groups, total })
 }
 
+/// The groups `usage_group` measures, quickest first: a page can show each as it comes instead of
+/// waiting for the whole report (the media groups read every file's size, `libraryOther` walks the
+/// whole library folder). The front end's own keys come after these.
+pub const GROUP_ORDER: [&str; 7] = ["database", "models", "previews", "bin", "videos", "photos", "libraryOther"];
+
+/// One group of `usage`, measured on its own, with the same rules (a file counts once, places
+/// shown as groups of their own are not counted again in `libraryOther`), plus the front end's
+/// places of the same key. A key the core does not know is just those places.
+pub fn usage_group(lib: &Library, extra: &[ExtraPlace], key: &str) -> anyhow::Result<StorageGroup> {
+    let previews_dir = lib.dir.join(crate::previews::DIR);
+    let db_files = ["library.sqlite", "library.sqlite-wal", "library.sqlite-shm"].map(|n| lib.dir.join(n));
+    let mut g = group(key);
+    match key {
+        "photos" | "videos" | "bin" => {
+            // the records first, then the files: the database is not held while sizes are read
+            let rows: Vec<(String, bool, String)> = {
+                let db = lib.db();
+                let mut st = db.conn().prepare(&format!("SELECT m.kind, {LIVE_SQL}, m.path FROM media m WHERE m.path IS NOT NULL"))?;
+                let v = st.query_map([], |r| Ok((r.get::<_, Option<String>>(0)?.unwrap_or_default(), r.get::<_, bool>(1)?, r.get::<_, String>(2)?)))?
+                    .collect::<Result<_, _>>()?;
+                v
+            };
+            let mut counted: HashSet<PathBuf> = HashSet::new();
+            for (kind, live, rel) in rows {
+                let path = lib.dir.join(&rel);
+                if !counted.insert(path.clone()) { continue }
+                let which = if !live { "bin" } else if kind == "video" { "videos" } else { "photos" };
+                if which != key { continue }
+                let Ok(m) = std::fs::metadata(&path) else { continue };
+                g.bytes += m.len();
+                g.files += 1;
+            }
+        }
+        "previews" => { let (b, f) = size_of(&previews_dir); g.bytes = b; g.files = f; }
+        "database" => for p in &db_files { let (b, f) = size_of(p); g.bytes += b; g.files += f; },
+        "models" => { let (b, f) = size_of(&lib.models_dir()); g.bytes = b; g.files = f; }
+        "libraryOther" => {
+            // what the other groups count: every media file (one missing on disk is not met below
+            // anyway) and the database
+            let mut counted: HashSet<PathBuf> = {
+                let db = lib.db();
+                let mut st = db.conn().prepare("SELECT m.path FROM media m WHERE m.path IS NOT NULL")?;
+                let v = st.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+                v.into_iter().map(|rel| lib.dir.join(rel)).collect()
+            };
+            counted.extend(db_files.iter().cloned());
+            let models = lib.models_dir();
+            let extra_paths: Vec<PathBuf> = extra.iter().map(|e| PathBuf::from(&e.path)).collect();
+            let mut stack = vec![lib.dir.clone()];
+            while let Some(d) = stack.pop() {
+                let Ok(rd) = std::fs::read_dir(&d) else { continue };
+                for e in rd.flatten() {
+                    let p = e.path();
+                    if p == models || p == previews_dir || extra_paths.iter().any(|x| x == &p) { continue }
+                    let Ok(m) = e.metadata() else { continue };
+                    if m.file_type().is_symlink() { continue }
+                    if m.is_dir() { stack.push(p) } else if m.is_file() && !counted.contains(&p) { g.bytes += m.len(); g.files += 1 }
+                }
+            }
+        }
+        _ => {}
+    }
+    for e in extra.iter().filter(|e| e.key == key) {
+        let (b, f) = size_of(Path::new(&e.path));
+        g.bytes += b;
+        g.files += f;
+    }
+    Ok(g)
+}
+
 fn group(key: &str) -> StorageGroup { StorageGroup { key: key.into(), bytes: 0, files: 0 } }
 
 #[cfg(test)]

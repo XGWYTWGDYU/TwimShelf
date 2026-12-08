@@ -332,7 +332,6 @@ class _ShellState extends State<Shell> {
                       children: [
                         item(Place.browse),
                         item(Place.search),
-                        item(Place.settings),
                         header(L('sidebar.mediaTypes')),
                         item(Place.photos, count: stats == null ? null : '${stats.photos}'),
                         item(Place.videos, count: stats == null ? null : '${stats.videos}'),
@@ -341,6 +340,9 @@ class _ShellState extends State<Shell> {
                         for (final f in folders) item(Place.folder(f.name), count: '${f.count}'),
                         header(L('sidebar.other')),
                         for (final p in Place.offered) item(p),
+                        // last, in a section of its own, as in the native Mac app
+                        header(L('sidebar.app')),
+                        item(Place.settings),
                       ],
                     )),
                   ),

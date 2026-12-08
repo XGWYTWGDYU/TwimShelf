@@ -25,6 +25,7 @@ export class CoreBindings {
   tl_all_tags(): Promise<string | null> { return this.t.call('tl_all_tags', []) as Promise<string | null>; }
   tl_stats(): Promise<string | null> { return this.t.call('tl_stats', []) as Promise<string | null>; }
   tl_storage_usage(a0: string | null): Promise<string | null> { return this.t.call('tl_storage_usage', [a0]) as Promise<string | null>; }
+  tl_storage_group(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_storage_group', [a0, a1]) as Promise<string | null>; }
   tl_report_thumbnail_failed(a0: string | null): Promise<string | null> { return this.t.call('tl_report_thumbnail_failed', [a0]) as Promise<string | null>; }
   tl_db_snapshot(a0: string | null): Promise<string | null> { return this.t.call('tl_db_snapshot', [a0]) as Promise<string | null>; }
   tl_import_cancel(): Promise<void> { return this.t.call('tl_import_cancel', []) as Promise<void>; }

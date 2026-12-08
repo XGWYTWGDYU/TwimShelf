@@ -82,6 +82,14 @@ final class GridRenderer {
     /// Draw the next frames here instead of on the view's drawable.
     var target: MTLTexture?
 
+    /// How a selected tile shows: on the Mac as in Photos (a blue frame round the picture, which
+    /// steps back from it), on iOS a light veil and a check circle (select mode).
+    #if os(macOS)
+    static let selectedFlag: UInt32 = 16
+    #else
+    static let selectedFlag: UInt32 = 4
+    #endif
+
     /// One frame. `info` gives a tile's media, its post's count, whether it is selected, and whether it is favorited.
     func draw(_ tiles: [Tile], in view: MTKView, scale: CGFloat, background: MTLClearColor,
               info: (Int) -> (item: FeedItem, count: Int, selected: Bool, favorited: Bool)?) {
@@ -127,7 +135,7 @@ final class GridRenderer {
                 tex = thumbnails.texture(for: i.item, pixels: t.side * scale)
                 if tex != nil { flags |= 1 }
                 if i.item.kind == .video { flags |= 2 }
-                if i.selected { flags |= 4 }
+                if i.selected { flags |= Self.selectedFlag }
                 if i.favorited { flags |= 8 }
                 count = UInt32(max(0, i.count))
             }
@@ -200,7 +208,7 @@ final class GridRenderer {
                 tex = thumbnails.texture(for: i.item, pixels: t.side * scale)
                 if tex != nil { flags |= 1 }
                 if i.item.kind == .video { flags |= 2 }
-                if i.selected { flags |= 4 }
+                if i.selected { flags |= Self.selectedFlag }
                 if i.favorited { flags |= 8 }
                 count = UInt32(max(0, i.count))
             }

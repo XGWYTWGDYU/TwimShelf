@@ -1,6 +1,6 @@
 // Direct3D 11 GPU renderer for the zoomable photo grid, attached to a WinUI 3 SwapChainPanel.
 // Mirrors Apple/Shared/Grid/GridRenderer.swift + GridShaders.metal 1:1: antialiased rounded-rect SDF,
-// mipmapped thumbnails, video play badge, multi-media digit atlas badge, and selection checkmark.
+// mipmapped thumbnails, video play badge, multi-media digit atlas badge, and the selection frame.
 // One process-wide GridGpuDevice holds the D3D11 device, compiled shaders, digit atlas, and VRAM
 // thumbnail cache across page switches so returning to any grid renders immediately on frame 0.
 using System.Runtime.CompilerServices;
@@ -135,6 +135,13 @@ internal sealed unsafe class GridGpuDevice
 
             float s = i.side;
             float2 p = i.local;
+            // Selected, as in Photos: an accent frame along the tile's edge, a gap of the
+            // background, and the whole picture (badges too) stepped back inside it
+            bool framed = (i.flags & 4u) != 0u && s >= 24.0;
+            const float frameW = 3.0;
+            const float gapW = 2.5;
+            float inset = framed ? frameW + gapW : 0.0;
+            if (framed) p = (p - inset) * s / (s - 2.0 * inset);
             float3 rgb = (i.flags & 1u) != 0u
                 ? picture.Sample(smp, saturate(p / s)).rgb
                 : i.placeholder.rgb;
@@ -178,18 +185,12 @@ internal sealed unsafe class GridGpuDevice
                 }
             }
 
-            // Selection veil + accent check circle top-right
-            if ((i.flags & 4u) != 0u) {
-                rgb = lerp(rgb, float3(1.0, 1.0, 1.0), 0.25);
-                float2 cc = float2(s - 16.0, 16.0);
-                float r = length(p - cc);
-                rgb = lerp(rgb, float3(0.0, 0.0, 0.0), cover(r - 12.5, scale * 0.4) * 0.3);
-                rgb = lerp(rgb, float3(1.0, 1.0, 1.0), cover(r - 11.0, scale));
-                rgb = lerp(rgb, accentColor.rgb,       cover(r - 9.5,  scale));
-                float tick = min(
-                    segmentDistance(p, cc + float2(-4.2, 0.2), cc + float2(-1.2, 3.4)),
-                    segmentDistance(p, cc + float2(-1.2, 3.4), cc + float2( 4.4, -3.4)));
-                rgb = lerp(rgb, float3(1.0, 1.0, 1.0), cover(tick - 1.1, scale));
+            if (framed) {
+                // (the inner edge: the tile's outline moved in, its corners rounder by as much less)
+                float pic = cover(d + inset, scale);
+                float frame = coverage * (1.0 - cover(d + frameW, scale));
+                float3 c = rgb * pic + accentColor.rgb * frame;
+                return float4(c * i.alpha, (pic + frame) * i.alpha);   // the gap stays clear
             }
 
             float a = coverage * i.alpha;

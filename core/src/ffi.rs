@@ -306,6 +306,18 @@ pub extern "C" fn tl_storage_usage(extra_json: *const c_char) -> *mut c_char {
     })
 }
 
+/// 存储空间, one group at a time (`storage::GROUP_ORDER`, quickest first, then the front end's own
+/// keys): `{"key","bytes","files"}`. A page shows each group as it comes rather than a spinner
+/// until `tl_storage_usage` has read everything. Off the main thread.
+#[no_mangle]
+pub extern "C" fn tl_storage_group(key: *const c_char, extra_json: *const c_char) -> *mut c_char {
+    let key = s(key);
+    with(|l| {
+        let extra: Vec<crate::storage::ExtraPlace> = serde_json::from_str(&s(extra_json)).unwrap_or_default();
+        crate::storage::usage_group(&l, &extra, &key)
+    })
+}
+
 /// A shared link: downloads into the staging folder `dir`, which is not the library (`share`).
 /// `urls_json` is a list of links, `route` "auto", "fx" or "cookie". Blocks: off the main thread.
 #[no_mangle]

@@ -224,7 +224,9 @@ async fn call(State(cfg): State<Shared>, UrlPath(name): UrlPath<String>, body: a
     if matches!(name.as_str(), "tl_ext_managed_check" | "tl_ext_managed_install") && cfg.desktop.is_none() { return (StatusCode::FORBIDDEN, "desktop app only").into_response(); }
     if !paths_allowed(&cfg, &name, &args) { return (StatusCode::FORBIDDEN, "outside the data folder").into_response(); }
     let models = cfg.dir("models").to_string_lossy().into_owned();
-    let storage_paths = (name == "tl_storage_usage").then(|| {
+    // (the app itself: a group the server knows, not the page; one group at a time takes its place too)
+    let storage_arg = match name.as_str() { "tl_storage_usage" => Some(0), "tl_storage_group" => Some(1), _ => None };
+    let storage_paths = storage_arg.map(|_| {
         let desktop_paths: Option<Vec<PathBuf>> = cfg.desktop.as_ref().and_then(|_| {
             serde_json::from_str(&std::env::var("TL_DESKTOP_APP_PATHS").ok()?).ok()
         });
@@ -244,11 +246,12 @@ async fn call(State(cfg): State<Shared>, UrlPath(name): UrlPath<String>, body: a
             options.insert("owned".into(), json!(uploads.into_iter().collect::<Vec<_>>()));
             args = vec![Value::String(serde_json::to_string(&options)?)];
         }
-        if let Some(paths) = storage_paths {
-            let mut extra: Vec<Value> = args.first().and_then(Value::as_str)
+        if let (Some(paths), Some(at)) = (storage_paths, storage_arg) {
+            let mut extra: Vec<Value> = args.get(at).and_then(Value::as_str)
                 .and_then(|text| serde_json::from_str(text).ok()).unwrap_or_default();
             extra.extend(paths.into_iter().map(|path| json!({ "key": "app", "path": path })));
-            args = vec![Value::String(serde_json::to_string(&extra)?)];
+            while args.len() <= at { args.push(Value::Null); }
+            args[at] = Value::String(serde_json::to_string(&extra)?);
         }
         dispatch::call(&name, &wire::Args(args))
     }).await;
@@ -353,6 +356,8 @@ fn paths_allowed(cfg: &Config, name: &str, args: &[Value]) -> bool {
         }
         "tl_ai_tag" => json(0)["image"].as_str().is_some_and(|p| core_path_allowed(cfg, p)),
         "tl_storage_usage" => json(0).as_array().is_none_or(|a| a.iter().all(|e|
+            e["path"].as_str().filter(|p| !p.is_empty()).is_none_or(|p| core_path_allowed(cfg, p)))),
+        "tl_storage_group" => json(1).as_array().is_none_or(|a| a.iter().all(|e|
             e["path"].as_str().filter(|p| !p.is_empty()).is_none_or(|p| core_path_allowed(cfg, p)))),
         "tl_delete_import_reports" => json(0)["reports"].as_array().is_some_and(|reports|
             reports.iter().all(|p| p.as_str().is_some_and(|p| core_path_allowed(cfg, p)))),

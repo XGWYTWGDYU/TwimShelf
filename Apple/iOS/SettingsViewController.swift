@@ -871,7 +871,9 @@ private final class CookieDraft: NSObject, UITextFieldDelegate {
 
         // Native UIButton.Configuration styles without overriding cornerStyle,
         // so the system uses its native button shape on every iOS version.
-        var checkCfg = UIButton.Configuration.tinted()
+        // gray, as 取消: the accent colour is 保存's alone
+        var checkCfg = UIButton.Configuration.gray()
+        checkCfg.baseForegroundColor = .label
         checkCfg.title = checking ? L("settings.cookie.checking") : L("settings.cookie.check")
         checkCfg.image = checking ? nil : UIImage(systemName: "checkmark.shield")
         checkCfg.imagePadding = 5

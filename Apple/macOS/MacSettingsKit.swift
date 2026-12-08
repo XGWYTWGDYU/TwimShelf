@@ -290,9 +290,13 @@ struct NavRow: View {
                 Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(.tertiary)
                     .offset(x: hovering ? 2 : 0)
             }
+            // the whole width of its card and up to the divider (or edge) above and below: not the
+            // row's own text alone (the card's padding and the gaps around a divider were dead)
+            .padding(.horizontal, 18).padding(.vertical, 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .padding(.horizontal, -18).padding(.vertical, -12)
         .onHover { h in withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { hovering = h } }
         .accessibilityIdentifier(id ?? title)
     }

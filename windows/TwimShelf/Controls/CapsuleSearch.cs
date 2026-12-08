@@ -134,6 +134,12 @@ public sealed partial class CapsuleSearch : UserControl
             if (!mine) Typed();
         };
         _text.KeyDown += OnKey;
+        // Backspace is looked at before the text box acts on it: KeyDown comes after the box has
+        // taken the character, so deleting the last typed character (猫) found the caret at the
+        // start and took the capsule before it as well
+        _text.PreviewKeyDown += OnPreviewKey;
+        _text.TextCompositionStarted += (_, _) => _composing = true;
+        _text.TextCompositionEnded += (_, _) => _composing = false;
         // focus that moved here on its own (the viewer closing, a page changing) opens nothing; a
         // click, the keyboard, or this control's own Focus calls (FocusText) do
         // what moved focus: a card scrolled away and recycled with focus inside hands it to the first
@@ -241,16 +247,25 @@ public sealed partial class CapsuleSearch : UserControl
         Changed?.Invoke(Query);
     }
 
+    /// An input method composing a word (pinyin, kana) is still typing: its Backspace is its own.
+    bool _composing;
+
+    /// Backspace with the caret at the very start (nothing typed before it) takes the last capsule,
+    /// one at a time; anywhere else it deletes one character, as in any text box.
+    void OnPreviewKey(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != Windows.System.VirtualKey.Back || _composing) return;
+        if (_text.SelectionStart != 0 || _text.SelectionLength != 0 || _keys.Count == 0) return;
+        _keys = [.. _keys.Take(_keys.Count - 1)];
+        BuildChips();
+        Changed?.Invoke(Query);
+        e.Handled = true;
+    }
+
     void OnKey(object sender, KeyRoutedEventArgs e)
     {
         switch (e.Key)
         {
-            case Windows.System.VirtualKey.Back when _text.SelectionStart == 0 && _text.SelectionLength == 0 && _keys.Count > 0:
-                _keys = [.. _keys.Take(_keys.Count - 1)];
-                BuildChips();
-                Changed?.Invoke(Query);
-                e.Handled = true;
-                break;
             case Windows.System.VirtualKey.Enter:
                 Submit();
                 e.Handled = true;

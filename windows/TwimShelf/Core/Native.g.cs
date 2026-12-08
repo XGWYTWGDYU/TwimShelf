@@ -75,6 +75,9 @@ internal static unsafe partial class Native
     internal static partial nint tl_storage_usage(string? @extra_json);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_storage_group(string? @key, string? @extra_json);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_report_thumbnail_failed(string? @media_id);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
