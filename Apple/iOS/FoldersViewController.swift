@@ -58,6 +58,10 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
 
     // MARK: Layout
 
+    /// A phone has L("search.kw.all.word") over the folders (Photos' "See All"); an iPad shows every
+    /// folder in the row itself, scrolled sideways, with no page of its own.
+    private var offersAllFolders: Bool { traitCollection.userInterfaceIdiom != .pad }
+
     private func makeLayout() -> UICollectionViewLayout {
         UICollectionViewCompositionalLayout { [weak self] idx, env in
             guard let self, let section = self.dataSource?.sectionIdentifier(for: idx) else { return nil }
@@ -86,8 +90,9 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
                 let s = NSCollectionLayoutSection(group: group)
                 s.orthogonalScrollingBehavior = .continuousGroupLeadingBoundary
                 s.interGroupSpacing = 14
-                s.contentInsets = .init(top: n > 4 ? 4 : 12, leading: side, bottom: 24, trailing: side)
-                if n > 4 { s.boundarySupplementaryItems = [header] }
+                let seeAll = n > 4 && self.offersAllFolders
+                s.contentInsets = .init(top: seeAll ? 4 : 12, leading: side, bottom: 24, trailing: side)
+                if seeAll { s.boundarySupplementaryItems = [header] }
                 return s
             case .more:
                 let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .fractionalWidth(0.5), heightDimension: .absolute(56)))
@@ -161,7 +166,7 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
             switch s {
             case .folders:
                 let n = self.overview?.folders.count ?? 0
-                v.configure(title: "", detail: nil, action: n > 4 ? L("search.kw.all.word") : nil) { [weak self] in self?.showAllFolders() }
+                v.configure(title: "", detail: nil, action: n > 4 && self.offersAllFolders ? L("search.kw.all.word") : nil) { [weak self] in self?.showAllFolders() }
             case .more: v.configure(title: L("grid.more"), detail: nil, action: nil, nil)
             case .extras: break
             }
