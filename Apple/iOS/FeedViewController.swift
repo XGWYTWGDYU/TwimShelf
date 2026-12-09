@@ -52,6 +52,10 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     var searchElsewhere: Bool { role == .browse }
     /// Runs a search on the search tab's page (selecting that tab first).
     var searchHandoff: ((@escaping (FeedViewController) -> Void) -> Void)?
+    /// A card's long-press menu is open or still closing: its closing animation needs the card in
+    /// the window, so what a menu item does that leaves this tab (only this author…) waits for it.
+    var cardMenuOpen = false
+    var afterCardMenu: [() -> Void] = []
     /// The navigation bar button the quick download card points at (浏览's, in `HomeViewController`).
     var onQuickDownloadAnchor: (() -> UIBarButtonItem?)?
     /// Opens Settings → Download Posts on the real Settings tab (no legacy modal sheet).
@@ -1425,7 +1429,8 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     /// The long-press preview has the card's own rounded shape (the system's rectangle showed the
     /// background in the four corners).
     private func cardPreview(_ cv: UICollectionView, _ ip: IndexPath) -> UITargetedPreview? {
-        guard let cell = cv.cellForItem(at: ip) else { return nil }
+        // (out of the window, e.g. another tab chosen meanwhile, UIKit would throw)
+        guard let cell = cv.cellForItem(at: ip), cell.window != nil else { return nil }
         let p = UIPreviewParameters()
         p.visiblePath = UIBezierPath(roundedRect: cell.contentView.bounds, cornerRadius: cell.contentView.layer.cornerRadius)
         p.backgroundColor = .clear
@@ -1433,6 +1438,19 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     }
     func collectionView(_ cv: UICollectionView, contextMenuConfiguration config: UIContextMenuConfiguration, highlightPreviewForItemAt ip: IndexPath) -> UITargetedPreview? { cardPreview(cv, ip) }
     func collectionView(_ cv: UICollectionView, contextMenuConfiguration config: UIContextMenuConfiguration, dismissalPreviewForItemAt ip: IndexPath) -> UITargetedPreview? { cardPreview(cv, ip) }
+    func collectionView(_ cv: UICollectionView, willDisplayContextMenu configuration: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {
+        cardMenuOpen = true
+    }
+    func collectionView(_ cv: UICollectionView, willEndContextMenuInteraction configuration: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {
+        let closed = { [weak self] in
+            guard let self else { return }
+            self.cardMenuOpen = false
+            let waiting = self.afterCardMenu
+            self.afterCardMenu = []
+            waiting.forEach { $0() }
+        }
+        if let animator { animator.addCompletion(closed) } else { closed() }
+    }
 
     func collectionView(_ cv: UICollectionView, contextMenuConfigurationForItemsAt ips: [IndexPath], point: CGPoint) -> UIContextMenuConfiguration? {
         guard let ip = ips.first, let cell = cv.cellForItem(at: ip) as? FeedCell, let item = cell.currentItem else { return nil }

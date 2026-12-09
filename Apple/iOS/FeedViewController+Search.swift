@@ -10,7 +10,8 @@ extension FeedViewController {
     /// Hands a search to the search tab when this is 浏览 without a search of its own.
     func handOff(_ action: @escaping (FeedViewController) -> Void) -> Bool {
         guard role == .browse, searchElsewhere, let searchHandoff else { return false }
-        searchHandoff(action)
+        // from a card's menu: once it has closed (leaving the tab sooner crashes its animation)
+        if cardMenuOpen { afterCardMenu.append { searchHandoff(action) } } else { searchHandoff(action) }
         return true
     }
 

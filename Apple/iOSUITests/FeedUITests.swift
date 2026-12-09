@@ -379,6 +379,27 @@ final class FeedUITests: XCTestCase {
         exitSearch()
     }
 
+    /// From 浏览 (no search of its own) "只看…" goes to the search tab: it waits for the menu to
+    /// close (switching while it animated the card back threw: the card was out of the window).
+    func testOnlyThisAuthorFromBrowse() {
+        app.openBrowseTab()
+        let item = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '只看 '")).firstMatch
+        // the feed is random: the first card with an author
+        for _ in 0..<12 {
+            longPressFirstCard()
+            if item.waitForExistence(timeout: 2) { break }
+            app.tap()   // closes the menu
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(item.exists, "a card with an author")
+        item.tap()
+        XCTAssertTrue(searchShows("用户", timeout: 5), "the author searched for on the search tab")
+        XCTAssertEqual(app.state, .runningForeground)
+        snap("only-author-browse")
+        exitSearch()
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
     func testTagChipLongPressFiltersByTag() {
         // The feed is random and only some sample media carry 收藏: search it so every card does.
         let search = searchField()
