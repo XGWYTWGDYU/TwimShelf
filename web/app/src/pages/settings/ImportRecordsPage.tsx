@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { L, type DeletedReports, type FeedItem, type ImportDuplicate, type ImportIssue, type ImportReport } from '@twimshelf/core';
 import { Check, ChevronLeft, ImageOff, Play, TriangleAlert } from 'lucide-react';
 import { Button, Dialog } from '../../components/ui';
@@ -23,7 +23,7 @@ const CATEGORY_ORDER = [
 ] as const;
 const KNOWN_CATEGORIES = new Set<string>(CATEGORY_ORDER);
 
-function sourceDisplay(source?: string | null): string {
+export function sourceDisplay(source?: string | null): string {
   const trimmed = source?.trim();
   if (!trimmed) return L('import.source.unknown');
   return fileName(trimmed) || L('import.source.unknown');
@@ -55,7 +55,7 @@ export function formatImportSummary(r: ImportReport): string {
     t += L('import.summary.restored', r.renames_restored, r.folders_restored);
   }
   t += (r.issues?.length ?? 0) === 0 ? L('import.summary.allOK') : L('import.summary.canView');
-  if (r.incomplete) t += `\n${L(r.incomplete)}`;
+  if (r.incomplete) t += `\n${r.incomplete}`;
   return t;
 }
 
@@ -172,12 +172,14 @@ export function ImportReportModal({ file, report, date, onClose, onDeleted }: {
   const [duplicates, setDuplicates] = useState(false);
   const [catFilter, setCatFilter] = useState('');
   const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>({ key: 'cat', asc: true });
 
   const issues = report.issues ?? [];
   const addedPosts = Math.max(0, report.posts - report.merged_posts - report.posts_without_media);
-  const addedMedia = report.new_media > 0 ? report.new_media : report.media;
+  const addedMedia = report.new_media;
   const readCount = report.entries > 0 ? report.entries : addedMedia + issues.length;
+  const incomplete = report.incomplete?.trim() || '';
 
   const grouped = useMemo(() => {
     const map = new Map<string, ImportIssue[]>();
@@ -197,7 +199,7 @@ export function ImportReportModal({ file, report, date, onClose, onDeleted }: {
     let base = !catFilter
       ? issues
       : grouped.find(([k]) => k === catFilter)?.[1] ?? [];
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     if (q) {
       base = base.filter((i) =>
         i.path.toLowerCase().includes(q)
@@ -217,7 +219,7 @@ export function ImportReportModal({ file, report, date, onClose, onDeleted }: {
       const cmp = val(a).localeCompare(val(b));
       return sort.asc ? cmp : -cmp;
     });
-  }, [issues, grouped, catFilter, query, sort]);
+  }, [issues, grouped, catFilter, deferredQuery, sort]);
 
   const filterOptions = [
     { value: '', label: L('import.allIssues', issues.length) },
@@ -290,18 +292,20 @@ export function ImportReportModal({ file, report, date, onClose, onDeleted }: {
       {metaLines.length > 0 && (
         <p className="report-meta-notes">{metaLines.join('\n')}</p>
       )}
-      {report.incomplete && (
-        <p className="report-meta-warn">{L(report.incomplete)}</p>
+      {incomplete && (
+        <p className="report-meta-warn">{incomplete}</p>
       )}
 
       {issues.length === 0 ? (
-        <div className="report-ok-card">
-          <span className="report-ok-icon"><Check size={16} strokeWidth={2.5} /></span>
-          <div>
-            <div className="report-ok-title">{L('import.summary.allOK').trim()}</div>
-            <div className="report-ok-detail">{L('import.summary.okDetail', addedPosts, addedMedia)}</div>
+        !incomplete && (
+          <div className="report-ok-card">
+            <span className="report-ok-icon"><Check size={16} strokeWidth={2.5} /></span>
+            <div>
+              <div className="report-ok-title">{L('import.summary.allOK').trim()}</div>
+              <div className="report-ok-detail">{L('import.summary.okDetail', addedPosts, addedMedia)}</div>
+            </div>
           </div>
-        </div>
+        )
       ) : (
         <>
           <div className="report-toolbar">
@@ -351,14 +355,22 @@ export function ImportReportModal({ file, report, date, onClose, onDeleted }: {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((issue, idx) => (
-                  <tr key={idx}>
-                    <td className="selectable">{categoryTitle(issue.category)}</td>
-                    <td className="selectable">{issue.path}</td>
-                    <td className="selectable">{L(issue.reason)}</td>
-                    <td className="selectable">{issue.same_as ?? ''}</td>
+                {rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} style={{ textAlign: 'center', color: 'var(--fg-2)', padding: 20 }}>
+                      {L('import.noMatch')}
+                    </td>
                   </tr>
-                ))}
+                ) : (
+                  rows.map((issue, idx) => (
+                    <tr key={idx}>
+                      <td className="selectable">{categoryTitle(issue.category)}</td>
+                      <td className="selectable">{issue.path}</td>
+                      <td className="selectable">{L(issue.reason)}</td>
+                      <td className="selectable">{issue.same_as ?? ''}</td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>

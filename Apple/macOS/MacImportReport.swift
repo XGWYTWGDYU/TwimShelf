@@ -65,6 +65,7 @@ final class MacImportReportWindowController: NSWindowController, NSTableViewData
         v.font = .monospacedDigitSystemFont(ofSize: 18, weight: .semibold)
         v.textColor = valueColor
         v.lineBreakMode = .byTruncatingMiddle
+        v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let stack = NSStackView(views: [l, v])
         stack.orientation = .vertical
@@ -75,8 +76,10 @@ final class MacImportReportWindowController: NSWindowController, NSTableViewData
             s.font = .systemFont(ofSize: 11)
             s.textColor = .tertiaryLabelColor
             s.lineBreakMode = .byTruncatingMiddle
+            s.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             stack.addArrangedSubview(s)
         }
+        box.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         stack.translatesAutoresizingMaskIntoConstraints = false
         box.contentView?.addSubview(stack)
         if let cv = box.contentView {
@@ -94,8 +97,10 @@ final class MacImportReportWindowController: NSWindowController, NSTableViewData
     private func build() {
         let issues = report.issues ?? []
         let addedPosts = max(0, report.posts - (report.mergedPosts ?? 0) - (report.postsWithoutMedia ?? 0))
-        let addedMedia = (report.newMedia ?? 0) > 0 ? (report.newMedia ?? 0) : report.media
+        let addedMedia = report.newMedia ?? report.media
         let readCount = (report.entries ?? 0) > 0 ? (report.entries ?? 0) : (addedMedia + issues.count)
+        let incomplete = report.incomplete?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasIncomplete = !(incomplete ?? "").isEmpty
 
         let sourceLabel = L("import.source").trimmingCharacters(in: CharacterSet(charactersIn: ":\u{FF1A} "))
         let dateSub: String? = date.map {
@@ -132,8 +137,8 @@ final class MacImportReportWindowController: NSWindowController, NSTableViewData
             meta.textColor = .secondaryLabelColor
             topViews.append(meta)
         }
-        if let incomplete = report.incomplete, !incomplete.isEmpty {
-            let warn = NSTextField(wrappingLabelWithString: L(incomplete))
+        if let incomplete, !incomplete.isEmpty {
+            let warn = NSTextField(wrappingLabelWithString: incomplete)
             warn.font = .systemFont(ofSize: 12, weight: .medium)
             warn.textColor = .systemOrange
             topViews.append(warn)
@@ -151,52 +156,56 @@ final class MacImportReportWindowController: NSWindowController, NSTableViewData
         root.addSubview(headerStack)
 
         if issues.isEmpty {
-            let okBox = NSBox()
-            okBox.boxType = .custom
-            okBox.cornerRadius = 10
-            okBox.fillColor = .controlBackgroundColor
-            okBox.borderColor = .separatorColor
-            okBox.borderWidth = 1
-            okBox.contentViewMargins = NSSize(width: 18, height: 18)
+            if !hasIncomplete {
+                let okBox = NSBox()
+                okBox.boxType = .custom
+                okBox.cornerRadius = 10
+                okBox.fillColor = .controlBackgroundColor
+                okBox.borderColor = .separatorColor
+                okBox.borderWidth = 1
+                okBox.contentViewMargins = NSSize(width: 18, height: 18)
 
-            let icon = NSImageView(image: NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil) ?? NSImage())
-            icon.contentTintColor = .systemGreen
-            icon.symbolConfiguration = .init(pointSize: 22, weight: .medium)
+                let icon = NSImageView(image: NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil) ?? NSImage())
+                icon.contentTintColor = .systemGreen
+                icon.symbolConfiguration = .init(pointSize: 22, weight: .medium)
 
-            let title = NSTextField(labelWithString: L("import.summary.allOK").trimmingCharacters(in: .whitespacesAndNewlines))
-            title.font = .systemFont(ofSize: 14, weight: .semibold)
-            let detail = NSTextField(wrappingLabelWithString: L("import.summary.okDetail", addedPosts, addedMedia))
-            detail.font = .systemFont(ofSize: 12)
-            detail.textColor = .secondaryLabelColor
+                let title = NSTextField(labelWithString: L("import.summary.allOK").trimmingCharacters(in: .whitespacesAndNewlines))
+                title.font = .systemFont(ofSize: 14, weight: .semibold)
+                let detail = NSTextField(wrappingLabelWithString: L("import.summary.okDetail", addedPosts, addedMedia))
+                detail.font = .systemFont(ofSize: 12)
+                detail.textColor = .secondaryLabelColor
 
-            let txt = NSStackView(views: [title, detail])
-            txt.orientation = .vertical
-            txt.alignment = .leading
-            txt.spacing = 3
+                let txt = NSStackView(views: [title, detail])
+                txt.orientation = .vertical
+                txt.alignment = .leading
+                txt.spacing = 3
 
-            let row = NSStackView(views: [icon, txt])
-            row.orientation = .horizontal
-            row.alignment = .centerY
-            row.spacing = 12
-            row.translatesAutoresizingMaskIntoConstraints = false
-            okBox.contentView?.addSubview(row)
-            if let cv = okBox.contentView {
+                let row = NSStackView(views: [icon, txt])
+                row.orientation = .horizontal
+                row.alignment = .centerY
+                row.spacing = 12
+                row.translatesAutoresizingMaskIntoConstraints = false
+                okBox.contentView?.addSubview(row)
+                if let cv = okBox.contentView {
+                    NSLayoutConstraint.activate([
+                        row.topAnchor.constraint(equalTo: cv.topAnchor),
+                        row.leadingAnchor.constraint(equalTo: cv.leadingAnchor),
+                        row.trailingAnchor.constraint(equalTo: cv.trailingAnchor),
+                        row.bottomAnchor.constraint(equalTo: cv.bottomAnchor),
+                    ])
+                }
+                okBox.translatesAutoresizingMaskIntoConstraints = false
+                root.addSubview(okBox)
                 NSLayoutConstraint.activate([
-                    row.topAnchor.constraint(equalTo: cv.topAnchor),
-                    row.leadingAnchor.constraint(equalTo: cv.leadingAnchor),
-                    row.trailingAnchor.constraint(equalTo: cv.trailingAnchor),
-                    row.bottomAnchor.constraint(equalTo: cv.bottomAnchor),
+                    okBox.topAnchor.constraint(equalTo: headerStack.bottomAnchor, constant: 14),
+                    okBox.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 18),
+                    okBox.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -18),
                 ])
             }
-            okBox.translatesAutoresizingMaskIntoConstraints = false
-            root.addSubview(okBox)
             NSLayoutConstraint.activate([
                 headerStack.topAnchor.constraint(equalTo: root.topAnchor, constant: 18),
                 headerStack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 18),
                 headerStack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -18),
-                okBox.topAnchor.constraint(equalTo: headerStack.bottomAnchor, constant: 14),
-                okBox.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 18),
-                okBox.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -18),
             ])
             window?.contentView = root
             return
@@ -210,6 +219,8 @@ final class MacImportReportWindowController: NSWindowController, NSTableViewData
 
         searchField.placeholderString = L("import.searchPlaceholder")
         searchField.delegate = self
+        searchField.target = self
+        searchField.action = #selector(filterChanged)
         searchField.translatesAutoresizingMaskIntoConstraints = false
         searchField.widthAnchor.constraint(equalToConstant: 210).isActive = true
 

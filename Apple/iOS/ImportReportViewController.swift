@@ -31,21 +31,23 @@ final class ImportReportViewController: FormViewController {
 
         let issues = report.issues ?? []
         let addedPosts = max(0, report.posts - (report.mergedPosts ?? 0) - (report.postsWithoutMedia ?? 0))
-        let addedMedia = (report.newMedia ?? 0) > 0 ? (report.newMedia ?? 0) : report.media
+        let addedMedia = report.newMedia ?? report.media
         let readCount = (report.entries ?? 0) > 0 ? (report.entries ?? 0) : (addedMedia + issues.count)
+        let incomplete = report.incomplete?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasIncomplete = !(incomplete ?? "").isEmpty
 
         var summaryRows: [Row] = [
             .custom("summary-card", makeSummaryCard(readCount: readCount, addedMedia: addedMedia, issuesCount: issues.count)),
         ]
-        if let incomplete = report.incomplete, !incomplete.isEmpty {
+        if let incomplete, !incomplete.isEmpty {
             summaryRows.append(.custom("incomplete", makeStatusRow(
                 symbol: "exclamationmark.triangle.fill",
                 tint: .systemOrange,
-                title: L(incomplete),
+                title: incomplete,
                 subtitle: nil
             )))
         }
-        if issues.isEmpty {
+        if issues.isEmpty && !hasIncomplete {
             summaryRows.append(.custom("all-ok", makeStatusRow(
                 symbol: "checkmark.circle.fill",
                 tint: .systemGreen,

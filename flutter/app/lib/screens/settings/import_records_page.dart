@@ -335,7 +335,9 @@ class _ImportReportPageState extends State<ImportReportPage> {
     final hasExportable = report.issues.any(ImportReportPage.isExported);
     final entries = _visibleEntries();
     final readCount = report.entries > 0 ? report.entries : (report.new_media + report.issues.length);
-    final addedMedia = report.new_media > 0 ? report.new_media : report.media;
+    final addedMedia = report.new_media;
+    final incomplete = report.incomplete?.trim();
+    final hasIncomplete = incomplete != null && incomplete.isNotEmpty;
     final metaNotes = <String>[
       if (report.folder != null && report.folder!.isNotEmpty) L('import.summary.folder', [report.folder!, report.folder_added]).trim(),
       if (report.to_bin > 0) L('import.summary.toBin', [report.to_bin]).trim(),
@@ -365,10 +367,10 @@ class _ImportReportPageState extends State<ImportReportPage> {
                   readCount: readCount,
                   addedMedia: addedMedia,
                   issuesCount: report.issues.length,
-                  allOk: report.issues.isEmpty,
+                  allOk: report.issues.isEmpty && !hasIncomplete,
                   metaNotes: metaNotes,
                 ),
-                if (report.incomplete != null && report.incomplete!.isNotEmpty) ...[
+                if (hasIncomplete) ...[
                   const SizedBox(height: 12),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -376,7 +378,7 @@ class _ImportReportPageState extends State<ImportReportPage> {
                     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Icon(Icons.warning_amber_rounded, color: scheme.onErrorContainer, size: 20),
                       const SizedBox(width: 10),
-                      Expanded(child: Text(L(report.incomplete!), style: theme.textTheme.bodySmall?.copyWith(color: scheme.onErrorContainer))),
+                      Expanded(child: Text(incomplete, style: theme.textTheme.bodySmall?.copyWith(color: scheme.onErrorContainer))),
                     ]),
                   ),
                 ],
@@ -390,7 +392,7 @@ class _ImportReportPageState extends State<ImportReportPage> {
                     onExport: _export,
                   ),
                 ],
-                if (report.issues.isEmpty) ...[
+                if (report.issues.isEmpty && !hasIncomplete) ...[
                   const SizedBox(height: 14),
                   _StateCard(
                     icon: Icons.check_rounded,
@@ -611,7 +613,10 @@ class _CenteredBox extends StatelessWidget {
   Widget build(BuildContext context) => Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
-          child: Padding(padding: padding, child: child),
+          child: SizedBox(
+            width: double.infinity,
+            child: Padding(padding: padding, child: child),
+          ),
         ),
       );
 }

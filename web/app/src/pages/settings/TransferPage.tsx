@@ -12,9 +12,9 @@ import { backupBlocked } from '../../lib/offload';
 import { useAsync, useInterval, useStore } from '../../lib/hooks';
 import { folders, libraryVersion } from '../../lib/library';
 import {
-  deleteImportRecordsFlow, formatImportSummary, ImportReportModal, type RecordRow,
+  deleteImportRecordsFlow, formatImportSummary, ImportReportModal, sourceDisplay, type RecordRow,
 } from './ImportRecordsPage';
-import { dateStamp, exportFile, fileName, size, upload } from './serverFiles';
+import { dateStamp, exportFile, size, upload } from './serverFiles';
 import {
   ActivityRow, Card, CardRow, IconTile, NavRow, NavTile, Pill,
   PopupSelect, RowDivider, SectionGroup, settings, SettingsScreen,
@@ -56,7 +56,7 @@ export default function TransferPage() {
   const [folder, setFolder] = useState(newFolder);
   const [name, setName] = useState('');
   const [phase, setPhase] = useState<'upload' | 'import' | 'backup'>();
-  const [detail, setDetail] = useState<{ file: string; report: ImportReport }>();
+  const [detail, setDetail] = useState<{ file: string; report: ImportReport; date?: number }>();
   const pendingKind = useRef<ImportKind>('legacy');
   const fileInput = useRef<HTMLInputElement>(null);
   const task = useTask();
@@ -295,7 +295,7 @@ export default function TransferPage() {
               <CardRow
                 icon={issues === 0 ? <Check size={15} strokeWidth={2.5} /> : <TriangleAlert size={15} strokeWidth={2.2} />}
                 color={issues === 0 ? 'green' : 'orange'}
-                title={fileName(source)}
+                title={sourceDisplay(source)}
                 detail={new Date(date).toLocaleString()}
                 trailing={
                   <>
@@ -307,7 +307,7 @@ export default function TransferPage() {
                       disabled={task.busy}
                       onClick={() => void task.run(async () => {
                         const report = await core.read<ImportReport>(core.b.tl_import_report(file));
-                        setDetail({ file, report });
+                        setDetail({ file, report, date });
                       })}>
                       {L('mac.viewEllipsis')}
                     </Button>
@@ -382,6 +382,7 @@ export default function TransferPage() {
         <ImportReportModal
           file={detail.file}
           report={detail.report}
+          date={detail.date}
           onClose={() => setDetail(undefined)}
           onDeleted={() => records.reload()}
         />

@@ -540,6 +540,7 @@
   "import.history.none": "还没有导入记录",
   "import.issuesCount": "%lld 项",
   "import.matches": "\n对应：",
+  "import.noMatch": "没有匹配的记录",
   "import.problemsZip": "导入问题文件.zip",
   "import.searchPlaceholder": "筛选路径或原因…",
   "import.showReport": "在访达中显示报告",

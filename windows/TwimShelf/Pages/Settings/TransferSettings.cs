@@ -255,7 +255,7 @@ public sealed partial class ImportReportSettings(string file, ImportReport repor
     {
         Clear();
         var readCount = report.Entries > 0 ? report.Entries : report.NewMedia + report.Issues.Count;
-        var addedMedia = report.NewMedia > 0 ? report.NewMedia : report.Media;
+        var addedMedia = report.NewMedia;
         var sourceLabel = L("import.source").TrimEnd('\uFF1A', ':', ' ');
         var sourceName = ImportRecordsSettings.SourceDisplay(report.Source);
 
@@ -274,19 +274,20 @@ public sealed partial class ImportReportSettings(string file, ImportReport repor
         if (report.ToBin > 0) Footer(L("import.summary.toBin", report.ToBin).Trim());
         if (report.RenamesRestored + report.FoldersRestored > 0) Footer(L("import.summary.restored", report.RenamesRestored, report.FoldersRestored).Trim());
 
-        if (!string.IsNullOrEmpty(report.Incomplete))
+        var hasIncomplete = !string.IsNullOrEmpty(report.Incomplete);
+        if (hasIncomplete)
         {
             Add(new InfoBar
             {
                 Severity = InfoBarSeverity.Warning,
                 IsOpen = true,
                 IsClosable = false,
-                Message = L(report.Incomplete),
+                Message = report.Incomplete,
                 Margin = new Thickness(0, 4, 0, 8),
             });
         }
 
-        if (report.Issues.Count == 0)
+        if (report.Issues.Count == 0 && !hasIncomplete)
         {
             Add(new InfoBar
             {
@@ -297,7 +298,7 @@ public sealed partial class ImportReportSettings(string file, ImportReport repor
                 Margin = new Thickness(0, 4, 0, 8),
             });
         }
-        else
+        else if (report.Issues.Count > 0)
         {
             // (the duplicates are in the library: they are shown, not exported)
             if (report.Issues.Any(i => i.IsExported))
@@ -336,10 +337,12 @@ public sealed partial class ImportReportSettings(string file, ImportReport repor
                 {
                     if (populated) return;
                     populated = true;
+                    var cards = new List<SettingsCard>(items.Count);
                     foreach (var i in items)
-                        ex.Items.Add(new SettingsCard { Header = new TextBlock { Text = i.Path, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true }, Description = i.Reason + (i.SameAs == null ? "" : L("import.matches") + i.SameAs) });
+                        cards.Add(new SettingsCard { Header = new TextBlock { Text = i.Path, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true }, Description = i.Reason + (i.SameAs == null ? "" : L("import.matches") + i.SameAs) });
+                    ex.ItemsSource = cards;
                 }
-                ex.Expanding += (_, _) => Populate();
+                ex.Expanded += (_, _) => Populate();
                 if (groups.Count == 1 && items.Count <= 50)
                 {
                     Populate();

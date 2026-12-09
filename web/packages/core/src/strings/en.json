@@ -606,6 +606,7 @@
     "other": "%lld issues"
   },
   "import.matches": "\nMatches: ",
+  "import.noMatch": "No matching entries",
   "import.problemsZip": "Import Problem Files.zip",
   "import.searchPlaceholder": "Filter path or reason…",
   "import.showReport": "Show Report in Finder",

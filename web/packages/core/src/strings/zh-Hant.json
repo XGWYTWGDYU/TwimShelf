@@ -540,6 +540,7 @@
   "import.history.none": "還沒有匯入記錄",
   "import.issuesCount": "%lld 項",
   "import.matches": "\n對應：",
+  "import.noMatch": "沒有符合的記錄",
   "import.problemsZip": "匯入問題檔案.zip",
   "import.searchPlaceholder": "篩選路徑或原因…",
   "import.showReport": "在 Finder 中顯示報告",

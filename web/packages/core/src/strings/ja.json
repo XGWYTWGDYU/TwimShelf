@@ -540,6 +540,7 @@
   "import.history.none": "読み込み記録はまだありません",
   "import.issuesCount": "%lld 件",
   "import.matches": "\n一致：",
+  "import.noMatch": "一致する項目がありません",
   "import.problemsZip": "読み込みの問題ファイル.zip",
   "import.searchPlaceholder": "パスや理由で絞り込む…",
   "import.showReport": "レポートを Finder で表示",
