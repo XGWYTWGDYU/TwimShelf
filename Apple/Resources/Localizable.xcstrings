@@ -15042,35 +15042,6 @@
         }
       }
     },
-    "import.allIssues" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "All Problems (%@)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すべての問題（%@）"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "全部问题（%@）"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "全部問題（%@）"
-          }
-        }
-      }
-    },
     "import.cat.duplicate" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15825,35 +15796,6 @@
         }
       }
     },
-    "import.searchPlaceholder" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Filter path or reason…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "パスや理由で絞り込む…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "筛选路径或原因…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "篩選路徑或原因…"
-          }
-        }
-      }
-    },
     "import.source.unknown" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16034,7 +15976,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Added %lld posts and %lld items with no skipped or problematic files."
+            "value" : "New posts: %lld. New items: %lld. Nothing was skipped or had problems."
           }
         },
         "ja" : {

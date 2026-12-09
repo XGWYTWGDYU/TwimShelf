@@ -557,6 +557,7 @@
   "import.summary.issue": "\n· %@：%@ 件",
   "import.summary.issuesLabel": "問題項目",
   "import.summary.read": "%@ 個のファイルを読み込み：投稿情報ファイル %@ 個、システムファイル %@ 個（__MACOSX など、無視）",
+  "import.summary.okDetail": "投稿 %lld 件、メディア %lld 件を追加しました。スキップや問題のあるファイルはありません。",
   "import.summary.readCount": "読込数",
   "import.summary.restored": "\nタグの名前変更ルール %@ 件とフォルダ %@ 個を復元しました",
   "import.summary.toBin": "\nバックアップ時にゴミ箱にあった %lld 件をゴミ箱に戻しました",

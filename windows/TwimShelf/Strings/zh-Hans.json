@@ -555,6 +555,7 @@
   "import.summary.issue": "\n· %@：%@ 个",
   "import.summary.issuesLabel": "问题项",
   "import.summary.read": "共读取 %@ 个文件：%@ 个帖子信息文件，%@ 个系统文件（__MACOSX 等，忽略）",
+  "import.summary.okDetail": "本次共新增 %lld 个帖子、%lld 个媒体，没有跳过或异常的文件。",
   "import.summary.readCount": "共读取",
   "import.summary.restored": "\n恢复了 %@ 条标签改名规则、%@ 个文件夹",
   "import.summary.toBin": "\n%lld 个媒体在备份时在回收站里，已放回回收站",

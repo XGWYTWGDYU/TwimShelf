@@ -1,6 +1,6 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { L, type DeletedReports, type FeedItem, type ImportDuplicate, type ImportIssue, type ImportReport } from '@twimshelf/core';
-import { Check, ChevronLeft, ImageOff, Play, TriangleAlert } from 'lucide-react';
+import { Check, ChevronLeft, CircleCheck, ImageOff, Play, TriangleAlert } from 'lucide-react';
 import { Button, Dialog } from '../../components/ui';
 import { change, LoadState, useTask } from '../../components/libraryControls';
 import { alertMessage, choose } from '../../components/pickers';
@@ -11,7 +11,7 @@ import { mediaViewPath } from '../../lib/offload';
 import { thumb } from '../../lib/thumbs';
 import { exportFile, fileName, size } from './serverFiles';
 import {
-  Card, CardRow, Pill, PopupSelect, RowDivider,
+  Card, CardRow, Pill, RowDivider,
   SectionGroup, SettingsScreen,
 } from './settingsControls';
 
@@ -170,9 +170,6 @@ export function ImportReportModal({ file, report, date, onClose, onDeleted }: {
 }) {
   const task = useTask();
   const [duplicates, setDuplicates] = useState(false);
-  const [catFilter, setCatFilter] = useState('');
-  const [query, setQuery] = useState('');
-  const deferredQuery = useDeferredValue(query);
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>({ key: 'cat', asc: true });
 
   const issues = report.issues ?? [];
@@ -195,18 +192,9 @@ export function ImportReportModal({ file, report, date, onClose, onDeleted }: {
     });
   }, [issues]);
 
+  // (no category filter or search, as the Mac page: the table sorts by any column)
   const rows = useMemo(() => {
-    let base = !catFilter
-      ? issues
-      : grouped.find(([k]) => k === catFilter)?.[1] ?? [];
-    const q = deferredQuery.trim().toLowerCase();
-    if (q) {
-      base = base.filter((i) =>
-        i.path.toLowerCase().includes(q)
-        || L(i.reason).toLowerCase().includes(q)
-        || categoryTitle(i.category).toLowerCase().includes(q)
-        || (i.same_as ?? '').toLowerCase().includes(q));
-    }
+    const base = grouped.flatMap(([, list]) => list);
     const val = (i: ImportIssue): string => {
       switch (sort.key) {
         case 'cat': return categoryTitle(i.category);
@@ -219,15 +207,7 @@ export function ImportReportModal({ file, report, date, onClose, onDeleted }: {
       const cmp = val(a).localeCompare(val(b));
       return sort.asc ? cmp : -cmp;
     });
-  }, [issues, grouped, catFilter, deferredQuery, sort]);
-
-  const filterOptions = [
-    { value: '', label: L('import.allIssues', issues.length) },
-    ...grouped.map(([k, list]) => ({
-      value: k,
-      label: L('format.nameDetail', categoryTitle(k), list.length),
-    })),
-  ];
+  }, [grouped, sort]);
 
   const toggleSort = (key: SortKey) => {
     setSort((prev) => (prev.key === key ? { key, asc: !prev.asc } : { key, asc: true }));
@@ -246,12 +226,12 @@ export function ImportReportModal({ file, report, date, onClose, onDeleted }: {
   if (report.renames_restored + report.folders_restored > 0) {
     metaLines.push(L('import.summary.restored', report.renames_restored, report.folders_restored).trim());
   }
-  const sourceLabel = L('import.source').replace(/[:\uFF1A\s]+$/, '');
+  const allOk = issues.length === 0 && !incomplete;
 
   return (
     <Dialog
       wide
-      title={`${L('import.details')} — ${sourceDisplay(report.source)}`}
+      title={L('import.details')}
       onClose={onClose}
       actions={
         <>
@@ -269,61 +249,54 @@ export function ImportReportModal({ file, report, date, onClose, onDeleted }: {
           <Button kind="primary" onClick={onClose}>{L('common.close')}</Button>
         </>
       }>
-      <div className="report-kpi-grid">
-        <div className="report-kpi">
-          <div className="report-kpi-label">{L('import.summary.readCount')}</div>
-          <div className="report-kpi-val">{readCount}</div>
-        </div>
-        <div className="report-kpi">
-          <div className="report-kpi-label">{L('import.summary.addedMedia')}</div>
-          <div className="report-kpi-val accent">+{addedMedia}</div>
-        </div>
-        <div className="report-kpi">
-          <div className="report-kpi-label">{L('import.summary.issuesLabel')}</div>
-          <div className={`report-kpi-val ${issues.length === 0 ? 'ok' : 'warn'}`}>{issues.length}</div>
-        </div>
-        <div className="report-kpi" title={report.source ?? undefined}>
-          <div className="report-kpi-label">{sourceLabel}</div>
-          <div className="report-kpi-val source">{sourceDisplay(report.source)}</div>
-          {date != null && <div className="report-kpi-sub">{new Date(date).toLocaleString()}</div>}
-        </div>
-      </div>
-
-      {metaLines.length > 0 && (
-        <p className="report-meta-notes">{metaLines.join('\n')}</p>
-      )}
-      {incomplete && (
-        <p className="report-meta-warn">{incomplete}</p>
-      )}
-
-      {issues.length === 0 ? (
-        !incomplete && (
-          <div className="report-ok-card">
-            <span className="report-ok-icon"><Check size={16} strokeWidth={2.5} /></span>
-            <div>
-              <div className="report-ok-title">{L('import.summary.allOK').trim()}</div>
-              <div className="report-ok-detail">{L('import.summary.okDetail', addedPosts, addedMedia)}</div>
+      {/* one summary card, as the Mac page: the record's name and time, the three numbers, the
+          notes, and the outcome said once at the bottom */}
+      <Card spacing={14} className="report-summary">
+        <div className="report-head">
+          <div className="report-head-title" title={report.source ?? undefined}>{sourceDisplay(report.source)}</div>
+          {date != null && (
+            <div className="report-head-date">
+              {new Date(date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
             </div>
+          )}
+        </div>
+        <div className="report-kpi-grid">
+          <div className="report-kpi">
+            <div className="report-kpi-label">{L('import.summary.readCount')}</div>
+            <div className="report-kpi-val">{readCount}</div>
           </div>
-        )
-      ) : (
+          <div className="report-kpi">
+            <div className="report-kpi-label">{L('import.summary.addedMedia')}</div>
+            <div className="report-kpi-val">+{addedMedia}</div>
+          </div>
+          <div className="report-kpi">
+            <div className="report-kpi-label">{L('import.summary.issuesLabel')}</div>
+            <div className="report-kpi-val">{issues.length}</div>
+          </div>
+        </div>
+        {metaLines.length > 0 && (
+          <p className="report-meta-notes">{metaLines.join('\n')}</p>
+        )}
+        {incomplete && (
+          <p className="report-meta-warn"><TriangleAlert size={13} strokeWidth={2.2} /> {incomplete}</p>
+        )}
+        {allOk && (
+          <>
+            <RowDivider />
+            <CardRow
+              icon={<CircleCheck size={15} strokeWidth={2.2} />}
+              color="green"
+              title={L('import.summary.allOK').trim()}
+              detail={L('import.summary.okDetail', addedPosts, addedMedia)}
+            />
+          </>
+        )}
+      </Card>
+
+      {issues.length > 0 && (
         <>
+          {(hasDuplicates || hasExportable) && (
           <div className="report-toolbar">
-            <div className="report-toolbar-group">
-              <PopupSelect
-                label={L('import.col.category')}
-                value={catFilter}
-                options={filterOptions}
-                onChange={setCatFilter}
-              />
-              <input
-                type="search"
-                className="report-search"
-                placeholder={L('import.searchPlaceholder')}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </div>
             <div className="report-toolbar-group">
               {hasDuplicates && (
                 <Button data-testid="importDuplicates" onClick={() => setDuplicates(true)}>{L('import.dups.view')}</Button>
@@ -343,6 +316,7 @@ export function ImportReportModal({ file, report, date, onClose, onDeleted }: {
               )}
             </div>
           </div>
+          )}
 
           <div className="report-table-wrap">
             <table className="report-table">
@@ -355,22 +329,14 @@ export function ImportReportModal({ file, report, date, onClose, onDeleted }: {
                 </tr>
               </thead>
               <tbody>
-                {rows.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} style={{ textAlign: 'center', color: 'var(--fg-2)', padding: 20 }}>
-                      {L('import.noMatch')}
-                    </td>
+                {rows.map((issue, idx) => (
+                  <tr key={idx}>
+                    <td className="selectable">{categoryTitle(issue.category)}</td>
+                    <td className="selectable">{issue.path}</td>
+                    <td className="selectable">{L(issue.reason)}</td>
+                    <td className="selectable">{issue.same_as ?? ''}</td>
                   </tr>
-                ) : (
-                  rows.map((issue, idx) => (
-                    <tr key={idx}>
-                      <td className="selectable">{categoryTitle(issue.category)}</td>
-                      <td className="selectable">{issue.path}</td>
-                      <td className="selectable">{L(issue.reason)}</td>
-                      <td className="selectable">{issue.same_as ?? ''}</td>
-                    </tr>
-                  ))
-                )}
+                ))}
               </tbody>
             </table>
           </div>

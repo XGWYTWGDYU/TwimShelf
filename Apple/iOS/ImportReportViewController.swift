@@ -56,11 +56,7 @@ final class ImportReportViewController: FormViewController {
             )))
         }
 
-        let sourceFooter: String? = report.source.flatMap {
-            let trimmed = $0.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : L("import.source") + sourceDisplayName(trimmed)
-        }
-        var s: [Section] = [Section(id: "summary", footer: sourceFooter, rows: summaryRows)]
+        var s: [Section] = [Section(id: "summary", rows: summaryRows)]
 
         var detailRows: [Row] = []
         if let folder = report.folder, !folder.isEmpty {
@@ -94,18 +90,13 @@ final class ImportReportViewController: FormViewController {
                 rows.append(.navigation(L("import.dups.view"), icon: .init("square.on.square", .systemBlue), id: "n:duplicates") { [weak self] in self?.showDuplicates() })
             }
             rows += g.items.enumerated().map { i, it -> Row in
-                let l = UILabel()
-                l.numberOfLines = 0
-                let a = NSMutableAttributedString(string: it.path + "\n", attributes: [.font: UIFont.preferredFont(forTextStyle: .footnote).withTraits(.traitBold)])
-                a.append(NSAttributedString(string: it.reason, attributes: [.font: UIFont.preferredFont(forTextStyle: .footnote), .foregroundColor: UIColor.secondaryLabel]))
-                if let same = it.sameAs { a.append(NSAttributedString(string: L("import.matches") + same, attributes: [.font: UIFont.preferredFont(forTextStyle: .footnote), .foregroundColor: UIColor.secondaryLabel])) }
-                l.attributedText = a
-                return .custom("\(g.category)-\(i)", l)
+                .custom("\(g.category)-\(i)", makeIssueRow(it))
             }
             s.append(Section(id: g.category, header: L("format.nameDetail", ImportIssue.title(g.category), g.items.count), rows: rows))
         }
 
-        s.append(Section(id: "delete", footer: L("import.delete.footer"), rows: [
+        // (what deleting loses is the export: said only where there is something to export)
+        s.append(Section(id: "delete", footer: issues.contains(where: \.isExported) ? L("import.delete.footer") : nil, rows: [
             .button(L("import.delete"), icon: .init("trash", .systemRed), destructive: true, id: "b:deleteReport") { [weak self] in
                 guard let self else { return }
                 self.confirmDeleteImportReports([self.file], what: L("mac.importHistory.this")) { [weak self] in self?.navigationController?.popViewController(animated: true) }
@@ -138,9 +129,10 @@ final class ImportReportViewController: FormViewController {
         }
 
         let metrics = UIStackView(arrangedSubviews: [
-            makeMetricTile(value: "\(readCount)", label: L("import.summary.readCount"), color: .label),
-            makeMetricTile(value: "+\(addedMedia)", label: L("import.summary.addedMedia"), color: .systemBlue),
-            makeMetricTile(value: "\(issuesCount)", label: L("import.summary.issuesLabel"), color: issuesCount == 0 ? .systemGreen : .systemOrange),
+            // (in the text colour: colour said nothing the numbers did not)
+            makeMetricTile(value: "\(readCount)", label: L("import.summary.readCount")),
+            makeMetricTile(value: "+\(addedMedia)", label: L("import.summary.addedMedia")),
+            makeMetricTile(value: "\(issuesCount)", label: L("import.summary.issuesLabel")),
         ])
         metrics.axis = .horizontal
         metrics.distribution = .fillEqually
@@ -148,30 +140,32 @@ final class ImportReportViewController: FormViewController {
 
         let root = UIStackView(arrangedSubviews: [stack, metrics])
         root.axis = .vertical
-        root.spacing = 12
+        root.spacing = 14
+        root.isLayoutMarginsRelativeArrangement = true
+        root.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 6, leading: 2, bottom: 8, trailing: 2)
         return root
     }
 
-    private func makeMetricTile(value: String, label: String, color: UIColor) -> UIView {
+    private func makeMetricTile(value: String, label: String) -> UIView {
         let val = UILabel()
-        val.font = .monospacedDigitSystemFont(ofSize: 17, weight: .bold)
-        val.textColor = color
+        val.font = .monospacedDigitSystemFont(ofSize: 20, weight: .bold)
+        val.textColor = .label
         val.textAlignment = .center
         val.text = value
 
         let cap = UILabel()
-        cap.font = .preferredFont(forTextStyle: .caption2)
+        cap.font = .preferredFont(forTextStyle: .caption1)
         cap.textColor = .secondaryLabel
         cap.textAlignment = .center
         cap.text = label
 
         let v = UIStackView(arrangedSubviews: [val, cap])
         v.axis = .vertical
-        v.spacing = 2
+        v.spacing = 4
         v.isLayoutMarginsRelativeArrangement = true
-        v.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 6, bottom: 8, trailing: 6)
+        v.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 12, leading: 8, bottom: 12, trailing: 8)
         v.backgroundColor = .tertiarySystemFill
-        v.layer.cornerRadius = 10
+        v.layer.cornerRadius = 12
         v.layer.cornerCurve = .continuous
         return v
     }
@@ -203,7 +197,39 @@ final class ImportReportViewController: FormViewController {
         row.axis = .horizontal
         row.alignment = .center
         row.spacing = 12
+        // a custom row gets only the cell's layout margins, which are tight: like the summary
+        // card above, it brings its own room (the two lines touched the cell's edges)
+        row.isLayoutMarginsRelativeArrangement = true
+        row.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 2, bottom: 8, trailing: 2)
         return row
+    }
+
+    /// One problem file: its path, then why, then what it matches, each on lines of its own with
+    /// room around the row (one label of three runs, with no margins, ran the rows together).
+    private func makeIssueRow(_ it: ImportIssue) -> UIView {
+        func label(_ text: String, _ style: UIFont.TextStyle, bold: Bool = false, secondary: Bool = false) -> UILabel {
+            let l = UILabel()
+            l.numberOfLines = 0
+            l.adjustsFontForContentSizeCategory = true
+            let f = UIFont.preferredFont(forTextStyle: style)
+            l.font = bold ? f.withTraits(.traitBold) : f
+            l.textColor = secondary ? .secondaryLabel : .label
+            l.text = text
+            return l
+        }
+        let path = label(it.path, .subheadline, bold: true)
+        // a file name has no spaces to break at: break anywhere rather than leave a long line
+        path.lineBreakMode = .byCharWrapping
+        let stack = UIStackView(arrangedSubviews: [path, label(it.reason, .footnote, secondary: true)])
+        stack.axis = .vertical
+        stack.spacing = 3
+        stack.setCustomSpacing(6, after: path)
+        if let same = it.sameAs, !same.isEmpty {
+            stack.addArrangedSubview(label(L("import.matches") + same, .footnote, secondary: true))
+        }
+        stack.isLayoutMarginsRelativeArrangement = true
+        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 2, bottom: 8, trailing: 2)
+        return stack
     }
 
     private func showDuplicates() {

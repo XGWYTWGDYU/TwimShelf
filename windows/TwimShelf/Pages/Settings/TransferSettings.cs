@@ -211,7 +211,8 @@ public sealed partial class ImportReportSettings(string file, ImportReport repor
 
     static string Category(string c) => ImportSummary.Category(c);
 
-    static Border KpiCard(string label, string value, string? valueBrushKey = null, string? sub = null, string? tooltip = null)
+    // (the numbers in the text colour: colour said nothing they did not)
+    static Border KpiCard(string label, string value)
     {
         var stack = new StackPanel { Spacing = 2 };
         stack.Children.Add(new TextBlock
@@ -226,19 +227,8 @@ public sealed partial class ImportReportSettings(string file, ImportReport repor
             TextTrimming = TextTrimming.CharacterEllipsis,
             Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
         };
-        if (valueBrushKey != null) val.Foreground = (Brush)Application.Current.Resources[valueBrushKey];
         stack.Children.Add(val);
-        if (!string.IsNullOrEmpty(sub))
-        {
-            stack.Children.Add(new TextBlock
-            {
-                Text = sub,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                Foreground = (Brush)Application.Current.Resources["TextFillColorTertiaryBrush"],
-            });
-        }
-        var card = new Border
+        return new Border
         {
             Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
             BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
@@ -247,8 +237,6 @@ public sealed partial class ImportReportSettings(string file, ImportReport repor
             Padding = new Thickness(14, 10, 14, 10),
             Child = stack,
         };
-        if (!string.IsNullOrEmpty(tooltip)) ToolTipService.SetToolTip(card, tooltip);
-        return card;
     }
 
     public override void Build()
@@ -256,18 +244,43 @@ public sealed partial class ImportReportSettings(string file, ImportReport repor
         Clear();
         var readCount = report.Entries > 0 ? report.Entries : report.NewMedia + report.Issues.Count;
         var addedMedia = report.NewMedia;
-        var sourceLabel = L("import.source").TrimEnd('\uFF1A', ':', ' ');
+        var addedPosts = Math.Max(0, report.Posts - report.MergedPosts - report.PostsWithoutMedia);
         var sourceName = ImportRecordsSettings.SourceDisplay(report.Source);
+        var hasExportable = report.Issues.Any(i => i.IsExported);
 
-        // 4-column Fluent KPI summary strip
+        // the record's name and time over the numbers (a name is not a number: it was a fourth
+        // KPI card, cut off first when the page narrowed)
+        var head = new StackPanel { Margin = new Thickness(2, 0, 0, 8) };
+        var title = new TextBlock
+        {
+            Text = sourceName,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+        };
+        if (!string.IsNullOrEmpty(report.Source)) ToolTipService.SetToolTip(title, report.Source);
+        head.Children.Add(title);
+        if (date is { } d)
+            head.Children.Add(new TextBlock
+            {
+                Text = d.ToString("g"),
+                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            });
+        Add(head);
+
         var kpi = new Grid { ColumnSpacing = 8, Margin = new Thickness(0, 0, 0, 8) };
-        for (var col = 0; col < 4; col++) kpi.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var c0 = KpiCard(L("import.summary.readCount"), $"{readCount}");
-        var c1 = KpiCard(L("import.summary.addedMedia"), $"+{addedMedia}", "AccentTextFillColorPrimaryBrush");
-        var c2 = KpiCard(L("import.summary.issuesLabel"), $"{report.Issues.Count}", report.Issues.Count == 0 ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush");
-        var c3 = KpiCard(sourceLabel, sourceName, sub: date?.ToString("g"), tooltip: report.Source);
-        Grid.SetColumn(c0, 0); Grid.SetColumn(c1, 1); Grid.SetColumn(c2, 2); Grid.SetColumn(c3, 3);
-        kpi.Children.Add(c0); kpi.Children.Add(c1); kpi.Children.Add(c2); kpi.Children.Add(c3);
+        var tiles = new[]
+        {
+            KpiCard(L("import.summary.readCount"), $"{readCount}"),
+            KpiCard(L("import.summary.addedMedia"), $"+{addedMedia}"),
+            KpiCard(L("import.summary.issuesLabel"), $"{report.Issues.Count}"),
+        };
+        for (var col = 0; col < tiles.Length; col++)
+        {
+            kpi.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetColumn(tiles[col], col);
+            kpi.Children.Add(tiles[col]);
+        }
         Add(kpi);
 
         if (!string.IsNullOrEmpty(report.Folder)) Footer(L("import.summary.folder", report.Folder, report.FolderAdded).Trim());
@@ -295,13 +308,14 @@ public sealed partial class ImportReportSettings(string file, ImportReport repor
                 IsOpen = true,
                 IsClosable = false,
                 Title = L("import.summary.allOK").Trim(),
+                Message = L("import.summary.okDetail", addedPosts, addedMedia),
                 Margin = new Thickness(0, 4, 0, 8),
             });
         }
         else if (report.Issues.Count > 0)
         {
             // (the duplicates are in the library: they are shown, not exported)
-            if (report.Issues.Any(i => i.IsExported))
+            if (hasExportable)
             {
                 var exportBtn = new Button
                 {
@@ -351,7 +365,8 @@ public sealed partial class ImportReportSettings(string file, ImportReport repor
                 Add(ex);
             }
         }
-        Action(L("import.delete"), L("import.delete.footer"), "\uE74D", async () =>
+        // (what deleting loses is the export: said only where there is something to export)
+        Action(L("import.delete"), hasExportable ? L("import.delete.footer") : null, "\uE74D", async () =>
         {
             if (await ImportRecordsSettings.Delete([file], L("mac.importHistory.this"))) Host?.Pop();
         }, danger: true);

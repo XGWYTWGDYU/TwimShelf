@@ -9,6 +9,8 @@ enum MacSettingsPages {
     static func root() -> SettingsHost { SettingsHost { SettingsRootView() } }
     static func download() -> SettingsHost { SettingsHost { DownloadPageView() } }
     static func transfer() -> SettingsHost { SettingsHost { TransferPageView() } }
+    static func importReport(file: String, date: Date? = nil) -> SettingsHost { SettingsHost { ImportReportPageView(file: file, date: date) } }
+    static func importDuplicates(file: String) -> SettingsHost { SettingsHost { ImportDuplicatesPageView(file: file) } }
     static func models() -> SettingsHost { SettingsHost { ModelsPageView() } }
     static func modelHub() -> SettingsHost { SettingsHost { ModelHubPageView() } }
     static func modelHubRepo(_ repo: String) -> SettingsHost { SettingsHost { ModelHubRepoPageView(repo: repo) } }
@@ -609,7 +611,7 @@ struct TransferPageView: View {
                                 }
                                 Spacer(minLength: 8)
                                 Pill(text: r.issues == 0 ? L("mac.importHistory.ok") : L("mac.importHistory.issues", r.issues), color: r.issues == 0 ? .green : .orange)
-                                Button(L("mac.viewEllipsis")) { MacImportReportWindowController.show(reportFile: r.file, date: r.date) }
+                                Button(L("mac.viewEllipsis")) { env.open(L("import.details"), MacSettingsPages.importReport(file: r.file, date: r.date)) }
                                 Button(L("common.delete")) { deleteReports([r.file], what: L("mac.importHistory.this")) }
                             }
                         }

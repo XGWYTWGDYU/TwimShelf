@@ -115,19 +115,7 @@ class _ImportRecordsPageState extends State<ImportRecordsPage> {
     final bottom = 24 + MediaQuery.paddingOf(context).bottom;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(L('common.importRecords')),
-        actions: [
-          if (_error == null && _list.isNotEmpty)
-            IconButton(
-              tooltip: L('import.deleteAll'),
-              icon: Icon(Icons.delete_outline, color: scheme.error),
-              onPressed: () async {
-                if (await deleteImportRecords(context, [for (final r in _list) r.file], L('mac.importHistory.all', [_list.length]), owned: widget.ownedRoots)) _reload();
-              },
-            ),
-        ],
-      ),
+      appBar: AppBar(title: Text(L('common.importRecords'))),
       body: ListView(
         padding: EdgeInsets.only(top: 8, bottom: bottom),
         children: [
@@ -336,6 +324,8 @@ class _ImportReportPageState extends State<ImportReportPage> {
     final entries = _visibleEntries();
     final readCount = report.entries > 0 ? report.entries : (report.new_media + report.issues.length);
     final addedMedia = report.new_media;
+    final newPosts = report.posts - report.merged_posts - report.posts_without_media;
+    final addedPosts = newPosts < 0 ? 0 : newPosts;
     final incomplete = report.incomplete?.trim();
     final hasIncomplete = incomplete != null && incomplete.isNotEmpty;
     final metaNotes = <String>[
@@ -345,16 +335,8 @@ class _ImportReportPageState extends State<ImportReportPage> {
     ];
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(L('import.details')),
-        actions: [
-          IconButton(
-            tooltip: L('import.delete'),
-            icon: Icon(Icons.delete_outline, color: scheme.error),
-            onPressed: _deleteThis,
-          ),
-        ],
-      ),
+      // (deleting is the tile at the bottom: not a second one in the app bar)
+      appBar: AppBar(title: Text(L('import.details'))),
       body: CustomScrollView(
         slivers: [
           SliverToBoxAdapter(
@@ -368,6 +350,7 @@ class _ImportReportPageState extends State<ImportReportPage> {
                   addedMedia: addedMedia,
                   issuesCount: report.issues.length,
                   allOk: report.issues.isEmpty && !hasIncomplete,
+                  okDetail: L('import.summary.okDetail', [addedPosts, addedMedia]),
                   metaNotes: metaNotes,
                 ),
                 if (hasIncomplete) ...[
@@ -392,15 +375,7 @@ class _ImportReportPageState extends State<ImportReportPage> {
                     onExport: _export,
                   ),
                 ],
-                if (report.issues.isEmpty && !hasIncomplete) ...[
-                  const SizedBox(height: 14),
-                  _StateCard(
-                    icon: Icons.check_rounded,
-                    iconBg: scheme.secondaryContainer,
-                    iconFg: scheme.onSecondaryContainer,
-                    title: L('import.summary.allOK').trim(),
-                  ),
-                ] else if (_groups.length > 1) ...[
+                if (_groups.length > 1) ...[
                   const SizedBox(height: 14),
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
@@ -471,7 +446,8 @@ class _ImportReportPageState extends State<ImportReportPage> {
             child: Padding(
               padding: EdgeInsets.only(top: 10, bottom: 24 + MediaQuery.paddingOf(context).bottom),
               child: SettingsSection(
-                footer: L('import.delete.footer'),
+                // (what deleting loses is the export: said only where there is something to export)
+                footer: hasExportable ? L('import.delete.footer') : null,
                 children: [
                   ListTile(
                     leading: const SettingsIcon(Icons.delete_outline, danger: true),
@@ -540,12 +516,9 @@ class _ImportDuplicatesPageState extends State<ImportDuplicatesPage> {
           return CustomScrollView(slivers: [
             SliverToBoxAdapter(
               child: _CenteredBox(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  decoration: BoxDecoration(color: scheme.surfaceContainerLow, borderRadius: BorderRadius.circular(20)),
-                  child: Text(L('import.dups.footer'), style: secondary),
-                ),
+                // a plain note at the top left, as a list's supporting text: not in a container
+                padding: const EdgeInsets.fromLTRB(20, 12, 16, 8),
+                child: Align(alignment: Alignment.centerLeft, child: Text(L('import.dups.footer'), style: secondary)),
               ),
             ),
             SliverPadding(
@@ -722,6 +695,7 @@ class _HeroSummaryCard extends StatelessWidget {
     required this.addedMedia,
     required this.issuesCount,
     required this.allOk,
+    required this.okDetail,
     required this.metaNotes,
   });
   final String sourceName;
@@ -730,14 +704,17 @@ class _HeroSummaryCard extends StatelessWidget {
   final int addedMedia;
   final int issuesCount;
   final bool allOk;
+  final String okDetail;
   final List<String> metaNotes;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final bg = allOk ? scheme.secondaryContainer : scheme.primaryContainer;
-    final fg = allOk ? scheme.onSecondaryContainer : scheme.onPrimaryContainer;
+    // with problems, a light red whatever the theme's colour (error's hue does not follow the
+    // seed): the theme's primary container was loud and said nothing about the outcome
+    final bg = allOk ? scheme.secondaryContainer : scheme.errorContainer;
+    final fg = allOk ? scheme.onSecondaryContainer : scheme.onErrorContainer;
     final statBg = theme.brightness == Brightness.dark ? Colors.black.withValues(alpha: 0.22) : Colors.white.withValues(alpha: 0.52);
 
     Widget stat(String value, String label) => Expanded(
@@ -778,6 +755,20 @@ class _HeroSummaryCard extends StatelessWidget {
               padding: const EdgeInsets.only(top: 4),
               child: Text(note, style: theme.textTheme.bodySmall?.copyWith(color: fg.withValues(alpha: 0.88))),
             ),
+        ],
+        if (allOk) ...[
+          const SizedBox(height: 14),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(Icons.check_circle_rounded, size: 22, color: fg),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(L('import.summary.allOK').trim(), style: theme.textTheme.titleSmall?.copyWith(color: fg, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 2),
+                Text(okDetail, style: theme.textTheme.bodySmall?.copyWith(color: fg.withValues(alpha: 0.8))),
+              ]),
+            ),
+          ]),
         ],
       ]),
     );

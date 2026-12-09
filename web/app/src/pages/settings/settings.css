@@ -1089,91 +1089,62 @@
 .dup-preview { display: grid; place-items: center; min-height: 240px; color: var(--fg-2); }
 .dup-preview img, .dup-preview video { max-width: 100%; max-height: 62vh; border-radius: 10px; }
 
-/* ImportReport table & KPI summary (MacImportReport.swift) */
+/* ImportReport summary card & table (MacImportReport.swift) */
+.report-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.report-head-title {
+  font-size: 15px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.report-head-date { font-size: 11px; color: var(--fg-2); }
 .report-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  margin-bottom: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
 }
 .report-kpi {
-  background: var(--card);
-  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
   border-radius: 10px;
-  padding: 9px 11px;
+  padding: 10px 12px;
   min-width: 0;
 }
 .report-kpi-label {
   font-size: 11px;
   color: var(--fg-2);
-  margin-bottom: 2px;
+  margin-bottom: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .report-kpi-val {
-  font-size: 17px;
-  font-weight: 650;
+  font-size: 18px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.report-kpi-val.accent { color: var(--accent); }
-.report-kpi-val.ok { color: var(--success); }
-.report-kpi-val.warn { color: var(--warning); }
-.report-kpi-val.source { font-size: 13.5px; padding-top: 3px; }
-.report-kpi-sub {
-  font-size: 11px;
-  color: var(--fg-2);
-  margin-top: 2px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .report-meta-notes {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--fg-2);
   line-height: 1.5;
-  margin: 0 0 10px;
+  margin: 0;
   white-space: pre-line;
 }
 .report-meta-warn {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--warning);
-  font-weight: 500;
-  margin: 0 0 10px;
-}
-.report-ok-card {
+  margin: 0;
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px 18px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--card);
+  gap: 6px;
+  align-items: baseline;
 }
-.report-ok-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, var(--success) 14%, transparent);
-  color: var(--success);
-  flex-shrink: 0;
-}
-.report-ok-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--fg);
-}
-.report-ok-detail {
-  font-size: 12px;
-  color: var(--fg-2);
-  margin-top: 2px;
-}
+.report-meta-warn svg { flex-shrink: 0; position: relative; top: 2px; }
 .report-toolbar {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
   margin: 12px 0 10px;
   flex-wrap: wrap;
@@ -1184,21 +1155,8 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.report-search {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  background: var(--card);
-  color: var(--fg);
-  font-size: 12px;
-  width: 190px;
-  font-family: inherit;
-}
-.report-search:focus {
-  outline: 2px solid color-mix(in srgb, var(--accent) 25%, transparent);
-  border-color: var(--accent);
-}
+/* with no buttons above it, the table keeps the same distance from the summary */
+.report-summary + .report-table-wrap { margin-top: 12px; }
 .report-table-wrap {
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -1232,9 +1190,6 @@
 }
 .report-table tr:nth-child(even) td {
   background: color-mix(in srgb, var(--bg-subtle) 45%, transparent);
-}
-@media (max-width: 680px) {
-  .report-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* TagCardsView & TagCard (MacPanel.swift: adaptive 190..260, gap 14, radius 18) */

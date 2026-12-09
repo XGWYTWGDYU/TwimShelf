@@ -557,6 +557,7 @@
   "import.summary.issue": "\n· %@：%@ 個",
   "import.summary.issuesLabel": "問題項",
   "import.summary.read": "共讀取 %@ 個檔案：%@ 個貼文資訊檔案，%@ 個系統檔案（__MACOSX 等，忽略）",
+  "import.summary.okDetail": "本次共新增 %lld 則貼文、%lld 個媒體，沒有跳過或異常的檔案。",
   "import.summary.readCount": "共讀取",
   "import.summary.restored": "\n恢復了 %@ 條標籤改名規則、%@ 個資料夾",
   "import.summary.toBin": "\n%lld 個媒體在備份時在回收桶裡，已放回回收桶",

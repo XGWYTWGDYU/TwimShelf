@@ -623,6 +623,7 @@
   "import.summary.issue": "\n· %@: %@",
   "import.summary.issuesLabel": "Issues",
   "import.summary.read": "Read %@ files: %@ post info files, %@ system files (__MACOSX etc., ignored)",
+  "import.summary.okDetail": "New posts: %lld. New items: %lld. Nothing was skipped or had problems.",
   "import.summary.readCount": "Read",
   "import.summary.restored": "\nRestored %@ tag rename rules and %@ folders",
   "import.summary.toBin": {
