@@ -572,6 +572,15 @@ class Core {
       });
   static Future<ImportReport> importReportAsync(String path) =>
       runAsync(() => importReport(path));
+  /// A record's duplicates with the library's media of the same content.
+  static List<ImportDuplicate> importDuplicates(String report) => _call((arena) {
+        final value = _read(_bindings.tl_import_duplicates(_string(report, arena)));
+        return (value as List)
+            .map((v) => ImportDuplicate.fromJson(v as Map<String, dynamic>))
+            .toList();
+      });
+  static Future<List<ImportDuplicate>> importDuplicatesAsync(String report) =>
+      runAsync(() => importDuplicates(report));
   static int exportImportIssues(String report, String outZip) => _call((arena) {
         final value = _read(_bindings.tl_import_export_issues(
             _string(report, arena), _string(outZip, arena)));
@@ -814,19 +823,22 @@ class Core {
       _rawRemoveFromFolder({'name': name, 'media': media, 'posts': posts});
   static int tagToFolder(String label, String folder) =>
       _rawTagToFolder({'label': label, 'folder': folder});
+  /// `keep`: problem files stay with the import record in the library (deleted with it);
+  /// `keepTo`: they move to that folder instead.
   static ImportReport importLooseDir(String dir,
-          {String? folder, required bool consume, String? keepTo, bool album = true}) =>
+          {String? folder, required bool consume, String? keepTo, bool keep = false, bool album = true}) =>
       _rawImportLooseDir({
         'dir': dir,
         'folder': folder,
         'consume': consume,
         'keep_to': keepTo,
+        'keep': keep,
         'album': album
       });
   static Future<ImportReport> importLooseDirAsync(String dir,
-          {String? folder, required bool consume, String? keepTo, bool album = true}) =>
+          {String? folder, required bool consume, String? keepTo, bool keep = false, bool album = true}) =>
       runAsync(() => importLooseDir(dir,
-          folder: folder, consume: consume, keepTo: keepTo, album: album));
+          folder: folder, consume: consume, keepTo: keepTo, keep: keep, album: album));
   static DeletedReports deleteImportReports(List<String> files,
           {required List<String> owned}) =>
       _rawDeleteImportReports({'reports': files, 'owned': owned});

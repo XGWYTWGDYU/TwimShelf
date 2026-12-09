@@ -102,6 +102,7 @@ export class CoreBindings {
   tl_import_status(): Promise<string | null> { return this.t.call('tl_import_status', []) as Promise<string | null>; }
   tl_import_reports(): Promise<string | null> { return this.t.call('tl_import_reports', []) as Promise<string | null>; }
   tl_import_report(a0: string | null): Promise<string | null> { return this.t.call('tl_import_report', [a0]) as Promise<string | null>; }
+  tl_import_duplicates(a0: string | null): Promise<string | null> { return this.t.call('tl_import_duplicates', [a0]) as Promise<string | null>; }
   tl_import_export_issues(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_import_export_issues', [a0, a1]) as Promise<string | null>; }
   tl_rename_tag(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_rename_tag', [a0, a1]) as Promise<string | null>; }
   tl_media_tags(a0: string | null): Promise<string | null> { return this.t.call('tl_media_tags', [a0]) as Promise<string | null>; }

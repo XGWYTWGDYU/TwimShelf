@@ -95,11 +95,10 @@ void main() {
       final events = <ShareInboxEvent>[];
       final inbox = ShareInbox(
         root: root,
-        importer: (path, kept, {folder, album = true}) async {
+        importer: (path, {folder, album = true}) async {
           calls++;
           // Windows lists with its own separator
           expect(path.replaceAll(r'\', '/'), source.path.replaceAll(r'\', '/'));
-          expect(kept, '${root.path}/Kept/share-2');
           await Future<void>.delayed(const Duration(milliseconds: 10));
           await Directory(path).delete(recursive: true);
           return ImportReport(posts: 0, media: 1);
@@ -122,7 +121,7 @@ void main() {
     final events = <ShareInboxEvent>[];
     final inbox = ShareInbox(
       root: root,
-      importer: (path, kept, {folder, album = true}) async {
+      importer: (path, {folder, album = true}) async {
         calls++;
         if (calls == 1) throw StateError('synthetic failure');
         await Directory(path).delete(recursive: true);
@@ -153,7 +152,7 @@ void main() {
     final events = <ShareInboxEvent>[];
     final inbox = ShareInbox(
       root: root,
-      importer: (path, kept, {folder, album = true}) async {
+      importer: (path, {folder, album = true}) async {
         calls++;
         return ImportReport(posts: 0, media: 0);
       },

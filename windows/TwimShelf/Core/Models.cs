@@ -140,6 +140,29 @@ public sealed class ImportIssue
     public string Path { get; init; } = "";
     public string Reason { get; init; } = "";
     public string? SameAs { get; init; }
+    /// For a duplicate: the library's media with the same content.
+    public string? MediaId { get; init; }
+    /// What exporting the files unchanged writes (a duplicate is in the library already).
+    public bool IsExported => !Category.StartsWith("post_") && Category != "duplicate" && Category != "unsafe_path";
+}
+
+/// A file an import found already in the library, and the library's media of that content
+/// (Item null: no longer live, in the recycle bin or deleted since).
+public sealed class ImportDuplicate
+{
+    public string Path { get; init; } = "";
+    public string? SameAs { get; init; }
+    public string MediaId { get; init; } = "";
+    public DuplicateItem? Item { get; init; }
+}
+
+/// What a duplicate's tile shows of the library's media.
+public sealed class DuplicateItem
+{
+    public string MediaId { get; init; } = "";
+    public MediaKind Kind { get; init; }
+    public string Path { get; init; } = "";
+    public bool Offloaded { get; init; }
 }
 
 public sealed class ImportReport
@@ -713,6 +736,7 @@ public sealed class MediaViewPath
 [JsonSerializable(typeof(FeedRequest))]
 [JsonSerializable(typeof(FolderOverview))]
 [JsonSerializable(typeof(ImportReport))]
+[JsonSerializable(typeof(List<ImportDuplicate>))]
 [JsonSerializable(typeof(ImportProgress))]
 [JsonSerializable(typeof(ExportOptions))]
 [JsonSerializable(typeof(ExportReport))]

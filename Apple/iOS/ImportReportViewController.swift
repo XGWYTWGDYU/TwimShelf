@@ -1,4 +1,5 @@
 import UIKit
+import SwiftUI
 
 /// One import report: every file or folder that was not imported as a normal new media, with its
 /// path inside the source, the reason, and what it matches. The files can be exported unchanged.
@@ -18,7 +19,8 @@ final class ImportReportViewController: FormViewController {
         summary.font = .preferredFont(forTextStyle: .subheadline)
         summary.text = report.summary
         var s: [Section] = [Section(id: "summary", footer: report.source.map { L("import.source") + URL(fileURLWithPath: $0).lastPathComponent }, rows: [.custom("summary", summary)])]
-        if report.grouped.contains(where: { $0.items.contains(where: \.isFile) }) {
+        // (the duplicates are in the library: they are shown, not exported)
+        if (report.issues ?? []).contains(where: \.isExported) {
             s.append(Section(id: "export", footer: L("import.export.footer"), rows: [
                 .button(L("import.export"), icon: .init("square.and.arrow.up", .systemBlue)) { [weak self] in self?.export() },
             ]))
@@ -30,7 +32,13 @@ final class ImportReportViewController: FormViewController {
             },
         ]))
         for g in report.grouped {
-            let rows: [Row] = g.items.prefix(500).enumerated().map { i, it in
+            var rows: [Row] = []
+            // the library's copies of the duplicates, on a page of their own (records from before
+            // duplicates named their media have only the list)
+            if g.category == "duplicate", g.items.contains(where: { $0.mediaId != nil }) {
+                rows.append(.navigation(L("import.dups.view"), icon: .init("square.on.square", .systemBlue), id: "n:duplicates") { [weak self] in self?.showDuplicates() })
+            }
+            rows += g.items.prefix(500).enumerated().map { i, it -> Row in
                 let l = UILabel()
                 l.numberOfLines = 0
                 let a = NSMutableAttributedString(string: it.path + "\n", attributes: [.font: UIFont.preferredFont(forTextStyle: .footnote).withTraits(.traitBold)])
@@ -44,6 +52,13 @@ final class ImportReportViewController: FormViewController {
         }
         sections = s
         reloadForm(animated: false)
+    }
+
+    private func showDuplicates() {
+        let vc = UIHostingController(rootView: ImportDuplicatesView(duplicates: Core.importDuplicates(file)))
+        vc.title = ImportIssue.title("duplicate")
+        vc.navigationItem.largeTitleDisplayMode = .never
+        navigationController?.pushViewController(vc, animated: true)
     }
 
     private func export() {

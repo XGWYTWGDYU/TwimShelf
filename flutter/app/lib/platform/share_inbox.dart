@@ -49,9 +49,10 @@ final class ShareInboxFailure extends ShareInboxEvent {
   String get messageKey => 'shareInbox.failed';
 }
 
+/// Imports a share's folder; what could not be imported stays with the import record (in the
+/// library, out of the inbox), and the folder is gone afterwards.
 typedef ShareImporter = Future<ImportReport> Function(
-  String directory,
-  String keepTo, {
+  String directory, {
   String? folder,
   bool album,
 });
@@ -79,8 +80,10 @@ class ShareInbox with WidgetsBindingObserver {
   bool _disposed = false;
   bool _again = false;
 
-  static Future<ImportReport> _import(String source, String kept, {String? folder, bool album = true}) =>
-      Core.importLooseDirAsync(source, folder: folder, consume: true, keepTo: kept, album: album);
+  // problem files are kept with the record in the library: the inbox (an app group's container on
+  // iOS) is not the app's own place to keep them
+  static Future<ImportReport> _import(String source, {String? folder, bool album = true}) =>
+      Core.importLooseDirAsync(source, folder: folder, consume: true, keep: true, album: album);
 
   Future<void> start() async {
     if (_started || _disposed) return;
@@ -218,7 +221,7 @@ class ShareInbox with WidgetsBindingObserver {
           await batch.delete();
         } else {
           if (folder != null) await _ensureFolder(folder);
-          final report = await _importer(batch.path, '${root.path}/Kept/$id', folder: folder, album: album);
+          final report = await _importer(batch.path, folder: folder, album: album);
           _emit(ShareFilesImported(id, report));
           // A custom importer must obey the same consume/keep contract.
           if (await batch.exists()) {

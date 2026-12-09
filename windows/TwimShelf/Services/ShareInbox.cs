@@ -4,7 +4,7 @@
 //   %LOCALAPPDATA%\org.twimshelf\Shares\Requests\<id>.json   a launch's arguments (any process)
 //   …\Inbox\<id>\                                            a batch: copies of the files, _links.json
 //   …\Links\<id>.json                                         links waiting for the download queue
-//   …\Kept\<id>\                                              files an import kept (problems)
+//   …\Kept\<id>\                                              problem files of earlier versions (now kept in the library)
 //   …\Staging\<id>\                                           what the share page downloaded
 // Only the first process (the one holding the mutex) drains; a second launch writes its request
 // and exits. Every batch waits for the share page, as on Windows before.
@@ -280,7 +280,8 @@ public sealed partial class ShareInbox
                     else
                     {
                         if (folder != null) EnsureFolder(folder);
-                        var report = TlCore.ImportLooseDir(batch, folder, consume: true, keepTo: Path.Combine(Root, "Kept", id), album: album);
+                        // problem files are kept with the import record in the library
+                        var report = TlCore.ImportLooseDir(batch, folder, consume: true, keep: true, album: album);
                         Emit(new ShareFilesImported(id, report));
                         if (Directory.Exists(batch)) throw new IOException("shareInbox.notConsumed");
                     }

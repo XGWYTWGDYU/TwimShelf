@@ -2,13 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:tl_core/tl_core.dart';
 
 import '../../actions/search_export.dart';
+import '../../app/library.dart';
 import '../../l10n/l10n.dart';
+import '../../platform/os.dart';
+import '../../widgets/core_thumbnail.dart';
 import '../settings_page.dart';
+import '../viewer_page.dart';
 
 /// 导入记录: every import, newest first, with how many of its files did not import normally;
 /// each opens its details. Records can be deleted one by one or all at once.
 class ImportRecordsPage extends StatefulWidget {
-  const ImportRecordsPage({super.key, required this.ownedRoots});
+  const ImportRecordsPage({super.key, required this.library, required this.ownedRoots});
+  final LibraryModel library;
   /// Where the app keeps its own copies of what it imported.
   final Future<List<String>> Function() ownedRoots;
 
@@ -97,7 +102,7 @@ class _ImportRecordsPageState extends State<ImportRecordsPage> {
                     return;
                   }
                   if (!context.mounted) return;
-                  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ImportReportPage(ownedRoots: widget.ownedRoots, file: r.file, report: rep)));
+                  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ImportReportPage(library: widget.library, ownedRoots: widget.ownedRoots, file: r.file, report: rep)));
                   _reload();
                 },
               ),
@@ -119,10 +124,14 @@ class _ImportRecordsPageState extends State<ImportRecordsPage> {
 /// 导入详情: what did not import normally, by kind (where it was inside the source, why, and
 /// what it matches); the problem files can be exported unchanged; the record can go.
 class ImportReportPage extends StatelessWidget {
-  const ImportReportPage({super.key, required this.file, required this.report, required this.ownedRoots});
+  const ImportReportPage({super.key, required this.library, required this.file, required this.report, required this.ownedRoots});
+  final LibraryModel library;
   final Future<List<String>> Function() ownedRoots;
   final String file;
   final ImportReport report;
+
+  /// What exporting the files unchanged writes (a duplicate is in the library already).
+  static bool _exported(ImportIssue i) => !i.category.startsWith('post_') && i.category != 'duplicate' && i.category != 'unsafe_path';
 
   static String _category(String c) => switch (c) {
         'not_media' || 'unsupported' || 'unreadable' || 'duplicate' || 'in_bin' || 'ignored_location' || 'unsafe_path' || 'post_not_imported' || 'post_hidden' || 'post_merged' || 'post_text_truncated' =>
@@ -142,7 +151,8 @@ class ImportReportPage extends StatelessWidget {
       body: ListView(padding: EdgeInsets.only(top: 8, bottom: 8 + MediaQuery.paddingOf(context).bottom), children: [
         if (report.source != null)
           Padding(padding: const EdgeInsets.fromLTRB(20, 8, 20, 0), child: Text(L('import.source') + _name(report.source!), style: secondary)),
-        if (report.issues.isNotEmpty)
+        // (the duplicates are in the library: they are shown, not exported)
+        if (report.issues.any(_exported))
           SettingsSection(footer: L('import.export.footer'), children: [
             ListTile(
               leading: const SettingsIcon(Icons.ios_share),
@@ -164,6 +174,16 @@ class ImportReportPage extends StatelessWidget {
             title: L('format.nameDetail', [_category(e.key), e.value.length]),
             footer: e.value.length > 500 ? L('import.first500') : null,
             children: [
+              // the library's copies of the duplicates, on a page of their own (records from
+              // before duplicates named their media have only the list)
+              if (e.key == 'duplicate' && e.value.any((i) => i.media_id != null))
+                ListTile(
+                  key: const ValueKey('importDuplicates'),
+                  leading: const SettingsIcon(Icons.collections_outlined),
+                  title: Text(L('import.dups.view')),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ImportDuplicatesPage(library: library, file: file))),
+                ),
               for (final i in e.value.take(500))
                 ListTile(
                   dense: true,
@@ -182,6 +202,97 @@ class ImportReportPage extends StatelessWidget {
           ),
         ]),
       ]),
+    );
+  }
+}
+
+/// An import record's duplicates: the library's media with the same content as each file, as tiles
+/// of their own (not 浏览: nothing of its state is touched), the imported file's name under each; a
+/// tile opens the library's copies in the viewer.
+class ImportDuplicatesPage extends StatefulWidget {
+  const ImportDuplicatesPage({super.key, required this.library, required this.file});
+  final LibraryModel library;
+  final String file;
+
+  @override
+  State<ImportDuplicatesPage> createState() => _ImportDuplicatesPageState();
+}
+
+class _ImportDuplicatesPageState extends State<ImportDuplicatesPage> {
+  late final Future<List<ImportDuplicate>> _list = Core.importDuplicatesAsync(widget.file);
+
+  String get _cacheDir => widget.library.thumbsIfReady?.cacheDir ?? '${widget.library.directory}${OS.pathSeparator}.covers';
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
+    return Scaffold(
+      appBar: AppBar(title: Text(L('import.cat.duplicate'))),
+      body: FutureBuilder<List<ImportDuplicate>>(
+        future: _list,
+        builder: (context, snap) {
+          if (snap.hasError) return Center(child: Text('${snap.error}'));
+          final list = snap.data;
+          if (list == null) return const Center(child: CircularProgressIndicator());
+          // what the viewer pages through: the live copies, in the record's order
+          final items = [for (final d in list) ?d.item];
+          return CustomScrollView(slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              sliver: SliverToBoxAdapter(child: Text(L('import.dups.footer'), style: secondary)),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + MediaQuery.paddingOf(context).bottom),
+              sliver: SliverGrid.builder(
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 150, mainAxisSpacing: 14, crossAxisSpacing: 12, childAspectRatio: 0.74),
+                itemCount: list.length,
+                itemBuilder: (context, i) => _tile(context, list[i], i, items, secondary),
+              ),
+            ),
+          ]);
+        },
+      ),
+    );
+  }
+
+  Widget _tile(BuildContext context, ImportDuplicate d, int index, List<FeedItem> items, TextStyle? secondary) {
+    final item = d.item;
+    final scheme = Theme.of(context).colorScheme;
+    final picture = AspectRatio(
+      aspectRatio: 1,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: item == null
+            ? ColoredBox(color: scheme.surfaceContainerHighest, child: Icon(Icons.broken_image_outlined, color: scheme.onSurfaceVariant))
+            : Stack(fit: StackFit.expand, children: [
+                CoreThumbnail(
+                  mediaId: item.media_id,
+                  cacheDir: _cacheDir,
+                  size: 150,
+                  video: item.kind == MediaKind.video,
+                  videoPath: item.kind == MediaKind.video ? item.path : null,
+                ),
+                if (item.kind == MediaKind.video)
+                  const Positioned(left: 6, bottom: 6, child: Icon(Icons.play_circle_fill, color: Colors.white, size: 20)),
+              ]),
+      ),
+    );
+    final name = _name(d.path);
+    return Semantics(
+      key: ValueKey('dup-$index'),
+      button: item != null,
+      label: item == null ? '$name${L('list.separator')}${L('import.dups.gone')}' : name,
+      excludeSemantics: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: item == null ? null : () => ViewerPage.push(context, library: widget.library, items: items, index: items.indexOf(item)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          picture,
+          const SizedBox(height: 6),
+          Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+          if (item == null) Text(L('import.dups.gone'), maxLines: 1, overflow: TextOverflow.ellipsis, style: secondary),
+        ]),
+      ),
     );
   }
 }

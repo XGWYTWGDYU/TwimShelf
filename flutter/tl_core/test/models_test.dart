@@ -52,6 +52,21 @@ void main() {
         as Map<String, dynamic>;
     expect(ImportIssue.fromJson(json).toJson(), json);
   });
+  test('ImportIssue with its media wire round trip', () {
+    final json = jsonDecode(
+            r'''{"category": "duplicate", "path": "a.jpg", "reason": "sample", "same_as": "b.jpg", "media_id": "abc"}''')
+        as Map<String, dynamic>;
+    expect(ImportIssue.fromJson(json).toJson(), json);
+  });
+  test('ImportDuplicate reads the core', () {
+    final live = ImportDuplicate.fromJson(jsonDecode(
+            r'''{"path": "a.jpg", "same_as": null, "media_id": "abc", "item": {"media_id": "abc", "post_id": "loose:abc", "ordinal": 0, "kind": "video", "path": "/lib/blobs/ab/abc.mp4", "text": null, "author_name": null, "screen_name": null, "url": null, "created_at": null, "tags": [], "bad": null, "recent": false, "album": true, "favorite": false, "size": null, "offloaded": false}}''')
+        as Map<String, dynamic>);
+    expect(live.item?.media_id, 'abc');
+    expect(live.item?.kind, MediaKind.video);
+    final gone = ImportDuplicate.fromJson(jsonDecode(r'''{"path": "a.jpg", "same_as": null, "media_id": "abc", "item": null}''') as Map<String, dynamic>);
+    expect(gone.item, isNull);
+  });
   test('ImportReport wire round trip', () {
     final json = jsonDecode(
             r'''{"posts": 7, "media": 7, "skipped": ["sample"], "deleted": 7, "duplicate_media": 7, "merged_posts": 7, "posts_without_media": 7, "entries": 7, "system_files": 7, "sidecars": 7, "new_media": 7, "folders": 7, "issues": [{"category": "sample", "path": "sample", "reason": "sample", "same_as": null}], "report_file": null, "source": null, "folder": null, "folder_added": 7, "to_bin": 7, "renames_restored": 7, "folders_restored": 7}''')

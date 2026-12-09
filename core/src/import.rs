@@ -24,10 +24,15 @@ pub struct ImportIssue {
     pub reason: String,
     /// For duplicates and hidden or merged posts: the file or folder it matches.
     pub same_as: Option<String>,
+    /// For a duplicate: the library's media with the same content (shown in the import record).
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub media_id: Option<String>,
 }
 
 impl ImportIssue {
     pub fn is_file(&self) -> bool { !self.category.starts_with("post_") }
+    /// Exported as it is: a file of the source that did not come in. A duplicate did (the library
+    /// has its content, shown in the record), so it is not; an unsafe path is never read.
+    pub fn is_exported(&self) -> bool { self.is_file() && self.category != "duplicate" && self.category != "unsafe_path" }
 }
 
 #[derive(Debug, Serialize, Deserialize, Default, Clone)]
@@ -70,6 +75,10 @@ pub struct ImportReport {
     /// this device could not store a file): keep the source and try again. A source that is itself
     /// damaged does not get better: that is in `issues` only.
     #[serde(default)] pub incomplete: Option<String>,
+    /// The problem files kept with the record (a share's, out of the app group's inbox): the name of
+    /// their folder in `logs/import-kept`, beside `logs/import-reports` (found from the record's
+    /// own place, so a library or app container that moved still finds them).
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub kept: Option<String>,
     #[serde(skip)] pub ids: Vec<String>,
     #[serde(skip)] first_by_sha: HashMap<String, String>,
     #[serde(skip)] folder_by_post: HashMap<String, String>,
@@ -85,9 +94,15 @@ impl ImportReport {
     }
 
     pub(crate) fn issue(&mut self, category: &str, path: &str, reason: impl Into<String>, same_as: Option<String>) {
-        let i = ImportIssue { category: category.into(), path: path.into(), reason: reason.into(), same_as };
+        let i = ImportIssue { category: category.into(), path: path.into(), reason: reason.into(), same_as, media_id: None };
         if i.is_file() && category != "duplicate" && category != "in_bin" { self.skipped.push(i.path.clone()); }
         self.issues.push(i);
+    }
+
+    /// A file whose content the library already has (as `media_id`).
+    pub(crate) fn duplicate(&mut self, path: &str, media_id: &str, same_as: Option<String>) {
+        self.issue("duplicate", path, tr!("import.duplicate"), same_as);
+        if let Some(i) = self.issues.last_mut() { i.media_id = Some(media_id.to_string()); }
     }
 }
 
@@ -489,7 +504,54 @@ fn resolve_destination(path: &Path) -> anyhow::Result<PathBuf> {
 }
 
 pub fn import_loose_dir_keep(lib: &Library, dir: &Path, folder: Option<&str>, consume: bool, keep_to: Option<&Path>, album: bool) -> anyhow::Result<ImportReport> {
-    if consume || keep_to.is_some() {
+    loose_dir(lib, dir, folder, consume, keep_to.map_or(Keep::No, Keep::To), album)
+}
+
+/// Where a share's problem files go once it is imported.
+enum Keep<'a> { No, To(&'a Path), Library }
+
+/// `import_loose_dir_keep`, keeping the problem files with the import record in the library
+/// (`logs/import-kept/<record>`): out of an app group's inbox, in the app's own storage, so they
+/// can still be exported; deleting the record deletes them.
+pub fn import_loose_dir_kept(lib: &Library, dir: &Path, folder: Option<&str>, consume: bool, album: bool) -> anyhow::Result<ImportReport> {
+    loose_dir(lib, dir, folder, consume, Keep::Library, album)
+}
+
+/// The folder of a record's kept problem files: `logs/import-kept/<name>` beside the record's folder.
+fn kept_dir(report: &Path, name: &str) -> Option<PathBuf> {
+    // a plain name only (a record is data that could have been edited)
+    if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\']) { return None; }
+    Some(report.parent()?.parent()?.join("import-kept").join(name))
+}
+
+/// Where a record's problem files are read from: the kept folder, or the source it imported.
+pub fn report_source(report: &Path, rep: &ImportReport) -> PathBuf {
+    rep.kept.as_deref().and_then(|k| kept_dir(report, k)).unwrap_or_else(|| PathBuf::from(&rep.source))
+}
+
+/// Moves a folder (renamed when it can be, else copied and removed: an app group's container and
+/// a library on another disk).
+fn move_tree(from: &Path, to: &Path) -> anyhow::Result<()> {
+    if let Some(p) = to.parent() { fs::create_dir_all(p)?; }
+    if fs::rename(from, to).is_ok() { return Ok(()); }
+    fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
+        fs::create_dir_all(to)?;
+        for e in fs::read_dir(from)? {
+            let e = e?;
+            let t = e.file_type()?;
+            if t.is_dir() { copy(&e.path(), &to.join(e.file_name()))?; }
+            else if t.is_file() { fs::copy(e.path(), to.join(e.file_name()))?; }
+        }
+        Ok(())
+    }
+    if let Err(e) = copy(from, to) { let _ = fs::remove_dir_all(to); return Err(e.into()); }
+    fs::remove_dir_all(from)?;
+    Ok(())
+}
+
+fn loose_dir(lib: &Library, dir: &Path, folder: Option<&str>, consume: bool, keep: Keep, album: bool) -> anyhow::Result<ImportReport> {
+    let keep_to = match keep { Keep::To(p) => Some(p), _ => None };
+    if consume || !matches!(keep, Keep::No) {
         let source = fs::canonicalize(dir)?;
         let library = fs::canonicalize(&lib.dir)?;
         let mut protected = vec![library.join("blobs"), library.join("logs"), library.join("tmp"), lib.models_dir()];
@@ -517,6 +579,18 @@ pub fn import_loose_dir_keep(lib: &Library, dir: &Path, folder: Option<&str>, co
         fs::rename(dir, to)?;
         rep.source = to.to_string_lossy().into_owned();
         if let Some(f) = &rep.report_file { fs::write(f, serde_json::to_vec_pretty(&rep)?)?; }
+    }
+    if matches!(keep, Keep::Library) && dir.exists() {
+        if let Some(f) = rep.report_file.clone() {
+            let f = PathBuf::from(f);
+            let name = f.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if let Some(to) = kept_dir(&f, &name) {
+                move_tree(dir, &to)?;
+                rep.kept = Some(name);
+                rep.source = to.to_string_lossy().into_owned();
+                fs::write(&f, serde_json::to_vec_pretty(&rep)?)?;
+            }
+        }
     }
     Ok(rep)
 }
@@ -548,6 +622,11 @@ pub fn delete_reports(lib: &Library, reports: &[PathBuf], owned: &[PathBuf]) -> 
             anyhow::bail!(tr!("import.notARecord", path = r.display()));
         }
         if let Ok(rep) = load_report(&rc) {
+            // the problem files kept with it (the library's own)
+            if let Some(k) = rep.kept.as_deref().and_then(|k| kept_dir(&rc, k)).filter(|k| k.is_dir()) {
+                let n = tree_size(&k);
+                if fs::remove_dir_all(&k).is_ok() { out.sources += 1; out.bytes += n; }
+            }
             if let Ok(src) = fs::canonicalize(&rep.source) {
                 if owned.iter().any(|o| crate::rules::strictly_inside(&comps(&src), &comps(o))) {
                     let n = tree_size(&src);
@@ -746,7 +825,7 @@ impl Library {
                     if known {
                         rep.duplicate_media += 1;
                         let same = rep.first_by_sha.get(&f.sha).cloned().unwrap_or_else(|| tr!("import.existingFile").into());
-                        rep.issue("duplicate", &f.src, tr!("import.duplicate"), Some(same));
+                        rep.duplicate(&f.src, &f.sha, Some(same));
                     } else {
                         rep.new_media += 1;
                     }
@@ -843,7 +922,7 @@ impl Library {
             all.sort();
             let excess = all.len().saturating_sub(30);
             for old in all.into_iter().take(excess) {
-                let holds_files = load_report(&old).map_or(false, |r| !r.source.is_empty() && Path::new(&r.source).exists());
+                let holds_files = load_report(&old).map_or(false, |r| !r.source.is_empty() && report_source(&old, &r).exists());
                 if !holds_files { let _ = fs::remove_file(old); }
             }
         }
@@ -870,6 +949,36 @@ pub fn reports(lib: &Library) -> Vec<(String, u64, String, usize)> {
 }
 
 pub fn load_report(path: &Path) -> anyhow::Result<ImportReport> { Ok(serde_json::from_slice(&fs::read(path)?)?) }
+
+/// A file an import found already in the library, with the library's media of that content as the
+/// feed lists it (`None`: no longer live — in the recycle bin or deleted since).
+#[derive(Debug, Serialize)]
+pub struct ImportDuplicate {
+    pub path: String,
+    pub same_as: Option<String>,
+    pub media_id: String,
+    pub item: Option<crate::library::FeedItem>,
+}
+
+/// The duplicates of a record, in its order, for the record's own previews (records written before
+/// duplicates named their media have none).
+pub fn duplicates(lib: &Library, report: &Path) -> anyhow::Result<Vec<ImportDuplicate>> {
+    let rep = load_report(report)?;
+    let dups: Vec<&ImportIssue> = rep.issues.iter().filter(|i| i.category == "duplicate" && i.media_id.is_some()).collect();
+    let mut ids: Vec<String> = dups.iter().filter_map(|i| i.media_id.clone()).collect();
+    ids.sort(); ids.dedup();
+    let items = lib.db().items_of(&ids)?;
+    let sizes = lib.db().media_sizes()?;
+    let by_id: HashMap<String, crate::library::FeedItem> = items.into_iter().map(|mut it| {
+        it.path = lib.dir.join(&it.path).to_string_lossy().into_owned();
+        it.size = sizes.get(&it.media_id).copied();
+        (it.media_id.clone(), it)
+    }).collect();
+    Ok(dups.into_iter().map(|i| {
+        let id = i.media_id.clone().unwrap_or_default();
+        ImportDuplicate { path: i.path.clone(), same_as: i.same_as.clone(), item: by_id.get(&id).cloned(), media_id: id }
+    }).collect())
+}
 
 pub fn category_title(c: &str) -> String {
     match c {
@@ -930,10 +1039,10 @@ fn open_report_file(root: &Path, name: &str) -> std::io::Result<File> {
 
 pub fn export_issues(report: &Path, out: &Path) -> anyhow::Result<usize> {
     let rep = load_report(report)?;
-    let wanted: Vec<&ImportIssue> = rep.issues.iter().filter(|i| i.is_file() && i.category != "unsafe_path").collect();
-    let src_path = PathBuf::from(&rep.source);
-    if !src_path.exists() { anyhow::bail!(tr!("import.sourceGone", source = rep.source)); }
-    let mut zip_src = if src_path.is_file() { Some(zip::ZipArchive::new(BufReader::new(File::open(&src_path)?))?) } else { None };
+    let wanted: Vec<&ImportIssue> = rep.issues.iter().filter(|i| i.is_exported()).collect();
+    let src_path = report_source(report, &rep);
+    if !wanted.is_empty() && !src_path.exists() { anyhow::bail!(tr!("import.sourceGone", source = rep.source)); }
+    let mut zip_src = if wanted.is_empty() { None } else if src_path.is_file() { Some(zip::ZipArchive::new(BufReader::new(File::open(&src_path)?))?) } else { None };
     let tmp = out.with_extension("zip.partial");
     let _cleanup = crate::library::TempFile(tmp.clone());
     let mut zw = zip::ZipWriter::new(std::io::BufWriter::new(File::create(&tmp)?));

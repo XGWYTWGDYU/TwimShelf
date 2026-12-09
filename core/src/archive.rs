@@ -463,7 +463,11 @@ fn import_pack_inner(lib: &Library, path: &Path, folder: Option<&str>) -> anyhow
                 let existed = db.media_row(&m.sha256)?.is_some();
                 // a backup's binned media goes back to the bin only when it is new here
                 let new_here = crate::rules::restore_to_bin(true, db.media_row(&m.sha256)?.is_some(), db.trash_reg(&m.sha256)?);
-                if db.media_row(&m.sha256)?.is_some() && db.trash_reg(&m.sha256)?.state == crate::rules::LIVE { rep.duplicate_media += 1; }
+                if db.media_row(&m.sha256)?.is_some() && db.trash_reg(&m.sha256)?.state == crate::rules::LIVE {
+                    rep.duplicate_media += 1;
+                    // listed like any import's repeat: the record shows the library's copy
+                    rep.duplicate(&m.file, &m.sha256, None);
+                }
                 // Media in the recycle bin or deleted stay that way (restore them from the bin).
                 if !db.add_media(&m.sha256, &p.meta.id, m.ordinal, &m.kind, rel, false)? {
                     rep.deleted += 1;

@@ -309,6 +309,9 @@ internal static unsafe partial class Native
     internal static partial nint tl_import_report(string? @path);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_import_duplicates(string? @report);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_import_export_issues(string? @report, string? @out_zip);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]

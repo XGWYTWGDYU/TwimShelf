@@ -5,7 +5,8 @@ import Foundation
 /// stays flat however many photos and videos are shared — into `Shares/Inbox/<id>.partial`, and
 /// renames the folder to `<id>` once every file is in. The app imports complete folders as loose
 /// media (one import at a time, like every other import) and removes what it imported; problem
-/// files move to `Shares/Kept/<id>`, listed in that import's record and deleted with it.
+/// files move into the library, kept with that import's record (the app's own storage: the group's
+/// container is the extension's too) and deleted with it.
 /// An interrupted import leaves the folder in the inbox: the next run imports it again, and what
 /// was already imported counts as a duplicate.
 /// 下载帖子 from the app's icon: asked at any time, answered by the feed when it is there.
@@ -53,7 +54,6 @@ enum ShareInbox {
         return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID)?.appendingPathComponent(folder, isDirectory: true)
     }
     static var inbox: URL? { shares?.appendingPathComponent("Inbox", isDirectory: true) }
-    static var kept: URL? { shares?.appendingPathComponent("Kept", isDirectory: true) }
 
     /// Folders holding the app's own copies of import sources (deleted together with a record).
     static var ownedRoots: [URL] {
@@ -91,7 +91,7 @@ enum ShareInbox {
 
     /// One confirmed share: its downloaded post (a pack), its files, into the folder chosen. Links
     /// the page could not download go to the download queue, with the same folder.
-    private static func importShare(_ dir: URL, keepTo: URL?) throws -> [ImportReport] {
+    private static func importShare(_ dir: URL) throws -> [ImportReport] {
         let fm = FileManager.default
         let file = dir.appendingPathComponent("_share.json")
         let choice = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Choice.self, from: $0) }
@@ -114,7 +114,7 @@ enum ShareInbox {
             try fm.removeItem(at: dir)
             return reports
         }
-        reports.append(try Core.importLooseDir(dir, folder: folder, consume: true, keepTo: keepTo, album: choice?.album ?? (choice?.dropped != true)))
+        reports.append(try Core.importLooseDir(dir, folder: folder, consume: true, keep: true, album: choice?.album ?? (choice?.dropped != true)))
         return reports
     }
 
@@ -140,8 +140,7 @@ enum ShareInbox {
             var failure: String?
             // repeat: a share completing while we import is picked up in the same run
             while let next = pending().first {
-                let keep = kept?.appendingPathComponent(next.lastPathComponent, isDirectory: true)
-                do { reports += try importShare(next, keepTo: keep) }
+                do { reports += try importShare(next) }
                 catch {
                     // never set a share aside without a record: it stays in the inbox, the reason
                     // is shown, and it is tried again next time (no retry loop within this run)
@@ -159,7 +158,8 @@ enum ShareInbox {
         }
     }
 
-    /// "清除所有数据": shares waiting to be imported and files kept from earlier shares.
+    /// "清除所有数据": shares waiting to be imported and files kept from earlier shares (before
+    /// they were kept in the library).
     static func wipe() {
         guard let shares else { return }
         let fm = FileManager.default

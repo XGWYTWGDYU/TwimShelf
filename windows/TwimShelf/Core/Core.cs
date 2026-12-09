@@ -333,13 +333,16 @@ public static unsafe class TlCore
     public static ImportReport ImportLegacyZip(string path, string folder = "") => Ok(Native.tl_import_legacy_zip(path, folder), J.ImportReport);
     public static ImportReport ImportPack(string path, string folder = "") => Ok(Native.tl_import_pack(path, folder), J.ImportReport);
     public static ImportReport ImportLooseZip(string path, string folder = "") => Ok(Native.tl_import_loose_zip(path, folder), J.ImportReport);
-    public static ImportReport ImportLooseDir(string dir, string? folder, bool consume, string? keepTo = null, bool album = true) =>
-        Ok(Native.tl_import_loose_dir(Json(new JsonObject { ["dir"] = dir, ["folder"] = folder, ["consume"] = consume, ["keep_to"] = keepTo, ["album"] = album })), J.ImportReport);
+    /// keep: the problem files stay with the import record in the library (deleted with it).
+    public static ImportReport ImportLooseDir(string dir, string? folder, bool consume, bool keep = false, bool album = true) =>
+        Ok(Native.tl_import_loose_dir(Json(new JsonObject { ["dir"] = dir, ["folder"] = folder, ["consume"] = consume, ["keep"] = keep, ["album"] = album })), J.ImportReport);
     public static ImportProgress? ImportStatus() => OkOrNull(Native.tl_import_status(), J.ImportProgress);
     public static void CancelImport() => Native.tl_import_cancel();
     public static List<(string File, DateTime Date, string Source, long Issues)> ImportReports() =>
         [.. Ok(Native.tl_import_reports()).EnumerateArray().Select(r => (r[0].GetString() ?? "", DateTimeOffset.FromUnixTimeMilliseconds(r[1].GetInt64()).LocalDateTime, r[2].GetString() ?? "", r[3].GetInt64()))];
     public static ImportReport ImportReport(string path) => Ok(Native.tl_import_report(path), J.ImportReport);
+    /// A record's duplicates with the library's media of the same content.
+    public static List<ImportDuplicate> ImportDuplicates(string report) => Ok(Native.tl_import_duplicates(report), J.ListImportDuplicate);
     public static long ExportImportIssues(string report, string outZip) => OkLong(Native.tl_import_export_issues(report, outZip));
     public static DeletedReports DeleteImportReports(IEnumerable<string> files, IEnumerable<string> owned) =>
         Ok(Native.tl_delete_import_reports(Json(new JsonObject { ["reports"] = Strings(files), ["owned"] = Strings(owned) })), J.DeletedReports);

@@ -103,6 +103,17 @@ export interface ImportIssue {
   path: string;
   reason: string;
   same_as?: string | null;
+  /** For a duplicate: the library's media with the same content. */
+  media_id?: string | null;
+}
+
+/** A file an import found already in the library, and the library's media of that content
+ *  (`item` null: no longer live, in the recycle bin or deleted since). */
+export interface ImportDuplicate {
+  path: string;
+  same_as?: string | null;
+  media_id: string;
+  item: FeedItem | null;
 }
 
 export interface ImportReport {

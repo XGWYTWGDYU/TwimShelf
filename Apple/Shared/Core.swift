@@ -202,7 +202,11 @@ struct ImportIssue: Codable, Hashable {
     let path: String
     let reason: String
     let sameAs: String?
+    /// For a duplicate: the library's media with the same content.
+    var mediaId: String? = nil
     var isFile: Bool { !category.hasPrefix("post_") }
+    /// What exporting the files unchanged writes (a duplicate is in the library already).
+    var isExported: Bool { isFile && category != "duplicate" && category != "unsafe_path" }
     static func title(_ c: String) -> String {
         switch c {
         case "not_media": L("import.cat.not_media"); case "unsupported": L("import.cat.unsupported"); case "unreadable": L("import.cat.unreadable")
@@ -213,6 +217,24 @@ struct ImportIssue: Codable, Hashable {
     }
     /// Display order of categories.
     static let order = ["not_media", "unsupported", "unreadable", "ignored_location", "unsafe_path", "duplicate", "in_bin", "post_not_imported", "post_hidden", "post_merged", "post_text_truncated"]
+}
+
+/// A file an import found already in the library, and the library's media of that content
+/// (`item` nil: no longer live — in the recycle bin or deleted since).
+struct ImportDuplicate: Identifiable {
+    let index: Int
+    let path: String
+    let mediaId: String
+    let item: FeedItem?
+    var id: Int { index }
+    /// The imported file's name.
+    var name: String { (path as NSString).lastPathComponent }
+    /// The file to look at: the original, or its preview when the original is on other devices.
+    var viewURL: URL? {
+        guard let item else { return nil }
+        if !item.isOffloaded, FileManager.default.fileExists(atPath: item.path) { return item.fileURL }
+        return Core.mediaViewPath(item.mediaId)?.url
+    }
 }
 
 struct ImportReport: Codable {
@@ -586,9 +608,10 @@ enum Core {
     static func cancelExport() { _ = try? callUnit(tl_export_cancel()) }
 
     /// Imports a folder of loose media (a share); with `consume`, imported files are removed from it.
-    static func importLooseDir(_ dir: URL, folder: String? = nil, consume: Bool, keepTo: URL? = nil, album: Bool = true) throws -> ImportReport {
-        struct A: Encodable { let dir: String; let folder: String?; let consume: Bool; let keepTo: String?; let album: Bool }
-        return try call(tl_import_loose_dir(json(A(dir: dir.path, folder: folder, consume: consume, keepTo: keepTo?.path, album: album))), as: ImportReport.self)
+    /// With `keep`, the problem files stay with the import record in the library (deleted with it).
+    static func importLooseDir(_ dir: URL, folder: String? = nil, consume: Bool, keep: Bool = false, album: Bool = true) throws -> ImportReport {
+        struct A: Encodable { let dir: String; let folder: String?; let consume: Bool; let keep: Bool; let album: Bool }
+        return try call(tl_import_loose_dir(json(A(dir: dir.path, folder: folder, consume: consume, keep: keep, album: album))), as: ImportReport.self)
     }
 
     struct DeletedReports: Codable { let reports: Int; let sources: Int; let bytes: UInt64 }
@@ -605,6 +628,19 @@ enum Core {
 
     static func importStatus() -> ImportProgress? { try? call(tl_import_status(), as: ImportProgress.self) }
     static func importReport(_ path: String) throws -> ImportReport { try call(tl_import_report(path), as: ImportReport.self) }
+    /// A record's duplicates with the library's media of the same content.
+    static func importDuplicates(_ report: String) -> [ImportDuplicate] {
+        struct Item: Decodable { let mediaId: String; let postId: String; let ordinal: Int; let kind: MediaKind; let path: String; let text: String?; let authorName: String?; let screenName: String?; let offloaded: Bool? }
+        struct Dup: Decodable { let path: String; let sameAs: String?; let mediaId: String; let item: Item? }
+        let list = (try? call(tl_import_duplicates(report), as: [Dup].self)) ?? []
+        return list.enumerated().map { i, d in
+            ImportDuplicate(index: i, path: d.path, mediaId: d.mediaId, item: d.item.map {
+                var f = FeedItem(mediaId: $0.mediaId, postId: $0.postId, ordinal: $0.ordinal, kind: $0.kind, path: $0.path, text: $0.text, authorName: $0.authorName, screenName: $0.screenName, url: nil, tags: [])
+                f.offloaded = $0.offloaded
+                return f
+            })
+        }
+    }
     /// Saved reports, newest first.
     static func importReports() -> [(file: String, date: Date, source: String, issues: Int)] {
         rows(tl_import_reports()).compactMap { r in

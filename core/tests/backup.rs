@@ -190,6 +190,83 @@ fn share_inbox_heic_mov_and_record_deletion() {
     assert!(!b2.exists());
 }
 
+/// A share's problem files are kept with its record in the library (not in the app group's inbox,
+/// which the app does not own for long): exportable while the record lives, also after the library
+/// folder moved, and deleted with it. Duplicates are shown, not exported.
+#[test]
+fn share_problem_files_kept_in_library_and_duplicates_shown() {
+    let d = tmp("kept");
+    let lib = Library::open(d.join("lib")).unwrap();
+    let posts = d.join("posts");
+    post(&posts, "p1", "900", &[("1.jpg", jpg(b"same")), ("2.jpg", jpg(b"other"))]);
+    lib.import_legacy_dir(&posts).unwrap();
+    // a post folder that repeats a file of another post: the repeat is listed, not exported
+    let posts2 = d.join("posts2");
+    post(&posts2, "p2", "901", &[("a.jpg", jpg(b"same")), ("b.jpg", b"<html>".to_vec())]);
+    let r2 = lib.import_legacy_dir(&posts2).unwrap();
+    let dup = r2.issues.iter().find(|i| i.category == "duplicate").expect("the repeat in a post is listed");
+    assert_eq!(dup.media_id.as_deref(), Some(sha(&jpg(b"same")).as_str()));
+    let z2 = d.join("p2.zip");
+    assert_eq!(tl_core::import::export_issues(Path::new(r2.report_file.as_ref().unwrap()), &z2).unwrap(), 1, "only the failed file");
+    let names: Vec<String> = { let z = zip::ZipArchive::new(std::fs::File::open(&z2).unwrap()).unwrap(); z.file_names().map(String::from).collect() };
+    assert!(!names.iter().any(|n| n.ends_with("a.jpg")), "no duplicate in the export: {names:?}");
+
+    let share = d.join("Group/Shares/Inbox/s1");
+    std::fs::create_dir_all(&share).unwrap();
+    std::fs::write(share.join("ok.jpg"), jpg(b"ok")).unwrap();
+    std::fs::write(share.join("bad.jpg"), b"<html>").unwrap();
+    std::fs::write(share.join("dup.jpg"), jpg(b"same")).unwrap();
+    let r = tl_core::import::import_loose_dir_kept(&lib, &share, None, true, true).unwrap();
+    assert!(!share.exists(), "nothing stays in the group's inbox");
+    let report = PathBuf::from(r.report_file.clone().unwrap());
+    let name = report.file_stem().unwrap().to_string_lossy().into_owned();
+    let kept = d.join("lib/logs/import-kept").join(&name);
+    assert_eq!(r.kept.as_deref(), Some(name.as_str()));
+    let mut left: Vec<String> = std::fs::read_dir(&kept).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    left.sort();
+    assert_eq!(left, vec!["bad.jpg".to_string()], "only the failed file is kept");
+    assert_eq!(tl_core::import::load_report(&report).unwrap().kept.as_deref(), Some(name.as_str()), "the saved record knows");
+    // the duplicate: the library's media of that content, for the record's preview
+    let dups = tl_core::import::duplicates(&lib, &report).unwrap();
+    assert_eq!(dups.len(), 1);
+    assert_eq!(dups[0].path, "dup.jpg");
+    let item = dups[0].item.as_ref().expect("the library's copy");
+    assert_eq!(item.media_id, sha(&jpg(b"same")));
+    assert!(Path::new(&item.path).is_file(), "an absolute path to show");
+    // binned since: no preview, the entry stays
+    lib.trash_apply(&[item.media_id.clone()], TrashAction::Trash).unwrap();
+    assert!(tl_core::import::duplicates(&lib, &report).unwrap()[0].item.is_none());
+    drop(lib);
+    // the library folder moved (another disk, a new app container): the files are found from the record
+    std::fs::rename(d.join("lib"), d.join("moved")).unwrap();
+    let moved = d.join("moved/logs/import-reports").join(report.file_name().unwrap());
+    let out = d.join("kept.zip");
+    assert_eq!(tl_core::import::export_issues(&moved, &out).unwrap(), 1, "the kept file exports");
+    let lib = Library::open(d.join("moved")).unwrap();
+    let del = tl_core::import::delete_reports(&lib, &[moved.clone()], &[]).unwrap();
+    assert_eq!((del.reports, del.sources), (1, 1));
+    assert!(!d.join("moved/logs/import-kept").join(&name).exists(), "deleted with its record");
+}
+
+/// A backup brought into a library that has its media lists the repeats like any import does.
+#[test]
+fn pack_duplicates_are_listed_with_their_media() {
+    let d = tmp("packdup");
+    let lib = Library::open(d.join("lib")).unwrap();
+    let posts = d.join("posts");
+    post(&posts, "p1", "910", &[("1.jpg", jpg(b"x1")), ("2.jpg", jpg(b"x2"))]);
+    lib.import_legacy_dir(&posts).unwrap();
+    let out = d.join("b.tlpack");
+    tl_core::archive::export_backup(&lib, &out).unwrap();
+    let r = tl_core::archive::import_pack(&lib, &out).unwrap();
+    let dups: Vec<_> = r.issues.iter().filter(|i| i.category == "duplicate").collect();
+    assert_eq!(dups.len(), r.duplicate_media);
+    assert_eq!(dups.len(), 2);
+    assert!(dups.iter().all(|i| i.media_id.is_some()));
+    let shown = tl_core::import::duplicates(&lib, Path::new(r.report_file.as_ref().unwrap())).unwrap();
+    assert!(shown.iter().all(|x| x.item.is_some()));
+}
+
 fn store_with(posts: &[&str]) -> Store {
     let s = Store::open(":memory:").unwrap();
     for (i, p) in posts.iter().enumerate() {

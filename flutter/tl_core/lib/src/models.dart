@@ -451,16 +451,20 @@ class ImportIssue implements JsonModel {
       {required this.category,
       required this.path,
       required this.reason,
-      this.same_as});
+      this.same_as,
+      this.media_id});
   final String category;
   final String path;
   final String reason;
   final String? same_as;
+  /// For a duplicate: the library's media with the same content.
+  final String? media_id;
   factory ImportIssue.fromJson(Map<String, dynamic> json) => ImportIssue(
         category: json['category'] as String,
         path: json['path'] as String,
         reason: json['reason'] as String,
         same_as: json['same_as'] == null ? null : json['same_as'] as String,
+        media_id: json['media_id'] as String?,
       );
   @override
   Map<String, dynamic> toJson() => {
@@ -468,6 +472,30 @@ class ImportIssue implements JsonModel {
         'path': path,
         'reason': reason,
         'same_as': same_as == null ? null : same_as!,
+        if (media_id != null) 'media_id': media_id,
+      };
+}
+
+/// A file an import found already in the library, with the library's media of that content
+/// (`item` null: no longer live — in the recycle bin or deleted since).
+class ImportDuplicate implements JsonModel {
+  ImportDuplicate({required this.path, this.same_as, required this.media_id, this.item});
+  final String path;
+  final String? same_as;
+  final String media_id;
+  final FeedItem? item;
+  factory ImportDuplicate.fromJson(Map<String, dynamic> json) => ImportDuplicate(
+        path: json['path'] as String,
+        same_as: json['same_as'] as String?,
+        media_id: json['media_id'] as String,
+        item: json['item'] == null ? null : FeedItem.fromJson(json['item'] as Map<String, dynamic>),
+      );
+  @override
+  Map<String, dynamic> toJson() => {
+        'path': path,
+        'same_as': same_as,
+        'media_id': media_id,
+        'item': item?.toJson(),
       };
 }
 

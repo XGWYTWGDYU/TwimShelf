@@ -192,7 +192,7 @@ class TransferPage extends StatelessWidget {
               leading: const Icon(Icons.list_alt),
               title: Text(L('common.importRecords')),
               trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ImportRecordsPage(ownedRoots: library.shares.ownedRoots))),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ImportRecordsPage(library: library, ownedRoots: library.shares.ownedRoots))),
             ),
           ]),
           // a backup holds every original: not while some are only on other devices (why, below)

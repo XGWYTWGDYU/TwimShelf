@@ -103,6 +103,8 @@ char *tl_repair(const char *media_id);
 char *tl_import_status(void);
 char *tl_import_reports(void);
 char *tl_import_report(const char *path);
+/* A report's duplicates with the library's media of the same content (item null: no longer live). */
+char *tl_import_duplicates(const char *report);
 char *tl_import_export_issues(const char *report, const char *out_zip);
 char *tl_rename_tag(const char *from, const char *to);
 char *tl_media_tags(const char *media_id);

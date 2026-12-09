@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import UniformTypeIdentifiers
 
 /// Shows one import report: every file or folder that was not imported as a normal new media,
@@ -45,9 +46,18 @@ final class MacImportReportWindowController: NSWindowController, NSTableViewData
         filter.target = self
         filter.action = #selector(filterChanged)
         let export = ClosureButton(title: L("import.export")) { [weak self] in self?.exportFiles() }
+        // (the duplicates are in the library: they are shown, not exported)
+        export.isEnabled = (report.issues ?? []).contains(where: \.isExported)
         let reveal = ClosureButton(title: L("import.showReport")) { [weak self] in
             if let f = self?.file { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: f)]) } }
-        let bar = NSStackView(views: [filter, NSView(), reveal, export])
+        var buttons: [NSView] = [filter, NSView(), reveal]
+        // the library's copies of the duplicates, in a window of their own (records from before
+        // duplicates named their media have only the list)
+        if (report.issues ?? []).contains(where: { $0.category == "duplicate" && $0.mediaId != nil }) {
+            buttons.append(ClosureButton(title: L("import.dups.view")) { [weak self] in self?.showDuplicates() })
+        }
+        buttons.append(export)
+        let bar = NSStackView(views: buttons)
         bar.spacing = 8
 
         for (id, title, width) in [("cat", L("import.col.category"), 150.0), ("path", L("import.col.path"), 360.0), ("reason", L("import.col.reason"), 300.0), ("same", L("import.col.match"), 200.0)] {
@@ -109,6 +119,21 @@ final class MacImportReportWindowController: NSWindowController, NSTableViewData
         func v(_ i: ImportIssue) -> String { switch key { case "cat": ImportIssue.title(i.category); case "path": i.path; case "reason": i.reason; default: i.sameAs ?? "" } }
         rows.sort { d.ascending ? v($0) < v($1) : v($0) > v($1) }
         table.reloadData()
+    }
+
+    private var duplicatesWindow: NSWindow?
+
+    private func showDuplicates() {
+        if let w = duplicatesWindow { w.makeKeyAndOrderFront(nil); return }
+        let host = NSHostingController(rootView: ImportDuplicatesView(duplicates: Core.importDuplicates(file)))
+        let w = NSWindow(contentViewController: host)
+        w.title = L("format.nameDetail", ImportIssue.title("duplicate"), report.issues?.filter { $0.category == "duplicate" }.count ?? 0)
+        w.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+        w.setContentSize(NSSize(width: 720, height: 560))
+        w.isReleasedWhenClosed = false
+        if let parent = window { w.setFrameTopLeftPoint(NSPoint(x: parent.frame.minX + 40, y: parent.frame.maxY - 40)) }
+        duplicatesWindow = w
+        w.makeKeyAndOrderFront(nil)
     }
 
     private func exportFiles() {

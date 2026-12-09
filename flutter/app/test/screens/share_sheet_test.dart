@@ -62,7 +62,7 @@ void main() {
     testWidgets('unconfirmed: announced once, nothing imported; discard removes it', (t) async {
       await t.runAsync(() async {
         final imported = <String>[];
-        final inbox = ShareInbox(root: root, asks: true, importer: (p, k, {folder, album = true}) async => throw StateError('imported $p'));
+        final inbox = ShareInbox(root: root, asks: true, importer: (p, {folder, album = true}) async => throw StateError('imported $p'));
         final events = <ShareInboxEvent>[];
         inbox.events.listen(events.add);
         final d = batch('share-1', {'a.jpg': 'x', '_links.json': '["https://x.com/synthetic/status/1"]'});
@@ -83,7 +83,7 @@ void main() {
     testWidgets('confirmed: imported into the folder chosen', (t) async {
       await t.runAsync(() async {
         String? into;
-        final inbox = ShareInbox(root: root, asks: true, importer: (p, k, {folder, album = true}) async {
+        final inbox = ShareInbox(root: root, asks: true, importer: (p, {folder, album = true}) async {
           into = folder;
           Directory(p).deleteSync(recursive: true);
           throw const FormatException('report not needed here');

@@ -888,7 +888,7 @@ impl Library {
         // Logical deletion is committed even if optional compaction cannot allocate space.
         let _ = db.conn().execute_batch("VACUUM");
         // import records list source paths and problem files: they are library content too
-        let mut dirs = vec![self.dir.join("blobs"), self.dir.join("tmp"), self.dir.join("logs").join("import-reports"), self.dir.join(crate::previews::DIR)];
+        let mut dirs = vec![self.dir.join("blobs"), self.dir.join("tmp"), self.dir.join("logs").join("import-reports"), self.dir.join("logs").join("import-kept"), self.dir.join(crate::previews::DIR)];
         if include_models { dirs.push(self.models_dir()); }
         for p in dirs {
             if p.exists() { fs::remove_dir_all(&p)?; }

@@ -592,7 +592,10 @@
   "import.details": "Import Details",
   "import.done": "Import Complete",
   "import.export": "Export These Files Unchanged…",
-  "import.export.footer": "Puts the problem files, by category and unchanged, in a ZIP, with a README listing each item's path and reason. The original files of the import must still exist.",
+  "import.export.footer": "Puts the problem files, by category and unchanged, in a ZIP, with a README listing each item's path and reason. Duplicates are left out (the library has them). The original files of the import must still exist; shared files are kept until this record is deleted.",
+  "import.dups.footer": "The library already had what these files contain, so no second copy was stored. These are the library's copies. Exporting the files unchanged leaves them out.",
+  "import.dups.gone": "No longer in the library",
+  "import.dups.view": "View the Library's Copies",
   "import.exported.message": {
     "one": "%lld file is in the ZIP by category, unchanged; the README lists each item's path and reason.",
     "other": "%lld files are in the ZIP by category, unchanged; the README lists each item's path and reason."

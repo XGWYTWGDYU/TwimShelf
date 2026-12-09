@@ -102,10 +102,12 @@ proptest! {
         // problem files export unchanged
         let out = d.join("issues.zip");
         let n = tl_core::import::export_issues(std::path::Path::new(rz.report_file.as_ref().unwrap()), &out).unwrap();
-        let exportable = rz.issues.iter().filter(|i| !i.category.starts_with("post_") && i.category != "unsafe_path").count();
+        // (a duplicate came in: the record shows the library's copy, the export leaves it out)
+        let exportable = rz.issues.iter().filter(|i| i.is_exported()).count();
         prop_assert_eq!(n, exportable);
         let mut z = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
-        for i in rz.issues.iter().filter(|i| !i.category.starts_with("post_") && i.category != "unsafe_path") {
+        prop_assert!(rz.issues.iter().filter(|i| i.category == "duplicate").all(|i| i.media_id.is_some()), "every duplicate names its media");
+        for i in rz.issues.iter().filter(|i| i.is_exported()) {
             let name = format!("{}/{}", tl_core::import::category_title(&i.category), i.path);
             let mut got = vec![];
             z.by_name(&name).unwrap().read_to_end(&mut got).unwrap();

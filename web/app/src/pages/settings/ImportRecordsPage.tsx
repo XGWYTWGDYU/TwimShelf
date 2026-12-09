@@ -1,12 +1,14 @@
-import { useMemo, useState } from 'react';
-import { L, type DeletedReports, type ImportIssue, type ImportReport } from '@twimshelf/core';
-import { Check, TriangleAlert } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { L, type DeletedReports, type FeedItem, type ImportDuplicate, type ImportIssue, type ImportReport } from '@twimshelf/core';
+import { Check, ChevronLeft, ImageOff, Play, TriangleAlert } from 'lucide-react';
 import { Button, Dialog } from '../../components/ui';
 import { change, LoadState, useTask } from '../../components/libraryControls';
 import { alertMessage, choose } from '../../components/pickers';
 import { core } from '../../lib/core';
 import { useAsync, useStore } from '../../lib/hooks';
 import { libraryVersion } from '../../lib/library';
+import { mediaViewPath } from '../../lib/offload';
+import { thumb } from '../../lib/thumbs';
 import { exportFile, fileName, size } from './serverFiles';
 import {
   Card, CardRow, Pill, PopupSelect, RowDivider,
@@ -72,10 +74,96 @@ export async function deleteImportRecordsFlow(files: string[], what: string): Pr
 
 type SortKey = 'cat' | 'path' | 'reason' | 'same';
 
+/** What exporting the files unchanged writes (a duplicate is in the library already). */
+export const isExported = (i: ImportIssue) => !i.category.startsWith('post_') && i.category !== 'duplicate' && i.category !== 'unsafe_path';
+
+/** The file the browser can show of a library media: the original, or its preview when the
+ *  original is on other devices. */
+async function viewUrl(item: FeedItem): Promise<string | null> {
+  if (item.kind === 'photo') return thumb(item, 1024, 0, 'whole').catch(() => null);
+  if (!item.offloaded) return core.fileUrl(item.path);
+  const vp = await mediaViewPath(item.media_id);
+  return vp ? core.fileUrl(vp.path) : null;
+}
+
+function DuplicateTile({ d, index, onOpen }: { d: ImportDuplicate; index: number; onOpen: () => void }) {
+  const [url, setUrl] = useState<string>();
+  const item = d.item;
+  useEffect(() => {
+    if (!item) return;
+    let live = true;
+    thumb(item, 256, index).then((u) => { if (live) setUrl(u); }).catch(() => {});
+    return () => { live = false; };
+  }, [item, index]);
+  const name = fileName(d.path);
+  return (
+    <button
+      type="button"
+      className="dup-tile"
+      data-testid={`dup-${index}`}
+      disabled={!item}
+      title={d.path}
+      aria-label={item ? name : `${name}${L('list.separator')}${L('import.dups.gone')}`}
+      onClick={onOpen}>
+      <span className="dup-picture">
+        {item ? (url && <img src={url} alt="" />) : <ImageOff size={22} />}
+        {item?.kind === 'video' && <span className="dup-play"><Play size={11} fill="currentColor" /></span>}
+      </span>
+      <span className="dup-name">{name}</span>
+      {!item && <span className="dup-gone">{L('import.dups.gone')}</span>}
+    </button>
+  );
+}
+
+/** An import record's duplicates: the library's media with the same content as each file, as tiles
+ *  of their own (not 浏览), the imported file's name under each; a tile shows the library's copy
+ *  here, large. */
+export function ImportDuplicatesDialog({ file, onClose }: { file: string; onClose: () => void }) {
+  const list = useAsync(() => core.read<ImportDuplicate[]>(core.b.tl_import_duplicates(file)), [file]);
+  const [open, setOpen] = useState<{ item: FeedItem; name: string; url: string | null }>();
+  const count = list.data?.length ?? 0;
+  return (
+    <Dialog
+      wide
+      title={open ? open.name : L('format.nameDetail', categoryTitle('duplicate'), count)}
+      onClose={open ? () => setOpen(undefined) : onClose}
+      actions={
+        <>
+          {open && <Button onClick={() => setOpen(undefined)}><ChevronLeft size={14} /> {categoryTitle('duplicate')}</Button>}
+          <Button kind="primary" onClick={onClose}>{L('common.close')}</Button>
+        </>
+      }>
+      {open ? (
+        <div className="dup-preview">
+          {!open.url ? <ImageOff size={28} />
+            : open.item.kind === 'video' ? <video src={open.url} controls autoPlay />
+            : <img src={open.url} alt="" />}
+        </div>
+      ) : !list.data || list.error ? (
+        <LoadState error={list.error} reload={list.reload} />
+      ) : (
+        <>
+          <p className="dup-note">{L('import.dups.footer')}</p>
+          <div className="dup-grid">
+            {list.data.map((d, i) => (
+              <DuplicateTile key={i} d={d} index={i} onOpen={() => {
+                const item = d.item;
+                if (!item) return;
+                void viewUrl(item).then((url) => setOpen({ item, name: fileName(d.path), url }));
+              }} />
+            ))}
+          </div>
+        </>
+      )}
+    </Dialog>
+  );
+}
+
 export function ImportReportModal({ file, report, onClose, onDeleted }: {
   file: string; report: ImportReport; onClose: () => void; onDeleted: () => void;
 }) {
   const task = useTask();
+  const [duplicates, setDuplicates] = useState(false);
   const [catFilter, setCatFilter] = useState('');
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>({ key: 'cat', asc: true });
 
@@ -119,6 +207,11 @@ export function ImportReportModal({ file, report, onClose, onDeleted }: {
     setSort((prev) => (prev.key === key ? { key, asc: !prev.asc } : { key, asc: true }));
   };
 
+  // the library's copies of the duplicates, in place of the record (records from before
+  // duplicates named their media have only the list)
+  const hasDuplicates = (report.issues ?? []).some((i) => i.category === 'duplicate' && i.media_id);
+  if (duplicates) return <ImportDuplicatesDialog file={file} onClose={() => setDuplicates(false)} />;
+
   return (
     <Dialog
       wide
@@ -151,7 +244,11 @@ export function ImportReportModal({ file, report, onClose, onDeleted }: {
           options={filterOptions}
           onChange={setCatFilter}
         />
-        {!!report.issues?.length && (
+        {hasDuplicates && (
+          <Button data-testid="importDuplicates" onClick={() => setDuplicates(true)}>{L('import.dups.view')}</Button>
+        )}
+        {/* (the duplicates are in the library: they are shown, not exported) */}
+        {(report.issues ?? []).some(isExported) && (
           <Button
             disabled={task.busy}
             onClick={() => void task.run(async () => {

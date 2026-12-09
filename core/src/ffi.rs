@@ -468,7 +468,11 @@ pub extern "C" fn tl_import_reports() -> *mut c_char { with(|l| Ok(crate::import
 #[no_mangle]
 pub extern "C" fn tl_import_report(path: *const c_char) -> *mut c_char { with(|_| crate::import::load_report(Path::new(&s(path)))) }
 
-/// Writes the problem files of a report (unchanged) plus 说明.txt into a ZIP; returns the file count.
+/// The duplicates of a report with the library's media of the same content (`import::duplicates`).
+#[no_mangle]
+pub extern "C" fn tl_import_duplicates(report: *const c_char) -> *mut c_char { with(|l| crate::import::duplicates(&l, Path::new(&s(report)))) }
+
+/// Writes the problem files of a report (unchanged, not the duplicates) plus 说明.txt into a ZIP; returns the file count.
 #[no_mangle]
 pub extern "C" fn tl_import_export_issues(report: *const c_char, out_zip: *const c_char) -> *mut c_char {
     with(|_| crate::import::export_issues(Path::new(&s(report)), Path::new(&s(out_zip))))
@@ -853,7 +857,9 @@ pub extern "C" fn tl_export_cancel() -> *mut c_char { guard_ptr(|| { archive::ca
 fn yes() -> bool { true }
 
 #[derive(Deserialize)]
-struct LooseDirArgs { dir: String, #[serde(default)] folder: Option<String>, #[serde(default)] consume: bool, #[serde(default)] keep_to: Option<String>, #[serde(default = "yes")] album: bool }
+struct LooseDirArgs { dir: String, #[serde(default)] folder: Option<String>, #[serde(default)] consume: bool, #[serde(default)] keep_to: Option<String>, #[serde(default = "yes")] album: bool,
+    /// Keep the problem files with the import record in the library (instead of `keep_to`).
+    #[serde(default)] keep: bool }
 
 /// Imports a folder of loose media (a share from Photos / Files); with `consume`, imported files
 /// are removed from it afterwards and only problem files stay.
@@ -861,7 +867,9 @@ struct LooseDirArgs { dir: String, #[serde(default)] folder: Option<String>, #[s
 pub extern "C" fn tl_import_loose_dir(json: *const c_char) -> *mut c_char {
     with(|l| {
         let a: LooseDirArgs = serde_json::from_str(&s(json))?;
-        crate::import::import_loose_dir_keep(&l, Path::new(&a.dir), a.folder.as_deref().filter(|f| !f.trim().is_empty()), a.consume, a.keep_to.as_deref().map(Path::new), a.album)
+        let folder = a.folder.as_deref().filter(|f| !f.trim().is_empty());
+        if a.keep { return crate::import::import_loose_dir_kept(&l, Path::new(&a.dir), folder, a.consume, a.album); }
+        crate::import::import_loose_dir_keep(&l, Path::new(&a.dir), folder, a.consume, a.keep_to.as_deref().map(Path::new), a.album)
     })
 }
 

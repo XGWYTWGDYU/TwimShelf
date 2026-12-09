@@ -15738,6 +15738,93 @@
         }
       }
     },
+    "import.dups.footer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The library already had what these files contain, so no second copy was stored. These are the library's copies. Exporting the files unchanged leaves them out."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらのファイルと同じ内容はすでにライブラリにあるため、もう一つは保存していません。ここにあるのはライブラリ内のものです。そのまま書き出す際には含まれません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些文件的内容库里已经有了，没有再存一份。这里是库里的那一份。按原样导出不包含它们。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這些檔案的內容資料庫裡已經有了，沒有再存一份。這裡是資料庫裡的那一份。按原樣匯出不包含它們。"
+          }
+        }
+      }
+    },
+    "import.dups.gone" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No longer in the library"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブラリにはもうありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已不在库中"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已不在資料庫中"
+          }
+        }
+      }
+    },
+    "import.dups.view" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View the Library's Copies"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブラリ内の同じメディアを見る"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看库里相同的媒体"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看資料庫裡相同的媒體"
+          }
+        }
+      }
+    },
     "import.export" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15773,25 +15860,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Puts the problem files, by category and unchanged, in a ZIP, with a README listing each item's path and reason. The original files of the import must still exist."
+            "value" : "Puts the problem files, by category and unchanged, in a ZIP, with a README listing each item's path and reason. Duplicates are left out (the library has them). The original files of the import must still exist; shared files are kept until this record is deleted."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "問題のあるファイルを種類別に、変更せずに ZIP にまとめます。各項目のパスと理由を記した説明ファイルが付きます。読み込み時の元ファイルが残っている必要があります。"
+            "value" : "問題のあるファイルを種類別に、変更せずに ZIP にまとめます。各項目のパスと理由を記した説明ファイルが付きます。内容が重複するファイルは含まれません（ライブラリにあります）。読み込み時の元ファイルが残っている必要があります。共有されたファイルはこの記録を削除するまで保持されます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "把有问题的文件按类别原样放进一个 ZIP（不做任何改动），附「说明.txt」列出每一项的路径和原因。需要导入时的原文件还在。"
+            "value" : "把有问题的文件按类别原样放进一个 ZIP（不做任何改动），附「说明.txt」列出每一项的路径和原因。内容重复的文件不在其中（库里已经有它们）。需要导入时的原文件还在；分享来的文件会保留到删除这条记录。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "把有問題的檔案按類別原樣放進一個 ZIP（不做任何改動），附「說明」檔列出每一項的路徑和原因。需要匯入時的原檔案還在。"
+            "value" : "把有問題的檔案按類別原樣放進一個 ZIP（不做任何改動），附「說明」檔列出每一項的路徑和原因。內容重複的檔案不在其中（資料庫裡已經有它們）。需要匯入時的原檔案還在；分享來的檔案會保留到刪除這筆記錄。"
           }
         }
       }

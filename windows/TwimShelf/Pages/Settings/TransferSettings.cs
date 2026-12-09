@@ -3,6 +3,7 @@
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using TwimShelf.Controls;
 using TwimShelf.Core;
 using TwimShelf.Models;
@@ -159,7 +160,8 @@ public sealed partial class ImportReportSettings(string file, ImportReport repor
     {
         Clear();
         if (report.Source != null) Footer(L("import.source") + Path.GetFileName(report.Source.TrimEnd('/', '\\')));
-        if (report.Issues.Count > 0)
+        // (the duplicates are in the library: they are shown, not exported)
+        if (report.Issues.Any(i => i.IsExported))
         {
             Action(L("import.export"), L("import.export.footer"), "", async () =>
             {
@@ -169,6 +171,10 @@ public sealed partial class ImportReportSettings(string file, ImportReport repor
                 catch (Exception e) { Dialogs.Toast(W, e.Message); }
             });
         }
+        // the library's copies of the duplicates, on a page of their own (records from before
+        // duplicates named their media have only the list)
+        if (report.Issues.Any(i => i.Category == "duplicate" && i.MediaId != null))
+            Nav(L("import.dups.view"), L("format.nameDetail", Category("duplicate"), report.Issues.Count(i => i.Category == "duplicate")), "\uE8B9", () => new ImportDuplicatesSettings(file), "importDuplicates");
         foreach (var g in report.Issues.GroupBy(i => i.Category))
         {
             var ex = new SettingsExpander { Header = L("format.nameDetail", Category(g.Key), g.Count()), HeaderIcon = Icon("") };
@@ -181,6 +187,79 @@ public sealed partial class ImportReportSettings(string file, ImportReport repor
         {
             if (await ImportRecordsSettings.Delete([file], L("mac.importHistory.this"))) Host?.Pop();
         }, danger: true);
+    }
+}
+
+/// An import record's duplicates: the library's media with the same content as each file, as tiles
+/// of their own (not 浏览), the imported file's name under each; a tile opens the library's file in
+/// the system's viewer.
+public sealed partial class ImportDuplicatesSettings(string file) : SettingsSubpage
+{
+    public override string Title => ImportSummary.Category("duplicate");
+
+    readonly CancellationTokenSource _alive = new();
+    public override void Closed() => _alive.Cancel();
+
+    public override void Build()
+    {
+        Clear();
+        Footer(L("import.dups.footer"));
+        List<ImportDuplicate> list;
+        try { list = TlCore.ImportDuplicates(file); } catch (Exception e) { Footer(e.Message); return; }
+        var grid = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 152, ItemHeight = 196, Margin = new Thickness(0, 8, 0, 0) };
+        for (var i = 0; i < list.Count; i++) grid.Children.Add(Tile(list[i], i));
+        Add(grid);
+    }
+
+    UIElement Tile(ImportDuplicate d, int index)
+    {
+        var image = new Image { Stretch = Stretch.UniformToFill };
+        var frame = new Border
+        {
+            Width = 140, Height = 140, CornerRadius = new CornerRadius(8),
+            Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
+            Child = d.Item == null ? new FontIcon { Glyph = "", FontSize = 24 } : image,
+        };
+        var name = new TextBlock { Text = Path.GetFileName(d.Path), TextTrimming = TextTrimming.CharacterEllipsis, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Margin = new Thickness(0, 6, 0, 0) };
+        var stack = new StackPanel { Width = 140 };
+        stack.Children.Add(frame);
+        stack.Children.Add(name);
+        if (d.Item == null)
+            stack.Children.Add(new TextBlock { Text = L("import.dups.gone"), Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
+        ToolTipService.SetToolTip(stack, d.Path);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(stack, Path.GetFileName(d.Path));
+        if (d.Item is not { } item)
+        {
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(stack, "dup-" + index);
+            return stack;
+        }
+        _ = Load(image, item);
+        var button = new Button { Content = stack, Padding = new Thickness(0), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, "dup-" + index);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, Path.GetFileName(d.Path));
+        button.Click += (_, _) => Open(item);
+        return button;
+    }
+
+    async Task Load(Image image, DuplicateItem item)
+    {
+        try
+        {
+            var src = await Thumbnails.Tile(item.MediaId, item.Path, item.Kind == MediaKind.Video, 280, _alive.Token);
+            if (src != null && !_alive.IsCancellationRequested) image.Source = src;
+        }
+        catch { }
+    }
+
+    /// The library's file in the system's viewer (the preview when the original is on other devices).
+    static void Open(DuplicateItem item)
+    {
+        try
+        {
+            var path = !item.Offloaded && File.Exists(item.Path) ? item.Path : TlCore.MediaViewPath(item.MediaId)?.Path;
+            if (path != null) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (Exception e) { Dialogs.Toast(W, e.Message); }
     }
 }
 
