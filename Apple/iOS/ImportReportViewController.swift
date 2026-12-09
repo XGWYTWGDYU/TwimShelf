@@ -1,36 +1,89 @@
 import UIKit
 import SwiftUI
 
+private func sourceDisplayName(_ path: String?) -> String {
+    guard let raw = path?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+        return L("import.source.unknown")
+    }
+    let parts = raw.split(whereSeparator: { $0 == "/" || $0 == "\\" })
+    return parts.last.map(String.init) ?? raw
+}
+
 /// One import report: every file or folder that was not imported as a normal new media, with its
 /// path inside the source, the reason, and what it matches. The files can be exported unchanged.
 final class ImportReportViewController: FormViewController {
     private let report: ImportReport
     private let file: String
+    private let date: Date?
 
-    init(report: ImportReport, file: String) { self.report = report; self.file = file; super.init(nibName: nil, bundle: nil) }
+    init(report: ImportReport, file: String, date: Date? = nil) {
+        self.report = report
+        self.file = file
+        self.date = date
+        super.init(nibName: nil, bundle: nil)
+    }
     required init?(coder: NSCoder) { fatalError() }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         title = L("import.details")
         navigationItem.largeTitleDisplayMode = .never
-        let summary = UILabel()
-        summary.numberOfLines = 0
-        summary.font = .preferredFont(forTextStyle: .subheadline)
-        summary.text = report.summary
-        var s: [Section] = [Section(id: "summary", footer: report.source.map { L("import.source") + URL(fileURLWithPath: $0).lastPathComponent }, rows: [.custom("summary", summary)])]
+
+        let issues = report.issues ?? []
+        let addedPosts = max(0, report.posts - (report.mergedPosts ?? 0) - (report.postsWithoutMedia ?? 0))
+        let addedMedia = (report.newMedia ?? 0) > 0 ? (report.newMedia ?? 0) : report.media
+        let readCount = (report.entries ?? 0) > 0 ? (report.entries ?? 0) : (addedMedia + issues.count)
+
+        var summaryRows: [Row] = [
+            .custom("summary-card", makeSummaryCard(readCount: readCount, addedMedia: addedMedia, issuesCount: issues.count)),
+        ]
+        if let incomplete = report.incomplete, !incomplete.isEmpty {
+            summaryRows.append(.custom("incomplete", makeStatusRow(
+                symbol: "exclamationmark.triangle.fill",
+                tint: .systemOrange,
+                title: L(incomplete),
+                subtitle: nil
+            )))
+        }
+        if issues.isEmpty {
+            summaryRows.append(.custom("all-ok", makeStatusRow(
+                symbol: "checkmark.circle.fill",
+                tint: .systemGreen,
+                title: L("import.summary.allOK").trimmingCharacters(in: .whitespacesAndNewlines),
+                subtitle: L("import.summary.okDetail", addedPosts, addedMedia)
+            )))
+        }
+
+        let sourceFooter: String? = report.source.flatMap {
+            let trimmed = $0.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : L("import.source") + sourceDisplayName(trimmed)
+        }
+        var s: [Section] = [Section(id: "summary", footer: sourceFooter, rows: summaryRows)]
+
+        var detailRows: [Row] = []
+        if let folder = report.folder, !folder.isEmpty {
+            detailRows.append(.value(L("import.summary.folderRow"), "\(folder) (+\(report.folderAdded ?? 0))"))
+        }
+        if let toBin = report.toBin, toBin > 0 {
+            detailRows.append(.value(L("import.summary.toBinRow"), "\(toBin)"))
+        }
+        if let renames = report.renamesRestored, renames > 0 {
+            detailRows.append(.value(L("import.summary.renamesRow"), "\(renames)"))
+        }
+        if let folders = report.foldersRestored, folders > 0 {
+            detailRows.append(.value(L("import.summary.foldersRow"), "\(folders)"))
+        }
+        if !detailRows.isEmpty {
+            s.append(Section(id: "details", header: L("import.summary.detailsHeader"), rows: detailRows))
+        }
+
         // (the duplicates are in the library: they are shown, not exported)
-        if (report.issues ?? []).contains(where: \.isExported) {
-            s.append(Section(id: "export", footer: L("import.export.footer"), rows: [
+        if issues.contains(where: \.isExported) {
+            s.append(Section(id: "export", rows: [
                 .button(L("import.export"), icon: .init("square.and.arrow.up", .systemBlue)) { [weak self] in self?.export() },
             ]))
         }
-        s.append(Section(id: "delete", footer: L("import.delete.footer"), rows: [
-            .button(L("import.delete"), icon: .init("trash", .systemRed), destructive: true, id: "b:deleteReport") { [weak self] in
-                guard let self else { return }
-                self.confirmDeleteImportReports([self.file], what: L("mac.importHistory.this")) { [weak self] in self?.navigationController?.popViewController(animated: true) }
-            },
-        ]))
+
         for g in report.grouped {
             var rows: [Row] = []
             // the library's copies of the duplicates, on a page of their own (records from before
@@ -38,7 +91,7 @@ final class ImportReportViewController: FormViewController {
             if g.category == "duplicate", g.items.contains(where: { $0.mediaId != nil }) {
                 rows.append(.navigation(L("import.dups.view"), icon: .init("square.on.square", .systemBlue), id: "n:duplicates") { [weak self] in self?.showDuplicates() })
             }
-            rows += g.items.prefix(500).enumerated().map { i, it -> Row in
+            rows += g.items.enumerated().map { i, it -> Row in
                 let l = UILabel()
                 l.numberOfLines = 0
                 let a = NSMutableAttributedString(string: it.path + "\n", attributes: [.font: UIFont.preferredFont(forTextStyle: .footnote).withTraits(.traitBold)])
@@ -47,11 +100,108 @@ final class ImportReportViewController: FormViewController {
                 l.attributedText = a
                 return .custom("\(g.category)-\(i)", l)
             }
-            s.append(Section(id: g.category, header: L("format.nameDetail", ImportIssue.title(g.category), g.items.count),
-                             footer: g.items.count > 500 ? L("import.first500") : nil, rows: rows))
+            s.append(Section(id: g.category, header: L("format.nameDetail", ImportIssue.title(g.category), g.items.count), rows: rows))
         }
+
+        s.append(Section(id: "delete", footer: L("import.delete.footer"), rows: [
+            .button(L("import.delete"), icon: .init("trash", .systemRed), destructive: true, id: "b:deleteReport") { [weak self] in
+                guard let self else { return }
+                self.confirmDeleteImportReports([self.file], what: L("mac.importHistory.this")) { [weak self] in self?.navigationController?.popViewController(animated: true) }
+            },
+        ]))
+
         sections = s
         reloadForm(animated: false)
+    }
+
+    private func makeSummaryCard(readCount: Int, addedMedia: Int, issuesCount: Int) -> UIView {
+        let titleLabel = UILabel()
+        titleLabel.font = .preferredFont(forTextStyle: .headline)
+        titleLabel.lineBreakMode = .byTruncatingMiddle
+        titleLabel.text = sourceDisplayName(report.source)
+
+        let stack = UIStackView(arrangedSubviews: [titleLabel])
+        stack.axis = .vertical
+        stack.spacing = 4
+
+        if let date {
+            let df = DateFormatter()
+            df.dateStyle = .medium
+            df.timeStyle = .short
+            let dateLabel = UILabel()
+            dateLabel.font = .preferredFont(forTextStyle: .footnote)
+            dateLabel.textColor = .secondaryLabel
+            dateLabel.text = df.string(from: date)
+            stack.addArrangedSubview(dateLabel)
+        }
+
+        let metrics = UIStackView(arrangedSubviews: [
+            makeMetricTile(value: "\(readCount)", label: L("import.summary.readCount"), color: .label),
+            makeMetricTile(value: "+\(addedMedia)", label: L("import.summary.addedMedia"), color: .systemBlue),
+            makeMetricTile(value: "\(issuesCount)", label: L("import.summary.issuesLabel"), color: issuesCount == 0 ? .systemGreen : .systemOrange),
+        ])
+        metrics.axis = .horizontal
+        metrics.distribution = .fillEqually
+        metrics.spacing = 8
+
+        let root = UIStackView(arrangedSubviews: [stack, metrics])
+        root.axis = .vertical
+        root.spacing = 12
+        return root
+    }
+
+    private func makeMetricTile(value: String, label: String, color: UIColor) -> UIView {
+        let val = UILabel()
+        val.font = .monospacedDigitSystemFont(ofSize: 17, weight: .bold)
+        val.textColor = color
+        val.textAlignment = .center
+        val.text = value
+
+        let cap = UILabel()
+        cap.font = .preferredFont(forTextStyle: .caption2)
+        cap.textColor = .secondaryLabel
+        cap.textAlignment = .center
+        cap.text = label
+
+        let v = UIStackView(arrangedSubviews: [val, cap])
+        v.axis = .vertical
+        v.spacing = 2
+        v.isLayoutMarginsRelativeArrangement = true
+        v.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 6, bottom: 8, trailing: 6)
+        v.backgroundColor = .tertiarySystemFill
+        v.layer.cornerRadius = 10
+        v.layer.cornerCurve = .continuous
+        return v
+    }
+
+    private func makeStatusRow(symbol: String, tint: UIColor, title: String, subtitle: String?) -> UIView {
+        let icon = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)))
+        icon.tintColor = tint
+        icon.setContentHuggingPriority(.required, for: .horizontal)
+        icon.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let t = UILabel()
+        t.font = .preferredFont(forTextStyle: .subheadline).withTraits(.traitBold)
+        t.numberOfLines = 0
+        t.text = title
+
+        let textStack = UIStackView(arrangedSubviews: [t])
+        textStack.axis = .vertical
+        textStack.spacing = 2
+        if let subtitle, !subtitle.isEmpty {
+            let s = UILabel()
+            s.font = .preferredFont(forTextStyle: .footnote)
+            s.textColor = .secondaryLabel
+            s.numberOfLines = 0
+            s.text = subtitle
+            textStack.addArrangedSubview(s)
+        }
+
+        let row = UIStackView(arrangedSubviews: [icon, textStack])
+        row.axis = .horizontal
+        row.alignment = .center
+        row.spacing = 12
+        return row
     }
 
     private func showDuplicates() {
@@ -94,10 +244,10 @@ final class ImportHistoryViewController: FormViewController {
         let f = DateFormatter(); f.dateFormat = L("date.monthDayTime")
         let list = Core.importReports()
         sections = [Section(id: "list", footer: L("import.history.footer"), rows: list.isEmpty ? [.value(L("import.history.none"), nil)] : list.map { r in
-            .navigation(f.string(from: r.date) + " · " + URL(fileURLWithPath: r.source).lastPathComponent, detail: r.issues == 0 ? L("mac.importHistory.ok") : L("import.issuesCount", r.issues),
+            .navigation(f.string(from: r.date) + " · " + sourceDisplayName(r.source), detail: r.issues == 0 ? L("mac.importHistory.ok") : L("import.issuesCount", r.issues),
                         icon: .init(r.issues == 0 ? "checkmark.circle" : "exclamationmark.circle", r.issues == 0 ? .systemGreen : .systemOrange), id: "r:" + r.file) { [weak self] in
                 guard let rep = try? Core.importReport(r.file) else { return }
-                self?.navigationController?.pushViewController(ImportReportViewController(report: rep, file: r.file), animated: true)
+                self?.navigationController?.pushViewController(ImportReportViewController(report: rep, file: r.file, date: r.date), animated: true)
             }
         })]
         if !list.isEmpty {

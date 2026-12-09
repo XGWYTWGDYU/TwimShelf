@@ -15541,25 +15541,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deletes this record. The source copies the app kept for this import (the ZIP the system copied in when picked in Files, problem files left by Share) are deleted too, freeing space; problem files can no longer be exported from here afterwards."
+            "value" : "After deleting, you can no longer export problem files from here."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この記録を削除します。読み込み時にアプリが保存した読み込み元のコピー（「ファイル」で選んだときにシステムがコピーした ZIP、共有で残した問題ファイル）も削除され、空き容量が増えます。削除後はここから問題ファイルを書き出せなくなります。"
+            "value" : "削除すると、ここから問題ファイルを書き出せなくなります。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "删除这条记录。导入时 App 保存的来源副本（从「文件」选取时系统复制给 App 的 ZIP、分享时留下的问题文件）会一起删除，释放空间；删除后不能再从这里导出问题文件。"
+            "value" : "删除后不能再从这里导出问题文件。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "刪除這條記錄。匯入時 App 儲存的來源副本（從「檔案」選取時系統拷貝給 App 的 ZIP、分享時留下的問題檔案）會一起刪除，釋放空間；刪除後不能再從這裡匯出問題檔案。"
+            "value" : "刪除後不能再從這裡匯出問題檔案。"
           }
         }
       }
@@ -15599,25 +15599,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Afterwards they can't be viewed and their problem files can't be exported. Source copies kept in the app are deleted too; your original files in Files are not affected."
+            "value" : "After deleting, you can no longer view them or export their problem files."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "削除すると表示できず、問題ファイルも書き出せなくなります。アプリ内の読み込み元のコピーも削除されます。「ファイル」にある元のファイルには影響しません。"
+            "value" : "削除すると表示できず、問題ファイルも書き出せなくなります。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "删除后无法再查看，也不能再导出其中的问题文件。App 里保存的来源副本会一起删除；你在「文件」里的原始文件不受影响。"
+            "value" : "删除后无法再查看，也不能再导出其中的问题文件。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "刪除後無法再查看，也不能再匯出其中的問題檔案。App 裡儲存的來源副本會一起刪除；你在「檔案」裡的原始檔案不受影響。"
+            "value" : "刪除後無法再查看，也不能再匯出其中的問題檔案。"
           }
         }
       }
@@ -15744,25 +15744,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The library already had what these files contain, so no second copy was stored. These are the library's copies. Exporting the files unchanged leaves them out."
+            "value" : "These files are already in your library"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "これらのファイルと同じ内容はすでにライブラリにあるため、もう一つは保存していません。ここにあるのはライブラリ内のものです。そのまま書き出す際には含まれません。"
+            "value" : "これらのファイルはすでにライブラリにあります"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这些文件的内容库里已经有了，没有再存一份。这里是库里的那一份。按原样导出不包含它们。"
+            "value" : "这些文件已在库中"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這些檔案的內容資料庫裡已經有了，沒有再存一份。這裡是資料庫裡的那一份。按原樣匯出不包含它們。"
+            "value" : "這些檔案已在資料庫中"
           }
         }
       }
@@ -15802,25 +15802,344 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "View the Library's Copies"
+            "value" : "View Existing Copies in Library"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ライブラリ内の同じメディアを見る"
+            "value" : "ライブラリに保存済みの同じメディアを見る"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "查看库里相同的媒体"
+            "value" : "查看媒体库中已存储的相同媒体"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "查看資料庫裡相同的媒體"
+            "value" : "查看媒體庫中已儲存的相同媒體"
+          }
+        }
+      }
+    },
+    "import.searchPlaceholder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filter path or reason…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パスや理由で絞り込む…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "筛选路径或原因…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "篩選路徑或原因…"
+          }
+        }
+      }
+    },
+    "import.source.unknown" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local Import"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ローカル読み込み"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地导入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機匯入"
+          }
+        }
+      }
+    },
+    "import.summary.addedMedia" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "追加メディア"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增媒体"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增媒體"
+          }
+        }
+      }
+    },
+    "import.summary.detailsHeader" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Details"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内訳"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入明细"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯入明細"
+          }
+        }
+      }
+    },
+    "import.summary.folderRow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folder"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フォルダ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放入文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放入資料夾"
+          }
+        }
+      }
+    },
+    "import.summary.foldersRow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restored Folders"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "復元したフォルダ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复文件夹"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢復資料夾"
+          }
+        }
+      }
+    },
+    "import.summary.issuesLabel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Issues"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "問題項目"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "问题项"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "問題項"
+          }
+        }
+      }
+    },
+    "import.summary.okDetail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added %lld posts and %lld items with no skipped or problematic files."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "投稿 %lld 件、メディア %lld 件を追加しました。スキップや問題のあるファイルはありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本次共新增 %lld 个帖子、%lld 个媒体，没有跳过或异常的文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本次共新增 %lld 則貼文、%lld 個媒體，沒有跳過或異常的檔案。"
+          }
+        }
+      }
+    },
+    "import.summary.readCount" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読込数"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共读取"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共讀取"
+          }
+        }
+      }
+    },
+    "import.summary.renamesRow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tag Rename Rules"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タグ変更ルール"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复标签改名规则"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢復標籤改名規則"
+          }
+        }
+      }
+    },
+    "import.summary.toBinRow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restored to Bin"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゴミ箱へ戻す"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放回回收站"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放回回收桶"
           }
         }
       }
@@ -15831,54 +16150,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Export These Files Unchanged…"
+            "value" : "Export Failed Files…"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "これらのファイルをそのまま書き出す…"
+            "value" : "読み込みに失敗したファイルを書き出す…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "把这些文件原样导出…"
+            "value" : "导出导入失败的文件…"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "把這些檔案原樣匯出…"
-          }
-        }
-      }
-    },
-    "import.export.footer" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Puts the problem files, by category and unchanged, in a ZIP, with a README listing each item's path and reason. Duplicates are left out (the library has them). The original files of the import must still exist; shared files are kept until this record is deleted."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "問題のあるファイルを種類別に、変更せずに ZIP にまとめます。各項目のパスと理由を記した説明ファイルが付きます。内容が重複するファイルは含まれません（ライブラリにあります）。読み込み時の元ファイルが残っている必要があります。共有されたファイルはこの記録を削除するまで保持されます。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "把有问题的文件按类别原样放进一个 ZIP（不做任何改动），附「说明.txt」列出每一项的路径和原因。内容重复的文件不在其中（库里已经有它们）。需要导入时的原文件还在；分享来的文件会保留到删除这条记录。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "把有問題的檔案按類別原樣放進一個 ZIP（不做任何改動），附「說明」檔列出每一項的路徑和原因。內容重複的檔案不在其中（資料庫裡已經有它們）。需要匯入時的原檔案還在；分享來的檔案會保留到刪除這筆記錄。"
+            "value" : "匯出匯入失敗的檔案…"
           }
         }
       }
@@ -15892,13 +16182,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld file is in the ZIP by category, unchanged; the README lists each item's path and reason."
+                  "value" : "%lld file saved by category in the ZIP, with a README at the root."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld files are in the ZIP by category, unchanged; the README lists each item's path and reason."
+                  "value" : "%lld files saved by category in the ZIP, with a README at the root."
                 }
               }
             }
@@ -15907,48 +16197,19 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 個のファイルを種類別に、変更せずに ZIP に入れました。説明ファイルに各項目のパスと理由があります。"
+            "value" : "%lld 個のファイルを種類別に ZIP に保存しました。ルートに説明ファイルが含まれます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 个文件按类别放在 ZIP 里，原样未改动；「说明.txt」列出了每一项的路径和原因。"
+            "value" : "%lld 个文件按类别存储在 ZIP 中，根目录包含说明文件。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 個檔案按類別放在 ZIP 裡，原樣未改動；說明檔列出了每一項的路徑和原因。"
-          }
-        }
-      }
-    },
-    "import.first500" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only the first 500 are listed; the exported ZIP and its README have them all."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最初の 500 件だけを表示しています。書き出した ZIP と説明ファイルにはすべて含まれます。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只列出前 500 项；导出的 ZIP 和说明.txt 包含全部。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只列出前 500 項；匯出的 ZIP 和說明檔包含全部。"
+            "value" : "%lld 個檔案按類別儲存在 ZIP 中，根目錄包含說明檔。"
           }
         }
       }
@@ -15959,25 +16220,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Every import records each file and folder that wasn't imported normally."
+            "value" : "Files and folders that weren't imported normally are recorded during import."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "読み込みのたびに、正常に読み込めなかったファイルとフォルダを記録します。"
+            "value" : "読み込み時に正常に読み込めなかったファイルとフォルダを記録します。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每次导入都会记下每个没有正常导入的文件和文件夹。"
+            "value" : "导入时会记录没有正常导入的文件和文件夹。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每次匯入都會記下每個沒有正常匯入的檔案和資料夾。"
+            "value" : "匯入時會記錄沒有正常匯入的檔案和資料夾。"
           }
         }
       }
@@ -16261,25 +16522,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\nYou can see each file's path and reason, and export those files unchanged."
+            "value" : "\nYou can inspect and export each failed file."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\n各ファイルのパスと理由を確認し、それらのファイルをそのまま書き出せます。"
+            "value" : "\n失敗した各ファイルを確認して書き出せます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\n可以查看每个文件的路径和原因，并把这些文件原样导出。"
+            "value" : "\n可以查看每个失败文件并导出。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\n可以查看每個檔案的路徑和原因，並把這些檔案原樣匯出。"
+            "value" : "\n可以查看每個失敗檔案並匯出。"
           }
         }
       }
@@ -16430,13 +16691,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\n%lld 个媒体在备份时就在回收站里，已放回回收站"
+            "value" : "\n%lld 个媒体在备份时在回收站里，已放回回收站"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\n%lld 個媒體在備份時就在垃圾桶裡，已放回垃圾桶"
+            "value" : "\n%lld 個媒體在備份時在回收桶裡，已放回回收桶"
           }
         }
       }
@@ -17765,35 +18026,6 @@
         }
       }
     },
-    "mac.importHistory.deleteMessage" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Afterwards these records can't be viewed and their problem files can't be exported from them. Problem files kept in the app from imports via Share are deleted too; original files you imported from elsewhere on this Mac are not."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "削除するとこれらの記録は表示できず、記録から問題ファイルを書き出すこともできなくなります。「共有」から読み込んだときにアプリ内に残した問題ファイルも削除されます。この Mac のほかの場所から読み込んだ元のファイルは削除されません。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "删除后无法再查看这些记录，也不能再从记录里导出问题文件。通过「分享」导入时留在 App 里的问题文件会一起删除；你从这台 Mac 其他位置导入的原始文件不会被删除。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "刪除後無法再查看這些記錄，也不能再從記錄裡匯出問題檔案。透過「分享」匯入時留在 App 裡的問題檔案會一起刪除；你從這台 Mac 其他位置匯入的原始檔案不會被刪除。"
-          }
-        }
-      }
-    },
     "mac.importHistory.deleteTitle" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17860,35 +18092,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已刪除 %lld 條記錄"
-          }
-        }
-      }
-    },
-    "mac.importHistory.footer" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Every import records each file and folder that wasn't imported normally: its path, the reason, and which file it matches. You can view them, and export those files unchanged."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "読み込みのたびに、正常に読み込めなかったファイルとフォルダ（パス・理由・一致するファイル）を記録します。表示したり、それらのファイルをそのまま書き出したりできます。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每次导入都会记下每个没有正常导入的文件和文件夹：路径、原因、与哪个文件相同。可以查看，也可以把这些文件原样导出。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每次匯入都會記下每個沒有正常匯入的檔案和資料夾：路徑、原因、與哪個檔案相同。可以查看，也可以把這些檔案原樣匯出。"
           }
         }
       }

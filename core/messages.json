@@ -494,25 +494,25 @@
  "import.readme.head": {
   "en": "{app} import problems\nSource: {source}\n\n",
   "ja": "{app} 読み込みの問題一覧\n読み込み元：{source}\n\n",
-  "zh-Hans": "{app} 导入问题清单\\n来源：{source}\\n\\n",
+  "zh-Hans": "{app} 导入问题清单\n来源：{source}\n\n",
   "zh-Hant": "{app} 匯入問題清單\n來源：{source}\n\n"
  },
  "import.readme.item": {
   "en": "[{category}] {path}\n    Reason: {reason}\n",
   "ja": "[{category}] {path}\n    理由：{reason}\n",
-  "zh-Hans": "[{category}] {path}\\n    原因：{reason}\\n",
+  "zh-Hans": "[{category}] {path}\n    原因：{reason}\n",
   "zh-Hant": "[{category}] {path}\n    原因：{reason}\n"
  },
  "import.readme.match": {
   "en": "    Matches: {s}\n",
   "ja": "    一致：{s}\n",
-  "zh-Hans": "    对应：{s}\\n",
+  "zh-Hans": "    对应：{s}\n",
   "zh-Hant": "    對應：{s}\n"
  },
  "import.readme.notTaken": {
   "en": "(couldn't take it from the source: {error})\n",
   "ja": "（読み込み元から取り出せませんでした：{error}）\n",
-  "zh-Hans": "（未能从来源中取出：{error}）\\n",
+  "zh-Hans": "（未能从来源中取出：{error}）\n",
   "zh-Hant": "（未能從來源中取出：{error}）\n"
  },
  "import.sidecarFailed": {

@@ -103,36 +103,91 @@ public sealed partial class ImportRecordsSettings : SettingsSubpage
 {
     public override string Title => L("common.importRecords");
 
-    static string FileNameOf(string path) => path.Split('/', '\\').LastOrDefault(p => p.Length > 0) ?? path;
+    internal static string SourceDisplay(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return L("import.source.unknown");
+        var last = path.Trim().Split('/', '\\').LastOrDefault(p => p.Length > 0);
+        return string.IsNullOrEmpty(last) ? L("import.source.unknown") : last;
+    }
+
+    static Border StatusPill(string text, bool ok)
+    {
+        var bgKey = ok ? "SystemFillColorSuccessBackgroundBrush" : "SystemFillColorCautionBackgroundBrush";
+        var fgKey = ok ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush";
+        return new Border
+        {
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(9, 3, 9, 3),
+            Background = (Brush)Application.Current.Resources[bgKey],
+            Child = new TextBlock
+            {
+                Text = text,
+                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                Foreground = (Brush)Application.Current.Resources[fgKey],
+            },
+        };
+    }
 
     public override void Build()
     {
         Clear();
         List<(string File, DateTime Date, string Source, long Issues)> list;
-        try { list = TlCore.ImportReports(); } catch { list = []; }
-        if (list.Count == 0) Card(L("import.history.none"));
+        try { list = TlCore.ImportReports(); }
+        catch (Exception e)
+        {
+            Add(new InfoBar
+            {
+                Severity = InfoBarSeverity.Error,
+                IsOpen = true,
+                IsClosable = false,
+                Title = L("import.history.loadError"),
+                Message = e.Message,
+                Margin = new Thickness(0, 0, 0, 8),
+            });
+            var retry = new Button { Content = L("models.retry") };
+            retry.Click += (_, _) => Build();
+            Add(retry);
+            return;
+        }
+        if (list.Count == 0)
+        {
+            Card(L("import.history.none"), L("import.history.footer"), "\uE8F1");
+            return;
+        }
         foreach (var r in list)
         {
             var file = r.File;
-            var c = Card($"{r.Date:g} · {FileNameOf(r.Source)}", r.Issues == 0 ? L("mac.importHistory.ok") : L("import.issuesCount", r.Issues), r.Issues == 0 ? "" : "");
-            c.IsClickEnabled = true;
-            c.ActionIcon = new FontIcon { Glyph = "" };
+            var date = r.Date;
+            var ok = r.Issues == 0;
+            var c = new SettingsCard
+            {
+                Header = SourceDisplay(r.Source),
+                Description = $"{r.Date:g}",
+                HeaderIcon = new FontIcon
+                {
+                    Glyph = ok ? "\uE73E" : "\uE7BA",
+                    Foreground = (Brush)Application.Current.Resources[ok ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush"],
+                },
+                Content = StatusPill(ok ? L("mac.importHistory.ok") : L("import.issuesCount", r.Issues), ok),
+                IsClickEnabled = true,
+                ActionIcon = new FontIcon { Glyph = "\uE974" },
+            };
             c.Click += async (_, _) =>
             {
                 try
                 {
                     var rep = await TlCore.Run(() => TlCore.ImportReport(file));
-                    Host?.Push(new ImportReportSettings(file, rep));
+                    Host?.Push(new ImportReportSettings(file, rep, date));
                 }
-                catch { }
+                catch (Exception e) { Dialogs.Toast(W, e.Message); }
             };
+            Add(c);
         }
         Footer(L("import.history.footer"));
-        if (list.Count > 0)
-            Action(L("import.deleteAll"), null, "", async () =>
-            {
-                if (await Delete([.. list.Select(r => r.File)], L("mac.importHistory.all", list.Count))) Build();
-            }, danger: true);
+        Action(L("import.deleteAll"), null, "\uE74D", async () =>
+        {
+            if (await Delete([.. list.Select(r => r.File)], L("mac.importHistory.all", list.Count))) Build();
+        }, danger: true);
     }
 
     /// Deletes records after asking; the app's own copies of their sources go too, never a file elsewhere.
@@ -150,40 +205,150 @@ public sealed partial class ImportRecordsSettings : SettingsSubpage
 }
 
 /// 导入详情: what did not import normally, by kind; the problem files can be exported unchanged.
-public sealed partial class ImportReportSettings(string file, ImportReport report) : SettingsSubpage
+public sealed partial class ImportReportSettings(string file, ImportReport report, DateTime? date = null) : SettingsSubpage
 {
     public override string Title => L("import.details");
 
     static string Category(string c) => ImportSummary.Category(c);
 
+    static Border KpiCard(string label, string value, string? valueBrushKey = null, string? sub = null, string? tooltip = null)
+    {
+        var stack = new StackPanel { Spacing = 2 };
+        stack.Children.Add(new TextBlock
+        {
+            Text = label,
+            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+            Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+        });
+        var val = new TextBlock
+        {
+            Text = value,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
+        };
+        if (valueBrushKey != null) val.Foreground = (Brush)Application.Current.Resources[valueBrushKey];
+        stack.Children.Add(val);
+        if (!string.IsNullOrEmpty(sub))
+        {
+            stack.Children.Add(new TextBlock
+            {
+                Text = sub,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                Foreground = (Brush)Application.Current.Resources["TextFillColorTertiaryBrush"],
+            });
+        }
+        var card = new Border
+        {
+            Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
+            BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(14, 10, 14, 10),
+            Child = stack,
+        };
+        if (!string.IsNullOrEmpty(tooltip)) ToolTipService.SetToolTip(card, tooltip);
+        return card;
+    }
+
     public override void Build()
     {
         Clear();
-        if (report.Source != null) Footer(L("import.source") + Path.GetFileName(report.Source.TrimEnd('/', '\\')));
-        // (the duplicates are in the library: they are shown, not exported)
-        if (report.Issues.Any(i => i.IsExported))
+        var readCount = report.Entries > 0 ? report.Entries : report.NewMedia + report.Issues.Count;
+        var addedMedia = report.NewMedia > 0 ? report.NewMedia : report.Media;
+        var sourceLabel = L("import.source").TrimEnd('\uFF1A', ':', ' ');
+        var sourceName = ImportRecordsSettings.SourceDisplay(report.Source);
+
+        // 4-column Fluent KPI summary strip
+        var kpi = new Grid { ColumnSpacing = 8, Margin = new Thickness(0, 0, 0, 8) };
+        for (var col = 0; col < 4; col++) kpi.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var c0 = KpiCard(L("import.summary.readCount"), $"{readCount}");
+        var c1 = KpiCard(L("import.summary.addedMedia"), $"+{addedMedia}", "AccentTextFillColorPrimaryBrush");
+        var c2 = KpiCard(L("import.summary.issuesLabel"), $"{report.Issues.Count}", report.Issues.Count == 0 ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush");
+        var c3 = KpiCard(sourceLabel, sourceName, sub: date?.ToString("g"), tooltip: report.Source);
+        Grid.SetColumn(c0, 0); Grid.SetColumn(c1, 1); Grid.SetColumn(c2, 2); Grid.SetColumn(c3, 3);
+        kpi.Children.Add(c0); kpi.Children.Add(c1); kpi.Children.Add(c2); kpi.Children.Add(c3);
+        Add(kpi);
+
+        if (!string.IsNullOrEmpty(report.Folder)) Footer(L("import.summary.folder", report.Folder, report.FolderAdded).Trim());
+        if (report.ToBin > 0) Footer(L("import.summary.toBin", report.ToBin).Trim());
+        if (report.RenamesRestored + report.FoldersRestored > 0) Footer(L("import.summary.restored", report.RenamesRestored, report.FoldersRestored).Trim());
+
+        if (!string.IsNullOrEmpty(report.Incomplete))
         {
-            Action(L("import.export"), L("import.export.footer"), "", async () =>
+            Add(new InfoBar
             {
-                var out_ = await Pickers.SaveFile(W, L("import.problemsZip"), ("ZIP", ".zip"));
-                if (out_ == null) return;
-                try { await TlCore.Run(() => TlCore.ExportImportIssues(file, out_)); Dialogs.Toast(W, L("export.done")); }
-                catch (Exception e) { Dialogs.Toast(W, e.Message); }
+                Severity = InfoBarSeverity.Warning,
+                IsOpen = true,
+                IsClosable = false,
+                Message = L(report.Incomplete),
+                Margin = new Thickness(0, 4, 0, 8),
             });
         }
-        // the library's copies of the duplicates, on a page of their own (records from before
-        // duplicates named their media have only the list)
-        if (report.Issues.Any(i => i.Category == "duplicate" && i.MediaId != null))
-            Nav(L("import.dups.view"), L("format.nameDetail", Category("duplicate"), report.Issues.Count(i => i.Category == "duplicate")), "\uE8B9", () => new ImportDuplicatesSettings(file), "importDuplicates");
-        foreach (var g in report.Issues.GroupBy(i => i.Category))
+
+        if (report.Issues.Count == 0)
         {
-            var ex = new SettingsExpander { Header = L("format.nameDetail", Category(g.Key), g.Count()), HeaderIcon = Icon("") };
-            foreach (var i in g.Take(500))
-                ex.Items.Add(new SettingsCard { Header = new TextBlock { Text = i.Path, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true }, Description = i.Reason + (i.SameAs == null ? "" : L("import.matches") + i.SameAs) });
-            Add(ex);
-            if (g.Count() > 500) Footer(L("import.first500"));
+            Add(new InfoBar
+            {
+                Severity = InfoBarSeverity.Success,
+                IsOpen = true,
+                IsClosable = false,
+                Title = L("import.summary.allOK").Trim(),
+                Margin = new Thickness(0, 4, 0, 8),
+            });
         }
-        Action(L("import.delete"), L("import.delete.footer"), "", async () =>
+        else
+        {
+            // (the duplicates are in the library: they are shown, not exported)
+            if (report.Issues.Any(i => i.IsExported))
+            {
+                var exportBtn = new Button
+                {
+                    Content = L("import.export.short"),
+                    Style = (Style)Application.Current.Resources["AccentButtonStyle"],
+                };
+                exportBtn.Click += async (_, _) =>
+                {
+                    var out_ = await Pickers.SaveFile(W, L("import.problemsZip"), ("ZIP", ".zip"));
+                    if (out_ == null) return;
+                    exportBtn.IsEnabled = false;
+                    try { await TlCore.Run(() => TlCore.ExportImportIssues(file, out_)); Dialogs.Toast(W, L("export.done")); }
+                    catch (Exception e) { Dialogs.Toast(W, e.Message); }
+                    finally { exportBtn.IsEnabled = true; }
+                };
+                Card(L("import.export"), null, "\uEDE1", exportBtn);
+            }
+            // the library's copies of the duplicates, on a page of their own (records from before
+            // duplicates named their media have only the list)
+            if (report.Issues.Any(i => i.Category == "duplicate" && i.MediaId != null))
+                Nav(L("import.dups.view"), L("format.nameDetail", Category("duplicate"), report.Issues.Count(i => i.Category == "duplicate")), "\uE8B9", () => new ImportDuplicatesSettings(file), "importDuplicates");
+
+            var groups = report.Issues
+                .GroupBy(i => i.Category)
+                .OrderBy(g => ImportSummary.CategoryRank(g.Key))
+                .ToList();
+            foreach (var g in groups)
+            {
+                var items = g.ToList();
+                var populated = false;
+                var ex = new SettingsExpander { Header = L("format.nameDetail", Category(g.Key), items.Count) };
+                void Populate()
+                {
+                    if (populated) return;
+                    populated = true;
+                    foreach (var i in items)
+                        ex.Items.Add(new SettingsCard { Header = new TextBlock { Text = i.Path, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true }, Description = i.Reason + (i.SameAs == null ? "" : L("import.matches") + i.SameAs) });
+                }
+                ex.Expanding += (_, _) => Populate();
+                if (groups.Count == 1 && items.Count <= 50)
+                {
+                    Populate();
+                    ex.IsExpanded = true;
+                }
+                Add(ex);
+            }
+        }
+        Action(L("import.delete"), L("import.delete.footer"), "\uE74D", async () =>
         {
             if (await ImportRecordsSettings.Delete([file], L("mac.importHistory.this"))) Host?.Pop();
         }, danger: true);
@@ -203,10 +368,33 @@ public sealed partial class ImportDuplicatesSettings(string file) : SettingsSubp
     public override void Build()
     {
         Clear();
-        Footer(L("import.dups.footer"));
+        Add(new InfoBar
+        {
+            Severity = InfoBarSeverity.Informational,
+            IsOpen = true,
+            IsClosable = false,
+            Message = L("import.dups.footer"),
+            Margin = new Thickness(0, 0, 0, 8),
+        });
         List<ImportDuplicate> list;
-        try { list = TlCore.ImportDuplicates(file); } catch (Exception e) { Footer(e.Message); return; }
-        var grid = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 152, ItemHeight = 196, Margin = new Thickness(0, 8, 0, 0) };
+        try { list = TlCore.ImportDuplicates(file); }
+        catch (Exception e)
+        {
+            Add(new InfoBar
+            {
+                Severity = InfoBarSeverity.Error,
+                IsOpen = true,
+                IsClosable = false,
+                Title = L("import.history.loadError"),
+                Message = e.Message,
+                Margin = new Thickness(0, 0, 0, 8),
+            });
+            var retry = new Button { Content = L("models.retry") };
+            retry.Click += (_, _) => Build();
+            Add(retry);
+            return;
+        }
+        var grid = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 152, ItemHeight = 196, Margin = new Thickness(0, 4, 0, 0) };
         for (var i = 0; i < list.Count; i++) grid.Children.Add(Tile(list[i], i));
         Add(grid);
     }
@@ -214,20 +402,48 @@ public sealed partial class ImportDuplicatesSettings(string file) : SettingsSubp
     UIElement Tile(ImportDuplicate d, int index)
     {
         var image = new Image { Stretch = Stretch.UniformToFill };
+        UIElement mediaContent;
+        if (d.Item == null)
+        {
+            mediaContent = new FontIcon { Glyph = "\uE7BA", FontSize = 24, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] };
+        }
+        else if (d.Item.Kind == MediaKind.Video)
+        {
+            var box = new Grid();
+            box.Children.Add(image);
+            box.Children.Add(new Border
+            {
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(6),
+                Padding = new Thickness(5),
+                CornerRadius = new CornerRadius(99),
+                Background = new SolidColorBrush(Windows.UI.Color.FromArgb(150, 0, 0, 0)),
+                Child = new FontIcon { Glyph = "\uE768", FontSize = 11, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) },
+            });
+            mediaContent = box;
+        }
+        else
+        {
+            mediaContent = image;
+        }
         var frame = new Border
         {
             Width = 140, Height = 140, CornerRadius = new CornerRadius(8),
             Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
-            Child = d.Item == null ? new FontIcon { Glyph = "", FontSize = 24 } : image,
+            BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+            BorderThickness = new Thickness(1),
+            Child = mediaContent,
         };
-        var name = new TextBlock { Text = Path.GetFileName(d.Path), TextTrimming = TextTrimming.CharacterEllipsis, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Margin = new Thickness(0, 6, 0, 0) };
+        var fileName = ImportRecordsSettings.SourceDisplay(d.Path);
+        var name = new TextBlock { Text = fileName, TextTrimming = TextTrimming.CharacterEllipsis, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Margin = new Thickness(0, 6, 0, 0) };
         var stack = new StackPanel { Width = 140 };
         stack.Children.Add(frame);
         stack.Children.Add(name);
         if (d.Item == null)
             stack.Children.Add(new TextBlock { Text = L("import.dups.gone"), Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
         ToolTipService.SetToolTip(stack, d.Path);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(stack, Path.GetFileName(d.Path));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(stack, fileName);
         if (d.Item is not { } item)
         {
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(stack, "dup-" + index);
@@ -236,7 +452,7 @@ public sealed partial class ImportDuplicatesSettings(string file) : SettingsSubp
         _ = Load(image, item);
         var button = new Button { Content = stack, Padding = new Thickness(0), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, "dup-" + index);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, Path.GetFileName(d.Path));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, fileName);
         button.Click += (_, _) => Open(item);
         return button;
     }
@@ -269,13 +485,15 @@ public static class ImportSummary
 {
     static readonly string[] Order = ["not_media", "unsupported", "unreadable", "ignored_location", "unsafe_path", "duplicate", "in_bin", "post_not_imported", "post_hidden", "post_merged", "post_text_truncated"];
 
+    public static int CategoryRank(string c) => Array.IndexOf(Order, c) is var i and >= 0 ? i : Order.Length;
+
     public static string Category(string c) => Order.Contains(c) ? L("import.cat." + c) : L("sidebar.other");
 
     public static string Summary(this ImportReport r)
     {
         var t = L("import.summary.read", r.Entries, r.Sidecars, r.SystemFiles);
         t += L("import.summary.added", r.Posts - r.MergedPosts - r.PostsWithoutMedia, r.NewMedia);
-        foreach (var g in r.Issues.GroupBy(i => i.Category).OrderBy(g => Array.IndexOf(Order, g.Key) is var i and >= 0 ? i : Order.Length))
+        foreach (var g in r.Issues.GroupBy(i => i.Category).OrderBy(g => CategoryRank(g.Key)))
             t += L("import.summary.issue", Category(g.Key), g.Count());
         if (r.Folder != null) t += L("import.summary.folder", r.Folder, r.FolderAdded);
         if (r.ToBin > 0) t += L("import.summary.toBin", r.ToBin);

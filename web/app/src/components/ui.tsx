@@ -1,5 +1,6 @@
 // Shared building blocks. Pages build on these so the whole app looks alike; see ui.css.
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { L } from '@twimshelf/core';
 import { ChevronRight } from 'lucide-react';
 import { Toolbar } from './Toolbar';
@@ -102,13 +103,14 @@ export function Dialog({ title, children, actions, onClose, wide, modal }: { tit
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
   }, []);
-  return (
+  return createPortal(
     <div className="dialog-scrim" onMouseDown={(e) => { if (!modal && e.target === e.currentTarget) onClose(); }}>
       <div className={`dialog${wide ? ' dialog-wide' : ''}`} ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined}>
         {title && <h3 className="dialog-title" id={titleId}>{title}</h3>}
         {children && <div className="dialog-body">{children}</div>}
         {actions && <div className="dialog-actions">{actions}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

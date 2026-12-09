@@ -2,15 +2,23 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+private func macSourceDisplayName(_ path: String?) -> String {
+    guard let raw = path?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+        return L("import.source.unknown")
+    }
+    let parts = raw.split(whereSeparator: { $0 == "/" || $0 == "\\" })
+    return parts.last.map(String.init) ?? raw
+}
+
 /// Shows one import report: every file or folder that was not imported as a normal new media,
 /// with its path inside the source, the reason, and what it matches. The listed files can be
 /// exported byte for byte (with 说明.txt) into a ZIP.
-final class MacImportReportWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
+final class MacImportReportWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
     private static var open: [MacImportReportWindowController] = []
 
-    static func show(reportFile: String) {
+    static func show(reportFile: String, date: Date? = nil) {
         guard let r = try? Core.importReport(reportFile) else { return }
-        let c = MacImportReportWindowController(report: r, file: reportFile)
+        let c = MacImportReportWindowController(report: r, file: reportFile, date: date)
         open.append(c)
         c.showWindow(nil)
         c.window?.makeKeyAndOrderFront(nil)
@@ -18,15 +26,18 @@ final class MacImportReportWindowController: NSWindowController, NSTableViewData
 
     private let report: ImportReport
     private let file: String
+    private let date: Date?
     private var rows: [ImportIssue] = []
     private let table = NSTableView()
     private let filter = NSPopUpButton()
+    private let searchField = NSSearchField()
 
-    private init(report: ImportReport, file: String) {
+    private init(report: ImportReport, file: String, date: Date?) {
         self.report = report
         self.file = file
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 620), styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-        w.title = L("import.details")
+        self.date = date
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 620), styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+        w.title = L("import.details") + " — " + macSourceDisplayName(report.source)
         w.center()
         super.init(window: w)
         w.isReleasedWhenClosed = false
@@ -37,30 +48,184 @@ final class MacImportReportWindowController: NSWindowController, NSTableViewData
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    private func makeStatBox(label: String, value: String, valueColor: NSColor = .labelColor, sub: String? = nil, tooltip: String? = nil) -> NSBox {
+        let box = NSBox()
+        box.boxType = .custom
+        box.cornerRadius = 10
+        box.fillColor = .controlBackgroundColor
+        box.borderColor = .separatorColor
+        box.borderWidth = 1
+        box.contentViewMargins = NSSize(width: 12, height: 10)
+
+        let l = NSTextField(labelWithString: label)
+        l.font = .systemFont(ofSize: 11)
+        l.textColor = .secondaryLabelColor
+
+        let v = NSTextField(labelWithString: value)
+        v.font = .monospacedDigitSystemFont(ofSize: 18, weight: .semibold)
+        v.textColor = valueColor
+        v.lineBreakMode = .byTruncatingMiddle
+
+        let stack = NSStackView(views: [l, v])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 2
+        if let sub, !sub.isEmpty {
+            let s = NSTextField(labelWithString: sub)
+            s.font = .systemFont(ofSize: 11)
+            s.textColor = .tertiaryLabelColor
+            s.lineBreakMode = .byTruncatingMiddle
+            stack.addArrangedSubview(s)
+        }
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        box.contentView?.addSubview(stack)
+        if let cv = box.contentView {
+            NSLayoutConstraint.activate([
+                stack.topAnchor.constraint(equalTo: cv.topAnchor),
+                stack.leadingAnchor.constraint(equalTo: cv.leadingAnchor),
+                stack.trailingAnchor.constraint(equalTo: cv.trailingAnchor),
+                stack.bottomAnchor.constraint(equalTo: cv.bottomAnchor),
+            ])
+        }
+        if let tooltip, !tooltip.isEmpty { box.toolTip = tooltip }
+        return box
+    }
+
     private func build() {
-        let summary = NSTextField(wrappingLabelWithString: (report.source.map { L("import.sourceLine", $0) } ?? "") + report.summary)
-        summary.font = .systemFont(ofSize: 12)
+        let issues = report.issues ?? []
+        let addedPosts = max(0, report.posts - (report.mergedPosts ?? 0) - (report.postsWithoutMedia ?? 0))
+        let addedMedia = (report.newMedia ?? 0) > 0 ? (report.newMedia ?? 0) : report.media
+        let readCount = (report.entries ?? 0) > 0 ? (report.entries ?? 0) : (addedMedia + issues.count)
+
+        let sourceLabel = L("import.source").trimmingCharacters(in: CharacterSet(charactersIn: ":\u{FF1A} "))
+        let dateSub: String? = date.map {
+            let df = DateFormatter(); df.dateStyle = .medium; df.timeStyle = .short
+            return df.string(from: $0)
+        }
+
+        let kpiRow = NSStackView(views: [
+            makeStatBox(label: L("import.summary.readCount"), value: "\(readCount)"),
+            makeStatBox(label: L("import.summary.addedMedia"), value: "+\(addedMedia)", valueColor: .controlAccentColor),
+            makeStatBox(label: L("import.summary.issuesLabel"), value: "\(issues.count)", valueColor: issues.isEmpty ? .systemGreen : .systemOrange),
+            makeStatBox(label: sourceLabel, value: macSourceDisplayName(report.source), sub: dateSub, tooltip: report.source),
+        ])
+        kpiRow.orientation = .horizontal
+        kpiRow.distribution = .fillEqually
+        kpiRow.spacing = 10
+
+        var topViews: [NSView] = [kpiRow]
+
+        // Plain secondary text lines for extra import metadata (no chip borders)
+        var metaLines: [String] = []
+        if let f = report.folder, !f.isEmpty {
+            metaLines.append(L("import.summary.folder", f, report.folderAdded ?? 0).trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        if let toBin = report.toBin, toBin > 0 {
+            metaLines.append(L("import.summary.toBin", toBin).trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        if (report.renamesRestored ?? 0) + (report.foldersRestored ?? 0) > 0 {
+            metaLines.append(L("import.summary.restored", report.renamesRestored ?? 0, report.foldersRestored ?? 0).trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        if !metaLines.isEmpty {
+            let meta = NSTextField(wrappingLabelWithString: metaLines.joined(separator: "\n"))
+            meta.font = .systemFont(ofSize: 12)
+            meta.textColor = .secondaryLabelColor
+            topViews.append(meta)
+        }
+        if let incomplete = report.incomplete, !incomplete.isEmpty {
+            let warn = NSTextField(wrappingLabelWithString: L(incomplete))
+            warn.font = .systemFont(ofSize: 12, weight: .medium)
+            warn.textColor = .systemOrange
+            topViews.append(warn)
+        }
+
+        let headerStack = NSStackView(views: topViews)
+        headerStack.orientation = .vertical
+        headerStack.alignment = .leading
+        headerStack.spacing = 8
+        kpiRow.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([kpiRow.widthAnchor.constraint(equalTo: headerStack.widthAnchor)])
+
+        let root = NSView()
+        headerStack.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(headerStack)
+
+        if issues.isEmpty {
+            let okBox = NSBox()
+            okBox.boxType = .custom
+            okBox.cornerRadius = 10
+            okBox.fillColor = .controlBackgroundColor
+            okBox.borderColor = .separatorColor
+            okBox.borderWidth = 1
+            okBox.contentViewMargins = NSSize(width: 18, height: 18)
+
+            let icon = NSImageView(image: NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil) ?? NSImage())
+            icon.contentTintColor = .systemGreen
+            icon.symbolConfiguration = .init(pointSize: 22, weight: .medium)
+
+            let title = NSTextField(labelWithString: L("import.summary.allOK").trimmingCharacters(in: .whitespacesAndNewlines))
+            title.font = .systemFont(ofSize: 14, weight: .semibold)
+            let detail = NSTextField(wrappingLabelWithString: L("import.summary.okDetail", addedPosts, addedMedia))
+            detail.font = .systemFont(ofSize: 12)
+            detail.textColor = .secondaryLabelColor
+
+            let txt = NSStackView(views: [title, detail])
+            txt.orientation = .vertical
+            txt.alignment = .leading
+            txt.spacing = 3
+
+            let row = NSStackView(views: [icon, txt])
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.spacing = 12
+            row.translatesAutoresizingMaskIntoConstraints = false
+            okBox.contentView?.addSubview(row)
+            if let cv = okBox.contentView {
+                NSLayoutConstraint.activate([
+                    row.topAnchor.constraint(equalTo: cv.topAnchor),
+                    row.leadingAnchor.constraint(equalTo: cv.leadingAnchor),
+                    row.trailingAnchor.constraint(equalTo: cv.trailingAnchor),
+                    row.bottomAnchor.constraint(equalTo: cv.bottomAnchor),
+                ])
+            }
+            okBox.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(okBox)
+            NSLayoutConstraint.activate([
+                headerStack.topAnchor.constraint(equalTo: root.topAnchor, constant: 18),
+                headerStack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 18),
+                headerStack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -18),
+                okBox.topAnchor.constraint(equalTo: headerStack.bottomAnchor, constant: 14),
+                okBox.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 18),
+                okBox.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -18),
+            ])
+            window?.contentView = root
+            return
+        }
+
         filter.removeAllItems()
-        filter.addItem(withTitle: L("import.allIssues", report.issues?.count ?? 0))
+        filter.addItem(withTitle: L("import.allIssues", issues.count))
         for g in report.grouped { filter.addItem(withTitle: L("format.nameDetail", ImportIssue.title(g.category), g.items.count)) }
         filter.target = self
         filter.action = #selector(filterChanged)
-        let export = ClosureButton(title: L("import.export")) { [weak self] in self?.exportFiles() }
-        // (the duplicates are in the library: they are shown, not exported)
-        export.isEnabled = (report.issues ?? []).contains(where: \.isExported)
-        let reveal = ClosureButton(title: L("import.showReport")) { [weak self] in
-            if let f = self?.file { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: f)]) } }
-        var buttons: [NSView] = [filter, NSView(), reveal]
-        // the library's copies of the duplicates, in a window of their own (records from before
-        // duplicates named their media have only the list)
-        if (report.issues ?? []).contains(where: { $0.category == "duplicate" && $0.mediaId != nil }) {
+
+        searchField.placeholderString = L("import.searchPlaceholder")
+        searchField.delegate = self
+        searchField.translatesAutoresizingMaskIntoConstraints = false
+        searchField.widthAnchor.constraint(equalToConstant: 210).isActive = true
+
+        var buttons: [NSView] = [filter, searchField, NSView()]
+        if issues.contains(where: { $0.category == "duplicate" && $0.mediaId != nil }) {
             buttons.append(ClosureButton(title: L("import.dups.view")) { [weak self] in self?.showDuplicates() })
         }
-        buttons.append(export)
+        if issues.contains(where: \.isExported) {
+            let export = ClosureButton(title: L("import.export")) { [weak self] in self?.exportFiles() }
+            export.bezelColor = .controlAccentColor
+            buttons.append(export)
+        }
         let bar = NSStackView(views: buttons)
         bar.spacing = 8
 
-        for (id, title, width) in [("cat", L("import.col.category"), 150.0), ("path", L("import.col.path"), 360.0), ("reason", L("import.col.reason"), 300.0), ("same", L("import.col.match"), 200.0)] {
+        for (id, title, width) in [("cat", L("import.col.category"), 150.0), ("path", L("import.col.path"), 340.0), ("reason", L("import.col.reason"), 290.0), ("same", L("import.col.match"), 180.0)] {
             let col = NSTableColumn(identifier: .init(id))
             col.title = title
             col.width = width
@@ -77,15 +242,18 @@ final class MacImportReportWindowController: NSWindowController, NSTableViewData
         sc.hasVerticalScroller = true
         sc.hasHorizontalScroller = true
 
-        let root = NSView()
-        [summary, bar, sc].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; root.addSubview($0) }
+        [bar, sc].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; root.addSubview($0) }
         NSLayoutConstraint.activate([
-            summary.topAnchor.constraint(equalTo: root.topAnchor, constant: 16), summary.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 18),
-            summary.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -18),
-            bar.topAnchor.constraint(equalTo: summary.bottomAnchor, constant: 12), bar.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 18),
+            headerStack.topAnchor.constraint(equalTo: root.topAnchor, constant: 18),
+            headerStack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 18),
+            headerStack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -18),
+            bar.topAnchor.constraint(equalTo: headerStack.bottomAnchor, constant: 12),
+            bar.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 18),
             bar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -18),
-            sc.topAnchor.constraint(equalTo: bar.bottomAnchor, constant: 10), sc.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            sc.trailingAnchor.constraint(equalTo: root.trailingAnchor), sc.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            sc.topAnchor.constraint(equalTo: bar.bottomAnchor, constant: 10),
+            sc.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            sc.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            sc.bottomAnchor.constraint(equalTo: root.bottomAnchor),
         ])
         window?.contentView = root
         filterChanged()
@@ -93,8 +261,27 @@ final class MacImportReportWindowController: NSWindowController, NSTableViewData
 
     @objc private func filterChanged() {
         let i = filter.indexOfSelectedItem
-        rows = i <= 0 ? report.grouped.flatMap(\.items) : report.grouped[i - 1].items
+        var base = i <= 0 ? report.grouped.flatMap(\.items) : report.grouped[i - 1].items
+        let q = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !q.isEmpty {
+            base = base.filter {
+                $0.path.lowercased().contains(q)
+                    || $0.reason.lowercased().contains(q)
+                    || ImportIssue.title($0.category).lowercased().contains(q)
+                    || ($0.sameAs?.lowercased().contains(q) ?? false)
+            }
+        }
+        rows = base
+        applySort()
         table.reloadData()
+    }
+
+    func controlTextDidChange(_ obj: Notification) { filterChanged() }
+
+    private func applySort() {
+        guard let d = table.sortDescriptors.first, let key = d.key else { return }
+        func v(_ i: ImportIssue) -> String { switch key { case "cat": ImportIssue.title(i.category); case "path": i.path; case "reason": i.reason; default: i.sameAs ?? "" } }
+        rows.sort { d.ascending ? v($0) < v($1) : v($0) > v($1) }
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
@@ -115,9 +302,7 @@ final class MacImportReportWindowController: NSWindowController, NSTableViewData
     }
 
     func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
-        guard let d = tableView.sortDescriptors.first, let key = d.key else { return }
-        func v(_ i: ImportIssue) -> String { switch key { case "cat": ImportIssue.title(i.category); case "path": i.path; case "reason": i.reason; default: i.sameAs ?? "" } }
-        rows.sort { d.ascending ? v($0) < v($1) : v($0) > v($1) }
+        applySort()
         table.reloadData()
     }
 

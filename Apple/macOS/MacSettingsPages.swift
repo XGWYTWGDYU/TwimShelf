@@ -553,7 +553,7 @@ struct TransferPageView: View {
 
     var body: some View {
         let _ = live.count
-        let reports = Array(Core.importReports().prefix(8))
+        let reports = Core.importReports()
         let df: DateFormatter = { let f = DateFormatter(); f.dateFormat = L("date.monthDayTime"); return f }()
         SettingsCanvas {
             ActivityCard(kinds: [.importing])
@@ -596,7 +596,7 @@ struct TransferPageView: View {
 
             if !reports.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    SectionHeading(L("common.importRecords"), note: L("mac.importHistory.footer"),
+                    SectionHeading(L("common.importRecords"), note: L("import.history.footer"),
                                    trailing: AnyView(Button(L("mac.deleteAll")) { let all = Core.importReports(); deleteReports(all.map(\.file), what: L("mac.importHistory.all", all.count)) }.buttonStyle(.borderless).foregroundStyle(.red)))
                     Card(spacing: 12) {
                         ForEach(Array(reports.enumerated()), id: \.element.file) { i, r in
@@ -604,12 +604,12 @@ struct TransferPageView: View {
                             HStack(spacing: 12) {
                                 IconTile(symbol: r.issues == 0 ? "checkmark" : "exclamationmark", color: r.issues == 0 ? .green : .orange, size: 30)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(URL(fileURLWithPath: r.source).lastPathComponent).font(.system(size: 13.5, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                                    Text(r.source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? L("import.source.unknown") : URL(fileURLWithPath: r.source).lastPathComponent).font(.system(size: 13.5, weight: .medium)).lineLimit(1).truncationMode(.middle)
                                     Text(df.string(from: r.date)).font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 8)
                                 Pill(text: r.issues == 0 ? L("mac.importHistory.ok") : L("mac.importHistory.issues", r.issues), color: r.issues == 0 ? .green : .orange)
-                                Button(L("mac.viewEllipsis")) { MacImportReportWindowController.show(reportFile: r.file) }
+                                Button(L("mac.viewEllipsis")) { MacImportReportWindowController.show(reportFile: r.file, date: r.date) }
                                 Button(L("common.delete")) { deleteReports([r.file], what: L("mac.importHistory.this")) }
                             }
                         }
@@ -641,7 +641,7 @@ struct TransferPageView: View {
     private func deleteReports(_ files: [String], what: String) {
         guard !files.isEmpty else { return }
         let window = env.window
-        macChoose(window, title: L("mac.importHistory.deleteTitle", what), message: L("mac.importHistory.deleteMessage"), options: [L("common.delete")]) { _ in
+        macChoose(window, title: L("mac.importHistory.deleteTitle", what), message: L("import.deleteAll.message"), options: [L("common.delete")]) { _ in
             do {
                 let r = try Core.deleteImportReports(files, owned: ShareInbox.ownedRoots)
                 live.poke()

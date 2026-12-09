@@ -38,7 +38,7 @@ final class ImportRecordUITests: XCTestCase {
         XCTAssertTrue(newest.waitForExistence(timeout: 5))
         newest.tap()
         XCTAssertTrue(app.navigationBars["导入详情"].waitForExistence(timeout: 5))
-        let view = cell("查看库里相同的媒体")
+        let view = cell("查看媒体库中已存储的相同媒体")
         XCTAssertTrue(view.waitForExistence(timeout: 5), "the duplicates' own page is offered")
         attach("record")
         view.tap()

@@ -269,7 +269,7 @@ export default function TransferPage() {
 
       <SectionGroup
         title={L('common.importRecords')}
-        note={L('mac.importHistory.footer')}
+        note={L('import.history.footer')}
         trailing={
           (records.data?.length ?? 0) > 0 ? (
             <Button
