@@ -4,9 +4,7 @@
 
 <p align="center">本地X帖子媒体库</p>
 
-TwimShelf 是一个本地的帖子存储库
-基于rust后端和多种不同的前端技术构建
-项目通过AI vibe coding构建，完全开源，代码可审查
+TwimShelf 是一个本地的帖子存储库，基于rust后端和多种不同的前端技术构建，完全开源，代码可审查
 
 ## 注意
 
