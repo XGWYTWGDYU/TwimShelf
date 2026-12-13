@@ -482,7 +482,7 @@ final class ClosureButton: NSButton {
         toolTip = title
         bezelStyle = .push
         controlSize = .regular
-        if #available(macOS 26.0, *) { borderShape = .capsule }
+        borderShape = .capsule
         handler = action
         target = self
         self.action = #selector(fire)

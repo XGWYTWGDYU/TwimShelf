@@ -320,20 +320,9 @@ private final class SuggestionsDropdownWindow: NSWindow {
 
     init(list: MacSuggestionList) {
         self.listView = list
-        if #available(macOS 26.0, *) {
-            let glass = NSGlassEffectView()
-            glass.cornerRadius = 14
-            self.surface = glass
-        } else {
-            let vfx = NSVisualEffectView()
-            vfx.material = .popover
-            vfx.blendingMode = .behindWindow
-            vfx.state = .active
-            vfx.wantsLayer = true
-            vfx.layer?.cornerRadius = 12
-            vfx.layer?.masksToBounds = true
-            self.surface = vfx
-        }
+        let glass = NSGlassEffectView()
+        glass.cornerRadius = 14
+        self.surface = glass
         super.init(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear
@@ -346,17 +335,7 @@ private final class SuggestionsDropdownWindow: NSWindow {
         list.translatesAutoresizingMaskIntoConstraints = false
         let root = NSView()
         root.addSubview(surface)
-        if #available(macOS 26.0, *), let glass = surface as? NSGlassEffectView {
-            glass.contentView = list
-        } else {
-            surface.addSubview(list)
-            NSLayoutConstraint.activate([
-                list.topAnchor.constraint(equalTo: surface.topAnchor),
-                list.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
-                list.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
-                list.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
-            ])
-        }
+        glass.contentView = list
         NSLayoutConstraint.activate([
             surface.topAnchor.constraint(equalTo: root.topAnchor),
             surface.bottomAnchor.constraint(equalTo: root.bottomAnchor),

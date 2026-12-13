@@ -77,10 +77,12 @@ final class MacMediaGridView: NSView {
         metalView.enableSetNeedsDisplay = false
         metalView.delegate = self
         addSubview(metalView)
-        // The picture is as wide as the window and stays against the grid's right edge, the part
-        // past the left edge cut off. A sidebar moving only slides it: there is no drawable to
-        // make again on each frame, and the window's edge never shows a cut column or empty strip.
-        clipsToBounds = true
+        // The picture is as wide as the window and stays against the grid's right edge. A sidebar
+        // moving only slides it: there is no drawable to make again on each frame, and the
+        // window's edge never shows a cut column or empty strip. The part past the left edge is
+        // under the sidebar's glass (the pane reaches under it): what a zoom carries past the
+        // edge shows through the glass, as in Photos; at rest it is only the grid's background.
+        clipsToBounds = false
         metalView.wantsLayer = true
         metalView.layer?.actions = ["bounds": NSNull(), "position": NSNull(), "contents": NSNull(), "transform": NSNull()]
         movingPicture.wantsLayer = true

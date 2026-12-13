@@ -163,7 +163,7 @@ final class FeedCard: NSCollectionViewItem {
     /// The white part of the card under a layer of glass, its lower corners the card's (one per
     /// card, created once).
     private lazy var captionGlass: NSView? = {
-        guard #available(macOS 26.0, *), ProcessInfo.processInfo.environment["TL_NO_CARD_GLASS"] == nil else { return nil }
+        guard ProcessInfo.processInfo.environment["TL_NO_CARD_GLASS"] == nil else { return nil }
         let clip = NSView()
         clip.wantsLayer = true
         clip.layer?.cornerRadius = 18

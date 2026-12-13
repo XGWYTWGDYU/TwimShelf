@@ -30,7 +30,7 @@ TwimShelf 是一个本地的帖子存储库，基于rust后端和多种不同的
 
 在 [Releases](https://github.com/XGWYTWGDYU/TwimShelf/releases/latest) 页面下载。所有安装包都由 GitHub Actions 从公开源码自动构建
 
-- **macOS**：安装包采用ad-hoc签名，未经公证。首次打开时系统会阻止，使用xattr命令清除隔离标签即可
+- **macOS**：需要 macOS 27 或更新，仅支持 Apple 芯片。安装包采用ad-hoc签名，未经公证。首次打开时系统会阻止，使用xattr命令清除隔离标签即可
 - **iPhone、iPad**：`.ipa` 没有签名，需要用自己的侧载工具重新签名后安装
 - **Android**：仅支持`arm64-v8a`
 - **Windows**：由于签名问题和媒体库转移功能的存在，msix打包的版本将在之后提供，现阶段请下载setup.exe。带有Flutter字样的安装包是兼容产物，实际上是native版本的副本

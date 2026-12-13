@@ -3,8 +3,8 @@ import AppKit
 /// What the main window shows, chosen in the sidebar (shared with the iPad's sidebar).
 typealias MacPlace = LibraryPlace
 
-/// The window's content: a sidebar and the content beside it; when a media viewer is open, it
-/// fills only the content pane outside the sidebar.
+/// The window's content: a sidebar of glass over the content (as Photos: the content pane reaches
+/// under it, its pages keep clear of it); a media viewer covers the whole window.
 final class MacRootViewController: NSViewController {
     let split = NSSplitViewController()
     let sidebar = MacSidebarViewController()
@@ -31,6 +31,9 @@ final class MacRootViewController: NSViewController {
         let main = NSSplitViewItem(viewController: content)
         main.minimumThickness = 480
         main.canCollapse = false        // only the sidebar folds away
+        // the pane reaches under the sidebar's glass (its safe area keeps the pages clear of it):
+        // what a grid draws past its edge while zooming shows through the glass, as in Photos
+        main.automaticallyAdjustsSafeAreaInsets = true
         split.addSplitViewItem(side)
         split.addSplitViewItem(main)
         split.splitView.autosaveName = "MainSplit.v2"
@@ -350,9 +353,21 @@ final class MacContentController: NSViewController {
         view.wantsLayer = true
         view.layer?.masksToBounds = true
         addChild(feed)
-        feed.view.frame = view.bounds
+        feed.view.frame = pageFrame
         feed.view.autoresizingMask = [.width, .height]
         view.addSubview(feed.view)
+    }
+
+    /// Where a page goes: the pane less the part under the sidebar (its safe area).
+    private var pageFrame: NSRect {
+        let inset = min(max(0, view.safeAreaInsets.left), view.bounds.width)
+        return NSRect(x: inset, y: 0, width: view.bounds.width - inset, height: view.bounds.height)
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        let r = pageFrame
+        for v in view.subviews where v.frame != r { v.frame = r }
     }
 
     func show(_ p: MacPlace) {
@@ -397,7 +412,7 @@ final class MacContentController: NSViewController {
                         self?.feed.reveal(it)
                     }
                 }
-                g.frame = view.bounds
+                g.frame = pageFrame
                 g.autoresizingMask = [.width, .height]
                 view.addSubview(g)
                 gridPages[p] = g
@@ -413,7 +428,7 @@ final class MacContentController: NSViewController {
             } else {
                 o = MacFoldersOverview()
                 o.onOpen = { [weak self] name in self?.onOpenPlace?(.folder(name)) }
-                o.frame = view.bounds
+                o.frame = pageFrame
                 o.autoresizingMask = [.width, .height]
                 view.addSubview(o)
                 foldersOverview = o
@@ -441,7 +456,7 @@ final class MacContentController: NSViewController {
                     sp.view.topAnchor.constraint(equalTo: s.safeAreaLayoutGuide.topAnchor),
                     sp.view.bottomAnchor.constraint(equalTo: s.bottomAnchor),
                 ])
-                s.frame = view.bounds
+                s.frame = pageFrame
                 s.autoresizingMask = [.width, .height]
                 view.addSubview(s)
                 settingsSurface = s

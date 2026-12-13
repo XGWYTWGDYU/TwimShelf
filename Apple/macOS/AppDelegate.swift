@@ -1486,13 +1486,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
     }
 
     private func styleToggleItem(_ item: NSToolbarItem, symbol: String, label: String, on: Bool) {
-        if #available(macOS 26.0, *) {
-            item.style = on ? .prominent : .plain
-            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
-        } else {
-            let base = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
-            item.image = on ? base?.withSymbolConfiguration(.init(paletteColors: [.controlAccentColor])) : base
-        }
+        item.style = on ? .prominent : .plain
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
     }
 
     private func updateToolbarStates() {
@@ -1594,7 +1589,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             item.view = titlePill
             item.label = L("mac.toolbar.title")
             item.visibilityPriority = .high
-            if #available(macOS 26.0, *) { item.isBordered = false }   // plain text, no capsule around it
+            item.isBordered = false   // plain text, no capsule around it
             return item
         case ID.search:
             let item = NSSearchToolbarItem(itemIdentifier: id)
@@ -1693,7 +1688,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             return item
         case ID.done:
             let item = text(L("common.done"), #selector(toggleSelecting))
-            if #available(macOS 26.0, *) { item.style = .prominent }
+            item.style = .prominent
             return item
         default: return nil
         }

@@ -158,8 +158,7 @@ struct GlassSurface: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         ZStack {
-            if #available(macOS 26.0, *) { Color.clear.glassEffect(interactive ? .regular.interactive() : .regular, in: shape) }
-            else { shape.fill(.regularMaterial) }
+            Color.clear.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
         }
         .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.07), lineWidth: selected ? 2 : 1))
         .shadow(color: .black.opacity(0.05), radius: 8, y: 2)

@@ -77,7 +77,8 @@ final class GridRenderer {
     }
 
     /// The width the tiles are laid out for, when the view is wider: they are drawn against the
-    /// view's right edge. Nil is the view's own width.
+    /// view's right edge, and what a zoom carries past their left edge is drawn too (on the Mac
+    /// it shows under the sidebar's glass). Nil is the view's own width.
     var contentWidth: CGFloat?
     /// Draw the next frames here instead of on the view's drawable.
     var target: MTLTexture?
@@ -127,6 +128,9 @@ final class GridRenderer {
         }
         var blankCount = 0
         defer { lastBlank = blankCount; lastTileCount = tiles.count }
+        // the whole picture is drawn on: the tiles' own width sits against its right edge
+        let pictureWidth = contentWidth == nil ? view.bounds.width : CGFloat(pixels?.width ?? 0) / scale
+        let shift = contentWidth.map { max(0, pictureWidth - $0) } ?? 0
         for (k, t) in tiles.enumerated() {
             var flags: UInt32 = 0
             var count: UInt32 = 0
@@ -141,7 +145,7 @@ final class GridRenderer {
             }
             textures.append(tex)
             if tex == nil && t.alpha > 0.5 && t.y + t.side > 0 && t.y < view.bounds.height { blankCount += 1 }
-            ptr[k] = GridTileInstance(origin: SIMD2(Float(t.x), Float(t.y)), side: Float(t.side), alpha: Float(t.alpha),
+            ptr[k] = GridTileInstance(origin: SIMD2(Float(t.x + shift), Float(t.y)), side: Float(t.side), alpha: Float(t.alpha),
                                       flags: flags, count: count,
                                       radii: SIMD4(Float(t.radii.0), Float(t.radii.1), Float(t.radii.2), Float(t.radii.3)),
                                       placeholder: placeholder)
@@ -151,12 +155,7 @@ final class GridRenderer {
         guard let cmd = queue.makeCommandBuffer(), let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else {
             inflight.signal(); return
         }
-        let width = contentWidth ?? view.bounds.width
-        var u = GridUniforms(viewSize: SIMD2(Float(width), Float(view.bounds.height)), scale: Float(scale))
-        if contentWidth != nil {
-            let w = Double(width * scale), full = Double(pixels?.width ?? 0)
-            enc.setViewport(MTLViewport(originX: full - w, originY: 0, width: w, height: Double(pixels?.height ?? 0), znear: 0, zfar: 1))
-        }
+        var u = GridUniforms(viewSize: SIMD2(Float(pictureWidth), Float(view.bounds.height)), scale: Float(scale))
         if !tiles.isEmpty {
             enc.setRenderPipelineState(pipeline)
             enc.setVertexBuffer(buffer, offset: 0, index: 0)

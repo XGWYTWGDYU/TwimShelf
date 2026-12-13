@@ -137,22 +137,8 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         hudBox.wantsLayer = true
         hudBox.appearance = NSAppearance(named: .darkAqua)
         hudBox.alphaValue = 0
-        let hudBg: NSView
-        if #available(macOS 26.0, *) {
-            let g = NSGlassEffectView()
-            g.cornerRadius = 14
-            hudBg = g
-        } else {
-            let v = NSVisualEffectView()
-            v.material = .hudWindow
-            v.blendingMode = .withinWindow
-            v.state = .active
-            v.wantsLayer = true
-            v.layer?.cornerRadius = 14
-            v.layer?.cornerCurve = .continuous
-            v.layer?.masksToBounds = true
-            hudBg = v
-        }
+        let hudBg = NSGlassEffectView()
+        hudBg.cornerRadius = 14
         hudBg.translatesAutoresizingMaskIntoConstraints = false
         hudBox.addSubview(hudBg)
         hud.font = .monospacedDigitSystemFont(ofSize: 15, weight: .semibold)
@@ -593,22 +579,8 @@ final class MacPhotoView: NSView, MacViewerChrome {
 
         // Landscape Liquid Glass pill holding Favorite + Share + Close
         photoPill.wantsLayer = true
-        let pillBg: NSView
-        if #available(macOS 26.0, *) {
-            let g = NSGlassEffectView()
-            g.cornerRadius = 20
-            pillBg = g
-        } else {
-            let v = NSVisualEffectView()
-            v.material = .hudWindow
-            v.blendingMode = .withinWindow
-            v.state = .active
-            v.wantsLayer = true
-            v.layer?.cornerRadius = 20
-            v.layer?.cornerCurve = .continuous
-            v.layer?.masksToBounds = true
-            pillBg = v
-        }
+        let pillBg = NSGlassEffectView()
+        pillBg.cornerRadius = 20
         pillBg.translatesAutoresizingMaskIntoConstraints = false
         photoPill.addSubview(pillBg)
         let pillRow = NSStackView(views: [favorite, share, close])

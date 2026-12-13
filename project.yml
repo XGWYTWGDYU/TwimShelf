@@ -97,7 +97,7 @@ targets:
     templates: [App]
     type: application
     platform: macOS
-    deploymentTarget: "15.0"
+    deploymentTarget: "27.0"
     sources:
       - Apple/Shared
       - Apple/macOS
@@ -190,7 +190,7 @@ targets:
     type: app-extension
     platform: macOS
     preBuildScripts: [{ name: Build Rust core, script: "\"$SRCROOT/scripts/build_core.sh\"", basedOnDependencyAnalysis: false }]
-    deploymentTarget: "15.0"
+    deploymentTarget: "27.0"
     sources:
       - Apple/ShareExtension/ShareCollector.swift
       - Apple/ShareExtension/ShareSheet.swift
@@ -247,7 +247,7 @@ targets:
   GridTests:
     type: bundle.unit-test
     platform: macOS
-    deploymentTarget: "15.0"
+    deploymentTarget: "27.0"
     sources:
       - path: Apple/GridTests
         excludes: [Fixtures]
