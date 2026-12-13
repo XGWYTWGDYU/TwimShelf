@@ -373,6 +373,8 @@ public sealed partial class BrowsePage : UserControl, IShellPage
         {
             // Browse: no zoom and no fade; the viewer appears and disappears at once. Media grids zoom.
             Instant = true,
+            // the post beside the media
+            FromBrowse = true,
             SyncBeforeClose = current => _masonry.SyncCardPageForMedia(current),
             PreviewImage = current => _masonry.PreviewImageFor(current.MediaId),
         });

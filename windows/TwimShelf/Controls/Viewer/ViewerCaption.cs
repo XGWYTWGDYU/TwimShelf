@@ -23,6 +23,8 @@ public sealed partial class ViewerCaption : UserControl
         Padding = new Thickness(16, 56, 16, 12),
         HorizontalAlignment = HorizontalAlignment.Stretch,
     };
+    /// Above the author and the text: where the media is among its post's (dots).
+    readonly Border _header = new() { Margin = new Thickness(0, 0, 0, 6), Visibility = Visibility.Collapsed };
     readonly TextBlock _author = new() { FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 };
     readonly TextBlock _collapsed = new()
     {
@@ -70,6 +72,7 @@ public sealed partial class ViewerCaption : UserControl
         _expandedBody.Children.Add(_expandedText);
         _expandedBody.Children.Add(_date);
         _expandedScroll.Content = _expandedBody;
+        _root.Children.Add(_header);
         _root.Children.Add(_author);
         _root.Children.Add(_collapsed);
         _root.Children.Add(_expandedScroll);
@@ -131,9 +134,13 @@ public sealed partial class ViewerCaption : UserControl
         _plate.Padding = new Thickness(left, 56, right, bottom);
     }
 
-    public void SetItem(FeedItem? item)
+    /// `header`: shown above the text (the post's dots), even when the post has no text.
+    public void SetItem(FeedItem? item, UIElement? header = null)
     {
-        if (!Shows(item))
+        _header.Child = header;
+        _header.Visibility = header != null ? Visibility.Visible : Visibility.Collapsed;
+        var shows = Shows(item);
+        if (!shows && header == null)
         {
             _postId = null;
             _expanded = false;
@@ -143,6 +150,18 @@ public sealed partial class ViewerCaption : UserControl
         }
         HasContent = true;
         Visibility = Visibility.Visible;
+        if (!shows)
+        {
+            // the dots alone
+            _author.Visibility = Visibility.Collapsed;
+            _collapsed.Visibility = Visibility.Collapsed;
+            _expandedScroll.Visibility = Visibility.Collapsed;
+            _toggleHint.Visibility = Visibility.Collapsed;
+            _hasText = false;
+            _postId = null;
+            return;
+        }
+        _collapsed.Visibility = Visibility.Visible;
 
         var samePost = _postId != null && _postId == item!.PostId;
         _postId = item!.PostId;

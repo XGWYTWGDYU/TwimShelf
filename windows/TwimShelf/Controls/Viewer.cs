@@ -51,6 +51,8 @@ public sealed class ViewerOpenOptions
     public double SourceCornerRadius { get; init; }
     /// True: the viewer appears and disappears at once (no zoom and no fade), as in Browse.
     public bool Instant { get; init; }
+    /// Opened from Browse: the post beside the media (author, text, link, tags).
+    public bool FromBrowse { get; init; }
     /// True when the source crops the media to fill its rect (a square grid tile).
     public bool CropSource { get; init; }
     /// Optional already-decoded ImageSource from a Browse card for instant Frame-0 display.
@@ -102,14 +104,20 @@ public sealed partial class Viewer : UserControl
     readonly Button _fetchRetry = new();
     Border? _fetchBanner;
 
-    readonly TextBlock _counter = new()
+    /// Back, at the top left (photo and video alike): Fluent's back button.
+    readonly Button _back = new()
     {
-        FontSize = 13,
-        FontWeight = FontWeights.SemiBold,
+        HorizontalAlignment = HorizontalAlignment.Left,
         VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(20, 0, 0, 0),
-        IsHitTestVisible = false,
+        Margin = new Thickness(8, 0, 0, 0),
     };
+    /// Where the media is among its post's: dots (below the media beside the panel, above the
+    /// caption's text otherwise).
+    readonly Border _dotsHost = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom };
+    /// The post beside the media (opened from Browse, in a window wide enough).
+    readonly Grid _outer = new();
+    readonly Border _panel = new() { Width = 340, BorderThickness = new Thickness(1, 0, 0, 0) };
+    const double PanelMinWindow = 760;
 
     // Navigation arrows
     readonly Button _prev, _next;
@@ -134,15 +142,14 @@ public sealed partial class Viewer : UserControl
         IsHitTestVisible = false,
     };
     readonly Grid _videoRow = new() { ColumnSpacing = 8, Padding = new Thickness(18, 0, 18, 0), Height = 52 };
-    readonly Button _play, _speed, _mute, _videoFavorite, _videoShare, _videoClose;
+    readonly Button _play, _speed, _mute, _videoFavorite, _videoShare;
     readonly TextBlock _timeText = TimeText();
     double _scrubFraction;
     bool _scrubHover;
     readonly Border _photoCard;
-    readonly Button _photoFavorite, _photoShare, _photoClose;
+    readonly Button _photoFavorite, _photoShare;
     readonly Grid _photoDock = new() { Height = 52, Padding = new Thickness(18, 0, 18, 0), Background = new SolidColorBrush(Colors.Black), VerticalAlignment = VerticalAlignment.Bottom, RequestedTheme = ElementTheme.Dark };
-    readonly TextBlock _dockCounter = new() { Foreground = new SolidColorBrush(Colors.White), FontSize = 13, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-    readonly Button _dockFavorite, _dockShare, _dockClose;
+    readonly Button _dockFavorite, _dockShare;
     readonly Dictionary<string, bool> _favoriteOverrides = [];
     bool _initialPagesCreated;
     bool _underlayCovered;
@@ -260,7 +267,13 @@ public sealed partial class Viewer : UserControl
         // Top bar (window drag + counter; transparent so light/dark backdrop stays clean)
         _top = new Grid { Height = 48, VerticalAlignment = VerticalAlignment.Top };
         _top.Children.Add(_drag);
-        _top.Children.Add(_counter);
+        if (Application.Current.Resources.TryGetValue("NavigationBackButtonNormalStyle", out var backStyle) && backStyle is Style bs) _back.Style = bs;
+        _back.Content ??= new FontIcon { Glyph = "\uE72B", FontSize = 16 };
+        _back.Click += (_, _) => Close();
+        ToolTipService.SetToolTip(_back, L("viewer.close"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_back, L("viewer.close"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_back, "viewerBack");
+        _top.Children.Add(_back);
 
         // Prev / Next Fluent 2 vertical rounded-rectangle navigation buttons
         _prev = NavButton("\uE76B", L("viewer.previous"), () => Step(-1), "viewerPrev");
@@ -308,7 +321,6 @@ public sealed partial class Viewer : UserControl
         _videoFavorite = IconButton("\uE734", L("common.favorite"), ToggleFavorite, "videoFavorite");
         _videoShare = IconButton("\uE72D", L("viewer.share"), () => { }, "viewerShare");
         _videoShare.Flyout = ShareMenu.For(() => Current);
-        _videoClose = IconButton("\uE711", L("viewer.close"), () => Close(), "videoClose");
 
         _scrubHit.Children.Add(_scrubTrack);
         _scrubHit.Children.Add(_scrubFill);
@@ -322,7 +334,7 @@ public sealed partial class Viewer : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_scrubHit, L("windows.viewer.position"));
 
         var videoSpacer = new Border { IsHitTestVisible = false };
-        UIElement[] row = [_play, _timeText, videoSpacer, _speed, _mute, _videoFavorite, _videoShare, _videoClose];
+        UIElement[] row = [_play, _timeText, videoSpacer, _speed, _mute, _videoFavorite, _videoShare];
         for (var i = 0; i < row.Length; i++)
         {
             _videoRow.ColumnDefinitions.Add(new ColumnDefinition
@@ -341,11 +353,9 @@ public sealed partial class Viewer : UserControl
         _photoFavorite = AdaptiveIconButton("\uE734", L("common.favorite"), ToggleFavorite, "photoFavorite");
         _photoShare = AdaptiveIconButton("\uE72D", L("viewer.share"), () => { }, "photoShare");
         _photoShare.Flyout = ShareMenu.For(() => Current);
-        _photoClose = AdaptiveIconButton("\uE711", L("viewer.close"), () => Close(), "photoClose");
         var photoPillRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         photoPillRow.Children.Add(_photoFavorite);
         photoPillRow.Children.Add(_photoShare);
-        photoPillRow.Children.Add(_photoClose);
         _photoCard = new Border
         {
             Child = photoPillRow,
@@ -364,9 +374,8 @@ public sealed partial class Viewer : UserControl
         _dockFavorite = IconButton("\uE734", L("common.favorite"), ToggleFavorite, "photoDockFavorite");
         _dockShare = IconButton("\uE72D", L("viewer.share"), () => { }, "photoDockShare");
         _dockShare.Flyout = ShareMenu.For(() => Current);
-        _dockClose = IconButton("\uE711", L("viewer.close"), () => Close(), "photoDockClose");
         var dockSpacer = new Border { IsHitTestVisible = false };
-        UIElement[] dockItems = [_dockCounter, dockSpacer, _dockFavorite, _dockShare, _dockClose];
+        UIElement[] dockItems = [dockSpacer, _dockFavorite, _dockShare];
         for (var i = 0; i < dockItems.Length; i++)
         {
             _photoDock.ColumnDefinitions.Add(new ColumnDefinition { Width = dockItems[i] == dockSpacer ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
@@ -387,6 +396,8 @@ public sealed partial class Viewer : UserControl
         _chromeLayer.Children.Add(_prev);
         _chromeLayer.Children.Add(_next);
         _chromeLayer.Children.Add(_bottom);
+        _dotsHost.PointerPressed += (_, e) => e.Handled = true;
+        _chromeLayer.Children.Add(_dotsHost);
         _fetchRetry.Content = L("offload.retry");
         _fetchRetry.Click += (_, _) => (ActivePage as IFetchingPage)?.RetryFetch();
         var fetchRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
@@ -417,7 +428,16 @@ public sealed partial class Viewer : UserControl
         _rootGrid.Children.Add(_backdrop);
         _rootGrid.Children.Add(_surface);
         _rootGrid.Children.Add(_chromeLayer);
-        Content = _rootGrid;
+        // the media's part, and the post's panel beside it (opened from Browse)
+        _outer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _outer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _outer.Children.Add(_rootGrid);
+        Grid.SetColumn(_panel, 1);
+        _panel.Visibility = Visibility.Collapsed;
+        _panel.PointerPressed += (_, e) => e.Handled = true;
+        _panel.PointerWheelChanged += (_, e) => e.Handled = true;
+        _outer.Children.Add(_panel);
+        Content = _outer;
 
         // Wire events
         _strip.PointerPressed += OnStripPointerPressed;
@@ -444,7 +464,9 @@ public sealed partial class Viewer : UserControl
         KeyboardAccelerators.Add(esc);
         KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
 
-        SizeChanged += OnViewerSizeChanged;
+        // the media's part measures the strip (the panel takes the rest)
+        _rootGrid.SizeChanged += OnViewerSizeChanged;
+        SizeChanged += (_, e) => SyncPanel(e.NewSize.Width);
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
@@ -474,7 +496,9 @@ public sealed partial class Viewer : UserControl
 
     void OnLoaded(object sender, RoutedEventArgs e)
     {
-        _viewW = Math.Max(1, ActualWidth);
+        SyncPanel(ActualWidth);
+        _rootGrid.UpdateLayout();
+        _viewW = Math.Max(1, _rootGrid.ActualWidth > 0 ? _rootGrid.ActualWidth : ActualWidth);
         _viewH = Math.Max(1, ActualHeight);
         _caption.SetMaxExpandedHeight(_viewH * 0.45);
         ApplyTheme();
@@ -1012,11 +1036,9 @@ public sealed partial class Viewer : UserControl
     {
         _backdrop.Background = new SolidColorBrush(Colors.Black);
         var ink = new SolidColorBrush(Colors.White);
-        _counter.Foreground = ink;
         _photoCard.Background = DarkAcrylic();
         _photoCard.BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0x28, 255, 255, 255));
         ((FontIcon)_photoShare.Content).Foreground = ink;
-        ((FontIcon)_photoClose.Content).Foreground = ink;
         SyncFavoriteButtons();
         StyleNavButton(_prev);
         StyleNavButton(_next);
@@ -1108,18 +1130,21 @@ public sealed partial class Viewer : UserControl
 
     void UpdateChrome()
     {
-        var item = PlayingCurrent;
+        // a video whose original is not here yet is the player too, over its preview
+        var item = Current;
         HoldMedia(item.MediaId);
         var multi = _items.Count > 1;
         var portrait = IsPortraitLayout;
-        var counterText = multi ? $"{_index + 1} / {_items.Count}" : "";
-        _counter.Text = counterText;
-        _dockCounter.Text = counterText;
-        _counter.Visibility = (!item.IsVideo && portrait) || string.IsNullOrEmpty(counterText) ? Visibility.Collapsed : Visibility.Visible;
         _prev.Visibility = multi && _index > 0 ? Visibility.Visible : Visibility.Collapsed;
         _next.Visibility = multi && _index < _items.Count - 1 ? Visibility.Visible : Visibility.Collapsed;
 
-        _caption.SetItem(item);
+        // the dots: below the media beside the panel; above the caption's text otherwise
+        var dots = Dots();
+        var panelShown = _panel.Visibility == Visibility.Visible;
+        _dotsHost.Child = panelShown ? dots : null;
+        _dotsHost.Margin = new Thickness(0, 0, 0, item.IsVideo || portrait ? 70 : 32);
+        _caption.SetItem(panelShown ? null : item, panelShown ? null : dots);
+        if (panelShown) _panel.Child = PostPanel(item);
         _videoDock.Visibility = item.IsVideo ? Visibility.Visible : Visibility.Collapsed;
         _photoCard.Visibility = !item.IsVideo && !portrait ? Visibility.Visible : Visibility.Collapsed;
         _photoDock.Visibility = !item.IsVideo && portrait ? Visibility.Visible : Visibility.Collapsed;
@@ -1134,22 +1159,105 @@ public sealed partial class Viewer : UserControl
             ApplyTransitionVisual(CurrentRestFrame());
     }
 
-    /// The current media as the chrome treats it: a video whose original is not here yet (being
-    /// fetched, or it could not be) has no player, and gets the photo's bars (close, share, favorite).
-    FeedItem PlayingCurrent
+    /// To another media of the post at once (the dots): no sliding.
+    void JumpTo(int i)
     {
-        get
+        if (_closing || i == _index || i < 0 || i >= _items.Count) return;
+        FinishStripMotion();
+        ActivePhoto?.ResetZoom();
+        ActivePhoto?.Deactivate();
+        ActiveVideo?.Deactivate(closing: false);
+        _index = i;
+        _stripOffset = 0;
+        EnsurePages();
+        ActivateCurrentPage(turnedTo: true);
+        if (_sourceHidden) _options.ActiveMediaChanged?.Invoke(Current.MediaId);
+        LayoutStrip();
+        UpdateChrome();
+    }
+
+    /// Where the media is among its post's: a dot for each, the current one bright; a tap on a
+    /// dot goes to that media. None for media alone (loose media, a post of one).
+    StackPanel? Dots()
+    {
+        var cur = Current;
+        if (string.IsNullOrEmpty(cur.PostId) || cur.IsLoose()) return null;
+        int lo = _index, hi = _index;
+        while (lo > 0 && _items[lo - 1].PostId == cur.PostId) lo--;
+        while (hi < _items.Count - 1 && _items[hi + 1].PostId == cur.PostId) hi++;
+        if (hi == lo) return null;
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 1 };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, $"{_index - lo + 1} / {hi - lo + 1}");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(row, "photoCounter");
+        for (var i = lo; i <= hi; i++)
         {
-            var item = Current;
-            if (!item.IsVideo || Offload.OriginalHere(item)) return item;
-            return new FeedItem
+            var target = i;
+            var dot = new Microsoft.UI.Xaml.Shapes.Ellipse
             {
-                MediaId = item.MediaId, PostId = item.PostId, Ordinal = item.Ordinal, Kind = MediaKind.Photo, Path = item.Path,
-                Text = item.Text, AuthorName = item.AuthorName, ScreenName = item.ScreenName, Url = item.Url, Tags = item.Tags,
-                CreatedAt = item.CreatedAt, Bad = item.Bad, Recent = item.Recent, Album = item.Album, Favorite = item.Favorite,
-                Offloaded = item.Offloaded, Width = item.Width, Height = item.Height,
+                Width = 7, Height = 7,
+                Fill = new SolidColorBrush(i == _index ? Colors.White : Windows.UI.Color.FromArgb(0x66, 255, 255, 255)),
             };
+            var hit = new Border { Padding = new Thickness(3, 6, 3, 6), Background = new SolidColorBrush(Colors.Transparent), Child = dot };
+            hit.Tapped += (_, e) => { e.Handled = true; JumpTo(target); };
+            row.Children.Add(hit);
         }
+        return row;
+    }
+
+    /// The post's panel shows when the viewer was opened from Browse and the window is wide
+    /// enough beside the media; it is drawn in the app's own light or dark.
+    void SyncPanel(double width)
+    {
+        var shown = _options.FromBrowse && width >= PanelMinWindow;
+        var vis = shown ? Visibility.Visible : Visibility.Collapsed;
+        if (_panel.Visibility == vis) return;
+        _panel.Visibility = vis;
+        if (IsLoaded) UpdateChrome();
+    }
+
+    bool AppDark => MainWindow.Current?.Content is FrameworkElement root ? root.ActualTheme == ElementTheme.Dark : true;
+
+    /// The post beside the media, as X on the web: the author, all of the text (selectable), the
+    /// link, then its tags (a post with no text may show only its tags).
+    FrameworkElement PostPanel(FeedItem item)
+    {
+        var dark = AppDark;
+        _panel.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
+        _panel.Background = new SolidColorBrush(dark ? Windows.UI.Color.FromArgb(255, 0x20, 0x20, 0x20) : Colors.White);
+        _panel.BorderBrush = new SolidColorBrush(dark ? Windows.UI.Color.FromArgb(0x33, 255, 255, 255) : Windows.UI.Color.FromArgb(0x1F, 0, 0, 0));
+        var fg = new SolidColorBrush(dark ? Colors.White : Colors.Black);
+        var fg2 = new SolidColorBrush(dark ? Windows.UI.Color.FromArgb(0xB3, 255, 255, 255) : Windows.UI.Color.FromArgb(0x99, 0, 0, 0));
+        var stack = new StackPanel { Spacing = 12, Padding = new Thickness(20) };
+        if (!string.IsNullOrEmpty(item.AuthorName) || !string.IsNullOrEmpty(item.ScreenName))
+        {
+            var author = new StackPanel { Spacing = 2 };
+            if (!string.IsNullOrEmpty(item.AuthorName)) author.Children.Add(new TextBlock { Text = item.AuthorName, FontWeight = FontWeights.SemiBold, FontSize = 15, Foreground = fg, TextTrimming = TextTrimming.CharacterEllipsis });
+            if (!string.IsNullOrEmpty(item.ScreenName)) author.Children.Add(new TextBlock { Text = "@" + item.ScreenName, FontSize = 13, Foreground = fg2, TextTrimming = TextTrimming.CharacterEllipsis });
+            stack.Children.Add(author);
+        }
+        if (!string.IsNullOrEmpty(item.Text))
+            stack.Children.Add(new TextBlock { Text = item.Text, FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, Foreground = fg });
+        if (!string.IsNullOrEmpty(item.Url) && Uri.TryCreate(item.Url, UriKind.Absolute, out var uri))
+        {
+            var link = new HyperlinkButton { Content = item.Url, NavigateUri = uri, Padding = new Thickness(0), FontSize = 12 };
+            stack.Children.Add(link);
+        }
+        if (item.Tags is { Count: > 0 } tags)
+        {
+            var wrap = new WrapRow { Spacing = 6 };
+            foreach (var t in tags)
+            {
+                var pill = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+                pill.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 6, Height = 6, Fill = new SolidColorBrush(TagStyle.Dot(t, dark)), VerticalAlignment = VerticalAlignment.Center });
+                pill.Children.Add(new TextBlock { Text = t.Label, FontSize = 12, Foreground = fg, VerticalAlignment = VerticalAlignment.Center });
+                var box = new Border { Child = pill, Padding = new Thickness(7, 2, 7, 3) };
+                TagStyle.Box(box, dark);
+                wrap.Children.Add(box);
+            }
+            stack.Children.Add(new Border { Height = 1, Background = _panel.BorderBrush });
+            stack.Children.Add(wrap);
+        }
+        return new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     }
 
     void SetUnderlayCovered(bool covered)
@@ -1906,4 +2014,39 @@ public sealed class DispatcherTimerLite
     }
     public void Restart() { _t.Stop(); _t.Start(); }
     public void Stop() => _t.Stop();
+}
+
+/// Children in rows, wrapping to the width (the viewer panel's tags).
+public sealed partial class WrapRow : Panel
+{
+    public double Spacing { get; set; }
+
+    protected override Windows.Foundation.Size MeasureOverride(Windows.Foundation.Size available)
+    {
+        double x = 0, y = 0, row = 0, widest = 0;
+        foreach (var c in Children)
+        {
+            c.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            var d = c.DesiredSize;
+            if (x > 0 && x + d.Width > available.Width) { y += row + Spacing; x = 0; row = 0; }
+            x += d.Width + Spacing;
+            row = Math.Max(row, d.Height);
+            widest = Math.Max(widest, x - Spacing);
+        }
+        return new Windows.Foundation.Size(double.IsInfinity(available.Width) ? widest : Math.Min(widest, available.Width), y + row);
+    }
+
+    protected override Windows.Foundation.Size ArrangeOverride(Windows.Foundation.Size final)
+    {
+        double x = 0, y = 0, row = 0;
+        foreach (var c in Children)
+        {
+            var d = c.DesiredSize;
+            if (x > 0 && x + d.Width > final.Width) { y += row + Spacing; x = 0; row = 0; }
+            c.Arrange(new Windows.Foundation.Rect(x, y, d.Width, d.Height));
+            x += d.Width + Spacing;
+            row = Math.Max(row, d.Height);
+        }
+        return final;
+    }
 }
