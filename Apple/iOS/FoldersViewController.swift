@@ -54,19 +54,43 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         reload()
+        alignTitle(true)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        alignTitle(false)
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        if navigationController?.topViewController === self { alignTitle(true) }
+    }
+
+    /// On an iPad this page is set out like 设置: AdaptiveRoot gives it the same side insets
+    /// (as additional safe area, which the cards follow). The large title moves in with them
+    /// through the bar's margins, only while this page is on top: the pages it opens keep theirs.
+    private var barMargins: NSDirectionalEdgeInsets?
+    private func alignTitle(_ on: Bool) {
+        guard let bar = navigationController?.navigationBar else { return }
+        let base = barMargins ?? bar.directionalLayoutMargins
+        barMargins = base
+        var m = base
+        if on {
+            m.leading += additionalSafeAreaInsets.left
+            m.trailing += additionalSafeAreaInsets.right
+        }
+        if bar.directionalLayoutMargins != m { bar.directionalLayoutMargins = m }
     }
 
     // MARK: Layout
-
-    /// A phone has L("search.kw.all.word") over the folders (Photos' "See All"); an iPad shows every
-    /// folder in the row itself, scrolled sideways, with no page of its own.
-    private var offersAllFolders: Bool { traitCollection.userInterfaceIdiom != .pad }
 
     private func makeLayout() -> UICollectionViewLayout {
         UICollectionViewCompositionalLayout { [weak self] idx, env in
             guard let self, let section = self.dataSource?.sectionIdentifier(for: idx) else { return nil }
             let width = env.container.effectiveContentSize.width
-            let side: CGFloat = width > 700 ? 28 : 20
+            // the cards' edges line up with 设置's (an iPad's margins are in the safe area: see AdaptiveRoot)
+            let side: CGFloat = 20
             let header = NSCollectionLayoutBoundarySupplementaryItem(layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .estimated(44)),
                                                                      elementKind: UICollectionView.elementKindSectionHeader, alignment: .top)
             switch section {
@@ -90,9 +114,8 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
                 let s = NSCollectionLayoutSection(group: group)
                 s.orthogonalScrollingBehavior = .continuousGroupLeadingBoundary
                 s.interGroupSpacing = 14
-                let seeAll = n > 4 && self.offersAllFolders
-                s.contentInsets = .init(top: seeAll ? 4 : 12, leading: side, bottom: 24, trailing: side)
-                if seeAll { s.boundarySupplementaryItems = [header] }
+                // every folder is in the row itself, scrolled sideways: no page of their own
+                s.contentInsets = .init(top: 12, leading: side, bottom: 24, trailing: side)
                 return s
             case .more:
                 let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .fractionalWidth(0.5), heightDimension: .absolute(56)))
@@ -163,13 +186,8 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
         }
         let header = UICollectionView.SupplementaryRegistration<FoldersSectionHeader>(elementKind: UICollectionView.elementKindSectionHeader) { [weak self] v, _, ip in
             guard let self, let s = self.dataSource.sectionIdentifier(for: ip.section) else { return }
-            switch s {
-            case .folders:
-                let n = self.overview?.folders.count ?? 0
-                v.configure(title: "", detail: nil, action: n > 4 && self.offersAllFolders ? L("search.kw.all.word") : nil) { [weak self] in self?.showAllFolders() }
-            case .more: v.configure(title: L("grid.more"), detail: nil, action: nil, nil)
-            case .extras: break
-            }
+            // only the list has a header
+            v.configure(title: s == .more ? L("grid.more") : "")
             v.listInsets = s == .more
         }
         dataSource.supplementaryViewProvider = { cv, kind, ip in cv.dequeueConfiguredReusableSupplementary(using: header, for: ip) }
@@ -219,7 +237,7 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
         // progress updates arrive every second: only touch the page when something changed
         guard snap.itemIdentifiers != lastApplied || countChanged else { return }
         lastApplied = snap.itemIdentifiers
-        // the header shows the count (and L("search.kw.all.word")): refresh it when the number of folders changed
+        // one row of covers or two, by how many folders there are: lay the shelf out again when that number changed
         if countChanged && dataSource.snapshot().sectionIdentifiers.contains(.folders) && snap.sectionIdentifiers.contains(.folders) { snap.reloadSections([.folders]) }
         finishApply(snap)
     }
@@ -281,12 +299,6 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
     private func open(_ vc: MediaGridViewController) {
         vc.onShowInBrowse = onShowInBrowse
         vc.onRevealPost = onRevealPost
-        navigationController?.pushViewController(vc, animated: true)
-    }
-
-    private func showAllFolders() {
-        let vc = AllFoldersViewController(folders: overview?.folders ?? [])
-        vc.onOpen = { [weak self] f in self?.open(MediaGridViewController(title: f.name, filter: FeedFilter(folder: f.name), folder: f.name)) }
         navigationController?.pushViewController(vc, animated: true)
     }
 
@@ -456,12 +468,9 @@ extension UIViewController {
     }
 }
 
-/// Section title in the Photos style: bold title, a count, and an optional L("search.kw.all.word") button.
+/// Section title in the Photos style: a bold title.
 final class FoldersSectionHeader: UICollectionReusableView {
     private let title = UILabel()
-    private let detail = UILabel()
-    private let button = UIButton(type: .system)
-    private var action: (() -> Void)?
     private var leading: NSLayoutConstraint!
     /// The list section is inset by the list itself: its title lines up with the rows' text.
     var listInsets = false { didSet { leading.constant = listInsets ? 4 : 0 } }
@@ -470,39 +479,18 @@ final class FoldersSectionHeader: UICollectionReusableView {
         super.init(frame: frame)
         title.font = UIFontMetrics(forTextStyle: .title2).scaledFont(for: .systemFont(ofSize: 22, weight: .bold))
         title.adjustsFontForContentSizeCategory = true
-        detail.font = .preferredFont(forTextStyle: .body)
-        detail.textColor = .secondaryLabel
-        var cfg = UIButton.Configuration.plain()
-        cfg.image = UIImage(systemName: "chevron.forward")
-        cfg.imagePlacement = .trailing
-        cfg.imagePadding = 4
-        cfg.preferredSymbolConfigurationForImage = .init(pointSize: 13, weight: .semibold)
-        cfg.contentInsets = .init(top: 4, leading: 8, bottom: 4, trailing: 0)
-        button.configuration = cfg
-        button.addAction(UIAction { [weak self] _ in self?.action?() }, for: .touchUpInside)
-        button.accessibilityIdentifier = "allFolders"
-        let st = UIStackView(arrangedSubviews: [title, detail, UIView(), button])
-        st.spacing = 8
-        st.alignment = .firstBaseline
-        st.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(st)
-        leading = st.leadingAnchor.constraint(equalTo: leadingAnchor)
+        title.accessibilityTraits = .header
+        title.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(title)
+        leading = title.leadingAnchor.constraint(equalTo: leadingAnchor)
         NSLayoutConstraint.activate([
-            st.topAnchor.constraint(equalTo: topAnchor, constant: 6), st.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
-            leading, st.trailingAnchor.constraint(equalTo: trailingAnchor),
+            title.topAnchor.constraint(equalTo: topAnchor, constant: 6), title.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
+            leading, title.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
         ])
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(title t: String, detail d: String?, action a: String?, _ act: (() -> Void)?) {
-        title.text = t
-        detail.text = d
-        detail.isHidden = d == nil
-        button.configuration?.title = a
-        button.isHidden = a == nil
-        action = act
-        accessibilityElements = [title, button]
-    }
+    func configure(title t: String) { title.text = t }
 }
 
 /// A folder as a large rounded cover with its name overlaid at the bottom-left (or the L("common.newFolder") tile).
@@ -746,49 +734,4 @@ final class CollectionTileCell: UICollectionViewCell {
             br: isBottom && isRight ? big : small
         )
     }
-}
-
-/// L("search.kw.all.word"): every folder in a two-column grid (Photos' "See All" for albums).
-final class AllFoldersViewController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate {
-    var onOpen: ((FolderOverview.Folder) -> Void)?
-    private var folders: [FolderOverview.Folder]
-    private var collectionView: UICollectionView!
-
-    init(folders: [FolderOverview.Folder]) { self.folders = folders; super.init(nibName: nil, bundle: nil) }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        title = L("folders.all")
-        navigationItem.largeTitleDisplayMode = .never
-        view.backgroundColor = .systemGroupedBackground
-        let layout = UICollectionViewCompositionalLayout { _, env in
-            let width = env.container.effectiveContentSize.width
-            let columns = max(2, Int(width / 220))
-            let side: CGFloat = 20, gap: CGFloat = 16
-            let w = floor((width - side * 2 - gap * CGFloat(columns - 1)) / CGFloat(columns))
-            let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .absolute(w), heightDimension: .absolute(w)))
-            let group = NSCollectionLayoutGroup.horizontal(layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .absolute(w)), repeatingSubitem: item, count: columns)
-            group.interItemSpacing = .fixed(gap)
-            let s = NSCollectionLayoutSection(group: group)
-            s.interGroupSpacing = 18
-            s.contentInsets = .init(top: 12, leading: side, bottom: 24, trailing: side)
-            return s
-        }
-        collectionView = UICollectionView(frame: view.bounds, collectionViewLayout: layout)
-        collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        collectionView.backgroundColor = .clear
-        collectionView.dataSource = self
-        collectionView.delegate = self
-        collectionView.register(FolderCoverCell.self, forCellWithReuseIdentifier: "f")
-        view.addSubview(collectionView)
-    }
-
-    func collectionView(_ cv: UICollectionView, numberOfItemsInSection section: Int) -> Int { folders.count }
-    func collectionView(_ cv: UICollectionView, cellForItemAt ip: IndexPath) -> UICollectionViewCell {
-        let c = cv.dequeueReusableCell(withReuseIdentifier: "f", for: ip) as! FolderCoverCell
-        c.configure(folders[ip.item])
-        return c
-    }
-    func collectionView(_ cv: UICollectionView, didSelectItemAt ip: IndexPath) { onOpen?(folders[ip.item]) }
 }

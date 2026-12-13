@@ -839,7 +839,7 @@
   "offload.policy.lowDisk": "剩余空间不足时",
   "offload.policy.maxBytes": "原图占用上限",
   "offload.policy.minFree": "保留剩余空间",
-  "offload.policy.mode": "移走时机",
+  "offload.policy.mode": "优化条件",
   "offload.policy.target": "原图总量上限",
   "offload.restore.fetching": "正在拉回原图以恢复…",
   "offload.restore.unavailable": "有 %lld 项无法恢复：原图在其他设备上且附近暂不可用。请在局域网连上其他设备后再试。",

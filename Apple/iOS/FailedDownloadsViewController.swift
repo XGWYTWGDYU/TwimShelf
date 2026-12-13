@@ -130,7 +130,7 @@ final class FailedDownloadsViewController: FormViewController {
             let n = try Core.retryDownloads(urls)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             rebuild()
-            if urls == nil || n > 1 { toast(L("download.failed.retried", n)) }
+            if urls == nil || n > 1 { showToast(L("download.failed.retried", n)) }
         } catch { alert(L("common.couldNotStartDownload"), error.localizedDescription) }
     }
 
@@ -143,11 +143,5 @@ final class FailedDownloadsViewController: FormViewController {
         a.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel))
         a.addAction(UIAlertAction(title: L("download.failed.removeAll"), style: .destructive) { [weak self] _ in self?.remove(nil) })
         present(a, animated: true)
-    }
-
-    private func toast(_ text: String) {
-        let a = UIAlertController(title: nil, message: text, preferredStyle: .alert)
-        present(a, animated: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { a.dismiss(animated: true) }
     }
 }

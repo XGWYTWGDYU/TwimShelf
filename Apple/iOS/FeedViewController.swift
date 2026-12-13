@@ -1848,6 +1848,25 @@ final class ToastView: UIView {
 }
 
 
+extension UIViewController {
+    /// The app's one toast (as in 浏览 and the grids) on any page: made the first time a page
+    /// needs one, above the bottom edge, and reused after that.
+    func showToast(_ text: String, action title: String? = nil, _ action: (() -> Void)? = nil) {
+        let toast = view.subviews.lazy.compactMap { $0 as? ToastView }.first ?? {
+            let t = ToastView()
+            t.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(t)
+            NSLayoutConstraint.activate([
+                t.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
+                t.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
+                t.widthAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.widthAnchor, constant: -32),
+            ])
+            return t
+        }()
+        toast.show(text, action: title, action)
+    }
+}
+
 /// A view whose visibility another view follows (the search bar and its separate chip row).
 final class FollowedView: UIView {
     weak var follower: UIView?

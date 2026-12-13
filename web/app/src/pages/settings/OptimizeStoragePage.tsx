@@ -79,10 +79,7 @@ export default function OptimizeStoragePage() {
   };
 
   const isTarget = status?.policy.mode === 'target';
-  const currentBytes = status
-    ? (status.policy.mode === 'target' ? status.policy.bytes : status.policy.min_free)
-    : LOW_DISK_PRESETS[1];
-  const presets = isTarget ? TARGET_PRESETS : LOW_DISK_PRESETS;
+  const currentBytes = status?.policy.mode === 'target' ? status.policy.bytes : TARGET_PRESETS[2];
   const peers = sync?.peers ?? [];
 
   // the server keeps every original (the other devices rely on it): no switch, only what it is
@@ -135,23 +132,25 @@ export default function OptimizeStoragePage() {
                 />
               }
             />
-            <RowDivider inset={42} />
-            <CardRow
-              icon={<HardDrive size={15} strokeWidth={2} />}
-              color="orange"
-              title={isTarget ? L('offload.policy.maxBytes') : L('offload.policy.minFree')}
-              trailing={
-                <Select
-                  label={isTarget ? L('offload.policy.maxBytes') : L('offload.policy.minFree')}
-                  value={String(presets.includes(currentBytes) ? currentBytes : presets[1])}
-                  options={presets.map((b) => ({ value: String(b), label: size(b) }))}
-                  onChange={(v) => {
-                    const n = Number(v);
-                    void setPolicy(isTarget ? { mode: 'target', bytes: n } : { mode: 'low_disk', min_free: n });
-                  }}
+            {/* the limit belongs to 原图总量上限 only: free space on the device needs no number */}
+            {isTarget && (
+              <>
+                <RowDivider inset={42} />
+                <CardRow
+                  icon={<HardDrive size={15} strokeWidth={2} />}
+                  color="orange"
+                  title={L('offload.policy.maxBytes')}
+                  trailing={
+                    <Select
+                      label={L('offload.policy.maxBytes')}
+                      value={String(TARGET_PRESETS.includes(currentBytes) ? currentBytes : TARGET_PRESETS[2])}
+                      options={TARGET_PRESETS.map((b) => ({ value: String(b), label: size(b) }))}
+                      onChange={(v) => void setPolicy({ mode: 'target', bytes: Number(v) })}
+                    />
+                  }
                 />
-              }
-            />
+              </>
+            )}
           </Card>
         </SectionGroup>
       )}

@@ -836,7 +836,7 @@
   "offload.policy.lowDisk": "空き容量が少ないとき",
   "offload.policy.maxBytes": "オリジナルの上限",
   "offload.policy.minFree": "最低空き容量",
-  "offload.policy.mode": "オフロードの条件",
+  "offload.policy.mode": "最適化の条件",
   "offload.policy.target": "オリジナルの上限を維持",
   "offload.restore.fetching": "復元するオリジナルを取得中…",
   "offload.restore.unavailable": "%lld 件はオリジナルが他のデバイスにあり近くに接続できないため復元できませんでした。ローカルネットワークに接続して再試行してください。",

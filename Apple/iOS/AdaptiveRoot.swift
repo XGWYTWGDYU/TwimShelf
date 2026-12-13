@@ -162,6 +162,8 @@ final class AdaptiveRootViewController: UITabBarController, UITabBarControllerDe
         let side = vertical ? VerticalNavigationRail.footprint + 8 - 20 : 0
         let insets = UIEdgeInsets(top: 0, left: side, bottom: 0, right: side)
         if settingsNav.additionalSafeAreaInsets != insets { settingsNav.additionalSafeAreaInsets = insets }
+        // the 文件夹 page itself is set out the same way; the pages it opens are not
+        if folders.additionalSafeAreaInsets != insets { folders.additionalSafeAreaInsets = insets }
         if animated && vertical {
             if showRail { rail.isHidden = false }
             UIView.animate(withDuration: 0.22, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut]) {

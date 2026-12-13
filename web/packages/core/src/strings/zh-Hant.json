@@ -836,7 +836,7 @@
   "offload.policy.lowDisk": "剩餘空間不足時",
   "offload.policy.maxBytes": "原圖佔用上限",
   "offload.policy.minFree": "保留剩餘空間",
-  "offload.policy.mode": "移走時機",
+  "offload.policy.mode": "最佳化條件",
   "offload.policy.target": "原圖總量上限",
   "offload.restore.fetching": "正在拉回原圖以還原…",
   "offload.restore.unavailable": "有 %lld 項無法還原：原圖在其他裝置上且附近暫時無法連線。請在區域網路連上其他裝置後再試。",

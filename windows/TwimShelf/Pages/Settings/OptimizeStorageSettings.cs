@@ -105,24 +105,27 @@ public sealed partial class OptimizeStorageSettings(LibraryModel library) : Sett
             };
             Card(L("offload.policy.mode"), null, "\uE9E9", modeBox);
 
-            var presets = isTarget ? TargetPresets : LowDiskPresets;
-            var sizeBox = new ComboBox { MinWidth = 140 };
-            var curIdx = 1;
-            for (var i = 0; i < presets.Length; i++)
+            // the limit belongs to 原图总量上限 only: free space on the device needs no number
+            if (isTarget)
             {
-                sizeBox.Items.Add(Format.Bytes((long)presets[i]));
-                if (presets[i] == status.Policy.Value) curIdx = i;
+                var sizeBox = new ComboBox { MinWidth = 140 };
+                var curIdx = 2;
+                for (var i = 0; i < TargetPresets.Length; i++)
+                {
+                    sizeBox.Items.Add(Format.Bytes((long)TargetPresets[i]));
+                    if (TargetPresets[i] == status.Policy.Value) curIdx = i;
+                }
+                sizeBox.SelectedIndex = curIdx;
+                sizeBox.SelectionChanged += (_, _) =>
+                {
+                    var idx = sizeBox.SelectedIndex;
+                    if (idx < 0 || idx >= TargetPresets.Length) return;
+                    var bytes = TargetPresets[idx];
+                    if (bytes == status.Policy.Value) return;
+                    _ = ApplyPolicy(OffloadPolicy.Target(bytes));
+                };
+                Card(L("offload.policy.maxBytes"), null, "\uEDA2", sizeBox);
             }
-            sizeBox.SelectedIndex = curIdx;
-            sizeBox.SelectionChanged += (_, _) =>
-            {
-                var idx = sizeBox.SelectedIndex;
-                if (idx < 0 || idx >= presets.Length) return;
-                var bytes = presets[idx];
-                if (bytes == status.Policy.Value) return;
-                _ = ApplyPolicy(isTarget ? OffloadPolicy.Target(bytes) : OffloadPolicy.LowDisk(bytes));
-            };
-            Card(isTarget ? L("offload.policy.maxBytes") : L("offload.policy.minFree"), null, "\uEDA2", sizeBox);
 
             // (no 立即整理: a pass runs on its own after syncing)
         }

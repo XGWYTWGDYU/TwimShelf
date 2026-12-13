@@ -78,23 +78,25 @@ final class OptimizeStorageViewController: FormViewController {
                 ])
             }
 
-            let presets = isTarget ? OffloadSupport.targetPresets : OffloadSupport.lowDiskPresets
-            let sizeTitle = isTarget ? L("offload.policy.maxBytes") : L("offload.policy.minFree")
-            let sizeRow = Row.menu(
-                sizeTitle,
-                value: OffloadSupport.formatBytes(currentBytes),
-                icon: .init("externaldrive", .systemOrange),
-                id: "m:offloadBytes"
-            ) { [weak self] in
-                UIMenu(children: presets.map { bytes in
-                    UIAction(title: OffloadSupport.formatBytes(bytes), state: bytes == currentBytes ? .on : .off) { [weak self] _ in
-                        self?.applyPolicy(isTarget ? .target(bytes: bytes) : .lowDisk(minFree: bytes))
-                    }
+            var policyRows = [modeRow]
+            // the limit belongs to 原图总量上限 only: free space on the device needs no number
+            if isTarget {
+                policyRows.append(Row.menu(
+                    L("offload.policy.maxBytes"),
+                    value: OffloadSupport.formatBytes(currentBytes),
+                    icon: .init("externaldrive", .systemOrange),
+                    id: "m:offloadBytes"
+                ) { [weak self] in
+                    UIMenu(children: OffloadSupport.targetPresets.map { bytes in
+                        UIAction(title: OffloadSupport.formatBytes(bytes), state: bytes == currentBytes ? .on : .off) { [weak self] _ in
+                            self?.applyPolicy(.target(bytes: bytes))
+                        }
+                    })
                 })
             }
 
             // (no 立即整理: a pass runs on its own after syncing)
-            s.append(Section(id: "policy", header: L("offload.section.policy"), rows: [modeRow, sizeRow]))
+            s.append(Section(id: "policy", header: L("offload.section.policy"), rows: policyRows))
         }
 
         // Devices keeping originals

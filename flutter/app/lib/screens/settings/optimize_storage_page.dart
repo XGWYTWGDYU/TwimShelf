@@ -166,25 +166,24 @@ class _OptimizeStoragePageState extends State<OptimizeStoragePage> {
                     },
                   ),
                 ),
-                ListTile(
-                  leading: const Icon(Icons.sd_storage_outlined),
-                  title: Text(st.policy.isTarget ? L('offload.policy.maxBytes') : L('offload.policy.minFree')),
-                  trailing: DropdownButton<int>(
-                    underline: const SizedBox.shrink(),
-                    value: (st.policy.isTarget ? OffloadSupport.targetPresets : OffloadSupport.lowDiskPresets)
-                            .contains(st.policy.value)
-                        ? st.policy.value
-                        : (st.policy.isTarget ? OffloadSupport.targetPresets[2] : OffloadSupport.lowDiskPresets[1]),
-                    items: [
-                      for (final b in (st.policy.isTarget ? OffloadSupport.targetPresets : OffloadSupport.lowDiskPresets))
-                        DropdownMenuItem(value: b, child: Text(OffloadSupport.formatBytes(b))),
-                    ],
-                    onChanged: (b) {
-                      if (b == null) return;
-                      _setPolicy(st.policy.isTarget ? OffloadPolicy.target(b) : OffloadPolicy.lowDisk(b));
-                    },
+                // the limit belongs to 原图总量上限 only: free space on the device needs no number
+                if (st.policy.isTarget)
+                  ListTile(
+                    leading: const Icon(Icons.sd_storage_outlined),
+                    title: Text(L('offload.policy.maxBytes')),
+                    trailing: DropdownButton<int>(
+                      underline: const SizedBox.shrink(),
+                      value: OffloadSupport.targetPresets.contains(st.policy.value) ? st.policy.value : OffloadSupport.targetPresets[2],
+                      items: [
+                        for (final b in OffloadSupport.targetPresets)
+                          DropdownMenuItem(value: b, child: Text(OffloadSupport.formatBytes(b))),
+                      ],
+                      onChanged: (b) {
+                        if (b == null) return;
+                        _setPolicy(OffloadPolicy.target(b));
+                      },
+                    ),
                   ),
-                ),
               ]),
             ),
             const SizedBox(height: 16),

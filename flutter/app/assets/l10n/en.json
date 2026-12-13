@@ -931,7 +931,7 @@
   "offload.policy.lowDisk": "When Free Space Is Low",
   "offload.policy.maxBytes": "Originals Limit",
   "offload.policy.minFree": "Minimum Free Space",
-  "offload.policy.mode": "When to Offload",
+  "offload.policy.mode": "Optimize When",
   "offload.policy.target": "Keep Originals Under Limit",
   "offload.restore.fetching": "Fetching originals to restore…",
   "offload.restore.unavailable": "Could not restore %lld items because their originals are on another device and not reachable nearby. Connect to the local network and try again.",

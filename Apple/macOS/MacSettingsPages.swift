@@ -846,7 +846,6 @@ struct OptimizeStoragePageView: View {
                     case .target(let n): return n
                     }
                 }()
-                let presets = isTarget ? OffloadSupport.targetPresets : OffloadSupport.lowDiskPresets
 
                 SectionHeading(L("offload.section.policy"))
                 Card(spacing: 12) {
@@ -860,17 +859,20 @@ struct OptimizeStoragePageView: View {
                         }
                         .labelsHidden().pickerStyle(.menu).fixedSize()
                     }
-                    RowDivider(inset: 42)
-                    CardRow(symbol: "externaldrive", color: .orange, title: isTarget ? L("offload.policy.maxBytes") : L("offload.policy.minFree")) {
-                        Picker("", selection: Binding(
-                            get: { currentBytes },
-                            set: { bytes in applyPolicy(isTarget ? .target(bytes: bytes) : .lowDisk(minFree: bytes)) }
-                        )) {
-                            ForEach(presets, id: \.self) { bytes in
-                                Text(OffloadSupport.formatBytes(bytes)).tag(bytes)
+                    // the limit belongs to 原图总量上限 only: free space on the device needs no number
+                    if isTarget {
+                        RowDivider(inset: 42)
+                        CardRow(symbol: "externaldrive", color: .orange, title: L("offload.policy.maxBytes")) {
+                            Picker("", selection: Binding(
+                                get: { currentBytes },
+                                set: { bytes in applyPolicy(.target(bytes: bytes)) }
+                            )) {
+                                ForEach(OffloadSupport.targetPresets, id: \.self) { bytes in
+                                    Text(OffloadSupport.formatBytes(bytes)).tag(bytes)
+                                }
                             }
+                            .labelsHidden().pickerStyle(.menu).fixedSize()
                         }
-                        .labelsHidden().pickerStyle(.menu).fixedSize()
                     }
                     // (no 立即整理: a pass runs on its own after syncing)
                 }

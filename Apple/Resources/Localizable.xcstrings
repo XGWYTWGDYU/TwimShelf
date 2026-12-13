@@ -12235,35 +12235,6 @@
         }
       }
     },
-    "folders.all" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "All Folders"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すべてのフォルダ"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "全部文件夹"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "全部資料夾"
-          }
-        }
-      }
-    },
     "folders.cell.detail" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -24855,25 +24826,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When to Offload"
+            "value" : "Optimize When"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オフロードの条件"
+            "value" : "最適化の条件"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "移走时机"
+            "value" : "优化条件"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "移走時機"
+            "value" : "最佳化條件"
           }
         }
       }
