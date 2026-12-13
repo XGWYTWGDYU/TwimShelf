@@ -20,8 +20,8 @@ import '../widgets/text_menu.dart';
 import '../app/activity.dart';
 
 /// The full-screen viewer over a list (a grid's, 浏览's), as the native one:
-///  * opens with a smooth zoom transition from the tapped grid tile, and shrinks back into the
-///    current item's tile on close; from 浏览 it cuts in and out at once ([push]'s `cut`)
+///  * opens with a smooth zoom transition from the tapped card or grid tile, and shrinks back
+///    into the current item's card or tile on close ([push]'s `cut`: in and out at once)
 ///  * swipe sideways in the middle of the screen through every photo and video of the list (a
 ///    video whose drags are on keeps the sideways swipe for seeking: its arrows turn the page);
 ///    ← → on a keyboard

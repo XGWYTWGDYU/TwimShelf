@@ -493,8 +493,6 @@ class FeedCardsState extends State<FeedCards> with AutomaticKeepAliveClientMixin
         sourceBorderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
         cropSource: false,
         previewCacheWidth: _CardMediaState.cacheWidthOf,
-        // from 浏览 the viewer cuts in and out (no zoom from the card); the grids keep theirs
-        cut: true,
       );
     } finally {
       _openingViewer = false;

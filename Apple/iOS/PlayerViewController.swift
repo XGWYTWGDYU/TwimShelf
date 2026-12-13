@@ -2067,12 +2067,6 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         transitioningDelegate = t
     }
 
-    /// Opened from 浏览: the viewer comes and goes at once, with no zoom or morph (it is
-    /// presented without animation; closing does the same).
-    var cutsInAndOut = false {
-        didSet { if cutsInAndOut { modalPresentationStyle = .fullScreen; modalPresentationCapturesStatusBarAppearance = true } }
-    }
-
     fileprivate var currentItem: FeedItem { items[index] }
 
     fileprivate var currentMediaImage: UIImage? {
@@ -2959,7 +2953,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         closing = true
         let go = { [weak self] in
             guard let self else { return }
-            self.dismiss(animated: !self.cutsInAndOut) { [weak self] in
+            self.dismiss(animated: true) { [weak self] in
                 self?.closing = false
                 self?.finishDismissal()
             }
