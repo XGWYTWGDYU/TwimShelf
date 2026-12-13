@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -610,10 +611,14 @@ class VideoSessionView extends StatelessWidget {
     this.fill = Colors.transparent,
     this.showPlayBadgeWhenStopped = false,
     this.fallback,
+    this.blurredBars = false,
   });
 
   final VideoSession session;
   final Color fill;
+  /// The viewer's: where the video leaves bars, the same picture fills them, blurred under a
+  /// dark veil (the video keeps its own fit).
+  final bool blurredBars;
   final bool showPlayBadgeWhenStopped;
   final Widget? fallback;
 
@@ -625,8 +630,10 @@ class VideoSessionView extends StatelessWidget {
         final v = session.playback;
         final frame = session.lastFrame;
         final poster = session.posterPath;
+        final ImageProvider? still = frame != null ? MemoryImage(frame) : (poster != null ? localFileImage(poster) : null);
         return Stack(fit: StackFit.expand, children: [
           if (fill != Colors.transparent) ColoredBox(color: fill),
+          if (blurredBars && still != null) BlurredBackdrop(image: still),
           if (frame != null)
             IgnorePointer(child: Image.memory(frame, fit: BoxFit.contain, gaplessPlayback: true))
           else if (poster != null)
@@ -1110,3 +1117,22 @@ Future<String?> videoCardPoster(FeedItem item, int longSide, String cacheDir) as
 }
 Future<String?> videoPoster(FeedItem item, int side, String cacheDir, {List<int> together = const []}) =>
     _posters.poster(item, side, cacheDir, together: together);
+
+/// Bars of a video (or its preview): the picture filling them, blurred under a dark veil.
+class BlurredBackdrop extends StatelessWidget {
+  const BlurredBackdrop({super.key, required this.image});
+  final ImageProvider image;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        child: ClipRect(
+          child: Stack(fit: StackFit.expand, children: [
+            ImageFiltered(
+              imageFilter: ImageFilter.blur(sigmaX: 36, sigmaY: 36, tileMode: TileMode.clamp),
+              child: Image(image: image, fit: BoxFit.cover, gaplessPlayback: true),
+            ),
+            const ColoredBox(color: Color(0x73000000)),
+          ]),
+        ),
+      );
+}

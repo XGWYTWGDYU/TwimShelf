@@ -8,6 +8,7 @@ import 'package:screen_brightness/screen_brightness.dart';
 
 import '../app/prefs.dart';
 import '../l10n/l10n.dart';
+import '../platform/files.dart';
 import '../platform/os.dart';
 import '../platform/pip.dart';
 import '../platform/video.dart';
@@ -19,13 +20,17 @@ import '../platform/video.dart';
 ///    down set the brightness on the left half and the volume on the right half; while they are on,
 ///    a sideways swipe does not turn the page: the arrows on both sides do
 ///  * the bar: play, the time and progress, lock (everything else stops answering until it is
-///    unlocked), rotate (phones and tablets), share, close
+///    unlocked), rotate (phones and tablets), share; back at the top left, in every layout
+///  * where the video leaves bars, the same picture fills them, blurred under a dark veil
+///  * a video whose original is on other devices: its preview under the same controls (no
+///    [path] yet); it plays here once the viewer has its file
 ///  * the caption sits above the controls, under one shade from the caption to the bottom edge,
 ///    and comes and goes with them
 class VideoPage extends StatefulWidget {
   const VideoPage({
     super.key,
     required this.path,
+    this.previewPath,
     required this.active,
     required this.caption,
     required this.onClose,
@@ -48,7 +53,9 @@ class VideoPage extends StatefulWidget {
   /// A finger is on the scrub bar (true) or lifted (false): the viewer stops paging meanwhile,
   /// so dragging along the bar never turns to another media.
   final ValueChanged<bool>? onScrubTouch;
-  final String path;
+  /// Null while the original is still on its way (the preview shows meanwhile).
+  final String? path;
+  final String? previewPath;
   final bool active;
   /// The post's caption (null for none): shown above the controls.
   final Widget? caption;
@@ -73,7 +80,8 @@ class VideoPage extends StatefulWidget {
 enum _Pan { none, seek, brightness, volume }
 
 class VideoPageState extends State<VideoPage> {
-  late final VideoSession _session = VideoSession.of(widget.path);
+  VideoSession? _session;
+  bool get _pending => _session == null;
   VideoPlayback? _boundPlayback;
   bool _playing = false;
   bool _controls = true;
@@ -109,7 +117,7 @@ class VideoPageState extends State<VideoPage> {
   Duration? _pendingSeek;
   Future<void>? _seekWork;
 
-  VideoPlayback? get _video => _session.playback;
+  VideoPlayback? get _video => _session?.playback;
 
   // Keep one decoder seek in flight; newer pointer positions replace stale work.
   Future<void> _seek(Duration target) {
@@ -148,7 +156,7 @@ class VideoPageState extends State<VideoPage> {
   @override
   void initState() {
     super.initState();
-    _session.addListener(_onSessionChanged);
+    _openSession();
     if (OS.isAndroid) {
       _inPip = AndroidPip.inPip.value;
       AndroidPip.inPip.addListener(_onPipChanged);
@@ -177,8 +185,15 @@ class VideoPageState extends State<VideoPage> {
     }
   }
 
+  /// The session, once there is a file to play.
+  void _openSession() {
+    final path = widget.path;
+    if (_session != null || path == null) return;
+    _session = VideoSession.of(path)..addListener(_onSessionChanged);
+  }
+
   void _onSessionChanged() {
-    final v = _session.playback;
+    final v = _session?.playback;
     if (v != null && v != _boundPlayback) {
       _bindPlayback(v);
     } else if (v == null && _boundPlayback != null) {
@@ -205,9 +220,15 @@ class VideoPageState extends State<VideoPage> {
   void didUpdateWidget(VideoPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     final old = oldWidget;
+    if (_session == null && widget.path != null) {
+      // the original arrived: it plays here, under the same controls
+      _openSession();
+      if (widget.active) _activate();
+      return;
+    }
     if (widget.active && !old.active) {
       // turned to (the page the viewer opened on is active from the start): from the beginning
-      _session.restartFromBeginning();
+      _session?.restartFromBeginning();
       _activate();
     } else if (!widget.active && old.active) {
       _deactivate();
@@ -217,11 +238,13 @@ class VideoPageState extends State<VideoPage> {
   }
 
   Future<void> _activate() async {
-    final existing = _session.playback;
+    final session = _session;
+    if (session == null) return;
+    final existing = session.playback;
     if (existing != null) {
       _bindPlayback(existing);
     }
-    final v = await _session.attachViewer(this);
+    final v = await session.attachViewer(this);
     if (!mounted || v == null || !widget.active) return;
     if (v != _boundPlayback) _bindPlayback(v);
     await _setPlaying(true);
@@ -233,7 +256,7 @@ class VideoPageState extends State<VideoPage> {
   void _deactivate() {
     _stopStallWatch();
     _clearPlaybackSubs();
-    _session.detachViewer(this);
+    _session?.detachViewer(this);
     if (mounted) setState(() => _playing = false);
   }
 
@@ -540,18 +563,18 @@ class VideoPageState extends State<VideoPage> {
     _stopStallWatch();
     _hide?.cancel();
     if (mounted && _controls) setState(() => _controls = false);
-    _session.prepareLeaveViewer();
+    _session?.prepareLeaveViewer();
   }
 
   @override
   void dispose() {
     _stopStallWatch();
-    _session.removeListener(_onSessionChanged);
+    _session?.removeListener(_onSessionChanged);
     if (OS.isAndroid) AndroidPip.inPip.removeListener(_onPipChanged);
     _clearPlaybackSubs();
     _hide?.cancel();
     _hudTimer?.cancel();
-    _session.detachViewer(this);
+    _session?.detachViewer(this);
     super.dispose();
   }
 
@@ -562,11 +585,13 @@ class VideoPageState extends State<VideoPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_session.error != null) return const Center(child: Icon(Icons.broken_image_outlined, color: Colors.white54, size: 56));
+    if (_session?.error != null) return const Center(child: Icon(Icons.broken_image_outlined, color: Colors.white54, size: 56));
     final v = _video;
     final total = v?.currentDuration ?? Duration.zero;
-    final at = _scrubPosition ?? (v?.currentPosition ?? _session.position);
-    final showBar = !_inPip && _controls && !_locked && v != null;
+    final at = _scrubPosition ?? (v?.currentPosition ?? _session?.position ?? Duration.zero);
+    // a pending video has its controls too (play waits for the original)
+    final hasBar = v != null || _pending;
+    final showBar = !_inPip && _controls && !_locked && hasBar;
     final page = LayoutBuilder(builder: (context, box) {
       // below the turn: the turned screen's safe area
       final pad = MediaQuery.paddingOf(context);
@@ -611,12 +636,21 @@ class VideoPageState extends State<VideoPage> {
               onPanStart: gestures ? (d) => _panStartAt(d, size) : null,
               onPanUpdate: gestures ? (d) => _panUpdate(d, size) : null,
               onPanEnd: gestures ? (_) => _panEnd() : null,
-              child: VideoSessionView(
-                session: _session,
-                fill: Colors.transparent,
-                showPlayBadgeWhenStopped: widget.fallbackPreview == null,
-                fallback: widget.fallbackPreview,
-              ),
+              child: _session == null
+                  ? Stack(fit: StackFit.expand, children: [
+                      if (widget.previewPath != null) ...[
+                        BlurredBackdrop(image: localFileImage(widget.previewPath!)),
+                        Image(image: localFileImage(widget.previewPath!), fit: BoxFit.contain, gaplessPlayback: true),
+                      ] else
+                        ?widget.fallbackPreview,
+                    ])
+                  : VideoSessionView(
+                      session: _session!,
+                      fill: Colors.transparent,
+                      showPlayBadgeWhenStopped: widget.fallbackPreview == null,
+                      fallback: widget.fallbackPreview,
+                      blurredBars: true,
+                    ),
             ),
           ),
         ),
@@ -657,15 +691,8 @@ class VideoPageState extends State<VideoPage> {
               ),
             ),
           ),
-        // the arrows, while the drags hold the sideways swipe
-        if (gestures && showBar && widget.canPrevious)
-          Positioned(left: 8 + pad.left, top: 0, bottom: 0, child: Center(child: fadeWithRoute(_RoundButton(key: const ValueKey('videoPrevious'), icon: Icons.chevron_left, tooltip: L('viewer.previous'), onPressed: () => widget.onStep(-1))))),
-        if (gestures && showBar && widget.canNext)
-          Positioned(right: 8 + pad.right, top: 0, bottom: 0, child: Center(child: fadeWithRoute(_RoundButton(key: const ValueKey('videoNext'), icon: Icons.chevron_right, tooltip: L('viewer.next'), onPressed: () => widget.onStep(1))))),
-        // Compact-screen landscape (p3 design): top-left back button, bottom dark scrim with
-        // frosted caption on the left, our real controls pill on the right, and play + scrubber +
-        // time on the bottom row. Portrait phones & tablets keep the solid black bottom dock.
-        if (v != null && compactLandscape) ...[
+        // back, at the top left in every layout (whether or not the drags are on)
+        if (hasBar)
           Positioned(
             top: 12 + pad.top,
             left: 12 + pad.left,
@@ -675,27 +702,20 @@ class VideoPageState extends State<VideoPage> {
                 AnimatedOpacity(
                   opacity: showBar ? 1 : 0,
                   duration: const Duration(milliseconds: 200),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.45),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
-                    ),
-                    child: IconButton(
-                      key: const ValueKey('videoClose'),
-                      color: Colors.white,
-                      iconSize: 20,
-                      constraints: const BoxConstraints.tightFor(width: 40, height: 40),
-                      padding: EdgeInsets.zero,
-                      tooltip: L('viewer.close'),
-                      icon: const Icon(Icons.arrow_back),
-                      onPressed: widget.onClose,
-                    ),
-                  ),
+                  child: ViewerBackButton(key: const ValueKey('videoClose'), onPressed: widget.onClose),
                 ),
               ),
             ),
           ),
+        // the arrows, while the drags hold the sideways swipe
+        if (gestures && showBar && widget.canPrevious)
+          Positioned(left: 8 + pad.left, top: 0, bottom: 0, child: Center(child: fadeWithRoute(_RoundButton(key: const ValueKey('videoPrevious'), icon: Icons.chevron_left, tooltip: L('viewer.previous'), onPressed: () => widget.onStep(-1))))),
+        if (gestures && showBar && widget.canNext)
+          Positioned(right: 8 + pad.right, top: 0, bottom: 0, child: Center(child: fadeWithRoute(_RoundButton(key: const ValueKey('videoNext'), icon: Icons.chevron_right, tooltip: L('viewer.next'), onPressed: () => widget.onStep(1))))),
+        // Compact-screen landscape (p3 design): top-left back button, bottom dark scrim with
+        // frosted caption on the left, our real controls pill on the right, and play + scrubber +
+        // time on the bottom row. Portrait phones & tablets keep the solid black bottom dock.
+        if (hasBar && compactLandscape) ...[
           Positioned(
             left: 0,
             right: 0,
@@ -770,7 +790,7 @@ class VideoPageState extends State<VideoPage> {
                                     _BarButton(key: const ValueKey('videoRotate'), icon: Icons.screen_rotation_alt_rounded, tooltip: L('viewer.rotate'), onPressed: _rotate),
                                     if (_pipSupported)
                                       _BarButton(key: const ValueKey('videoPip'), icon: Icons.picture_in_picture_alt, tooltip: L('viewer.pip'), onPressed: _enterPip),
-                                    ValueListenableBuilder<bool>(
+                                    if (v != null) ValueListenableBuilder<bool>(
                                       valueListenable: v.muted,
                                       builder: (context, muted, _) => _BarButton(
                                         key: const ValueKey('videoMute'),
@@ -824,7 +844,7 @@ class VideoPageState extends State<VideoPage> {
                                     _hide?.cancel();
                                     setState(() {
                                       _scrubbing = true;
-                                      _scrubPosition = v.currentPosition;
+                                      _scrubPosition = v?.currentPosition;
                                     });
                                   },
                                   onChanged: (f) => _previewSeek(total * f),
@@ -852,7 +872,7 @@ class VideoPageState extends State<VideoPage> {
           ),
         ],
         // Portrait phones & tablets/desktops: solid black bottom dock with top-edge scrubber.
-        if (v != null && !compactLandscape)
+        if (hasBar && !compactLandscape)
           Positioned(
             left: 0,
             right: 0,
@@ -913,7 +933,7 @@ class VideoPageState extends State<VideoPage> {
                                       ),
                                     ),
                                     const Spacer(),
-                                    ValueListenableBuilder<bool>(
+                                    if (v != null) ValueListenableBuilder<bool>(
                                       valueListenable: v.muted,
                                       builder: (context, muted, _) => _BarButton(
                                         key: const ValueKey('videoMute'),
@@ -940,8 +960,6 @@ class VideoPageState extends State<VideoPage> {
                                         widget.onShare(box == null ? null : box.localToGlobal(Offset.zero) & box.size);
                                       }),
                                     ),
-                                    if (!Prefs.instance.playerGesturesOff)
-                                      _BarButton(key: const ValueKey('videoClose'), icon: Icons.close, tooltip: L('viewer.close'), onPressed: widget.onClose),
                                   ]),
                                 ),
                               ),
@@ -966,7 +984,7 @@ class VideoPageState extends State<VideoPage> {
                             _hide?.cancel();
                             setState(() {
                               _scrubbing = true;
-                              _scrubPosition = v.currentPosition;
+                              _scrubPosition = v?.currentPosition;
                             });
                           },
                           onChanged: (f) => _previewSeek(total * f),
@@ -1254,4 +1272,18 @@ class _Hud extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The viewers' way back (photo and video alike): Material 3's back arrow in a tonal round
+/// button, at the top left.
+class ViewerBackButton extends StatelessWidget {
+  const ViewerBackButton({super.key, required this.onPressed});
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton.filledTonal(
+        tooltip: L('viewer.close'),
+        icon: const Icon(Icons.arrow_back),
+        onPressed: onPressed,
+      );
 }

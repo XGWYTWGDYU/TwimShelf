@@ -62,6 +62,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
     private let startAt: CMTime
     private var initialSeekTime: CMTime?
     private let playerLayer = AVPlayerLayer()
+    /// Where the video leaves the stage bare (its bars): the same picture filling it, blurred
+    /// under a dark veil. The video itself keeps its own fit.
+    private let backdrop = VideoBackdropView()
     private let posterView = UIImageView()
     private var posterObservation: NSKeyValueObservation?
     private var timeObserver: Any?
@@ -89,7 +92,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         l.translatesAutoresizingMaskIntoConstraints = false
         return l
     }()
-    private let closeButton = UIButton(type: .system)
     private let pipButton = UIButton(type: .system)
     private let rotateButton = UIButton(type: .system)
     private let favoriteButton = UIButton(type: .system)
@@ -101,7 +103,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
     /// Compact-landscape (phone landscape) overlay chrome: top-left back button, bottom dark scrim,
     /// bottom-right translucent action pill, and bottom inline [play · scrubber · time] row.
     private let landscapeScrim = LandscapeGradientView()
-    private let landscapeBackButton = UIButton(type: .system)
+    /// Back to where the viewer was opened from: at the top left, in every layout (whether or not
+    /// the drags are on).
+    private lazy var landscapeBackButton = ViewerBackButton.make(target: self, action: #selector(close), id: "playerClose")
     private let landscapeActionPill = UIView()
     private let landscapePillRow = UIStackView()
     private let landscapeBottomRow = UIStackView()
@@ -120,7 +124,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
     private var safeTop: NSLayoutConstraint!, safeBottom: NSLayoutConstraint!, safeLeft: NSLayoutConstraint!, safeRight: NSLayoutConstraint!
     /// Quarter turns of the stage: 0 none, 1 clockwise, -1 counter-clockwise.
     private(set) var quarterTurns = 0
-    private let url: URL
+    private var url: URL
     private let lockButton = UIButton(type: .system)
     private let lockSlot = UIView()
     private var locked = false
@@ -165,6 +169,50 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
     /// The card's own player, taken over as it played (it already shows its picture).
     private var isLentPlayer = false
 
+    /// A video whose original is on other devices (Optimize Storage): the player shows its
+    /// preview with all its controls, and takes the original in place once it is here
+    /// (`attachOriginal`), so the page never turns into another kind of page.
+    private(set) var isPending = false
+    private var pendingPreviewPath: String?
+    init(pendingPreview path: String?) {
+        url = URL(fileURLWithPath: path ?? "/dev/null")
+        player = AVPlayer()
+        startAt = .zero
+        isPending = true
+        pendingPreviewPath = path
+        player.automaticallyWaitsToMinimizeStalling = false
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    /// The original arrived: it plays here, in place of the preview.
+    func attachOriginal(_ original: URL) {
+        guard isPending else { return }
+        isPending = false
+        url = original
+        let item = AVPlayerItem(asset: AVURLAsset(url: original, options: [AVURLAssetPreferPreciseDurationAndTimingKey: false]))
+        item.preferredForwardBufferDuration = 2
+        player.replaceCurrentItem(with: item)
+        observeEnd()
+        applyAudioPolicy()
+        guard isViewLoaded else { return }
+        if playbackVisible {
+            resumePlayback()
+            updatePlayButton()
+            autoLandscapeIfWanted()
+        }
+    }
+
+    private func observeEnd() {
+        if let e = endObserver { NotificationCenter.default.removeObserver(e) }
+        endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: player.currentItem, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.player.seek(to: .zero)
+            if self.playbackVisible || self.pip?.isPictureInPictureActive == true {
+                self.player.play()
+            }
+        }
+    }
+
     /// A second layer on this page's player for an opening transition's morph: the card's video
     /// goes on playing in it as it grows, the same player as the card's and the viewer's, so no
     /// still (a video's poster is its first frame) stands in for it. Only for a player taken over
@@ -183,6 +231,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         handedBack = true
         if let e = endObserver { NotificationCenter.default.removeObserver(e); endObserver = nil }
         playerLayer.player = nil
+        backdrop.fill.player = nil
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -207,6 +256,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
 
+        backdrop.fill.player = player
+        stage.addSubview(backdrop)
         playerLayer.player = player
         playerLayer.videoGravity = .resizeAspect
         stage.layer.addSublayer(playerLayer)
@@ -232,11 +283,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
             self?.layoutMediaShade()
             self?.embedding?.mediaGeometryChanged()
         }
-        endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: player.currentItem, queue: .main) { [weak self] _ in
-            guard let self else { return }
-            self.player.seek(to: .zero)
-            if self.playbackVisible || self.pip?.isPictureInPictureActive == true {
-                self.player.play()
+        // (a pending player has no item yet: nil would hear every item's end)
+        if !isPending { observeEnd() }
+        if let path = pendingPreviewPath, isPending {
+            MediaLoader.shared.load(path: path, isVideo: false, maxPixel: 2048) { [weak self] img in
+                if let img { self?.showTransitionPoster(img) }
             }
         }
         if startAt > .zero {
@@ -368,7 +419,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
             showPageControls()
             e.shown()
         }
-        if !autoTurnChecked { autoTurnChecked = true; autoLandscapeIfWanted() }
+        if !autoTurnChecked, !isPending { autoTurnChecked = true; autoLandscapeIfWanted() }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -407,6 +458,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         guard !playerLayer.isReadyForDisplay else { return }
         posterView.image = image
         posterView.isHidden = false
+        backdrop.still.image = image
         posterObservation = playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
             guard layer.isReadyForDisplay else { return }
             DispatchQueue.main.async {
@@ -427,6 +479,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         let c = shown ? Self.viewerBackdrop : UIColor.clear
         view.backgroundColor = c
         stage.backgroundColor = c
+        backdrop.isHidden = !shown
     }
 
     func setTransitionMediaHidden(_ hidden: Bool) {
@@ -436,6 +489,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         playerLayer.isHidden = hidden
         CATransaction.commit()
         posterView.alpha = hidden ? 0 : 1
+        self.backdrop.alpha = hidden ? 0 : 1
         let backdrop = hidden ? UIColor.clear : Self.viewerBackdrop
         view.backgroundColor = backdrop
         stage.backgroundColor = backdrop
@@ -475,6 +529,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         playerLayer.player = nil
+        backdrop.fill.player = nil
         playerLayer.removeFromSuperlayer()
         playerLayer.frame = .zero
         CATransaction.commit()
@@ -507,7 +562,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if playerLayer.superlayer !== stage.layer {
-            stage.layer.insertSublayer(playerLayer, at: 0)
+            stage.layer.insertSublayer(playerLayer, above: backdrop.layer)
         }
         playerLayer.frame = stage.bounds
         playerLayer.opacity = 1
@@ -727,6 +782,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         CATransaction.begin(); CATransaction.setDisableActions(true)
         if parkedPiPWindow == nil { playerLayer.frame = stage.bounds }
         posterView.frame = stage.bounds
+        backdrop.frame = stage.bounds
         CATransaction.commit()
         layoutMediaShade()
         if abs(stageHeight - captionStageHeight) > 1 { refreshCaption() }
@@ -745,6 +801,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
     }
 
     private func resumePlayback() {
+        guard !isPending else { return }      // nothing to play until the original is here
         if duration > 0, player.currentTime().seconds >= duration {
             player.seek(to: .zero)
         }
@@ -906,11 +963,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         dockView.translatesAutoresizingMaskIntoConstraints = false
         controls.addSubview(dockView)
 
-        closeButton.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)), for: .normal)
-        closeButton.tintColor = .white
-        closeButton.addTarget(self, action: #selector(close), for: .touchUpInside)
-        closeButton.accessibilityLabel = L("viewer.close")
-        closeButton.accessibilityIdentifier = "playerClose"
 
         pipButton.setImage(UIImage(systemName: "pip.enter", withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)), for: .normal)
         pipButton.tintColor = .white
@@ -978,16 +1030,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         captionContainer.translatesAutoresizingMaskIntoConstraints = false
         controls.insertSubview(captionContainer, aboveSubview: landscapeScrim)
 
-        landscapeBackButton.setImage(UIImage(systemName: "arrow.backward", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)), for: .normal)
-        landscapeBackButton.tintColor = .white
-        landscapeBackButton.backgroundColor = UIColor.black.withAlphaComponent(0.45)
-        landscapeBackButton.layer.cornerRadius = 20
-        landscapeBackButton.layer.borderWidth = 0.5
-        landscapeBackButton.layer.borderColor = UIColor.white.withAlphaComponent(0.14).cgColor
-        landscapeBackButton.addTarget(self, action: #selector(close), for: .touchUpInside)
-        landscapeBackButton.accessibilityLabel = L("viewer.close")
-        landscapeBackButton.accessibilityIdentifier = "playerLandscapeClose"
-        landscapeBackButton.translatesAutoresizingMaskIntoConstraints = false
         controls.addSubview(landscapeBackButton)
 
         landscapeActionPill.backgroundColor = UIColor.black.withAlphaComponent(0.48)
@@ -1037,8 +1079,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
             landscapeScrim.heightAnchor.constraint(equalToConstant: 150),
             landscapeBackButton.topAnchor.constraint(equalTo: g.topAnchor, constant: 12),
             landscapeBackButton.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 12),
-            landscapeBackButton.widthAnchor.constraint(equalToConstant: 40),
-            landscapeBackButton.heightAnchor.constraint(equalToConstant: 40),
+            landscapeBackButton.widthAnchor.constraint(equalToConstant: 44),
+            landscapeBackButton.heightAnchor.constraint(equalToConstant: 44),
             landscapeBottomRow.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 14),
             landscapeBottomRow.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -14),
             landscapeBottomRow.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -6),
@@ -1058,7 +1100,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
             rotateButton.widthAnchor.constraint(equalToConstant: 32), rotateButton.heightAnchor.constraint(equalToConstant: 36),
             muteButton.widthAnchor.constraint(equalToConstant: 32), muteButton.heightAnchor.constraint(equalToConstant: 36),
             speedButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 34), speedButton.heightAnchor.constraint(equalToConstant: 36),
-            closeButton.widthAnchor.constraint(equalToConstant: 32), closeButton.heightAnchor.constraint(equalToConstant: 36),
+
             lockButton.widthAnchor.constraint(equalToConstant: 40), lockButton.heightAnchor.constraint(equalToConstant: 40),
         ])
         dockConstraints = [
@@ -1135,7 +1177,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
 
         dockView.isHidden = compact
         landscapeScrim.isHidden = !compact
-        landscapeBackButton.isHidden = !compact
         landscapeActionPill.isHidden = !compact
         landscapeBottomRow.isHidden = !compact
 
@@ -1145,7 +1186,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
             NSLayoutConstraint.activate(landscapeConstraints)
         } else {
             var items: [UIView] = [playButton, timeLabel, barSpacer, favoriteButton, shareButton, lockSlot, pipButton, rotateButton]
-            if dragGestures { items.append(closeButton) }
             items.forEach { buttonRow.addArrangedSubview($0) }
             controls.addSubview(scrubBar)
             NSLayoutConstraint.activate(dockConstraints)
@@ -1218,6 +1258,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
 
     /// Share the video file (to other apps, Files, AirDrop…).
     @objc private func share() {
+        guard !isPending else { return }      // (the original is still on its way)
         let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         vc.popoverPresentationController?.sourceView = shareButton
         present(vc, animated: true)
@@ -1996,6 +2037,8 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         v.clipsToBounds = true
         return v
     }()
+    /// Back, at the top left (a video page has its own).
+    private lazy var photoBack = ViewerBackButton.make(target: self, action: #selector(close), id: "photoClose")
     private let glassFavoriteButton = UIButton(type: .system)
     private let glassShareButton = UIButton(type: .system)
     private let offloadProgressBar = UIProgressView(progressViewStyle: .bar)
@@ -2167,9 +2210,10 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     }
 
     fileprivate func revealChrome() {
-        photoDock.alpha = 1
-        photoGlassPill.alpha = 1
-        captionHost.alpha = 1
+        photoDock.alpha = chromeAlpha
+        photoGlassPill.alpha = chromeAlpha
+        photoBack.alpha = chromeAlpha
+        captionHost.alpha = chromeAlpha
         offloadProgressBar.alpha = 1
         offloadBanner.alpha = 1
         currentPlayer?.revealControlsForTransition()
@@ -2178,6 +2222,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     fileprivate func hideChrome() {
         photoDock.alpha = 0
         photoGlassPill.alpha = 0
+        photoBack.alpha = 0
         captionHost.alpha = 0
         offloadProgressBar.alpha = 0
         offloadBanner.alpha = 0
@@ -2364,11 +2409,54 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         items[i].offloaded = false
         NotificationCenter.default.post(name: .libraryChanged, object: nil)
     }
-    private func replaceOffloadedVideoPage(at i: Int, url: URL) {
-        markOriginalArrived(at: i)
-        guard index == i else { return }
-        pages.setViewControllers([page(i)], direction: .forward, animated: false)
-        pageChanged()
+    /// The video on screen has only its preview here: its original is fetched while it is the
+    /// page on screen (the banner at the top tells how far), then it plays in the same player.
+    private var videoFetch: (index: Int, task: Task<Void, Never>, state: OffloadBannerState?)?
+    private func fetchPendingVideo() {
+        guard let p = currentPlayer, p.isPending else {
+            videoFetch?.task.cancel()
+            videoFetch = nil
+            return
+        }
+        if let f = videoFetch, f.index == index {
+            updateOffloadBanner(for: index, state: f.state)
+            return
+        }
+        videoFetch?.task.cancel()
+        let i = index, mediaId = items[i].mediaId
+        let report: (OffloadBannerState?) -> Void = { [weak self] st in
+            guard let self, self.videoFetch?.index == i else { return }
+            self.videoFetch?.state = st
+            self.updateOffloadBanner(for: i, state: st)
+        }
+        let task = Task { [weak self, weak p] in
+            let outcome = await OffloadSupport.ensureOriginal(mediaId) { st in
+                if let pr = st.progress {
+                    report(OffloadBannerState(text: L("offload.fetchingProgress", "\(Int((pr * 100).rounded()))%"),
+                                              progress: Float(max(0.05, pr)), retry: nil))
+                }
+            }
+            await MainActor.run {
+                guard let self, self.videoFetch?.index == i else { return }
+                switch outcome {
+                case .done(let url):
+                    report(nil)
+                    self.videoFetch = nil
+                    self.markOriginalArrived(at: i)
+                    p?.attachOriginal(url)
+                case .unavailable, .failed:
+                    let text = L(outcome == .unavailable ? "offload.unavailable" : "offload.failed")
+                    report(OffloadBannerState(text: text, progress: nil, retry: { [weak self] in
+                        self?.videoFetch = nil
+                        self?.fetchPendingVideo()
+                    }))
+                case .cancelled:
+                    report(nil)
+                }
+            }
+        }
+        videoFetch = (i, task, OffloadBannerState(text: L("offload.fetching"), progress: 0.05, retry: nil))
+        updateOffloadBanner(for: i, state: videoFetch?.state)
     }
     required init?(coder: NSCoder) { fatalError() }
     override var prefersStatusBarHidden: Bool { true }
@@ -2396,6 +2484,11 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         pages.didMove(toParent: self)
         pages.setViewControllers([page(index)], direction: .forward, animated: false)
         pagesShown = true
+        if let sv = pages.view.subviews.compactMap({ $0 as? UIScrollView }).first {
+            pageScrollObservation = sv.observe(\.contentOffset) { [weak self] sv, _ in
+                MainActor.assumeIsolated { self?.pagesScrolled(sv) }
+            }
+        }
 
         // Portrait solid black bottom dock
         photoDock.backgroundColor = .black
@@ -2441,6 +2534,8 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         photoGlassPill.alpha = 0
         photoGlassPill.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(photoGlassPill)
+        photoBack.alpha = 0
+        view.addSubview(photoBack)
 
 
         offloadProgressBar.trackTintColor = UIColor.white.withAlphaComponent(0.2)
@@ -2491,6 +2586,9 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
             glassRow.topAnchor.constraint(equalTo: photoGlassPill.contentView.topAnchor, constant: 4),
             glassRow.bottomAnchor.constraint(equalTo: photoGlassPill.contentView.bottomAnchor, constant: -4),
             photoGlassPill.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            photoBack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            photoBack.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
+            photoBack.widthAnchor.constraint(equalToConstant: 44), photoBack.heightAnchor.constraint(equalToConstant: 44),
             photoGlassPill.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
             offloadProgressBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             offloadProgressBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -2498,8 +2596,9 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
             offloadProgressBar.heightAnchor.constraint(equalToConstant: 2),
             offloadBanner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             offloadBanner.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
-            offloadBanner.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 16),
-            offloadBanner.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -16),
+            // clear of the back button at the top left (centred: as far from the right edge)
+            offloadBanner.leadingAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 66),
+            offloadBanner.trailingAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -66),
         ])
         // the caption's host fills the screen above the bar (the caption sits at its bottom and
         // may grow when opened); only the caption itself takes touches
@@ -2548,7 +2647,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     private func page(_ i: Int) -> UIViewController {
         guard items[i].kind == .video else {
             let p = ZoomPage(item: items[i], index: i)
-            p.onClose = { [weak self] in self?.close() }
+            p.onTap = { [weak self] in self?.toggleChrome() }
             p.onShown = { [weak self] in self?.shown(i) }
             p.onOriginalArrived = { [weak self] in self?.markOriginalArrived(at: i) }
             p.onOffloadStatus = { [weak self] st in self?.updateOffloadBanner(for: i, state: st) }
@@ -2557,19 +2656,15 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         if i == lentIndex, let lentPage { return lentPage }
         let item = items[i]
         let vp = Core.mediaViewPath(item.mediaId)
-        if item.isOffloaded || vp?.original == false {
-            let p = OffloadedVideoPage(item: item, index: i, previewPath: vp?.path)
-            p.onClose = { [weak self] in self?.close() }
-            p.onShown = { [weak self] in self?.shown(i) }
-            p.onOriginalArrived = { [weak self] url in self?.replaceOffloadedVideoPage(at: i, url: url) }
-            p.onOffloadStatus = { [weak self] st in self?.updateOffloadBanner(for: i, state: st) }
-            return p
-        }
+        // a video whose original is on other devices: the same player, over its preview, until
+        // the original is here (`fetchPendingVideo`)
+        let pending = item.isOffloaded || vp?.original == false
         // Only the media the viewer opened on goes on from where its card was; one turned to
         // starts from its beginning (seeking a new player shows its first frame before the place).
         let start = i == lentIndex && !pagesShown ? (videoPosition?(item) ?? .zero) : .zero
-        let lent = i == lentIndex ? lentPlayer : nil
-        let p = PlayerViewController(url: vp?.url ?? item.fileURL, startAt: start, player: lent)
+        let lent = i == lentIndex && !pending ? lentPlayer : nil
+        let p = pending ? PlayerViewController(pendingPreview: vp?.path)
+                        : PlayerViewController(url: vp?.url ?? item.fileURL, startAt: start, player: lent)
         p.isFavorited = item.isFavorite
         p.captionItem = item
         p.captionHeader = stripHeader(for: i)
@@ -2686,14 +2781,24 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     /// cross the turned picture) until it is turned back or left with its arrows.
     private func pageChanged() {
         if items.indices.contains(index) { holdMedia(items[index].mediaId) }
+        // the photos either side are decoded ahead: a swipe shows them at once
+        let near = [index - 1, index + 1].filter { items.indices.contains($0) }.map { items[$0] }.filter { $0.kind == .photo }
+        MediaLoader.shared.prefetch(near, maxPixel: 2048)
         let video = currentPlayer
         if lastOffloadBannerIndex != index || video != nil {
             updateOffloadBanner(for: index, state: nil)
+        }
+        fetchPendingVideo()
+        // a video's controls are its own: its banner always shows; a photo's goes with the tap
+        if hasAppeared, !isBeingDismissed {
+            offloadBanner.alpha = video != nil ? 1 : chromeAlpha
+            offloadProgressBar.alpha = offloadBanner.alpha
         }
         let turned = (video?.quarterTurns ?? 0) != 0
         let landscape = isLandscapePhoto
         photoDock.isHidden = video != nil || landscape
         photoGlassPill.isHidden = video != nil || !landscape
+        photoBack.isHidden = video != nil
         updateFavoriteButtons()
         updateCaption()
         let scroll = pages.view.subviews.compactMap { $0 as? UIScrollView }.first
@@ -2702,7 +2807,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
             // on a video the photo pieces are hidden now; back on a photo (a swipe given up) they return
             photoChromeFaded = false
             if video == nil {
-                UIView.animate(withDuration: 0.15, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { self.setPhotoChromeAlpha(1) }
+                UIView.animate(withDuration: 0.15, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { self.setPhotoChromeAlpha(self.chromeAlpha) }
             } else {
                 setPhotoChromeAlpha(1)
             }
@@ -2721,9 +2826,23 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         UIView.animate(withDuration: 0.15, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { self.setPhotoChromeAlpha(0) }
     }
 
+    /// A tap on a photo puts its controls and the post's text away, as a video's tap does; the
+    /// next tap brings them back. They stay away while swiping through photos.
+    private var chromeTappedAway = false
+    private var chromeAlpha: CGFloat { chromeTappedAway ? 0 : 1 }
+    private func toggleChrome() {
+        chromeTappedAway.toggle()
+        UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.setPhotoChromeAlpha(self.chromeAlpha)
+            self.offloadBanner.alpha = self.chromeAlpha
+            self.offloadProgressBar.alpha = self.chromeAlpha
+        }
+    }
+
     private func setPhotoChromeAlpha(_ a: CGFloat) {
         photoDock.alpha = a
         photoGlassPill.alpha = a
+        photoBack.alpha = a
         captionHost.alpha = a
     }
 
@@ -2756,7 +2875,8 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
                                            bottomInset: landscape ? view.safeAreaInsets.bottom + 12 : 12,
                                            onHeight: { [weak self] h in self?.captionHost.activeHeight = h },
                                            header: stripHeader(for: index))
-        captionHost.alpha = hasAppeared ? 1 : 0
+        stripShown = index
+        captionHost.alpha = hasAppeared ? chromeAlpha : 0
         captionHost.isHidden = !PostCaptionView.shows(it) && caption.rootView.header == nil
     }
 
@@ -2855,6 +2975,21 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         guard PostMediaStrip.wanted(post) else { return nil }
         let lo = r.lowerBound
         return AnyView(PostMediaStrip(items: post, current: i - lo) { [weak self] j in self?.jump(to: lo + j) })
+    }
+
+    /// While a finger slides the pages, the strip follows it: past halfway, the media coming in is
+    /// the one it marks (not only once the page has settled).
+    private var pageScrollObservation: NSKeyValueObservation?
+    private var stripShown: Int?
+    private func pagesScrolled(_ sv: UIScrollView) {
+        let w = sv.bounds.width
+        guard w > 0, currentPlayer == nil, captionAboveBar != nil, items.indices.contains(index) else { return }
+        let progress = (sv.contentOffset.x - w) / w
+        var shown = index
+        if progress > 0.5 { shown = index + 1 } else if progress < -0.5 { shown = index - 1 }
+        guard shown != (stripShown ?? index), postRange(index).contains(shown) || shown == index else { return }
+        stripShown = shown
+        caption.rootView.header = stripHeader(for: shown)
     }
 
     /// To another media at once (the strip): no sliding, the page is simply the other one.
@@ -3020,7 +3155,8 @@ final class ZoomPage: UIViewController, UIScrollViewDelegate, ViewerPage {
     let item: FeedItem
     let index: Int
     var viewerIndex: Int { index }
-    var onClose: (() -> Void)?
+    /// A single tap: the viewer shows or hides its controls and the post's text.
+    var onTap: (() -> Void)?
     /// It became the page on screen.
     var onShown: (() -> Void)?
     var onOriginalArrived: (() -> Void)?
@@ -3080,10 +3216,13 @@ final class ZoomPage: UIViewController, UIScrollViewDelegate, ViewerPage {
         scroll.addSubview(imageView)
         view.addSubview(scroll)
 
+        // a copy already decoded (the card's, a neighbour's prefetch) shows at once: no black page
+        // while the full picture is decoded
+        imageView.image = MediaLoader.shared.anyCached(item, near: 2048)
         loadPhoto(pixels: 2048)
         let dbl = UITapGestureRecognizer(target: self, action: #selector(zoom(_:)))
         dbl.numberOfTapsRequired = 2
-        let single = UITapGestureRecognizer(target: self, action: #selector(tapClose))
+        let single = UITapGestureRecognizer(target: self, action: #selector(tapped))
         single.require(toFail: dbl)
         view.addGestureRecognizer(dbl)
         view.addGestureRecognizer(single)
@@ -3108,6 +3247,15 @@ final class ZoomPage: UIViewController, UIScrollViewDelegate, ViewerPage {
         MediaLoader.shared.cancel(imageToken); imageToken = nil
         loadedPixels = 0
         imageView.image = nil
+    }
+
+    /// Back on screen (a swipe given up, or back to it): its picture again, the cached one first.
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if imageView.image == nil {
+            imageView.image = MediaLoader.shared.anyCached(item, near: 2048)
+            loadPhoto(pixels: 2048)
+        }
     }
 
     private func startEnsureIfOffloaded() {
@@ -3159,101 +3307,10 @@ final class ZoomPage: UIViewController, UIScrollViewDelegate, ViewerPage {
         let p = g.location(in: imageView)
         scroll.zoom(to: CGRect(x: p.x - 80, y: p.y - 80, width: 160, height: 160), animated: true)
     }
-    @objc private func tapClose() { onClose?() }
+    @objc private func tapped() { onTap?() }
 }
 
 /// Waiting page for an offloaded video: shows its poster and fetches the original before handing off to `PlayerViewController`.
-final class OffloadedVideoPage: UIViewController, ViewerPage {
-    let item: FeedItem
-    let index: Int
-    private let previewPath: String?
-    var viewerIndex: Int { index }
-    var onClose: (() -> Void)?
-    var onShown: (() -> Void)?
-    var onOriginalArrived: ((URL) -> Void)?
-    fileprivate var onOffloadStatus: ((OffloadBannerState?) -> Void)?
-
-    private let posterView = UIImageView()
-    private var ensureTask: Task<Void, Never>?
-
-    init(item: FeedItem, index: Int, previewPath: String?) {
-        self.item = item
-        self.index = index
-        self.previewPath = previewPath
-        super.init(nibName: nil, bundle: nil)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    func setTransitionMediaHidden(_ hidden: Bool) {
-        loadViewIfNeeded()
-        posterView.isHidden = hidden
-    }
-    func insertTransitionMorph(_ morph: UIView) {
-        loadViewIfNeeded()
-        view.addSubview(morph)
-    }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = PlayerViewController.viewerBackdrop
-        posterView.contentMode = .scaleAspectFit
-        posterView.frame = view.bounds
-        posterView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(posterView)
-        if let previewPath {
-            MediaLoader.shared.load(path: previewPath, isVideo: false, maxPixel: 2048) { [weak self] img in
-                self?.posterView.image = img
-            }
-        }
-
-        let tap = UITapGestureRecognizer(target: self, action: #selector(tapClose))
-        view.addGestureRecognizer(tap)
-    }
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        onShown?()
-        startFetch()
-    }
-
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        ensureTask?.cancel(); ensureTask = nil
-    }
-
-    private func startFetch() {
-        ensureTask?.cancel()
-        onOffloadStatus?(OffloadBannerState(text: L("offload.fetching"), progress: 0.05, retry: nil))
-        let mediaId = item.mediaId
-        ensureTask = Task { [weak self] in
-            let outcome = await OffloadSupport.ensureOriginal(mediaId) { [weak self] st in
-                if let p = st.progress {
-                    self?.onOffloadStatus?(OffloadBannerState(
-                        text: L("offload.fetchingProgress", "\(Int((p * 100).rounded()))%"),
-                        progress: Float(max(0.05, p)),
-                        retry: nil
-                    ))
-                }
-            }
-            await MainActor.run {
-                guard let self else { return }
-                switch outcome {
-                case .done(let url):
-                    self.onOffloadStatus?(nil)
-                    self.onOriginalArrived?(url)
-                case .unavailable:
-                    self.onOffloadStatus?(OffloadBannerState(text: L("offload.unavailable"), progress: nil, retry: { [weak self] in self?.startFetch() }))
-                case .failed:
-                    self.onOffloadStatus?(OffloadBannerState(text: L("offload.failed"), progress: nil, retry: { [weak self] in self?.startFetch() }))
-                case .cancelled:
-                    self.onOffloadStatus?(nil)
-                }
-            }
-        }
-    }
-
-    @objc private func tapClose() { onClose?() }
-}
 
 // MARK: - Where the media is among its post's
 
@@ -3343,11 +3400,71 @@ private struct StripThumb: View {
 
     private func load() {
         let px = PostMediaStrip.thumbSide * 3
+        // whatever the card or the page already decoded; otherwise a small one, after the pages
         if let img = MediaLoader.shared.anyCached(item, near: px) { image = img; return }
         let id = item.mediaId
-        MediaLoader.shared.load(item, maxPixel: px) { img in
+        MediaLoader.shared.load(item, maxPixel: px, background: true) { img in
             guard id == item.mediaId else { return }
             image = img
         }
+    }
+}
+
+/// Behind a video in the player: the same picture filling the stage, blurred under a dark veil,
+/// where the video's own fit leaves bars (the preview's picture until the video has frames).
+final class VideoBackdropView: UIView {
+    let fill = AVPlayerLayer()
+    let still = UIImageView()
+    private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
+    private let veil = UIView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .black
+        clipsToBounds = true
+        isUserInteractionEnabled = false
+        still.contentMode = .scaleAspectFill
+        addSubview(still)
+        fill.videoGravity = .resizeAspectFill
+        layer.addSublayer(fill)
+        veil.backgroundColor = UIColor.black.withAlphaComponent(0.35)
+        addSubview(blur)
+        addSubview(veil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fill.frame = bounds
+        CATransaction.commit()
+        still.frame = bounds
+        blur.frame = bounds
+        veil.frame = bounds
+    }
+}
+
+/// The viewers' way back (photo and video alike): the system's back control at the top left, a
+/// chevron on Liquid Glass (a blurred capsule before iOS 26).
+enum ViewerBackButton {
+    static func make(target: Any, action: Selector, id: String) -> UIButton {
+        var c: UIButton.Configuration
+        if #available(iOS 26.0, *) {
+            c = .glass()
+        } else {
+            c = .gray()
+            c.background.visualEffect = UIBlurEffect(style: .systemChromeMaterialDark)
+            c.baseForegroundColor = .white
+        }
+        c.image = UIImage(systemName: "chevron.backward", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold))
+        c.cornerStyle = .capsule
+        c.contentInsets = .init(top: 11, leading: 11, bottom: 11, trailing: 11)
+        let b = UIButton(configuration: c)
+        b.addTarget(target, action: action, for: .touchUpInside)
+        b.accessibilityLabel = L("viewer.close")
+        b.accessibilityIdentifier = id
+        b.translatesAutoresizingMaskIntoConstraints = false
+        return b
     }
 }

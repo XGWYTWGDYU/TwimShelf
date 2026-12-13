@@ -71,8 +71,16 @@ final class MediaLoader {
         return load(path: src.path, isVideo: src.isVideo, maxPixel: maxPixel, completion: completion)
     }
 
+    /// `background`: after every other wanted picture (a small preview must not hold up the
+    /// media on screen).
     @discardableResult
-    func load(path: String, isVideo: Bool, maxPixel: CGFloat, completion: @escaping (UIImage?) -> Void) -> Token? {
+    func load(_ item: FeedItem, maxPixel: CGFloat, background: Bool, completion: @escaping (UIImage?) -> Void) -> Token? {
+        guard let src = resolvedSource(item) else { completion(nil); return nil }
+        return load(path: src.path, isVideo: src.isVideo, maxPixel: maxPixel, background: background, completion: completion)
+    }
+
+    @discardableResult
+    func load(path: String, isVideo: Bool, maxPixel: CGFloat, background: Bool = false, completion: @escaping (UIImage?) -> Void) -> Token? {
         dispatchPrecondition(condition: .onQueue(.main))
         let k = "\(path)@\(Int(maxPixel))"
         if let img = cache.object(forKey: k as NSString) { completion(img); return nil }
@@ -81,7 +89,9 @@ final class MediaLoader {
         waiting[k, default: []].append((token, completion))
         if !running.contains(k) {
             jobs.removeAll { $0.key == k }; ahead.removeAll { $0.key == k }
-            jobs.append(Job(key: k, path: path, video: isVideo, pixels: maxPixel))
+            let job = Job(key: k, path: path, video: isVideo, pixels: maxPixel)
+            // the lane of prefetches runs after the wanted pictures (last in, first out)
+            if background { ahead.insert(job, at: 0) } else { jobs.append(job) }
         }
         pump()
         return token

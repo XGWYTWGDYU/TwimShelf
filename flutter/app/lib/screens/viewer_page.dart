@@ -648,22 +648,14 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
               final resolvedPath = _ensuredPaths[item.media_id];
               final vp = resolvedPath == null ? OffloadSupport.viewPath(item.media_id) : null;
               final readyPath = resolvedPath ?? (vp?.original == true ? vp!.path : null);
-              if (readyPath == null) {
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (vp != null)
-                      Image(image: mediaImage(vp.path, cacheWidth: 1280, maxSide: 1280), fit: BoxFit.contain)
-                    else
-                      ?thumbWidget,
-                  ],
-                );
-              }
-              VideoSession.forItem(item, cacheDir: widget.library.thumbsIfReady?.cacheDir);
+              // only its preview here (the original is on other devices): the same player shows
+              // it under its controls, and plays the original once it has arrived
+              if (readyPath != null) VideoSession.forItem(item, cacheDir: widget.library.thumbsIfReady?.cacheDir);
               final compactLandscapeVideo = MediaQuery.sizeOf(context).width > MediaQuery.sizeOf(context).height && MediaQuery.sizeOf(context).shortestSide < 600;
               return VideoPage(
                 key: _videoKey(item),
                 path: readyPath,
+                previewPath: readyPath == null ? vp?.path : null,
                 active: i == _index,
                 caption: _hasCaption(item) || _strip(i) != null
                     ? _Caption(
@@ -702,7 +694,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                     if (i == _index && z != _zoomed) setState(() => _zoomed = z);
                   },
                   onClose: _close,
-                  closeOnTap: true,
+                  onTap: _toggleChrome,
                 ),
               ],
             );
@@ -748,13 +740,22 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
       ),
     );
 
-    Widget fadeChrome(Widget child) => AnimatedBuilder(
-          animation: Listenable.merge([flightAnim, _dismiss]),
-          child: child,
-          builder: (context, c) => Opacity(
-            opacity: Curves.easeIn.transform(((flightAnim.value - 0.25) / 0.75).clamp(0.0, 1.0)) *
-                (1 - _dismiss.value.progress * 4).clamp(0.0, 1.0),
-            child: c,
+    // a tap on a photo puts these away (a video's controls are its own)
+    final tappedAway = _chromeHidden && !_videoPlays;
+    Widget fadeChrome(Widget child) => IgnorePointer(
+          ignoring: tappedAway,
+          child: AnimatedOpacity(
+            opacity: tappedAway ? 0 : 1,
+            duration: const Duration(milliseconds: 200),
+            child: AnimatedBuilder(
+              animation: Listenable.merge([flightAnim, _dismiss]),
+              child: child,
+              builder: (context, c) => Opacity(
+                opacity: Curves.easeIn.transform(((flightAnim.value - 0.25) / 0.75).clamp(0.0, 1.0)) *
+                    (1 - _dismiss.value.progress * 4).clamp(0.0, 1.0),
+                child: c,
+              ),
+            ),
           ),
         );
 
@@ -817,8 +818,9 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
               if (_ensureError != null || _ensureRunning)
                 Positioned(
                   top: pad.top + 12,
-                  left: 16,
-                  right: 16,
+                  // clear of the back button at the top left (centred: as far from the right)
+                  left: 64,
+                  right: 64,
                   child: fadeChrome(
                     Center(
                       child: Material(
@@ -872,6 +874,13 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                   right: 16 + pad.right,
                   bottom: 12 + pad.bottom,
                   child: fadeChrome(landscapePhotoPill),
+                ),
+              // back, at the top left (a video page has its own)
+              if (!_videoPlays)
+                Positioned(
+                  left: 12 + pad.left,
+                  top: 12 + pad.top,
+                  child: fadeChrome(ViewerBackButton(key: const ValueKey('photoClose'), onPressed: _close)),
                 ),
               // Translucent dismiss overlay sits top-most so side-edge and downward swipes enter the
               // gesture arena ahead of PageView, InteractiveViewer, and VideoPage even on a fast
@@ -950,6 +959,10 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
     if (box == null || !box.attached) return false;
     return (box.localToGlobal(Offset.zero) & box.size).inflate(6).contains(global);
   }
+
+  /// A tap on a photo: its controls and the post's text go away, or come back.
+  bool _chromeHidden = false;
+  void _toggleChrome() => setState(() => _chromeHidden = !_chromeHidden);
 
   static bool _hasCaption(FeedItem i) =>
       !i.post_id.startsWith('loose:') && ((i.text ?? '').isNotEmpty || i.author_name != null || i.screen_name != null);
@@ -1138,7 +1151,7 @@ class _PhotoPage extends StatefulWidget {
     required this.item,
     required this.onZoomed,
     required this.onClose,
-    required this.closeOnTap,
+    required this.onTap,
     this.previewCacheWidth,
     this.thumbFallback,
     this.cropSource = false,
@@ -1146,7 +1159,8 @@ class _PhotoPage extends StatefulWidget {
   final FeedItem item;
   final ValueChanged<bool> onZoomed;
   final VoidCallback onClose;
-  final bool closeOnTap;
+  /// A single tap: the viewer shows or hides its controls and the post's text.
+  final VoidCallback onTap;
   final int? previewCacheWidth;
   final ui.Image? thumbFallback;
   final bool cropSource;
@@ -1208,7 +1222,7 @@ class _PhotoPageState extends State<_PhotoPage> with SingleTickerProviderStateMi
   Widget build(BuildContext context) {
     final px = pixels(context);
     return GestureDetector(
-      onTap: widget.closeOnTap ? () => _zoomed ? null : widget.onClose() : null,
+      onTap: widget.onTap,
       onDoubleTapDown: (d) => _tapAt = d.localPosition,
       onDoubleTap: _doubleTap,
       // a swipe down (and in from a side edge) is the viewer's interactive dismiss
