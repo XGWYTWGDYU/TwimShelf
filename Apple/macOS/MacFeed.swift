@@ -1092,6 +1092,8 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
                                   videoPosition: fromBrowse ? { [weak self] in self?.inline.position(for: $0.mediaId) ?? .zero } : nil,
                                   saveVideoPosition: fromBrowse ? { [weak self] in self?.inline.savePosition($1, for: $0.mediaId) } : nil)
             ph.onClose = { [weak self] in self?.closeViewer() }
+            // opened from 浏览: the post beside the media
+            ph.showsPostPanel = fromBrowse
             ph.onPiPWillStart = { [weak self, weak ph] in if let ph { self?.willEnterPiP(for: ph) } }
             ph.onPiPStart = { [weak self, weak ph] in if let ph { self?.enterPiP(for: ph) } }
             ph.onPiPRestore = { [weak self, weak ph] in if let ph { self?.restoreFromPiP(ph) } }

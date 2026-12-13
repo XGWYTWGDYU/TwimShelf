@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import AVKit
+import CoreImage
 import SwiftUI
 
 /// Custom MP4 player shown inside the main window (no extra window, no AVPlayerView).
@@ -37,11 +38,26 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
     private let scrubBar = MacTopEdgeScrubBar()
     private let time = NSTextField(labelWithString: "0:00 / 0:00")
     private let playButton = NSButton()
-    private let closeButton = NSButton()
     private let pipButton = NSButton()
     private let favoriteButton = NSButton()
     private let shareButton = NSButton()
-    private let fileURL: URL
+    private var fileURL: URL
+    /// Its original is on other devices (Optimize Storage): the preview shows under the same
+    /// controls until `attachOriginal` (the page never turns into another kind of page).
+    private(set) var isPending = false
+    /// Behind the video, where its fit leaves bars: the same picture filling the view, blurred
+    /// under a dark veil (the preview's still until the video has frames).
+    private let backdrop = CALayer()
+    private let backdropStill = CALayer()
+    /// Frames for the backdrop, a few a second (blurred small: a video layer takes no filters).
+    private var backdropOutput: AVPlayerItemVideoOutput?
+    private var lastBackdropGrab: CFTimeInterval = 0
+    private static let blurContext = CIContext(options: [.cacheIntermediates: false])
+    private let backdropVeil = CALayer()
+    /// The preview, while pending.
+    private let previewLayer = CALayer()
+    /// Back, at the top left (a Liquid Glass button).
+    private let backButton = NSButton()
     private var pip: AVPictureInPictureController?
     /// Solid black bottom dock (Twitter-style) with the progress track flush along its top edge.
     private let controls = NSView()
@@ -93,7 +109,7 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
     }
 
     /// Share menu for the video file (other apps, AirDrop, Messages…).
-    @objc private func shareTapped() { NSSharingServicePicker(items: [fileURL]).show(relativeTo: shareButton.bounds, of: shareButton, preferredEdge: .minY) }
+    @objc private func shareTapped() { guard !isPending else { return }; NSSharingServicePicker(items: [fileURL]).show(relativeTo: shareButton.bounds, of: shareButton, preferredEdge: .minY) }
 
     /// The player went back to its feed card: this view no longer pauses it.
     private(set) var handedBack = false
@@ -102,11 +118,82 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
 
     /// `player`: the feed card's own player, playing this video now (it goes on here: nothing is
     /// loaded or sought), given back with `handBack`.
-    init(url: URL, startAt: CMTime, player lent: AVPlayer? = nil) {
+    /// A video with only its preview here: `preview` under the controls, nothing plays yet.
+    convenience init(pendingPreview preview: NSImage?) {
+        self.init(url: URL(fileURLWithPath: "/dev/null"), startAt: .zero, pending: true)
+        previewLayer.contents = preview
+        setBackdrop(preview)
+    }
+
+    /// A picture for the backdrop (a preview or a poster), blurred.
+    func setBackdrop(_ image: NSImage?) {
+        guard let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        backdropStill.contents = Self.blurred(CIImage(cgImage: cg))
+    }
+
+    private static func blurred(_ image: CIImage) -> CGImage? {
+        let e = image.extent
+        guard e.width > 0, e.height > 0 else { return nil }
+        let k = 160 / max(e.width, e.height)
+        let small = image.transformed(by: CGAffineTransform(scaleX: k, y: k))
+        let out = small.clampedToExtent().applyingGaussianBlur(sigma: 8).cropped(to: small.extent)
+        return blurContext.createCGImage(out, from: small.extent)
+    }
+
+    private func attachBackdropOutput() {
+        guard backdropOutput == nil, let item = player.currentItem else { return }
+        let o = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        item.add(o)
+        backdropOutput = o
+    }
+
+    private func detachBackdropOutput() {
+        if let o = backdropOutput { player.currentItem?.remove(o) }
+        backdropOutput = nil
+    }
+
+    private func grabBackdrop() {
+        let now = CACurrentMediaTime()
+        guard now - lastBackdropGrab > 0.4, let o = backdropOutput else { return }
+        let t = o.itemTime(forHostTime: now)
+        guard o.hasNewPixelBuffer(forItemTime: t), let pb = o.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: nil) else { return }
+        lastBackdropGrab = now
+        if let cg = Self.blurred(CIImage(cvPixelBuffer: pb)) {
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            backdropStill.contents = cg
+            CATransaction.commit()
+        }
+    }
+
+    /// The original arrived: it plays here, in place of the preview.
+    func attachOriginal(_ url: URL) {
+        guard isPending else { return }
+        isPending = false
+        fileURL = url
+        let item = AVPlayerItem(asset: AVURLAsset(url: url))
+        item.preferredForwardBufferDuration = 2
+        player.replaceCurrentItem(with: item)
+        observeEnd()
+        attachBackdropOutput()
+        player.playImmediately(atRate: speed)
+        scheduleHide()
+    }
+
+    private func observeEnd() {
+        if let e = endObserver { NotificationCenter.default.removeObserver(e) }
+        endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: player.currentItem, queue: .main) { [weak self] _ in
+            self?.player.seek(to: .zero); self?.player.play()
+        }
+    }
+
+    init(url: URL, startAt: CMTime, player lent: AVPlayer? = nil, pending: Bool = false) {
         fileURL = url
         isLent = lent != nil
+        isPending = pending
         if let lent {
             player = lent
+        } else if pending {
+            player = AVPlayer()
         } else {
             let item = AVPlayerItem(asset: AVURLAsset(url: url))
             item.preferredForwardBufferDuration = 2
@@ -117,6 +204,15 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         wantsLayer = true
         appearance = NSAppearance(named: .darkAqua)
         applyBackdropColor()
+        backdropStill.contentsGravity = .resizeAspectFill
+        backdrop.addSublayer(backdropStill)
+        backdrop.masksToBounds = true
+        backdropVeil.backgroundColor = NSColor.black.withAlphaComponent(0.4).cgColor
+        attachBackdropOutput()
+        layer?.addSublayer(backdrop)
+        layer?.addSublayer(backdropVeil)
+        previewLayer.contentsGravity = .resizeAspect
+        layer?.addSublayer(previewLayer)
         playerLayer.player = player
         playerLayer.videoGravity = .resizeAspect
         if !isLent {
@@ -127,6 +223,7 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
                     guard let self, !self.restoringFromPiP, self.playerLayer.isReadyForDisplay else { return }
                     CATransaction.begin(); CATransaction.setDisableActions(true)
                     self.playerLayer.opacity = 1
+                    self.previewLayer.isHidden = true
                     CATransaction.commit()
                     self.readiness = nil
                 }
@@ -186,8 +283,7 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
 
         time.textColor = NSColor.white.withAlphaComponent(0.75)
         time.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        for (b, sym, label, id, sel) in [(closeButton, "xmark", L("viewer.close"), "playerClose", #selector(closeTapped)),
-                                         (pipButton, "pip.enter", L("viewer.pip"), "playerPiP", #selector(togglePiP)),
+        for (b, sym, label, id, sel) in [(pipButton, "pip.enter", L("viewer.pip"), "playerPiP", #selector(togglePiP)),
                                          (favoriteButton, "star", L("common.favorite"), "playerFavorite", #selector(favoriteTapped)),
                                          (shareButton, "square.and.arrow.up", L("viewer.share"), "playerShare", #selector(shareTapped))] {
             b.isBordered = false
@@ -209,7 +305,10 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         updateSpeedTitle()
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        for v in [playButton, time, spacer, speedButton, favoriteButton, shareButton, pipButton, closeButton] { dockRow.addArrangedSubview(v) }
+        for v in [playButton, time, spacer, speedButton, favoriteButton, shareButton, pipButton] { dockRow.addArrangedSubview(v) }
+        // back, at the top left (whatever else is shown), as a system glass button
+        Self.styleBack(backButton, target: self, action: #selector(closeTapped), id: "playerClose")
+        controls.addSubview(backButton)
         dockRow.spacing = 12
         dockRow.alignment = .centerY
         dockRow.translatesAutoresizingMaskIntoConstraints = false
@@ -217,10 +316,13 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         controls.addSubview(scrubBar)
         [hudBox, scrubTimeLabel, controls].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; addSubview($0) }
         NSLayoutConstraint.activate([
+            backButton.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 12),
+            backButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+            controls.topAnchor.constraint(lessThanOrEqualTo: backButton.topAnchor),
             hudBox.centerXAnchor.constraint(equalTo: centerXAnchor), hudBox.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 16),
             scrubTimeLabel.centerXAnchor.constraint(equalTo: centerXAnchor), scrubTimeLabel.bottomAnchor.constraint(equalTo: controls.topAnchor, constant: -24),
             controls.leadingAnchor.constraint(equalTo: leadingAnchor), controls.trailingAnchor.constraint(equalTo: trailingAnchor),
-            controls.bottomAnchor.constraint(equalTo: bottomAnchor), controls.heightAnchor.constraint(equalToConstant: Self.barHeight + 9),
+            controls.bottomAnchor.constraint(equalTo: bottomAnchor), controls.topAnchor.constraint(equalTo: topAnchor),
             dockSurface.leadingAnchor.constraint(equalTo: controls.leadingAnchor), dockSurface.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             dockSurface.bottomAnchor.constraint(equalTo: controls.bottomAnchor), dockSurface.heightAnchor.constraint(equalToConstant: Self.barHeight),
             scrubBar.leadingAnchor.constraint(equalTo: controls.leadingAnchor), scrubBar.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
@@ -230,9 +332,8 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         ])
 
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] _ in self?.sync() }
-        endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: player.currentItem, queue: .main) { [weak self] _ in
-            self?.player.seek(to: .zero); self?.player.play()
-        }
+        // (a pending player has no item yet: nil would hear every item's end)
+        if !pending { observeEnd() }
         // the card's own player is at its moment already (and with sound now: the viewer's)
         if startAt > .zero, !isLent {
             initialSeekTime = startAt
@@ -241,7 +342,7 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
             }
         }
         if isLent { player.isMuted = false }
-        player.playImmediately(atRate: 1)
+        if !pending { player.playImmediately(atRate: 1) }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self))
         scheduleHide()
         if AVPictureInPictureController.isPictureInPictureSupported(), let p = AVPictureInPictureController(playerLayer: playerLayer) {
@@ -361,6 +462,7 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         // gone from the screen: no timer of this view hides the pointer afterwards
         hideTimer?.invalidate()
         if pip?.isPictureInPictureActive == true { pip?.stopPictureInPicture() }
+        detachBackdropOutput()
         if !handedBack { player.pause() }
         if let t = timeObserver { player.removeTimeObserver(t); timeObserver = nil }
         if let e = endObserver { NotificationCenter.default.removeObserver(e); endObserver = nil }
@@ -372,6 +474,7 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         teardown()
         readiness = nil
         playerLayer.player = nil
+        detachBackdropOutput()
         return player
     }
 
@@ -390,11 +493,30 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         super.layout()
         CATransaction.begin(); CATransaction.setDisableActions(true)
         playerLayer.frame = bounds
+        for l in [backdrop, backdropVeil, previewLayer] { l.frame = bounds }
+        backdropStill.frame = backdrop.bounds
         CATransaction.commit()
+    }
+
+    /// The viewers' way back (photo and video): a chevron on a Liquid Glass button.
+    static func styleBack(_ b: NSButton, target: AnyObject, action: Selector, id: String) {
+        b.bezelStyle = .glass
+        b.controlSize = .large
+        b.image = NSImage(systemSymbolName: "chevron.backward", accessibilityDescription: L("viewer.close.mac"))
+        b.imagePosition = .imageOnly
+        b.symbolConfiguration = .init(pointSize: 15, weight: .semibold)
+        b.toolTip = L("viewer.close.mac")
+        b.setAccessibilityIdentifier(id)
+        b.target = target
+        b.action = action
+        b.translatesAutoresizingMaskIntoConstraints = false
+        b.widthAnchor.constraint(equalToConstant: 40).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 40).isActive = true
     }
 
     private func sync() {
         onMediaGeometryChanged?()
+        grabBackdrop()
         let t = player.currentTime().seconds
         if !scrubbing, duration > 0 { scrubBar.progress = t / duration }
         time.stringValue = "\(Self.fmt(t)) / \(Self.fmt(duration))"
@@ -428,6 +550,7 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
     }
 
     @objc func togglePlay() {
+        guard !isPending else { return }      // nothing to play until the original is here
         if player.timeControlStatus == .paused { player.playImmediately(atRate: speed); flash("▶︎") } else { player.pause(); flash("❚❚") }
         sync(); scheduleHide()
     }
@@ -501,20 +624,24 @@ final class MacPhotoView: NSView, MacViewerChrome {
     /// How far the strip is moved from the current page (pt; negative = towards the next).
     private var offset: CGFloat = 0
     private static let gap: CGFloat = 40
-    /// Landscape photo controls: Favorite, Share and Close housed together in one Liquid Glass capsule.
+    /// Landscape photo controls: Favorite and Share housed together in one Liquid Glass capsule.
     private let photoPill = NSView()
-    private let close = NSButton()
     private let favorite = NSButton()
     private let share = NSButton()
     /// Portrait photo controls: solid black bottom dock (matching Twitter).
     private let photoDock = NSView()
-    private let dockCounter = NSTextField(labelWithString: "")
     private let dockFavorite = NSButton()
     private let dockShare = NSButton()
-    private let dockClose = NSButton()
     private let prev = ViewerRoundButton(diameter: 40)
     private let next = ViewerRoundButton(diameter: 40)
-    private let counter = NSTextField(labelWithString: "")
+    /// Back, at the top left (a video page has its own).
+    private let back = NSButton()
+    /// Where the media is among its post's: dots, below the media (over the caption's text when
+    /// the caption is over the media).
+    private let dots = NSHostingView(rootView: MacPostDots(count: 0, current: 0, onSelect: { _ in }))
+    private var dotsBottom: NSLayoutConstraint!
+    /// Opened from 浏览: the post beside the media (the grids keep the caption over it).
+    var showsPostPanel = false { didSet { updateChrome() } }
     private let offloadBanner = NSVisualEffectView()
     private let offloadIcon = NSImageView()
     private let offloadLabel = NSTextField(labelWithString: "")
@@ -568,10 +695,9 @@ final class MacPhotoView: NSView, MacViewerChrome {
             b.action = sel
             b.setAccessibilityIdentifier(id)
         }
-        style(close, "xmark", L("viewer.close.mac"), "photoClose", #selector(closeTapped))
+        MacPlayerView.styleBack(back, target: self, action: #selector(closeTapped), id: "photoClose")
         style(favorite, "star", L("common.favorite"), "photoFavorite", #selector(toggleFavorite))
         style(share, "square.and.arrow.up", L("viewer.share.mac"), "photoShare", #selector(shareTapped))
-        style(dockClose, "xmark", L("viewer.close.mac"), "photoDockClose", #selector(closeTapped))
         style(dockFavorite, "star", L("common.favorite"), "photoDockFavorite", #selector(toggleFavorite))
         style(dockShare, "square.and.arrow.up", L("viewer.share.mac"), "photoDockShare", #selector(shareTapped))
         style(prev, "chevron.left", L("viewer.previous.mac"), "photoPrev", #selector(goPrev), size: 16)
@@ -583,12 +709,12 @@ final class MacPhotoView: NSView, MacViewerChrome {
         pillBg.cornerRadius = 20
         pillBg.translatesAutoresizingMaskIntoConstraints = false
         photoPill.addSubview(pillBg)
-        let pillRow = NSStackView(views: [favorite, share, close])
+        let pillRow = NSStackView(views: [favorite, share])
         pillRow.spacing = 6
         pillRow.alignment = .centerY
         pillRow.translatesAutoresizingMaskIntoConstraints = false
         photoPill.addSubview(pillRow)
-        for b in [favorite, share, close] {
+        for b in [favorite, share] {
             b.widthAnchor.constraint(equalToConstant: 32).isActive = true
             b.heightAnchor.constraint(equalToConstant: 32).isActive = true
         }
@@ -604,16 +730,14 @@ final class MacPhotoView: NSView, MacViewerChrome {
         // Portrait solid black dock holding counter + Favorite + Share + Close
         photoDock.wantsLayer = true
         photoDock.layer?.backgroundColor = NSColor.black.cgColor
-        dockCounter.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
-        dockCounter.textColor = .white
-        for b in [dockFavorite, dockShare, dockClose] {
+        for b in [dockFavorite, dockShare] {
             b.contentTintColor = .white
             b.widthAnchor.constraint(equalToConstant: 32).isActive = true
             b.heightAnchor.constraint(equalToConstant: 32).isActive = true
         }
         let dockSpacer = NSView()
         dockSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let dockRow = NSStackView(views: [dockCounter, dockSpacer, dockFavorite, dockShare, dockClose])
+        let dockRow = NSStackView(views: [dockSpacer, dockFavorite, dockShare])
         dockRow.spacing = 12
         dockRow.alignment = .centerY
         dockRow.translatesAutoresizingMaskIntoConstraints = false
@@ -624,8 +748,8 @@ final class MacPhotoView: NSView, MacViewerChrome {
             dockRow.centerYAnchor.constraint(equalTo: photoDock.centerYAnchor),
         ])
 
-        counter.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
-        counter.setAccessibilityIdentifier("photoCounter")
+        dots.sizingOptions = [.intrinsicContentSize]
+        dots.setAccessibilityIdentifier("photoCounter")
 
         offloadBanner.material = .hudWindow
         offloadBanner.blendingMode = .withinWindow
@@ -669,7 +793,7 @@ final class MacPhotoView: NSView, MacViewerChrome {
         caption.sizingOptions = []
         panel.sizingOptions = []
         panel.setAccessibilityIdentifier("postPanel")
-        [caption, photoPill, photoDock, prev, next, counter, offloadBanner, panel].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; addSubview($0) }
+        [caption, photoPill, photoDock, prev, next, back, dots, offloadBanner, panel].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; addSubview($0) }
         addLayoutGuide(mediaGuide)
         captionBottom = caption.bottomAnchor.constraint(equalTo: bottomAnchor)
         panelWidth = panel.widthAnchor.constraint(equalToConstant: 0)
@@ -684,10 +808,12 @@ final class MacPhotoView: NSView, MacViewerChrome {
             photoDock.leadingAnchor.constraint(equalTo: leadingAnchor), photoDock.trailingAnchor.constraint(equalTo: mediaGuide.trailingAnchor),
             photoDock.bottomAnchor.constraint(equalTo: bottomAnchor), photoDock.heightAnchor.constraint(equalToConstant: MacPlayerView.barHeight),
             // below the (transparent) title bar strip
-            counter.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 16), counter.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+            back.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 12), back.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+            dots.centerXAnchor.constraint(equalTo: mediaGuide.centerXAnchor),
+            { dotsBottom = dots.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -30); return dotsBottom }(),
             // centred, but clear of the page counter and of the right edge when the window is narrow
             { let c = offloadBanner.centerXAnchor.constraint(equalTo: mediaGuide.centerXAnchor); c.priority = .defaultHigh; return c }(),
-            offloadBanner.leadingAnchor.constraint(greaterThanOrEqualTo: counter.trailingAnchor, constant: 12),
+            offloadBanner.leadingAnchor.constraint(greaterThanOrEqualTo: back.trailingAnchor, constant: 12),
             offloadBanner.trailingAnchor.constraint(lessThanOrEqualTo: mediaGuide.trailingAnchor, constant: -20),
             offloadBanner.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 14),
             offloadRow.topAnchor.constraint(equalTo: offloadBanner.topAnchor, constant: 8),
@@ -717,9 +843,7 @@ final class MacPhotoView: NSView, MacViewerChrome {
 
     private func applyAppearance() {
         layer?.backgroundColor = NSColor.black.cgColor
-        counter.textColor = .white
         share.contentTintColor = .white
-        close.contentTintColor = .white
         updateFavoriteButtons()
     }
 
@@ -736,7 +860,7 @@ final class MacPhotoView: NSView, MacViewerChrome {
         page?.player?.isFavorited = fav
     }
 
-    private var chromeViews: [NSView] { [caption, photoPill, photoDock, prev, next, counter, offloadBanner] }
+    private var chromeViews: [NSView] { [caption, photoPill, photoDock, prev, next, back, dots, offloadBanner] }
     func prepareChromeFadeIn() {
         chromeViews.forEach { $0.alphaValue = 0 }
         page?.player?.prepareChromeFadeIn()
@@ -916,14 +1040,16 @@ final class MacPhotoView: NSView, MacViewerChrome {
         var lo = index, hi = index
         while lo > 0, items[lo - 1].postId == post, !post.isEmpty { lo -= 1 }
         while hi < items.count - 1, items[hi + 1].postId == post, !post.isEmpty { hi += 1 }
-        let counterText = multi && hi > lo ? "\(index - lo + 1) / \(hi - lo + 1)" : ""
-        counter.stringValue = counterText
-        counter.setAccessibilityValue(counterText)
-        dockCounter.stringValue = counterText
-        // Landscape photo: Liquid Glass pill with Share & Close; Portrait photo: solid black dock
+        postRange = multi && hi > lo ? lo...hi : nil
+        // Landscape photo: Liquid Glass pill with Favorite & Share; Portrait photo: solid black dock
         photoPill.isHidden = isVideo || portrait || chromeHidden
         photoDock.isHidden = isVideo || !portrait || chromeHidden
-        counter.isHidden = hidden || counterText.isEmpty || (!isVideo && portrait)
+        back.isHidden = isVideo || chromeHidden
+        // the dots: below the media beside the post's panel; over the caption's text otherwise
+        let dotsView = stripDots()
+        dots.isHidden = hidden || dotsView == nil || !panelShown
+        if let dotsView { dots.rootView = dotsView }
+        dotsBottom.constant = isVideo || portrait ? -(MacPlayerView.barHeight + 18) : -32
         // Caption always sits in the media region right above the bottom dock (video or portrait photo)
         captionBottom.constant = isVideo || portrait ? -MacPlayerView.barHeight : 0
         updateFavoriteButtons()
@@ -931,9 +1057,32 @@ final class MacPhotoView: NSView, MacViewerChrome {
         setCaption()
     }
 
-    /// The post's panel, for a post with something to show (loose media and posts with no
-    /// author, text or tags have none) in a window wide enough for it beside the media.
-    private var panelShown: Bool { bounds.width >= 760 && MacPostPanel.shows(current) }
+    /// The post's panel: opened from 浏览, in a window wide enough for it beside the media (a
+    /// post with no text shows it too, with only its tags, or nothing).
+    private var panelShown: Bool { showsPostPanel && bounds.width >= 760 }
+
+    /// The media of the current post around it, when there are more than one.
+    private var postRange: ClosedRange<Int>?
+    private func stripDots() -> MacPostDots? {
+        guard let r = postRange else { return nil }
+        let lo = r.lowerBound
+        return MacPostDots(count: r.count, current: index - lo, onSelect: { [weak self] j in self?.jump(to: lo + j) })
+    }
+
+    /// To another media of the post at once (the dots): no sliding.
+    private func jump(to i: Int) {
+        finishMotion()
+        guard items.indices.contains(i), i != index else { return }
+        rememberCurrentVideo()
+        page?.deactivate()
+        index = i
+        offset = 0
+        updateOffloadBanner(for: index, state: nil)
+        preparePages()
+        activatePage(turnedTo: true)
+        updateChrome()
+        window?.makeFirstResponder(self)
+    }
 
     private func updatePanel() {
         let shown = panelShown
@@ -960,10 +1109,13 @@ final class MacPhotoView: NSView, MacViewerChrome {
         // a photo's text lines up with the buttons' bubble at the bottom right (20 pt from the
         // bottom, as the bubble); where the scrim starts stays the same
         let lift: CGFloat = (isVideo || isPortraitLayout) ? 0 : 8
+        // over the media, the dots sit above the caption's text (as on iOS)
+        let header = panelShown ? nil : stripDots().map { AnyView($0) }
         caption.rootView = PostCaptionView(item: hidden ? nil : it, maxExpandedHeight: captionMaxHeight, trailingInset: trailing, textLift: lift,
-                                           onHeight: { [weak self] h in self?.caption.contentHeight = h }, startsExpanded: captionStartsExpanded)
+                                           onHeight: { [weak self] h in self?.caption.contentHeight = h }, startsExpanded: captionStartsExpanded,
+                                           header: header)
         // beside the media, the panel has the post: no caption over it then
-        caption.isHidden = hidden || !PostCaptionView.shows(it) || panelShown
+        caption.isHidden = hidden || (!PostCaptionView.shows(it) && header == nil) || panelShown
     }
 
     // MARK: Moving between pages
@@ -1261,20 +1413,17 @@ final class MacPhotoView: NSView, MacViewerChrome {
     }
 }
 
-/// The post beside the media in a wide viewer, as X on the web: the author, all of the text
-/// (selectable, links work), the date, the link to the post, then its tags.
+/// The post beside the media in a wide viewer opened from 浏览, as X on the web: the author, all
+/// of the text (selectable, links work), the link to the post, then its tags (a post with no
+/// text may show only its tags).
 struct MacPostPanel: View {
     let item: FeedItem?
 
-    static func shows(_ item: FeedItem?) -> Bool {
-        guard let item, !item.isLoose else { return false }
-        return PostCaptionView.shows(item) || !item.tags.isEmpty
-    }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
-            if let item, Self.shows(item) {
+            if let item {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         if item.authorName != nil || item.screenName != nil {
@@ -1288,9 +1437,6 @@ struct MacPostPanel: View {
                                 .font(.body)
                                 .textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
-                        }
-                        if let d = PostCaptionView.dateText(item.createdAt) {
-                            Text(d).font(.footnote).foregroundStyle(.secondary)
                         }
                         if let s = item.url, let url = URL(string: s) {
                             Link(s, destination: url).font(.footnote).lineLimit(1).truncationMode(.middle)
@@ -1313,9 +1459,9 @@ struct MacPostPanel: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(20)
-                    // below the window's (transparent) title bar
-                    .padding(.top, 24)
                 }
+                // from the very top (the viewer's title bar has nothing on this side)
+                .ignoresSafeArea(edges: .top)
                 .id(item.postId)
             }
         }
@@ -1476,11 +1622,20 @@ final class MacViewerPage: NSView {
             return
         }
         guard player == nil else { return }
-        let startPlayer: (URL) -> Void = { [weak self] url in
-            guard let self, self.player == nil else { return }
-            self.onOffloadStatus?(nil)
-            let p = MacPlayerView(url: url, startAt: videoStart, player: lent)
+        let startPlayer: (URL?) -> Void = { [weak self] url in
+            guard let self else { return }
+            if let url, let pending = self.player, pending.isPending {
+                // the original arrived: it plays in the same player
+                self.onOffloadStatus?(nil)
+                pending.attachOriginal(url)
+                return
+            }
+            guard self.player == nil else { return }
+            if url != nil { self.onOffloadStatus?(nil) }
+            // without the original: the same player over the preview, until it is here
+            let p = url.map { MacPlayerView(url: $0, startAt: videoStart, player: lent) } ?? MacPlayerView(pendingPreview: self.image.image)
             p.embedded = true
+            if url != nil { p.setBackdrop(self.image.image) }
             p.isFavorited = isFavorited
             p.onMediaGeometryChanged = { [weak self] in self?.onMediaGeometryChanged?() }
             p.onClose = onClose
@@ -1502,6 +1657,7 @@ final class MacViewerPage: NSView {
             startPlayer(vp.url)
             return
         }
+        startPlayer(nil)
         func beginFetch() {
             ensureTask?.cancel()
             onOffloadStatus?(MacOffloadBannerState(text: L("offload.fetching"), progress: 0.05, retry: nil))
@@ -1699,3 +1855,27 @@ final class ViewerRoundButton: NSButton {
     }
 }
 
+
+/// Where the media on screen is among its post's: a dot for each, the current one bright. A
+/// click on a dot goes to that media.
+struct MacPostDots: View {
+    let count: Int
+    let current: Int
+    let onSelect: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: 7) {
+            ForEach(0..<count, id: \.self) { i in
+                Circle()
+                    .fill(Color.white.opacity(i == current ? 1 : 0.4))
+                    .frame(width: 7, height: 7)
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle().inset(by: -4))
+                    .onTapGesture { if i != current { onSelect(i) } }
+            }
+        }
+        .shadow(color: .black.opacity(0.4), radius: 2, x: 0, y: 1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(current + 1) / \(count)")
+    }
+}
