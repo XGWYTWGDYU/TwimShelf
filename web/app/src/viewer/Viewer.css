@@ -95,13 +95,16 @@ html .viewer.idle, html .viewer.idle * { cursor: none !important; }
 .viewer-dot { width: 7px; height: 7px; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.4); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); cursor: pointer; margin: 6px 0; }
 .viewer-dot.on { background: #fff; }
 /* the post beside the media: the app's own colours, as X on the web */
-.viewer-panel { position: absolute; top: 0; right: 0; bottom: 0; width: 340px; box-sizing: border-box; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; background: var(--bg); color: var(--fg); border-left: 1px solid var(--line); z-index: 4; }
+.viewer-panel { position: absolute; top: 0; right: 0; bottom: 0; width: 340px; box-sizing: border-box; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; background: var(--bg); color: var(--fg); border-left: 1px solid var(--line); z-index: 4; }
 .viewer-panel-author { display: flex; flex-direction: column; gap: 2px; }
-.viewer-panel-name { font-weight: 700; font-size: 14px; }
-.viewer-panel-handle { font-size: 13px; color: var(--fg-2); }
-.viewer-panel-text { font-size: 14px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.viewer-panel-link { font-size: 12px; color: var(--link); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.viewer-panel-tags { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+/* the sizes of X's post on the web: a 15 px name and handle, 17 px text */
+.viewer-panel-name { font-weight: 700; font-size: 16px; }
+.viewer-panel-handle { font-size: 15px; color: var(--fg-2); }
+.viewer-panel-text { font-size: 17px; line-height: 24px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.viewer-panel-link { font-size: 15px; color: var(--link); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewer-panel-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.viewer-panel-tags.ruled { padding-top: 14px; border-top: 1px solid var(--line); }
+.viewer-panel-tags .pill { font-size: 14px; height: 28px; padding: 0 10px; border-radius: 7px; }
 /* a video's bars: the same picture filling them, blurred under a dark veil (the video keeps its fit) */
 .player-backdrop { position: absolute; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px); object-fit: cover; filter: blur(32px); pointer-events: none; }
 canvas.player-backdrop { opacity: 0; }

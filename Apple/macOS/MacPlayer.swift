@@ -1439,34 +1439,37 @@ struct MacPostPanel: View {
             Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
             if let item {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
+                    // the sizes of X's post on the web (a 15 pt name and handle, 17 pt text)
+                    VStack(alignment: .leading, spacing: 14) {
                         if item.authorName != nil || item.screenName != nil {
                             VStack(alignment: .leading, spacing: 2) {
-                                if let name = item.authorName { Text(name).font(.headline) }
-                                if let sn = item.screenName { Text("@" + sn).font(.subheadline).foregroundStyle(.secondary) }
+                                if let name = item.authorName { Text(name).font(.system(size: 16, weight: .bold)) }
+                                if let sn = item.screenName { Text("@" + sn).font(.system(size: 15)).foregroundStyle(.secondary) }
                             }
                         }
                         if let text = item.text, !text.isEmpty {
                             Text(PostCaptionView.linked(text))
-                                .font(.body)
+                                .font(.system(size: 17))
+                                .lineSpacing(4)
                                 .textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         if let s = item.url, let url = URL(string: s) {
-                            Link(s, destination: url).font(.footnote).lineLimit(1).truncationMode(.middle)
+                            Link(s, destination: url).font(.system(size: 15)).lineLimit(1).truncationMode(.middle)
                         }
                         if !item.tags.isEmpty {
-                            Divider()
-                            PanelTagFlow(spacing: 6) {
+                            // a line between the post and its tags (none when the tags are all there is)
+                            if item.authorName != nil || item.screenName != nil || !(item.text ?? "").isEmpty || item.url != nil { Divider() }
+                            PanelTagFlow(spacing: 8) {
                                 ForEach(item.tags, id: \.label) { t in
-                                    HStack(spacing: 5) {
-                                        Circle().fill(Color(nsColor: NSColor.tagColor(t))).frame(width: 6, height: 6)
-                                        Text(t.label).font(.system(size: 12, weight: .medium))
+                                    HStack(spacing: 6) {
+                                        Circle().fill(Color(nsColor: NSColor.tagColor(t))).frame(width: 7, height: 7)
+                                        Text(t.label).font(.system(size: 14, weight: .medium))
                                     }
-                                    .padding(.horizontal, 7)
-                                    .frame(height: 20)
-                                    .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.05)))
-                                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+                                    .padding(.horizontal, 9)
+                                    .frame(height: 28)
+                                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.05)))
+                                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
                                 }
                             }
                         }

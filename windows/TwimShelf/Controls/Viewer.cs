@@ -1229,34 +1229,36 @@ public sealed partial class Viewer : UserControl
         _panel.BorderBrush = new SolidColorBrush(dark ? Windows.UI.Color.FromArgb(0x33, 255, 255, 255) : Windows.UI.Color.FromArgb(0x1F, 0, 0, 0));
         var fg = new SolidColorBrush(dark ? Colors.White : Colors.Black);
         var fg2 = new SolidColorBrush(dark ? Windows.UI.Color.FromArgb(0xB3, 255, 255, 255) : Windows.UI.Color.FromArgb(0x99, 0, 0, 0));
-        var stack = new StackPanel { Spacing = 12, Padding = new Thickness(20) };
+        // the sizes of X's post on the web (a 15 px name and handle, 17 px text)
+        var stack = new StackPanel { Spacing = 14, Padding = new Thickness(20) };
         if (!string.IsNullOrEmpty(item.AuthorName) || !string.IsNullOrEmpty(item.ScreenName))
         {
             var author = new StackPanel { Spacing = 2 };
-            if (!string.IsNullOrEmpty(item.AuthorName)) author.Children.Add(new TextBlock { Text = item.AuthorName, FontWeight = FontWeights.SemiBold, FontSize = 15, Foreground = fg, TextTrimming = TextTrimming.CharacterEllipsis });
-            if (!string.IsNullOrEmpty(item.ScreenName)) author.Children.Add(new TextBlock { Text = "@" + item.ScreenName, FontSize = 13, Foreground = fg2, TextTrimming = TextTrimming.CharacterEllipsis });
+            if (!string.IsNullOrEmpty(item.AuthorName)) author.Children.Add(new TextBlock { Text = item.AuthorName, FontWeight = FontWeights.Bold, FontSize = 16, Foreground = fg, TextTrimming = TextTrimming.CharacterEllipsis });
+            if (!string.IsNullOrEmpty(item.ScreenName)) author.Children.Add(new TextBlock { Text = "@" + item.ScreenName, FontSize = 15, Foreground = fg2, TextTrimming = TextTrimming.CharacterEllipsis });
             stack.Children.Add(author);
         }
         if (!string.IsNullOrEmpty(item.Text))
-            stack.Children.Add(new TextBlock { Text = item.Text, FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, Foreground = fg });
+            stack.Children.Add(new TextBlock { Text = item.Text, FontSize = 17, LineHeight = 24, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, Foreground = fg });
         if (!string.IsNullOrEmpty(item.Url) && Uri.TryCreate(item.Url, UriKind.Absolute, out var uri))
         {
-            var link = new HyperlinkButton { Content = item.Url, NavigateUri = uri, Padding = new Thickness(0), FontSize = 12 };
+            var link = new HyperlinkButton { Content = item.Url, NavigateUri = uri, Padding = new Thickness(0), FontSize = 15 };
             stack.Children.Add(link);
         }
         if (item.Tags is { Count: > 0 } tags)
         {
-            var wrap = new WrapRow { Spacing = 6 };
+            var wrap = new WrapRow { Spacing = 8 };
             foreach (var t in tags)
             {
                 var pill = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
-                pill.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 6, Height = 6, Fill = new SolidColorBrush(TagStyle.Dot(t, dark)), VerticalAlignment = VerticalAlignment.Center });
-                pill.Children.Add(new TextBlock { Text = t.Label, FontSize = 12, Foreground = fg, VerticalAlignment = VerticalAlignment.Center });
-                var box = new Border { Child = pill, Padding = new Thickness(7, 2, 7, 3) };
+                pill.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 7, Height = 7, Fill = new SolidColorBrush(TagStyle.Dot(t, dark)), VerticalAlignment = VerticalAlignment.Center });
+                pill.Children.Add(new TextBlock { Text = t.Label, FontSize = 14, Foreground = fg, VerticalAlignment = VerticalAlignment.Center });
+                var box = new Border { Child = pill, Padding = new Thickness(9, 4, 9, 5), CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1) };
                 TagStyle.Box(box, dark);
                 wrap.Children.Add(box);
             }
-            stack.Children.Add(new Border { Height = 1, Background = _panel.BorderBrush });
+            // a line between the post and its tags (none when the tags are all there is)
+            if (stack.Children.Count > 0) stack.Children.Add(new Border { Height = 1, Background = _panel.BorderBrush });
             stack.Children.Add(wrap);
         }
         return new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };

@@ -607,7 +607,8 @@ function PostPanel({ item }: { item: FeedItem }) {
       {item.text && <div className="viewer-panel-text">{item.text}</div>}
       {item.url && <a className="viewer-panel-link" href={item.url} target="_blank" rel="noreferrer">{item.url}</a>}
       {item.tags.length > 0 && (
-        <div className="viewer-panel-tags">
+        // a line between the post and its tags (none when the tags are all there is)
+        <div className={`viewer-panel-tags${item.author_name || item.screen_name || item.text || item.url ? ' ruled' : ''}`}>
           {item.tags.map((t) => <TagChip key={t.label} label={t.label} origin={t.origin} />)}
         </div>
       )}
