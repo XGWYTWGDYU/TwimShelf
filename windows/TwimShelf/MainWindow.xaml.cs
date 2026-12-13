@@ -44,7 +44,8 @@ public sealed partial class MainWindow : Window
 
     public static new MainWindow? Current { get; private set; }
     /// The content area beside the sidebar (where the media viewer opens, leaving the sidebar visible).
-    public Panel ViewerHost => ContentHost;
+    /// The viewer covers the whole window (the title bar row and the navigation pane too).
+    public Panel ViewerHost => Root;
 
     public MainWindow(LibraryModel library)
     {

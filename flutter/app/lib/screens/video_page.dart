@@ -46,7 +46,13 @@ class VideoPage extends StatefulWidget {
     this.fallbackPreview,
     this.routeAnimation,
     this.dismissProgress,
+    this.pager,
+    this.pageIndex,
   });
+  /// The viewer's pages and this one's place among them: while they slide, the controls stay
+  /// put on the screen (only the video moves), as one player whose video changes.
+  final PageController? pager;
+  final int? pageIndex;
   /// The video was turned on its own, or back (the viewer stops paging while it is). Only the
   /// video turns: the app's orientation is never changed, so nothing behind it ever turns.
   final ValueChanged<bool>? onTurn;
@@ -578,6 +584,32 @@ class VideoPageState extends State<VideoPage> {
     super.dispose();
   }
 
+  /// The video (first) slides with the page; the controls over it are held where they are on the
+  /// screen, and of two video pages on the screen only the one nearer the middle shows them.
+  Widget _pinnedControls(Size size, List<Widget> children) {
+    final pager = widget.pager, at = widget.pageIndex;
+    final overlay = Stack(children: children.sublist(1));
+    return Stack(children: [
+      children.first,
+      Positioned.fill(
+        child: pager == null || at == null
+            ? overlay
+            : AnimatedBuilder(
+                animation: pager,
+                child: overlay,
+                builder: (context, child) {
+                  final page = pager.hasClients && pager.position.haveDimensions ? (pager.page ?? at.toDouble()) : at.toDouble();
+                  final delta = page - at;
+                  return Offstage(
+                    offstage: delta.abs() >= 0.5,
+                    child: Transform.translate(offset: Offset(delta * size.width, 0), child: child),
+                  );
+                },
+              ),
+      ),
+    ]);
+  }
+
   static String _time(Duration d) {
     final s = d.inSeconds;
     return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
@@ -616,7 +648,7 @@ class VideoPageState extends State<VideoPage> {
       }
 
       final compactLandscape = size.width > size.height && size.shortestSide < 600;
-      return Stack(children: [
+      return _pinnedControls(size, [ // (the video first: it slides; the rest stays put)
         Positioned.fill(
           // the long press (2.5×) answers after a quarter second, as native
           child: RawGestureDetector(

@@ -247,6 +247,8 @@ public sealed partial class Viewer : UserControl
         v._returnFocus = FocusManager.GetFocusedElement(host.XamlRoot) as Control;
         v._host = host;
         _open = v;
+        // over every row of the window (its title bar too)
+        Grid.SetRowSpan(v, 2);
         host.Children.Add(v);
         Opened?.Invoke();
     }

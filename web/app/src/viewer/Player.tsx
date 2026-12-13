@@ -28,12 +28,13 @@ export function fmt(s: number): string {
   return i >= 3600 ? `${Math.floor(i / 3600)}:${mm}:${ss}` : `${Math.floor(i / 60)}:${ss}`;
 }
 
-export const Player = forwardRef<PlayerHandle, { item: FeedItem; poster?: string; pending?: boolean; squarePreview?: { url: string; side: number }; favorited?: boolean; resume?: boolean; onToggleFavorite?: () => void; onShare: (el: Element) => void; onIdle: (idle: boolean) => void; onScrubbing?: (scrubbing: boolean) => void }>(
+export const Player = forwardRef<PlayerHandle, { item: FeedItem; poster?: string; pending?: boolean; pin?: { dx: number; shown: boolean }; squarePreview?: { url: string; side: number }; favorited?: boolean; resume?: boolean; onToggleFavorite?: () => void; onShare: (el: Element) => void; onIdle: (idle: boolean) => void; onScrubbing?: (scrubbing: boolean) => void }>(
   // resume: go on from where its card was (only the media the viewer opened on); a video turned
   // to starts from its beginning (a seek after loading would flash its first frame first)
   // pending: its original is on other devices; the preview (poster) shows under the controls
   // until the viewer has the file (`item.path` then changes to it)
-  function Player({ item, poster, pending = false, squarePreview, favorited = false, resume = false, onToggleFavorite, onShare, onIdle, onScrubbing }, ref) {
+  // pin: while the pages slide, the controls stay where they are on the screen (only the video moves)
+  function Player({ item, poster, pending = false, pin, squarePreview, favorited = false, resume = false, onToggleFavorite, onShare, onIdle, onScrubbing }, ref) {
     const video = useRef<HTMLVideoElement>(null);
     const [t, setT] = useState(resume ? position(item.media_id) : 0);
     const [d, setD] = useState(0);
@@ -226,7 +227,8 @@ export const Player = forwardRef<PlayerHandle, { item: FeedItem; poster?: string
           width={squarePreview.side} height={squarePreview.side} />}
         {hud && <div className="player-hud">{hud.text}</div>}
         {isScrubbing && <div className="player-scrub-time">{fmt(t)} / {fmt(d)}</div>}
-        <div className={`player-dock${shown ? '' : ' hidden'}${isScrubbing ? ' scrubbing' : ''}`} onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+        <div className={`player-dock${shown && (pin?.shown ?? true) ? '' : ' hidden'}${isScrubbing ? ' scrubbing' : ''}`}
+          style={pin && pin.dx !== 0 ? { transform: `translateX(${pin.dx}px)`, transition: 'none' } : undefined} onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
           <div className={`player-top-bar${isScrubbing ? ' scrubbing' : ''}`} ref={bar} onPointerDown={scrub} role="slider" aria-valuemin={0} aria-valuemax={d} aria-valuenow={t}>
             <div className="player-top-track"><div className="player-top-fill" style={{ width: `${frac * 100}%` }} /></div>
           </div>

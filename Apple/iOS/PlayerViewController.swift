@@ -184,6 +184,18 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         super.init(nibName: nil, bundle: nil)
     }
 
+    /// While the viewer's pages slide: the controls (and the caption with them) stay where they
+    /// are on the screen, `dx` against the page's own movement, so only the video moves; of two
+    /// video pages on the screen, only the one nearer the middle shows its controls.
+    func pinControls(dx: CGFloat, shown: Bool) {
+        guard isViewLoaded else { return }
+        let t = dx == 0 ? CGAffineTransform.identity : CGAffineTransform(translationX: dx, y: 0)
+        for v in [controls, lockButton] {
+            v.transform = t
+            v.isHidden = !shown
+        }
+    }
+
     /// The original arrived: it plays here, in place of the preview.
     func attachOriginal(_ original: URL) {
         guard isPending else { return }
@@ -2781,6 +2793,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     /// cross the turned picture) until it is turned back or left with its arrows.
     private func pageChanged() {
         if items.indices.contains(index) { holdMedia(items[index].mediaId) }
+        for case let p as PlayerViewController in pages.children { p.pinControls(dx: 0, shown: true) }
         // the photos either side are decoded ahead: a swipe shows them at once
         let near = [index - 1, index + 1].filter { items.indices.contains($0) }.map { items[$0] }.filter { $0.kind == .photo }
         MediaLoader.shared.prefetch(near, maxPixel: 2048)
@@ -2983,6 +2996,13 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     private var stripShown: Int?
     private func pagesScrolled(_ sv: UIScrollView) {
         let w = sv.bounds.width
+        // a video page's controls stay put on the screen while its video slides
+        if w > 0 {
+            for case let p as PlayerViewController in pages.children where p.isViewLoaded {
+                let x = p.view.convert(CGPoint.zero, to: view).x
+                p.pinControls(dx: -x, shown: abs(x) < view.bounds.width / 2)
+            }
+        }
         guard w > 0, currentPlayer == nil, captionAboveBar != nil, items.indices.contains(index) else { return }
         let progress = (sv.contentOffset.x - w) / w
         var shown = index

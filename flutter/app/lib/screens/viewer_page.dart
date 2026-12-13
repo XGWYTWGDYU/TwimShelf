@@ -679,6 +679,8 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                 fallbackPreview: thumbWidget != null ? IgnorePointer(child: thumbWidget) : null,
                 routeAnimation: routeAnim,
                 dismissProgress: _dismissProgress,
+                pager: _pages,
+                pageIndex: i,
               );
             }
             return Stack(

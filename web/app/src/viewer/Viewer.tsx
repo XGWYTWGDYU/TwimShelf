@@ -518,7 +518,7 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
                   : pItem.kind === 'photo'
                   ? <PhotoPage ref={(h) => { if (h) photos.current.set(i, h); else photos.current.delete(i); }} item={resolvedItem} width={mediaW} height={size.h} squarePreview={i === start ? squarePreview : undefined} />
                   : i === index
-                    ? (<Player ref={player} item={resolvedItem} pending={waitingVideo}
+                    ? (<Player ref={player} item={resolvedItem} pending={waitingVideo} pin={{ dx: -offset, shown: Math.abs(offset) < mediaW / 2 }}
                           poster={waitingVideo && previewPath ? core.fileUrl(previewPath) : previewOf(resolvedItem)}
                           squarePreview={initialVideoPreview && squarePreview ? { url: squarePreview, side: Math.min(initialVideoPreview.width, initialVideoPreview.height) } : undefined}
                           favorited={isFav(pItem)} resume={i === start && !leftStart.current} onToggleFavorite={() => void toggleFavorite()}

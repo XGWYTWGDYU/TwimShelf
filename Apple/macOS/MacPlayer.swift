@@ -58,6 +58,16 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
     private let previewLayer = CALayer()
     /// Back, at the top left (a Liquid Glass button).
     private let backButton = NSButton()
+    private var controlsLeading: NSLayoutConstraint!
+    private var controlsTrailing: NSLayoutConstraint!
+
+    /// While the viewer's pages slide: the controls stay where they are on the screen, `dx`
+    /// against the page's movement, so only the video moves (hidden past halfway).
+    func pinControls(dx: CGFloat, shown: Bool) {
+        guard controlsLeading != nil else { return }
+        if controlsLeading.constant != dx { controlsLeading.constant = dx; controlsTrailing.constant = dx }
+        controls.isHidden = !shown
+    }
     private var pip: AVPictureInPictureController?
     /// Solid black bottom dock (Twitter-style) with the progress track flush along its top edge.
     private let controls = NSView()
@@ -315,13 +325,15 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         dockSurface.addSubview(dockRow)
         controls.addSubview(scrubBar)
         [hudBox, scrubTimeLabel, controls].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; addSubview($0) }
+        controlsLeading = controls.leadingAnchor.constraint(equalTo: leadingAnchor)
+        controlsTrailing = controls.trailingAnchor.constraint(equalTo: trailingAnchor)
         NSLayoutConstraint.activate([
             backButton.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 12),
             backButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
             controls.topAnchor.constraint(lessThanOrEqualTo: backButton.topAnchor),
             hudBox.centerXAnchor.constraint(equalTo: centerXAnchor), hudBox.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 16),
             scrubTimeLabel.centerXAnchor.constraint(equalTo: centerXAnchor), scrubTimeLabel.bottomAnchor.constraint(equalTo: controls.topAnchor, constant: -24),
-            controls.leadingAnchor.constraint(equalTo: leadingAnchor), controls.trailingAnchor.constraint(equalTo: trailingAnchor),
+            controlsLeading, controlsTrailing,
             controls.bottomAnchor.constraint(equalTo: bottomAnchor), controls.topAnchor.constraint(equalTo: topAnchor),
             dockSurface.leadingAnchor.constraint(equalTo: controls.leadingAnchor), dockSurface.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             dockSurface.bottomAnchor.constraint(equalTo: controls.bottomAnchor), dockSurface.heightAnchor.constraint(equalToConstant: Self.barHeight),
@@ -975,6 +987,8 @@ final class MacPhotoView: NSView, MacViewerChrome {
         for (i, p) in pages {
             let f = NSRect(x: CGFloat(i - index) * stride + offset, y: 0, width: b.width, height: b.height)
             if p.frame != f { p.frame = f }
+            // a video's controls stay put while its video slides
+            p.player?.pinControls(dx: -f.minX, shown: abs(f.minX) < b.width / 2)
         }
         // the caption belongs to the post: while the strip moves towards another post's media
         // it fades with the fingers (and the new one fades in once that page settles)
