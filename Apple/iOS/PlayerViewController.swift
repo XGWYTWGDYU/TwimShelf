@@ -1161,6 +1161,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
     /// rotating controls, above the dock), so turning the page slides the caption away and in
     /// with its video: the next video never shows the previous post's text.
     var captionItem: FeedItem? { didSet { refreshCaption() } }
+    /// Above the post's text: where this video is among its post's media (set by the viewer).
+    var captionHeader: AnyView? { didSet { refreshCaption() } }
     private var captionHosting: UIHostingController<PostCaptionView>?
     private let captionHost = PassThroughView()
     private var captionStageHeight: CGFloat = 0
@@ -1197,8 +1199,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
                                      trailingInset: (compact ? landscapeTrailingInset : 16) + (safeRight?.constant ?? 0),
                                      bottomInset: compact ? 0 : 12,
                                      showsScrim: !compact,
-                                     onHeight: { [weak self] in self?.captionHost.activeHeight = $0 })
-        captionHost.isHidden = !PostCaptionView.shows(it)
+                                     onHeight: { [weak self] in self?.captionHost.activeHeight = $0 },
+                                     header: captionHeader)
+        captionHost.isHidden = !PostCaptionView.shows(it) && captionHeader == nil
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
@@ -1980,7 +1983,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     private var dismissSwipe: UISwipeGestureRecognizer?
     private var panBaseMediaFrame: CGRect = .zero
     private var hasAppeared = false
-    /// Portrait photo bar: solid black bottom dock (counter + favorite + share + close).
+    /// Portrait photo bar: solid black bottom dock (favorite + share).
     private let photoDock = UIView()
     private let bar = UIStackView()
     /// Landscape photo controls: Favorite and Share grouped on a single Liquid Glass capsule.
@@ -1995,7 +1998,6 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     }()
     private let glassFavoriteButton = UIButton(type: .system)
     private let glassShareButton = UIButton(type: .system)
-    private let topCounter = UILabel()
     private let offloadProgressBar = UIProgressView(progressViewStyle: .bar)
     private let offloadBanner = UIStackView()
     private let offloadIcon = UIImageView(image: UIImage(systemName: "icloud.and.arrow.down"))
@@ -2003,13 +2005,12 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     private let offloadRetryButton = UIButton(type: .system)
     private var offloadRetryAction: (() -> Void)?
     private var lastOffloadBannerIndex: Int?
-    /// A photo's controls float as on the desktop versions (the counter at the top left, Favorite
-    /// and Share in a glass capsule at the bottom right, the caption beside it), in portrait as in
+    /// A photo's controls float as on the desktop versions (Favorite and Share in a glass capsule
+    /// at the bottom right, the caption beside it, the post's strip above its text), in portrait as in
     /// landscape; the black bottom dock is the video player's.
     private var isLandscapePhoto: Bool { true }
     private var lastLandscapePhoto: Bool?
     private let pages = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal, options: [.interPageSpacing: 16])
-    private let counter = UILabel()
     private let favoriteButton = UIButton(type: .system)
     private let shareButton = UIButton(type: .system)
     /// The post of the media on screen, over the bottom (above the bar, or inside a video's rotating controls).
@@ -2064,6 +2065,12 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         modalPresentationStyle = .overFullScreen
         modalPresentationCapturesStatusBarAppearance = true
         transitioningDelegate = t
+    }
+
+    /// Opened from 浏览: the viewer comes and goes at once, with no zoom or morph (it is
+    /// presented without animation; closing does the same).
+    var cutsInAndOut = false {
+        didSet { if cutsInAndOut { modalPresentationStyle = .fullScreen; modalPresentationCapturesStatusBarAppearance = true } }
     }
 
     fileprivate var currentItem: FeedItem { items[index] }
@@ -2168,7 +2175,6 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     fileprivate func revealChrome() {
         photoDock.alpha = 1
         photoGlassPill.alpha = 1
-        topCounter.alpha = 1
         captionHost.alpha = 1
         offloadProgressBar.alpha = 1
         offloadBanner.alpha = 1
@@ -2178,7 +2184,6 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     fileprivate func hideChrome() {
         photoDock.alpha = 0
         photoGlassPill.alpha = 0
-        topCounter.alpha = 0
         captionHost.alpha = 0
         offloadProgressBar.alpha = 0
         offloadBanner.alpha = 0
@@ -2405,9 +2410,6 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         photoDock.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(photoDock)
 
-        counter.font = .monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
-        counter.textColor = .white
-        counter.accessibilityIdentifier = "photoCounter"
         func styleDock(_ b: UIButton, _ sym: String, _ label: String, _ id: String, _ action: Selector) {
             b.setImage(UIImage(systemName: sym, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)), for: .normal)
             b.tintColor = .white
@@ -2419,7 +2421,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         }
         styleDock(favoriteButton, "star", L("common.favorite"), "photoFavorite", #selector(toggleFavorite))
         styleDock(shareButton, "square.and.arrow.up", L("viewer.share"), "photoShare", #selector(share))
-        [counter, UIView(), favoriteButton, shareButton].forEach { bar.addArrangedSubview($0) }
+        [UIView(), favoriteButton, shareButton].forEach { bar.addArrangedSubview($0) }
         bar.spacing = 8
         bar.alignment = .center
         bar.translatesAutoresizingMaskIntoConstraints = false
@@ -2446,11 +2448,6 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         photoGlassPill.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(photoGlassPill)
 
-        topCounter.font = .monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
-        topCounter.textColor = .label
-        topCounter.alpha = 0
-        topCounter.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(topCounter)
 
         offloadProgressBar.trackTintColor = UIColor.white.withAlphaComponent(0.2)
         offloadProgressBar.progressTintColor = .white
@@ -2501,8 +2498,6 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
             glassRow.bottomAnchor.constraint(equalTo: photoGlassPill.contentView.bottomAnchor, constant: -4),
             photoGlassPill.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
             photoGlassPill.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
-            topCounter.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
-            topCounter.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
             offloadProgressBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             offloadProgressBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             offloadProgressBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -2531,7 +2526,6 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         captionAboveBar = captionHost.bottomAnchor.constraint(equalTo: photoDock.topAnchor)
         captionAboveLandscape = captionHost.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         NSLayoutConstraint.activate(captionPhotoConstraints + [captionAboveBar])
-        updateCounter()
         if gridTransition != nil {
             let pan = UIPanGestureRecognizer(target: self, action: #selector(handleDismissPan(_:)))
             pan.delegate = self
@@ -2584,6 +2578,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         let p = PlayerViewController(url: vp?.url ?? item.fileURL, startAt: start, player: lent)
         p.isFavorited = item.isFavorite
         p.captionItem = item
+        p.captionHeader = stripHeader(for: i)
         if lent != nil { lentPage = p }
         p.embedding = .init(index: i, hasPrevious: i > 0, hasNext: i < items.count - 1,
                             step: { [weak self] d in self?.step(d) }, close: { [weak self] in self?.close() },
@@ -2687,7 +2682,6 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     private func shown(_ i: Int) {
         guard pages.viewControllers?.first.map({ ($0 as? ViewerPage)?.viewerIndex == i }) == true else { return }
         index = i
-        updateCounter()
         pageChanged()
     }
 
@@ -2706,7 +2700,6 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         let landscape = isLandscapePhoto
         photoDock.isHidden = video != nil || landscape
         photoGlassPill.isHidden = video != nil || !landscape
-        topCounter.isHidden = video != nil || !landscape || (topCounter.text ?? "").isEmpty
         updateFavoriteButtons()
         updateCaption()
         let scroll = pages.view.subviews.compactMap { $0 as? UIScrollView }.first
@@ -2723,7 +2716,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         setNeedsUpdateOfHomeIndicatorAutoHidden()
     }
 
-    /// A swipe from a photo toward a video: the photo's bar, capsule, counter and caption fade as
+    /// A swipe from a photo toward a video: the photo's bar, capsule and caption (with its strip) fade as
     /// the swipe starts. They are the viewer's (they do not move with the page), and the video
     /// page reports itself only once it has appeared, a few frames after it has settled, so
     /// until then they would stand over the video's own controls.
@@ -2737,7 +2730,6 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     private func setPhotoChromeAlpha(_ a: CGFloat) {
         photoDock.alpha = a
         photoGlassPill.alpha = a
-        topCounter.alpha = a
         captionHost.alpha = a
     }
 
@@ -2747,7 +2739,6 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         guard items.indices.contains(i) else { return }
         pages.setViewControllers([page(i)], direction: d > 0 ? .forward : .reverse, animated: true) { [weak self] _ in
             self?.index = i
-            self?.updateCounter()
             self?.pageChanged()
         }
     }
@@ -2769,9 +2760,10 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
                                            trailingInset: (landscape ? 128 : 16) + view.safeAreaInsets.right,
                                            // level with the capsule (12 pt above the safe area)
                                            bottomInset: landscape ? view.safeAreaInsets.bottom + 12 : 12,
-                                           onHeight: { [weak self] h in self?.captionHost.activeHeight = h })
+                                           onHeight: { [weak self] h in self?.captionHost.activeHeight = h },
+                                           header: stripHeader(for: index))
         captionHost.alpha = hasAppeared ? 1 : 0
-        captionHost.isHidden = !PostCaptionView.shows(it)
+        captionHost.isHidden = !PostCaptionView.shows(it) && caption.rootView.header == nil
     }
 
     override func viewSafeAreaInsetsDidChange() {
@@ -2851,16 +2843,32 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         }
     }
 
-    private func updateCounter() {
-        // the position within the current post, as the list shows it
-        let post = items[index].postId
-        var lo = index, hi = index
-        while lo > 0, items[lo - 1].postId == post, !post.isEmpty { lo -= 1 }
-        while hi < items.count - 1, items[hi + 1].postId == post, !post.isEmpty { hi += 1 }
-        counter.text = hi > lo ? "\(index - lo + 1) / \(hi - lo + 1)" : nil
-        counter.accessibilityValue = counter.text
-        topCounter.text = counter.text
-        topCounter.isHidden = currentPlayer != nil || !isLandscapePhoto || (topCounter.text ?? "").isEmpty
+    /// The media of the post of `i` around it in the list (a post's media are side by side).
+    private func postRange(_ i: Int) -> ClosedRange<Int> {
+        let post = items[i].postId
+        var lo = i, hi = i
+        guard !post.isEmpty, !items[i].isLoose else { return i...i }
+        while lo > 0, items[lo - 1].postId == post { lo -= 1 }
+        while hi < items.count - 1, items[hi + 1].postId == post { hi += 1 }
+        return lo...hi
+    }
+
+    /// The strip above the post's text for the media at `i`: none for media alone (loose media,
+    /// or a post of one).
+    private func stripHeader(for i: Int) -> AnyView? {
+        let r = postRange(i)
+        let post = Array(items[r])
+        guard PostMediaStrip.wanted(post) else { return nil }
+        let lo = r.lowerBound
+        return AnyView(PostMediaStrip(items: post, current: i - lo) { [weak self] j in self?.jump(to: lo + j) })
+    }
+
+    /// To another media at once (the strip): no sliding, the page is simply the other one.
+    private func jump(to i: Int) {
+        guard items.indices.contains(i), i != index, !closing else { return }
+        pages.setViewControllers([page(i)], direction: i > index ? .forward : .reverse, animated: false)
+        index = i
+        pageChanged()
     }
 
     func pageViewController(_ pvc: UIPageViewController, viewControllerBefore vc: UIViewController) -> UIViewController? {
@@ -2875,7 +2883,6 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         if !completed, photoChromeFaded { pageChanged() }
         guard completed, let p = pvc.viewControllers?.first as? ViewerPage else { return }
         index = p.viewerIndex
-        updateCounter()
         pageChanged()
     }
 
@@ -2952,7 +2959,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         closing = true
         let go = { [weak self] in
             guard let self else { return }
-            self.dismiss(animated: true) { [weak self] in
+            self.dismiss(animated: !self.cutsInAndOut) { [weak self] in
                 self?.closing = false
                 self?.finishDismissal()
             }
@@ -3252,4 +3259,101 @@ final class OffloadedVideoPage: UIViewController, ViewerPage {
     }
 
     @objc private func tapClose() { onClose?() }
+}
+
+// MARK: - Where the media is among its post's
+
+/// Above a post's text in the viewer: where the media on screen is among its post's. A post of
+/// photos only shows them as small squares (tap one, or hold the row and slide along it, to go
+/// to it); a post that also has videos shows a dot for each. One media alone shows nothing.
+struct PostMediaStrip: View {
+    let items: [FeedItem]
+    let current: Int
+    let onSelect: (Int) -> Void
+
+    static let thumbSide: CGFloat = 40
+    static let gap: CGFloat = 6
+    /// More squares than this would not fit a phone's width: dots instead.
+    static let maxThumbs = 7
+
+    static func wanted(_ items: [FeedItem]) -> Bool { items.count > 1 }
+    private var thumbs: Bool { items.count <= Self.maxThumbs && items.allSatisfy { $0.kind == .photo } }
+
+    var body: some View {
+        Group {
+            if thumbs { thumbRow } else { dotRow }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(current + 1) / \(items.count)")
+        .accessibilityIdentifier("photoCounter")
+        .accessibilityAdjustableAction { d in
+            switch d {
+            case .increment where current < items.count - 1: onSelect(current + 1)
+            case .decrement where current > 0: onSelect(current - 1)
+            default: break
+            }
+        }
+    }
+
+    private var dotRow: some View {
+        HStack(spacing: 7) {
+            ForEach(items.indices, id: \.self) { i in
+                Circle()
+                    .fill(Color.white.opacity(i == current ? 1 : 0.4))
+                    .frame(width: 7, height: 7)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle().inset(by: -4))
+                    .onTapGesture { if i != current { onSelect(i) } }
+            }
+        }
+        .shadow(color: .black.opacity(0.4), radius: 2, x: 0, y: 1)
+        .animation(.easeOut(duration: 0.15), value: current)
+    }
+
+    private var thumbRow: some View {
+        HStack(spacing: Self.gap) {
+            ForEach(items.indices, id: \.self) { i in
+                StripThumb(item: items[i], selected: i == current)
+            }
+        }
+        .contentShape(Rectangle())
+        // a touch picks the square under it, and sliding along the row goes through them
+        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local).onChanged { v in
+            let slot = Self.thumbSide + Self.gap
+            let i = min(max(Int((v.location.x + Self.gap / 2) / slot), 0), items.count - 1)
+            if i != current { onSelect(i) }
+        })
+        .sensoryFeedback(.selection, trigger: current)
+    }
+}
+
+/// One photo of the strip, square-cropped; the one on screen is bright and outlined.
+private struct StripThumb: View {
+    let item: FeedItem
+    let selected: Bool
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            Color.white.opacity(0.18)
+            if let image { Image(uiImage: image).resizable().scaledToFill() }
+        }
+        .frame(width: PostMediaStrip.thumbSide, height: PostMediaStrip.thumbSide)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white, lineWidth: selected ? 2 : 0))
+        .opacity(selected ? 1 : 0.6)
+        .animation(.easeOut(duration: 0.12), value: selected)
+        .onAppear(perform: load)
+        .onChange(of: item.mediaId) { _, _ in image = nil; load() }
+    }
+
+    private func load() {
+        let px = PostMediaStrip.thumbSide * 3
+        if let img = MediaLoader.shared.anyCached(item, near: px) { image = img; return }
+        let id = item.mediaId
+        MediaLoader.shared.load(item, maxPixel: px) { img in
+            guard id == item.mediaId else { return }
+            image = img
+        }
+    }
 }

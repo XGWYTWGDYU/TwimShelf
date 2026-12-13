@@ -28,7 +28,6 @@ class VideoPage extends StatefulWidget {
     required this.path,
     required this.active,
     required this.caption,
-    required this.counter,
     required this.onClose,
     required this.onStep,
     required this.onShare,
@@ -53,7 +52,6 @@ class VideoPage extends StatefulWidget {
   final bool active;
   /// The post's caption (null for none): shown above the controls.
   final Widget? caption;
-  final String counter;
   final VoidCallback onClose;
   final void Function(int delta) onStep;
   /// With where the button is, for the menu.

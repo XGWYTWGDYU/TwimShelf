@@ -20,8 +20,8 @@ import '../widgets/text_menu.dart';
 import '../app/activity.dart';
 
 /// The full-screen viewer over a list (a grid's, 浏览's), as the native one:
-///  * opens with a smooth zoom transition from the tapped card or grid tile, and shrinks back
-///    into the current item's card or tile on close
+///  * opens with a smooth zoom transition from the tapped grid tile, and shrinks back into the
+///    current item's tile on close; from 浏览 it cuts in and out at once ([push]'s `cut`)
 ///  * swipe sideways in the middle of the screen through every photo and video of the list (a
 ///    video whose drags are on keeps the sideways swipe for seeking: its arrows turn the page);
 ///    ← → on a keyboard
@@ -30,7 +30,8 @@ import '../app/activity.dart';
 ///    go far or fast enough and it zooms back into its card, otherwise it springs back
 ///  * a photo zooms with a pinch or a double tap; a tap closes it
 ///  * the post's caption over the bottom (cut to three lines, a tap opens all of it), under one
-///    shade with the bar: counter, share, close
+///    shade with the bar: share, close; above the text, where the media is among its post's
+///    (dots, or the post's photos as small squares to tap or slide along)
 ///  * keys: Esc closes, Space plays or pauses, ↑ ↓ the volume
 class ViewerPage extends StatefulWidget {
   const ViewerPage({
@@ -66,7 +67,8 @@ class ViewerPage extends StatefulWidget {
   /// and the closing one must not clear it under the new one (its tile would show twice).
   static Object? _activeOwner;
 
-  /// Pushes [ViewerPage] with a zoom transition from and back to [sourceRect].
+  /// Pushes [ViewerPage] with a zoom transition from and back to [sourceRect]; with [cut] it
+  /// comes and goes at once, with no transition (浏览).
   static Future<void> push(
     BuildContext context, {
     required LibraryModel library,
@@ -76,6 +78,7 @@ class ViewerPage extends StatefulWidget {
     BorderRadius sourceBorderRadius = const BorderRadius.all(Radius.circular(12)),
     bool cropSource = false,
     int? Function(String mediaId)? previewCacheWidth,
+    bool cut = false,
   }) {
     final safeIndex = index.clamp(0, math.max<int>(0, items.length - 1));
     return Navigator.of(context, rootNavigator: true).push<void>(
@@ -84,13 +87,13 @@ class ViewerPage extends StatefulWidget {
         barrierColor: Colors.transparent,
         // quick, as Photos: a tap on the grid while it zooms out is answered (the closing route
         // takes no taps), and opens the next viewer
-        transitionDuration: const Duration(milliseconds: 140),
-        reverseTransitionDuration: const Duration(milliseconds: 125),
+        transitionDuration: cut ? Duration.zero : const Duration(milliseconds: 140),
+        reverseTransitionDuration: cut ? Duration.zero : const Duration(milliseconds: 125),
         pageBuilder: (context, animation, secondaryAnimation) => ViewerPage(
           library: library,
           items: items,
           index: safeIndex,
-          sourceRect: sourceRect,
+          sourceRect: cut ? null : sourceRect,
           sourceBorderRadius: sourceBorderRadius,
           cropSource: cropSource,
           previewCacheWidth: previewCacheWidth,
@@ -417,7 +420,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
     if (w <= 0) return false;
     final edge = _edgeWidthFor(w);
     if (global.dx > edge && global.dx < w - edge) return false;
-    return !_inExpandedCaption(global);
+    return !_inExpandedCaption(global) && !_inStrip(global);
   }
 
   bool _edgeAccepts(Offset start, Offset moved) {
@@ -432,7 +435,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
   bool _downAllowedAt(Offset global) {
     if (_dismissBlocked) return false;
     if (_videoPlays && !Prefs.instance.playerGesturesOff) return false;
-    return !_inExpandedCaption(global);
+    return !_inExpandedCaption(global) && !_inStrip(global);
   }
 
   bool _downAccepts(Offset start, Offset moved) =>
@@ -662,16 +665,16 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                 key: _videoKey(item),
                 path: readyPath,
                 active: i == _index,
-                caption: _hasCaption(item)
+                caption: _hasCaption(item) || _strip(i) != null
                     ? _Caption(
                         key: ValueKey('cap-${item.post_id}'),
                         item: item,
+                        header: _strip(i),
                         showScrim: !compactLandscapeVideo,
                         bottomInset: compactLandscapeVideo ? 0 : 12,
                         onExpandedChanged: _setExpandedCaption,
                       )
                     : null,
-                counter: '${i + 1} / ${widget.items.length}',
                 onClose: _close,
                 onStep: _step,
                 onShare: _share,
@@ -714,11 +717,11 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
         : ColorScheme.fromSeed(seedColor: baseTheme.colorScheme.primary, brightness: Brightness.dark);
     final viewerTheme = baseTheme.copyWith(brightness: Brightness.dark, colorScheme: scheme);
     const backdropColor = Colors.black;
-    final counterText = '${_index + 1} / ${widget.items.length}';
+    final photoStrip = _strip(_index, key: _stripKey);
 
-    // A photo's controls float as on the desktop versions, in portrait as in landscape: the
-    // counter at the top left, Favorite and Share in a capsule at the bottom right, the caption
-    // beside it (the black bottom dock is the video player's).
+    // A photo's controls float as on the desktop versions, in portrait as in landscape: Favorite
+    // and Share in a capsule at the bottom right, the caption beside it with the post's strip
+    // above its text (the black bottom dock is the video player's).
     final Widget landscapePhotoPill = Material(
       color: scheme.surfaceContainerHigh.withValues(alpha: 0.92),
       elevation: 4,
@@ -850,28 +853,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                     ),
                   ),
                 ),
-              if (!_videoPlays && widget.items.length > 1)
-                Positioned(
-                  left: 16 + pad.left,
-                  top: 12 + pad.top,
-                  child: IgnorePointer(
-                    child: fadeChrome(
-                      Text(
-                        counterText,
-                        key: const ValueKey('photoCounter'),
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                          shadows: [
-                            Shadow(color: Colors.black.withValues(alpha: 0.7), blurRadius: 4),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              if (!_videoPlays && _hasCaption(_item))
+              if (!_videoPlays && (_hasCaption(_item) || photoStrip != null))
                 Positioned(
                   left: 0,
                   right: 0,
@@ -879,6 +861,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                   child: fadeChrome(_Caption(
                     key: ValueKey('cap-${_item.post_id}'),
                     item: _item,
+                    header: photoStrip,
                     trailingInset: 132,
                     bottomInset: 12 + pad.bottom,
                     onExpandedChanged: _setExpandedCaption,
@@ -926,6 +909,46 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
       ),
     ),
     );
+  }
+
+  /// The media of the post of [i] around it in the list (a post's media are side by side).
+  (int, int) _postRange(int i) {
+    final items = widget.items;
+    final post = items[i].post_id;
+    if (post.isEmpty || post.startsWith('loose:')) return (i, i);
+    var lo = i, hi = i;
+    while (lo > 0 && items[lo - 1].post_id == post) { lo--; }
+    while (hi < items.length - 1 && items[hi + 1].post_id == post) { hi++; }
+    return (lo, hi);
+  }
+
+  /// Where the media at [i] is among its post's, over its text; none for media alone (loose
+  /// media, or a post of one).
+  Widget? _strip(int i, {Key? key}) {
+    final (lo, hi) = _postRange(i);
+    if (hi == lo) return null;
+    return _PostStrip(
+      key: key,
+      library: widget.library,
+      items: widget.items.sublist(lo, hi + 1),
+      current: i - lo,
+      onSelect: (j) => _jump(lo + j),
+    );
+  }
+
+  /// To another media of the post at once (the strip): no sliding.
+  void _jump(int i) {
+    if (i == _index || i < 0 || i >= widget.items.length || _closing) return;
+    _heading = null;
+    _pages.jumpToPage(i);
+  }
+
+  /// The photo strip takes its own drags: no dismiss starts on it.
+  final _stripKey = GlobalKey();
+  bool _inStrip(Offset global) {
+    final box = _stripKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached) return false;
+    return (box.localToGlobal(Offset.zero) & box.size).inflate(6).contains(global);
   }
 
   static bool _hasCaption(FeedItem i) =>
@@ -1243,8 +1266,11 @@ class _Caption extends StatefulWidget {
     this.bottomInset = 12,
     this.showScrim = true,
     this.onExpandedChanged,
+    this.header,
   });
   final FeedItem item;
+  /// Above the author and the text: the post's strip (shown even when the post has no text).
+  final Widget? header;
   final double trailingInset;
   final double bottomInset;
   final bool showScrim;
@@ -1296,7 +1322,9 @@ class _CaptionState extends State<_Caption> {
           widget.showScrim ? widget.trailingInset + pad.right : 0,
           widget.bottomInset,
         ),
-        child: Align(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          if (widget.header != null) ...[widget.header!, if (_ViewerPageState._hasCaption(i)) const SizedBox(height: 10)],
+          if (_ViewerPageState._hasCaption(i)) Align(
           alignment: AlignmentDirectional.centerStart,
           child: GestureDetector(
             key: const ValueKey('postCaption'),
@@ -1325,6 +1353,101 @@ class _CaptionState extends State<_Caption> {
             ),
           ),
         ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Above a post's text in the viewer: where the media on screen is among its post's. A post of
+/// photos only shows them as small squares (tap one, or hold the row and slide along it, to go
+/// to it); a post that also has videos shows a dot for each.
+class _PostStrip extends StatelessWidget {
+  const _PostStrip({super.key, required this.library, required this.items, required this.current, required this.onSelect});
+  final LibraryModel library;
+  final List<FeedItem> items;
+  final int current;
+  final void Function(int index) onSelect;
+
+  static const double side = 40;
+  static const double gap = 6;
+  /// More squares than this would not fit a phone's width: dots instead.
+  static const int maxThumbs = 7;
+
+  bool get _thumbs => items.length <= maxThumbs && items.every((m) => m.kind == MediaKind.photo);
+
+  void _pick(double x) {
+    final i = ((x + gap / 2) / (side + gap)).floor().clamp(0, items.length - 1);
+    if (i != current) {
+      HapticFeedback.selectionClick();
+      onSelect(i);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      key: const ValueKey('photoCounter'),
+      label: '${current + 1} / ${items.length}',
+      onIncrease: current < items.length - 1 ? () => onSelect(current + 1) : null,
+      onDecrease: current > 0 ? () => onSelect(current - 1) : null,
+      excludeSemantics: true,
+      child: _thumbs ? _thumbRow() : _dotRow(),
+    );
+  }
+
+  Widget _dotRow() => Row(mainAxisSize: MainAxisSize.min, children: [
+        for (var i = 0; i < items.length; i++)
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: i == current ? null : () => onSelect(i),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3.5, vertical: 8),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: i == current ? 1 : 0.4),
+                  boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 2, offset: Offset(0, 1))],
+                ),
+              ),
+            ),
+          ),
+      ]);
+
+  Widget _thumbRow() => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (d) => _pick(d.localPosition.dx),
+        onHorizontalDragStart: (d) => _pick(d.localPosition.dx),
+        onHorizontalDragUpdate: (d) => _pick(d.localPosition.dx),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(width: gap),
+            _thumb(items[i], i == current),
+          ],
+        ]),
+      );
+
+  Widget _thumb(FeedItem m, bool selected) {
+    final peek = library.thumbsIfReady?.peek(m.media_id);
+    final path = OffloadSupport.viewPath(m.media_id)?.path ?? m.path;
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 120),
+      opacity: selected ? 1 : 0.6,
+      child: Container(
+        width: side,
+        height: side,
+        foregroundDecoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(6),
+          border: selected ? Border.all(color: Colors.white, width: 2) : null,
+        ),
+        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(6)),
+        clipBehavior: Clip.antiAlias,
+        child: peek != null
+            ? RawImage(image: peek, fit: BoxFit.cover)
+            : Image(image: mediaImage(path, cacheWidth: 160, maxSide: 4096), fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, _, _) => const SizedBox()),
       ),
     );
   }

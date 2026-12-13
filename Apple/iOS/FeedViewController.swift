@@ -1271,38 +1271,13 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
                                      player: lent, giveBack: giveBack)
         vc.videoPosition = { [weak self] in self?.inline.position(for: $0.mediaId) ?? .zero }
         vc.saveVideoPosition = { [weak self] in self?.inline.savePosition($1, for: $0.mediaId) }
-        weak var hiddenBrowsePageView: UIView?
-        // The card on screen that shows `mediaId`; one holding it on another page turns to it first
-        // (A3 of a post shown at A1 closes into that card, not into the card the viewer opened from).
-        let visibleCard: (String) -> FeedCell? = { [weak self] mediaId in
-            guard let self else { return nil }
-            let visible = self.collectionView.visibleCells.compactMap { $0 as? FeedCell }
-                .filter { $0.frame.intersects(self.collectionView.bounds) }
-            if let showing = visible.first(where: { $0.currentItem?.mediaId == mediaId }) { return showing }
-            guard let card = visible.first(where: { $0.items.contains { $0.mediaId == mediaId } }),
-                  let p = card.items.firstIndex(where: { $0.mediaId == mediaId }) else { return nil }
-            card.show(page: p)
-            self.collectionView.layoutIfNeeded()
-            return card.currentItem?.mediaId == mediaId ? card : nil
-        }
-        let setHiddenBrowseMedia: (String?) -> Void = { [weak cell] mediaId in
-            hiddenBrowsePageView?.alpha = 1
-            hiddenBrowsePageView = nil
-            guard let mediaId else { return }
-            let target = visibleCard(mediaId)?.currentPageView
-                ?? (cell?.currentItem?.mediaId == mediaId ? cell?.currentPageView : nil)
-            target?.alpha = 0
-            hiddenBrowsePageView = target
-        }
         vc.onEnteringPiP = { [weak self] in
-            setHiddenBrowseMedia(nil)
             guard let self else { return }
             for case let c as FeedCell in self.collectionView.visibleCells {
                 c.rebuildCurrentPageView()
             }
         }
         vc.onDismissed = { [weak self, weak vc] in
-            setHiddenBrowseMedia(nil)
             guard let self else { return }
             self.showingMediaViewer = false
             if vc?.didMutate == true { self.reload(keepPosition: true) }
@@ -1312,57 +1287,11 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
                 self.updateInlinePlayback()
             }
         }
-        vc.setGridTransition(
-            source: { [weak self, weak cell] media, space, scrollToVisible in
-                guard let self else { return nil }
-                let live = visibleCard(media.mediaId)?.currentPageView
-                // the card opened from, only for the media it was opened on (another media would
-                // shrink into a card that does not show it)
-                let tapped = media.mediaId == item.mediaId ? cell.flatMap { card -> MediaPageView? in
-                    guard card.currentItem?.mediaId == item.mediaId, card.isDescendant(of: self.collectionView),
-                          card.frame.intersects(self.collectionView.bounds), card.currentPageView?.window != nil else { return nil }
-                    return card.currentPageView
-                } : nil
-                guard let pageView = live ?? tapped, pageView.window != nil else { return nil }
-                let img: UIImage?
-                if media.kind == .video, let still = pageView.currentInlineStill {
-                    // the card's frame where its video stopped (the viewer goes on from there);
-                    // a video's loaded picture is its first frame
-                    img = still
-                } else if !scrollToVisible {
-                    let maxPx: CGFloat = media.kind == .video ? 1280 : 2048
-                    img = MediaLoader.shared.loadSync(media, maxPixel: maxPx) ?? pageView.transitionImage
-                } else {
-                    img = MediaLoader.shared.anyCached(media, near: 2048) ?? pageView.transitionImage
-                }
-                let naturalSize = img?.size
-                    ?? (media.width > 0 && media.height > 0 ? CGSize(width: media.width, height: media.height) : pageView.bounds.size)
-                let fitted = AVMakeRect(aspectRatio: naturalSize, insideRect: pageView.bounds)
-                guard !fitted.isEmpty else { return nil }
-                // round only the media's corners that are the card's own (rounded) corners
-                var corners: CACornerMask = []
-                if let card = pageView.superviewOfCardContent {
-                    let r = pageView.convert(fitted, to: card)
-                    let b = card.bounds
-                    let near: (CGFloat, CGFloat) -> Bool = { abs($0 - $1) < 1 }
-                    if near(r.minX, b.minX), near(r.minY, b.minY) { corners.insert(.layerMinXMinYCorner) }
-                    if near(r.maxX, b.maxX), near(r.minY, b.minY) { corners.insert(.layerMaxXMinYCorner) }
-                    if near(r.minX, b.minX), near(r.maxY, b.maxY) { corners.insert(.layerMinXMaxYCorner) }
-                    if near(r.maxX, b.maxX), near(r.maxY, b.maxY) { corners.insert(.layerMaxXMaxYCorner) }
-                }
-                return GridTileTransitionInfo(
-                    mediaId: media.mediaId,
-                    frame: pageView.convert(fitted, to: space),
-                    cornerRadius: 22,
-                    image: img,
-                    corners: corners
-                )
-            },
-            setHiddenMediaId: setHiddenBrowseMedia
-        )
+        // from 浏览 the viewer cuts in and out (no zoom from the card); the grids keep theirs
+        vc.cutsInAndOut = true
         showingMediaViewer = true
         detachInline()
-        present(vc, animated: true)
+        present(vc, animated: false)
     }
 
     /// Runs a queued viewer tap once UIKit finishes clearing `presentedViewController`

@@ -508,6 +508,8 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
     private var viewer: NSView?
     private var viewerSource: ((FeedItem) -> NSRect?)?
     private var gridTransitionInfo: ((FeedItem, Bool) -> MacGridTileTransitionInfo?)?
+    /// Opened from 浏览: the viewer comes and goes at once (no zoom from the card); the grids keep theirs.
+    private var viewerCuts = false
     private var gridSetHiddenMediaId: ((String?) -> Void)?
     private var gridTransitionOverlay: NSView?
     private var isClosingViewer = false
@@ -1097,46 +1099,10 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
             ph.onPiPFailed = { [weak self, weak ph] in if let ph { self?.cancelEnterPiP(for: ph) } }
             v = ph
         }
-        let effectiveGridTransition: ((FeedItem, Bool) -> MacGridTileTransitionInfo?)?
-        let effectiveSetHidden: ((String?) -> Void)?
-        if let gridTransition {
-            effectiveGridTransition = gridTransition
-            effectiveSetHidden = setHiddenMediaId
-        } else {
-            weak var hiddenCardMediaView: NSView?
-            effectiveGridTransition = { current, scrollToVisible in
-                let targetCard = visibleCard(current.mediaId) ?? tappedCard(current.mediaId)
-                guard let frameInWindow = targetCard?.viewerSourceFrame, !frameInWindow.isEmpty else { return nil }
-                let img: NSImage?
-                if current.kind == .video, let still = targetCard?.inlineStill {
-                    // where the card's video stopped (the viewer goes on from there); a video's
-                    // loaded picture is its first frame
-                    img = still
-                } else if !scrollToVisible {
-                    let maxPx: CGFloat = current.kind == .video ? 1280 : 2048
-                    img = MacMediaLoader.shared.loadSync(current, maxPixel: maxPx)
-                } else {
-                    img = MacMediaLoader.shared.anyCached(current, near: 2048)
-                }
-                return MacGridTileTransitionInfo(
-                    mediaId: current.mediaId,
-                    frameInWindow: frameInWindow,
-                    cornerRadius: 18,
-                    image: img,
-                    corners: targetCard?.viewerSourceCorners(for: frameInWindow) ?? []
-                )
-            }
-            effectiveSetHidden = { mediaId in
-                hiddenCardMediaView?.alphaValue = 1
-                hiddenCardMediaView = nil
-                guard let mediaId else { return }
-                let targetCard = visibleCard(mediaId) ?? tappedCard(mediaId)
-                targetCard?.mediaView.alphaValue = 0
-                hiddenCardMediaView = targetCard?.mediaView
-            }
-        }
+        // from 浏览 the viewer cuts in and out; a grid's zooms from and back into its tile
         showViewer(v, source: sourceFrame, initialFrame: nil,
-                   gridTransition: effectiveGridTransition, setHiddenMediaId: effectiveSetHidden)
+                   gridTransition: gridTransition, setHiddenMediaId: gridTransition == nil ? nil : setHiddenMediaId,
+                   cut: gridTransition == nil)
     }
 
     private func teardownPiPViewer() {
@@ -1219,7 +1185,7 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
 
     private func showViewer(_ v: NSView, source: ((FeedItem) -> NSRect?)? = nil, initialFrame: NSRect? = nil,
                             gridTransition: ((FeedItem, Bool) -> MacGridTileTransitionInfo?)? = nil,
-                            setHiddenMediaId: ((String?) -> Void)? = nil) {
+                            setHiddenMediaId: ((String?) -> Void)? = nil, cut: Bool = false) {
         viewer?.removeFromSuperview()
         gridTransitionOverlay?.removeFromSuperview()
         gridTransitionOverlay = nil
@@ -1228,9 +1194,10 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         viewerSource = source
         gridTransitionInfo = gridTransition
         gridSetHiddenMediaId = setHiddenMediaId
+        viewerCuts = cut
         isClosingViewer = false
         v.translatesAutoresizingMaskIntoConstraints = false
-        // fills the content pane beside the sidebar (leaving the sidebar visible and usable)
+        // fills the window, over the sidebar too
         let host = viewerHost?() ?? view
         host.addSubview(v)
         NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: host.topAnchor), v.bottomAnchor.constraint(equalTo: host.bottomAnchor),
@@ -1240,7 +1207,9 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         toast.isHidden = true
         view.window?.makeFirstResponder(v)
         host.layoutSubtreeIfNeeded()
-        if gridTransition != nil {
+        if cut {
+            v.alphaValue = 1
+        } else if gridTransition != nil {
             animateGridViewer(v, opening: true)
         } else {
             animateViewer(v, source: initialFrame, opening: true)
@@ -1267,7 +1236,9 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
             self.view.window?.makeFirstResponder(self.responderAfterViewer?() ?? self.collection)
             self.updateInline()
         }
-        if gridTransitionInfo != nil {
+        if viewerCuts {
+            finishClose()
+        } else if gridTransitionInfo != nil {
             animateGridViewer(v, opening: false, completion: finishClose)
         } else {
             let source = mediaViewer.flatMap { viewerSource?($0.current) }

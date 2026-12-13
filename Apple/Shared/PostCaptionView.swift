@@ -26,6 +26,9 @@ struct PostCaptionView: View {
     var onHeight: (CGFloat) -> Void = { _ in }
     /// Opens already (the Mac tour pictures the open caption).
     var startsExpanded = false
+    /// Above the author and the text: where the media on screen is among its post's (iOS: dots,
+    /// or the post's photos as small squares). Shown even when the post has no text.
+    var header: AnyView? = nil
 
     static func shows(_ item: FeedItem?) -> Bool {
         guard let item, !item.isLoose else { return false }
@@ -42,14 +45,14 @@ struct PostCaptionView: View {
     var body: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
-            if let item, Self.shows(item) {
-                PostCaptionContent(item: item, maxExpandedHeight: maxExpandedHeight, leadingInset: leadingInset, trailingInset: trailingInset, bottomInset: bottomInset, textLift: textLift, showsScrim: showsScrim, onExpandedChange: onExpandedChange, expanded: startsExpanded)
+            if let item, Self.shows(item) || header != nil {
+                PostCaptionContent(item: item, header: header, maxExpandedHeight: maxExpandedHeight, leadingInset: leadingInset, trailingInset: trailingInset, bottomInset: bottomInset, textLift: textLift, showsScrim: showsScrim, onExpandedChange: onExpandedChange, expanded: startsExpanded)
                     .id(item.postId + (startsExpanded ? "#open" : ""))      // a new post starts closed
                     .transition(.asymmetric(insertion: .opacity, removal: .identity))
                     .background(GeometryReader { g in Color.clear.preference(key: CaptionHeightKey.self, value: g.size.height) })
             }
         }
-        .animation(.easeInOut(duration: 0.22), value: Self.shows(item) ? item?.postId : nil)
+        .animation(.easeInOut(duration: 0.22), value: Self.shows(item) || header != nil ? item?.postId : nil)
         .onPreferenceChange(CaptionHeightKey.self) { onHeight($0) }
     }
 }
@@ -61,6 +64,7 @@ private struct CaptionHeightKey: PreferenceKey {
 
 private struct PostCaptionContent: View {
     let item: FeedItem
+    let header: AnyView?
     let maxExpandedHeight: CGFloat
     let leadingInset: CGFloat
     let trailingInset: CGFloat
@@ -95,8 +99,23 @@ private struct PostCaptionContent: View {
     }
 
     private func content(_ item: FeedItem) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // the strip takes its own taps and drags: the text's tap (open / close) is below it
+            if let header { header }
+            if PostCaptionView.shows(item) { textBlock(item) }
+        }
+        .frame(maxWidth: 680, alignment: .leading)
+        .padding(.leading, leadingInset)
+        .padding(.trailing, trailingInset)
+        .padding(.top, showsScrim ? max(0, 56 - textLift) : 0)
+        .padding(.bottom, bottomInset + textLift)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { if showsScrim { scrimBackground } }
+    }
+
+    private func textBlock(_ item: FeedItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            author(item)
+            if item.authorName != nil || item.screenName != nil { author(item) }
             if let text = item.text, !text.isEmpty {
                 if expanded {
                     ScrollView {
@@ -138,13 +157,6 @@ private struct PostCaptionContent: View {
             withAnimation(.snappy(duration: 0.28)) { expanded.toggle() }
             onExpandedChange(expanded)
         }
-        .frame(maxWidth: 680, alignment: .leading)
-        .padding(.leading, leadingInset)
-        .padding(.trailing, trailingInset)
-        .padding(.top, showsScrim ? max(0, 56 - textLift) : 0)
-        .padding(.bottom, bottomInset + textLift)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background { if showsScrim { scrimBackground } }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("postCaption")
         .accessibilityValue(expanded ? L("caption.expanded") : L("caption.collapsed"))

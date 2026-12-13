@@ -537,9 +537,17 @@ final class MacPhotoView: NSView, MacViewerChrome {
     private var offloadRetryAction: (() -> Void)?
     private let caption = CaptionHostView(rootView: PostCaptionView(item: nil))
     private var captionBottom: NSLayoutConstraint!
+    /// The post beside the media (as X on the web): author, text, date, then its tags. Wide
+    /// windows only; a narrow one keeps the caption over the media.
+    private let panel = NSHostingView(rootView: MacPostPanel(item: nil))
+    private var panelWidth: NSLayoutConstraint!
+    private static let panelSide: CGFloat = 340
+    /// Where the media and its controls are: the viewer less the post's panel.
+    private let mediaGuide = NSLayoutGuide()
+    private var appearanceObservation: NSKeyValueObservation?
     private var chromeHidden = false
     private var videoControlsVisible = true
-    private var isPortraitLayout: Bool { bounds.width > 0 && bounds.height >= bounds.width }
+    private var isPortraitLayout: Bool { mediaWidth > 0 && bounds.height >= mediaWidth }
     private var lastPortraitLayout: Bool?
 
     /// The feed card's player of the opened video (one player for both), and where it goes back.
@@ -687,20 +695,28 @@ final class MacPhotoView: NSView, MacViewerChrome {
         // SwiftUI content's size becomes required constraints: a loose media shows no caption,
         // its content is then 0 wide at most, and AppKit shrank the whole window to 0 to obey.
         caption.sizingOptions = []
-        [caption, photoPill, photoDock, prev, next, counter, offloadBanner].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; addSubview($0) }
+        panel.sizingOptions = []
+        panel.setAccessibilityIdentifier("postPanel")
+        [caption, photoPill, photoDock, prev, next, counter, offloadBanner, panel].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; addSubview($0) }
+        addLayoutGuide(mediaGuide)
         captionBottom = caption.bottomAnchor.constraint(equalTo: bottomAnchor)
+        panelWidth = panel.widthAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
-            caption.leadingAnchor.constraint(equalTo: leadingAnchor), caption.trailingAnchor.constraint(equalTo: trailingAnchor), captionBottom,
+            panel.topAnchor.constraint(equalTo: topAnchor), panel.bottomAnchor.constraint(equalTo: bottomAnchor),
+            panel.trailingAnchor.constraint(equalTo: trailingAnchor), panelWidth,
+            mediaGuide.topAnchor.constraint(equalTo: topAnchor), mediaGuide.bottomAnchor.constraint(equalTo: bottomAnchor),
+            mediaGuide.leadingAnchor.constraint(equalTo: leadingAnchor), mediaGuide.trailingAnchor.constraint(equalTo: panel.leadingAnchor),
+            caption.leadingAnchor.constraint(equalTo: leadingAnchor), caption.trailingAnchor.constraint(equalTo: mediaGuide.trailingAnchor), captionBottom,
             caption.topAnchor.constraint(equalTo: topAnchor),
-            photoPill.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -20), photoPill.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
-            photoDock.leadingAnchor.constraint(equalTo: leadingAnchor), photoDock.trailingAnchor.constraint(equalTo: trailingAnchor),
+            photoPill.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -20), photoPill.trailingAnchor.constraint(equalTo: mediaGuide.trailingAnchor, constant: -20),
+            photoDock.leadingAnchor.constraint(equalTo: leadingAnchor), photoDock.trailingAnchor.constraint(equalTo: mediaGuide.trailingAnchor),
             photoDock.bottomAnchor.constraint(equalTo: bottomAnchor), photoDock.heightAnchor.constraint(equalToConstant: MacPlayerView.barHeight),
             // below the (transparent) title bar strip
             counter.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 16), counter.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
             // centred, but clear of the page counter and of the right edge when the window is narrow
-            { let c = offloadBanner.centerXAnchor.constraint(equalTo: centerXAnchor); c.priority = .defaultHigh; return c }(),
+            { let c = offloadBanner.centerXAnchor.constraint(equalTo: mediaGuide.centerXAnchor); c.priority = .defaultHigh; return c }(),
             offloadBanner.leadingAnchor.constraint(greaterThanOrEqualTo: counter.trailingAnchor, constant: 12),
-            offloadBanner.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -20),
+            offloadBanner.trailingAnchor.constraint(lessThanOrEqualTo: mediaGuide.trailingAnchor, constant: -20),
             offloadBanner.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 14),
             offloadRow.topAnchor.constraint(equalTo: offloadBanner.topAnchor, constant: 8),
             offloadRow.bottomAnchor.constraint(equalTo: offloadBanner.bottomAnchor, constant: -8),
@@ -708,8 +724,12 @@ final class MacPhotoView: NSView, MacViewerChrome {
             offloadRow.trailingAnchor.constraint(equalTo: offloadBanner.trailingAnchor, constant: -14),
             offloadProgress.widthAnchor.constraint(equalToConstant: 96),
             prev.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20), prev.centerYAnchor.constraint(equalTo: centerYAnchor),
-            next.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20), next.centerYAnchor.constraint(equalTo: centerYAnchor),
+            next.trailingAnchor.constraint(equalTo: mediaGuide.trailingAnchor, constant: -20), next.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
+        // the panel is the app's (light or dark as the app is), not the viewer's black
+        appearanceObservation = NSApp.observe(\.effectiveAppearance, options: [.initial]) { [weak self] app, _ in
+            DispatchQueue.main.async { self?.panel.appearance = app.effectiveAppearance }
+        }
         appearance = NSAppearance(named: .darkAqua)
         applyAppearance()
         preparePages()
@@ -782,7 +802,9 @@ final class MacPhotoView: NSView, MacViewerChrome {
 
     var current: FeedItem { items[index] }
     private var page: MacViewerPage? { pages[index] }
-    private var stride: CGFloat { bounds.width + Self.gap }
+    private var stride: CGFloat { mediaWidth + Self.gap }
+    /// The media's part of the viewer (the post's panel takes the rest).
+    private var mediaWidth: CGFloat { max(0, bounds.width - panelWidth.constant) }
 
     var mediaFrame: CGRect {
         guard let page else { return bounds }
@@ -852,7 +874,8 @@ final class MacPhotoView: NSView, MacViewerChrome {
     }
 
     private func layoutPages() {
-        let b = bounds
+        let b = NSRect(x: 0, y: 0, width: mediaWidth, height: bounds.height)
+        if strip.frame != b { strip.frame = b }
         for (i, p) in pages {
             let f = NSRect(x: CGFloat(i - index) * stride + offset, y: 0, width: b.width, height: b.height)
             if p.frame != f { p.frame = f }
@@ -865,8 +888,8 @@ final class MacPhotoView: NSView, MacViewerChrome {
     }
 
     override func layout() {
+        updatePanel()
         super.layout()
-        strip.frame = bounds
         layoutPages()
         captionMaxHeight = bounds.height * 0.5
         let portrait = isPortraitLayout
@@ -932,6 +955,23 @@ final class MacPhotoView: NSView, MacViewerChrome {
         // Caption always sits in the media region right above the bottom dock (video or portrait photo)
         captionBottom.constant = isVideo || portrait ? -MacPlayerView.barHeight : 0
         updateFavoriteButtons()
+        updatePanel()
+        setCaption()
+    }
+
+    /// The post's panel, for a post with something to show (loose media and posts with no
+    /// author, text or tags have none) in a window wide enough for it beside the media.
+    private var panelShown: Bool { bounds.width >= 760 && MacPostPanel.shows(current) }
+
+    private func updatePanel() {
+        let shown = panelShown
+        let w: CGFloat = shown ? Self.panelSide : 0
+        panel.isHidden = !shown
+        if shown { panel.rootView = MacPostPanel(item: current) }
+        guard panelWidth.constant != w else { return }
+        panelWidth.constant = w
+        needsLayout = true
+        layoutPages()
         setCaption()
     }
 
@@ -950,7 +990,8 @@ final class MacPhotoView: NSView, MacViewerChrome {
         let lift: CGFloat = (isVideo || isPortraitLayout) ? 0 : 8
         caption.rootView = PostCaptionView(item: hidden ? nil : it, maxExpandedHeight: captionMaxHeight, trailingInset: trailing, textLift: lift,
                                            onHeight: { [weak self] h in self?.caption.contentHeight = h }, startsExpanded: captionStartsExpanded)
-        caption.isHidden = hidden || !PostCaptionView.shows(it)
+        // beside the media, the panel has the post: no caption over it then
+        caption.isHidden = hidden || !PostCaptionView.shows(it) || panelShown
     }
 
     // MARK: Moving between pages
@@ -1230,6 +1271,8 @@ final class MacPhotoView: NSView, MacViewerChrome {
     private var pendingClick: DispatchWorkItem?
     override func mouseDown(with event: NSEvent) {
         guard current.kind == .photo, let p = page else { return }
+        // (a click in the post's panel is the panel's)
+        if !panel.isHidden, panel.frame.contains(convert(event.locationInWindow, from: nil)) { return }
         if event.clickCount == 2 {
             pendingClick?.cancel()
             p.toggleZoom(at: event.locationInWindow)
@@ -1243,6 +1286,95 @@ final class MacPhotoView: NSView, MacViewerChrome {
         }
         pendingClick = w
         DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: w)
+    }
+}
+
+/// The post beside the media in a wide viewer, as X on the web: the author, all of the text
+/// (selectable, links work), the date, the link to the post, then its tags.
+struct MacPostPanel: View {
+    let item: FeedItem?
+
+    static func shows(_ item: FeedItem?) -> Bool {
+        guard let item, !item.isLoose else { return false }
+        return PostCaptionView.shows(item) || !item.tags.isEmpty
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
+            if let item, Self.shows(item) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if item.authorName != nil || item.screenName != nil {
+                            VStack(alignment: .leading, spacing: 2) {
+                                if let name = item.authorName { Text(name).font(.headline) }
+                                if let sn = item.screenName { Text("@" + sn).font(.subheadline).foregroundStyle(.secondary) }
+                            }
+                        }
+                        if let text = item.text, !text.isEmpty {
+                            Text(PostCaptionView.linked(text))
+                                .font(.body)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let d = PostCaptionView.dateText(item.createdAt) {
+                            Text(d).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if let s = item.url, let url = URL(string: s) {
+                            Link(s, destination: url).font(.footnote).lineLimit(1).truncationMode(.middle)
+                        }
+                        if !item.tags.isEmpty {
+                            Divider()
+                            PanelTagFlow(spacing: 6) {
+                                ForEach(item.tags, id: \.label) { t in
+                                    HStack(spacing: 5) {
+                                        Circle().fill(Color(nsColor: NSColor.tagColor(t))).frame(width: 6, height: 6)
+                                        Text(t.label).font(.system(size: 12, weight: .medium))
+                                    }
+                                    .padding(.horizontal, 7)
+                                    .frame(height: 20)
+                                    .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.05)))
+                                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(20)
+                    // below the window's (transparent) title bar
+                    .padding(.top, 24)
+                }
+                .id(item.postId)
+            }
+        }
+        .overlay(alignment: .leading) { Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1).ignoresSafeArea() }
+    }
+}
+
+/// Tags in rows, wrapping to the panel's width.
+private struct PanelTagFlow: Layout {
+    var spacing: CGFloat
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, widest: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0, x + s.width > width { y += row + spacing; x = 0; row = 0 }
+            x += s.width + spacing
+            row = max(row, s.height)
+            widest = max(widest, x - spacing)
+        }
+        return CGSize(width: min(widest, width), height: y + row)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, row: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > bounds.minX, x + s.width > bounds.maxX { y += row + spacing; x = bounds.minX; row = 0 }
+            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
+            x += s.width + spacing
+            row = max(row, s.height)
+        }
     }
 }
 

@@ -1188,7 +1188,7 @@
   "storage.fact.share": "ライブラリに占める割合",
   "storage.fact.average": "1ファイルあたりの平均",
   "storage.section.about": "内容",
-  "storage.section.actions": "できること",
+  "storage.section.actions": "選べる操作",
   "storage.action.thumbnails": "サムネールを削除…",
   "storage.action.cache": "その他のキャッシュを削除…",
   "storage.after.thumbnails": "サムネールは必要なときに作り直されるため、最初の表示が少し遅くなります。",

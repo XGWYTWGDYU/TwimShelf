@@ -1188,7 +1188,7 @@
   "storage.fact.share": "占资料库",
   "storage.fact.average": "平均每个文件",
   "storage.section.about": "这是什么",
-  "storage.section.actions": "可以做什么",
+  "storage.section.actions": "可选操作",
   "storage.action.thumbnails": "清除缩略图缓存…",
   "storage.action.cache": "清除其他缓存…",
   "storage.after.thumbnails": "网格会在需要时重新生成缩略图，第一次浏览时会稍慢。",

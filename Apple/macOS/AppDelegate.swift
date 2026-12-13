@@ -196,7 +196,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         window.setContentSize(NSSize(width: 1180, height: 820))
         window.contentMinSize = NSSize(width: 720, height: 480)
         installDropImport()
-        feed.viewerHost = { [weak self] in self?.root.content.view ?? NSView() }
+        // the viewer covers the whole window, the sidebar too
+        feed.viewerHost = { [weak self] in self?.root.view ?? NSView() }
         feed.responderAfterViewer = { [weak self] in self?.root.content.page?.grid }
         feed.onSearchTag = { [weak self] t in self?.tokenSearch.addTerm(t) }
         feed.onRenameTerm = { [weak self] o, n in self?.tokenSearch.renameTerm(o, to: n) }
@@ -1542,7 +1543,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
     private func desiredToolbarIdentifiers(_ mode: ToolbarMode) -> [NSToolbarItem.Identifier] {
         let shown = visibleItems(mode)
         var ids: [NSToolbarItem.Identifier] = []
-        if mode != .browse && mode != .browseViewer { ids.append(.toggleSidebar) }
+        if mode != .browse && mode != .browseViewer && mode != .viewer { ids.append(.toggleSidebar) }
         ids.append(.sidebarTrackingSeparator)
         if mode == .viewer || mode == .browseViewer { return ids }
         if shown.contains(ID.back) { ids.append(ID.back) }

@@ -1188,7 +1188,7 @@
   "storage.fact.share": "佔資料庫",
   "storage.fact.average": "平均每個檔案",
   "storage.section.about": "這是什麼",
-  "storage.section.actions": "可以做什麼",
+  "storage.section.actions": "可選操作",
   "storage.action.thumbnails": "清除縮圖快取…",
   "storage.action.cache": "清除其他快取…",
   "storage.after.thumbnails": "網格會在需要時重新產生縮圖，第一次瀏覽時會稍慢。",

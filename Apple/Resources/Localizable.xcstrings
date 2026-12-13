@@ -35321,25 +35321,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "What You Can Do"
+            "value" : "Available Actions"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "できること"
+            "value" : "選べる操作"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可以做什么"
+            "value" : "可选操作"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可以做什麼"
+            "value" : "可選操作"
           }
         }
       }

@@ -1299,7 +1299,7 @@
   "storage.fact.share": "Share of the Library",
   "storage.fact.average": "Average per File",
   "storage.section.about": "What It Is",
-  "storage.section.actions": "What You Can Do",
+  "storage.section.actions": "Available Actions",
   "storage.action.thumbnails": "Clear Thumbnails…",
   "storage.action.cache": "Clear Caches…",
   "storage.after.thumbnails": "The grid makes thumbnails again as they are needed, so browsing is a little slower the first time.",
