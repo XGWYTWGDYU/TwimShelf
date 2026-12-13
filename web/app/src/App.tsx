@@ -119,8 +119,9 @@ export default function App() {
           );
         })}
         <ActivityPanel />
-        <ViewerHost />
       </main>
+      {/* the viewer covers the whole window, the sidebar too (as the Mac) */}
+      <ViewerHost />
       <PetLayer />
       <Toasts />
       <MenuHost />

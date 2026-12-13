@@ -4,7 +4,7 @@
 // (the pointer too). Double-click plays or pauses; press and hold plays at 2.5×; Space, ↑ ↓
 // (volume) and F come from the viewer. Loops at the end.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { Pause, PictureInPicture2, Play, Share, Star, X } from 'lucide-react';
+import { Pause, PictureInPicture2, Play, Share, Star } from 'lucide-react';
 import { L, type FeedItem } from '@twimshelf/core';
 import { core } from '../lib/core';
 import { openMenuBelow } from '../components/Menu';
@@ -28,10 +28,12 @@ export function fmt(s: number): string {
   return i >= 3600 ? `${Math.floor(i / 3600)}:${mm}:${ss}` : `${Math.floor(i / 60)}:${ss}`;
 }
 
-export const Player = forwardRef<PlayerHandle, { item: FeedItem; poster?: string; squarePreview?: { url: string; side: number }; favorited?: boolean; resume?: boolean; onToggleFavorite?: () => void; onClose: () => void; onShare: (el: Element) => void; onIdle: (idle: boolean) => void; onScrubbing?: (scrubbing: boolean) => void }>(
+export const Player = forwardRef<PlayerHandle, { item: FeedItem; poster?: string; pending?: boolean; squarePreview?: { url: string; side: number }; favorited?: boolean; resume?: boolean; onToggleFavorite?: () => void; onShare: (el: Element) => void; onIdle: (idle: boolean) => void; onScrubbing?: (scrubbing: boolean) => void }>(
   // resume: go on from where its card was (only the media the viewer opened on); a video turned
   // to starts from its beginning (a seek after loading would flash its first frame first)
-  function Player({ item, poster, squarePreview, favorited = false, resume = false, onToggleFavorite, onClose, onShare, onIdle, onScrubbing }, ref) {
+  // pending: its original is on other devices; the preview (poster) shows under the controls
+  // until the viewer has the file (`item.path` then changes to it)
+  function Player({ item, poster, pending = false, squarePreview, favorited = false, resume = false, onToggleFavorite, onShare, onIdle, onScrubbing }, ref) {
     const video = useRef<HTMLVideoElement>(null);
     const [t, setT] = useState(resume ? position(item.media_id) : 0);
     const [d, setD] = useState(0);
@@ -65,7 +67,7 @@ export const Player = forwardRef<PlayerHandle, { item: FeedItem; poster?: string
 
     const togglePlay = useCallback(() => {
       const v = video.current;
-      if (!v) return;
+      if (!v || !v.currentSrc) return;
       if (v.paused) { v.playbackRate = speedRef.current; void v.play().catch(() => {}); flash('▶︎'); } else { v.pause(); flash('❚❚'); }
       wake();
     }, [flash, wake]);
@@ -114,12 +116,23 @@ export const Player = forwardRef<PlayerHandle, { item: FeedItem; poster?: string
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [item.media_id]);
 
+    // the bars: the same picture, small, blurred under a dark veil (a few frames a second)
+    const backdrop = useRef<HTMLCanvasElement>(null);
+    const lastGrab = useRef(0);
     // the time, 30 times a second while it plays
     useEffect(() => {
       let raf = 0;
-      const tick = () => {
+      const tick = (now: number) => {
         const v = video.current;
         if (v && !scrubbing.current) setT(v.currentTime);
+        const c = backdrop.current;
+        if (v && c && v.videoWidth > 0 && v.readyState >= 2 && now - lastGrab.current > 400) {
+          lastGrab.current = now;
+          c.width = 64;
+          c.height = Math.max(1, Math.round(64 * v.videoHeight / v.videoWidth));
+          c.getContext('2d')?.drawImage(v, 0, 0, c.width, c.height);
+          c.classList.add('ready');
+        }
         raf = requestAnimationFrame(tick);
       };
       raf = requestAnimationFrame(tick);
@@ -198,7 +211,10 @@ export const Player = forwardRef<PlayerHandle, { item: FeedItem; poster?: string
     const frac = d > 0 ? Math.min(1, t / d) : 0;
     return (
       <div className="player" onMouseMove={wake} onMouseDown={down} onMouseUp={up} onMouseLeave={up}>
-        <video ref={video} className="player-video" src={core.fileUrl(item.path)} poster={poster} autoPlay playsInline loop
+        {poster && <img className="player-backdrop" src={poster} alt="" draggable={false} />}
+        <canvas ref={backdrop} className="player-backdrop" />
+        <div className="player-veil" />
+        <video ref={video} className="player-video" src={pending ? undefined : core.fileUrl(item.path)} poster={poster} autoPlay playsInline loop
           controlsList="nodownload nofullscreen noremoteplayback" disableRemotePlayback
           onLoadedMetadata={(e) => { const v = e.currentTarget; setD(v.duration); const at = resume ? position(item.media_id) : 0; if (at > 0 && at < v.duration) v.currentTime = at; }}
           onLoadedData={() => setHasFrame(true)}
@@ -238,7 +254,6 @@ export const Player = forwardRef<PlayerHandle, { item: FeedItem; poster?: string
               </button>
             )}
             <button className="player-btn" aria-label={L('viewer.share')} title={L('viewer.share')} onClick={(e) => onShare(e.currentTarget)}><Share size={15} strokeWidth={2.2} /></button>
-            <button className="player-btn" aria-label={L('viewer.close')} title={L('viewer.close')} onClick={onClose}><X size={16} strokeWidth={2.4} /></button>
           </div>
         </div>
       </div>

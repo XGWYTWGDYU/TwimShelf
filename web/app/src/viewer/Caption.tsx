@@ -2,7 +2,7 @@
 // the author, then the text cut to three lines. A click on cut text opens all of it (scrollable
 // when long, selectable, with the date), another click closes it. Loose media and posts without
 // author or text show nothing. No shade behind it: the text has a soft shadow of its own.
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { L, type FeedItem } from '@twimshelf/core';
 import { language } from '../lib/core';
 
@@ -13,12 +13,13 @@ export function captionShows(item: FeedItem | null | undefined): boolean {
 
 /** `lift`: the text rises this much (a photo's text lines up with the buttons' capsule) while the
  *  scrim starts where it did: the room above the text shrinks by as much. */
-export function Caption({ item, maxHeight, trailing, bottom, opacity, lift = 0 }: { item: FeedItem; maxHeight: number; trailing: number; bottom: number; opacity: number; lift?: number }) {
+export function Caption({ item, maxHeight, trailing, bottom, opacity, lift = 0, header }: { item: FeedItem; maxHeight: number; trailing: number; bottom: number; opacity: number; lift?: number; header?: ReactNode }) {
   // a new post starts closed
-  return <CaptionContent key={item.post_id} item={item} maxHeight={maxHeight} trailing={trailing} bottom={bottom} opacity={opacity} lift={lift} />;
+  return <CaptionContent key={item.post_id} item={item} maxHeight={maxHeight} trailing={trailing} bottom={bottom} opacity={opacity} lift={lift} header={header} />;
 }
 
-function CaptionContent({ item, maxHeight, trailing, bottom, opacity, lift }: { item: FeedItem; maxHeight: number; trailing: number; bottom: number; opacity: number; lift: number }) {
+/** `header`: above the author and the text, where the media is among its post's (dots). */
+function CaptionContent({ item, maxHeight, trailing, bottom, opacity, lift, header }: { item: FeedItem; maxHeight: number; trailing: number; bottom: number; opacity: number; lift: number; header?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [cut, setCut] = useState(false);
   const text = useRef<HTMLDivElement>(null);
@@ -37,10 +38,11 @@ function CaptionContent({ item, maxHeight, trailing, bottom, opacity, lift }: { 
       onClick={(e) => { e.stopPropagation(); if (cut || open) setOpen(!open); }}
       onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
       <div className="caption-inner">
-        <div className="caption-author">
+        {header}
+        {captionShows(item) && <div className="caption-author">
           {item.author_name && <span className="caption-name">{item.author_name}</span>}
           {item.screen_name && <span className="caption-handle">@{item.screen_name}</span>}
-        </div>
+        </div>}
         {item.text && (open ? (
           <div className="caption-scroll selectable" style={{ maxHeight }} onWheel={(e) => e.stopPropagation()}>
             <div className="caption-text">{linked(item.text)}</div>

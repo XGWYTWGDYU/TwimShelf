@@ -64,7 +64,7 @@ html .viewer.idle, html .viewer.idle * { cursor: none !important; }
 
 /* Video player: adaptive backdrop behind the video; Twitter-style solid black bottom dock with
    full-width hairline progress bar sitting flush along the dock's top edge */
-.player { position: absolute; inset: 0; background: var(--viewer-bg); display: flex; align-items: center; justify-content: center; }
+.player { position: absolute; inset: 0; background: var(--viewer-bg); display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .player-video { position: relative; max-width: 100%; max-height: 100%; width: auto; height: auto; display: block; background: transparent; }
 .player-square-preview { position: absolute; inset: 0; margin: auto; pointer-events: none; }
 .player-video::-webkit-media-controls { display: none !important; }
@@ -84,3 +84,26 @@ html .viewer.idle, html .viewer.idle * { cursor: none !important; }
 .player-speed { font: 600 12px/1 var(--font); font-variant-numeric: tabular-nums; padding: 0 4px; }
 .player-time { flex: none; font: 500 12px/1 var(--font); font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.78); white-space: nowrap; }
 .player-hud { position: absolute; top: 48px; left: 50%; transform: translateX(-50%); padding: 10px 18px; border-radius: 14px; background: rgba(28, 28, 30, 0.64); backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6); border: 1px solid rgba(255, 255, 255, 0.16); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.36); font: 600 15px/20px var(--font); font-variant-numeric: tabular-nums; color: #fff; text-align: center; pointer-events: none; z-index: 4; }
+
+/* the media's part of the viewer (the post's panel, opened from 浏览, takes the rest) */
+.viewer-media { position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; }
+/* back, at the top left: a frosted round button */
+.viewer-back { top: var(--viewer-top); left: 20px; }
+/* where the media is among its post's */
+.viewer-dots { position: absolute; left: 50%; transform: translateX(-50%); z-index: 3; }
+.viewer-dot-row { display: flex; gap: 7px; pointer-events: auto; }
+.viewer-dot { width: 7px; height: 7px; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.4); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); cursor: pointer; margin: 6px 0; }
+.viewer-dot.on { background: #fff; }
+/* the post beside the media: the app's own colours, as X on the web */
+.viewer-panel { position: absolute; top: 0; right: 0; bottom: 0; width: 340px; box-sizing: border-box; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; background: var(--bg); color: var(--fg); border-left: 1px solid var(--line); z-index: 4; }
+.viewer-panel-author { display: flex; flex-direction: column; gap: 2px; }
+.viewer-panel-name { font-weight: 700; font-size: 14px; }
+.viewer-panel-handle { font-size: 13px; color: var(--fg-2); }
+.viewer-panel-text { font-size: 14px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.viewer-panel-link { font-size: 12px; color: var(--link); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewer-panel-tags { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+/* a video's bars: the same picture filling them, blurred under a dark veil (the video keeps its fit) */
+.player-backdrop { position: absolute; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px); object-fit: cover; filter: blur(32px); pointer-events: none; }
+canvas.player-backdrop { opacity: 0; }
+canvas.player-backdrop.ready { opacity: 1; }
+.player-veil { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.4); pointer-events: none; }

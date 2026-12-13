@@ -8,7 +8,7 @@
 // and text; a click on a photo hides or shows them with the buttons. A video page is the player,
 // which has its own share and close.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Share, Star, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Share, Star } from 'lucide-react';
 import { L, store, type FeedItem } from '@twimshelf/core';
 import { action } from '../lib/actions';
 import { useStore } from '../lib/hooks';
@@ -21,12 +21,15 @@ import { ensureOriginal, mediaViewPath } from '../lib/offload';
 import { PhotoPage, previewOf, type PhotoHandle } from './PhotoPage';
 import { Player, type PlayerHandle } from './Player';
 import { Caption, captionShows } from './Caption';
+import { TagChip } from '../pages/browse/PostCard';
 import { WheelStream } from '../lib/wheelGesture';
 import { animateViewer, fitMedia, intersect, type ViewerSource } from './transition';
 import './Viewer.css';
 
 interface ViewerOptions {
   source?: ViewerSource;
+  /** Opened from 浏览: the post beside the media, and no zoom in or out (as the Mac). */
+  fromBrowse?: boolean;
   squarePreview?: string;
   onClose?: (last: FeedItem) => void;
 }
@@ -60,10 +63,13 @@ export function ViewerHost() {
 
 const GAP = 40;
 
-function Viewer({ items, index: start, source, squarePreview, onClose }: {
+const PANEL = 340;
+
+function Viewer({ items, index: start, source, squarePreview, fromBrowse = false, onClose }: {
   items: FeedItem[];
   index: number;
   source?: ViewerSource;
+  fromBrowse?: boolean;
   squarePreview?: string;
   onClose: (last: FeedItem) => void;
 }) {
@@ -98,7 +104,10 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
       setFavOverrides((prev) => new Map(prev).set(it.media_id, !next));
     }
   }, [items, favOverrides]);
-  const stride = size.w + GAP;
+  // the post's panel beside the media (opened from 浏览, in a wide enough window)
+  const panelW = fromBrowse && size.w >= 760 ? PANEL : 0;
+  const mediaW = size.w - panelW;
+  const stride = mediaW + GAP;
   const st = useRef({ index, offset, stride });
   st.current = { index, offset, stride };
 
@@ -131,11 +140,12 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
     return () => ro.disconnect();
   }, []);
   useLayoutEffect(() => {
+    if (fromBrowse) return;     // in at once
     const first = items[start];
     const [animation] = animations.current = animateViewer(surface.current!, mediaFrame(first), source?.(first.media_id), true);
     animation.onfinish = cancelTransition;
     return cancelTransition;
-  }, [items, start, source, mediaFrame, cancelTransition]);
+  }, [items, start, source, mediaFrame, cancelTransition, fromBrowse]);
 
   // ── the strip's motion, frame by frame (a new swipe can catch a page mid-way) ──
   const motion = useRef<{ from: number; to: number; start: number; duration: number; done: () => void } | null>(null);
@@ -339,10 +349,11 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
     cancelTransition();
     el.inert = true;
     const last = items[st.current.index];
+    if (fromBrowse) { onClose(last); return; }     // out at once
     const target = source?.(last.media_id) ?? source?.(items[start].media_id);
     const [animation] = animations.current = animateViewer(el, mediaFrame(last), target, false, interrupted);
     animation.onfinish = () => onClose(last);
-  }, [items, start, source, onClose, mediaFrame, cancelTransition]);
+  }, [items, start, source, onClose, mediaFrame, cancelTransition, fromBrowse]);
 
   // ── keys ──
   useEffect(() => {
@@ -465,43 +476,53 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
   let lo = index, hi = index;
   while (lo > 0 && items[lo - 1].post_id === item.post_id) lo--;
   while (hi < items.length - 1 && items[hi + 1].post_id === item.post_id) hi++;
-  const counter = multi && hi > lo ? `${index - lo + 1} / ${hi - lo + 1}` : '';
+  // where the media is among its post's: dots (a click goes to that media)
+  const jump = (i: number) => {
+    if (i === st.current.index || closing.current) return;
+    finishMotion();
+    photos.current.get(st.current.index)?.reset();
+    st.current = { ...st.current, index: i, offset: 0 };
+    setIndex(i);
+    setOffset(0);
+  };
+  const dots = multi && hi > lo ? <Dots count={hi - lo + 1} current={index - lo} onSelect={(j) => jump(lo + j)} /> : null;
   // the caption belongs to the post: while the strip moves towards another post's media it fades
   const towards = items[index + (offset < 0 ? 1 : -1)];
   const leaving = offset !== 0 && towards && towards.post_id !== item.post_id;
   const captionOpacity = leaving ? Math.max(0, 1 - Math.abs(offset) / Math.max(1, stride * 0.4)) : 1;
   // a video with its player: an offloaded one waiting for its file shows its poster with the
   // photo's buttons (close, share, favorite) until it plays
-  const video = item.kind === 'video' && !(item.offloaded && !ensuredPaths[item.media_id]);
-  const portrait = size.w > 0 && size.h >= size.w;
+  // a video is the player, its original here or not (only its preview: under the same controls)
+  const video = item.kind === 'video';
+  const portrait = mediaW > 0 && size.h >= mediaW;
   const initialVideoPreview = video && index === start && squarePreview
-    ? fitMedia(new DOMRectReadOnly(0, 0, size.w, size.h), item.size?.[0] ?? 0, item.size?.[1] ?? 0)
+    ? fitMedia(new DOMRectReadOnly(0, 0, mediaW, size.h), item.size?.[0] ?? 0, item.size?.[1] ?? 0)
     : null;
   const pages = [index - 1, index, index + 1].filter((i) => i >= 0 && i < items.length);
 
   return (
     <div ref={box} className={`viewer${idle && video ? ' idle' : ''}`} data-index={index} role="dialog" aria-modal="true" tabIndex={-1} onMouseDown={click}>
       <div ref={surface} className="viewer-surface">
+        <div className="viewer-media" style={{ right: panelW }}>
         <div className="viewer-strip">
           {pages.map((i) => {
             const pItem = items[i];
             const readyPath = ensuredPaths[pItem.media_id];
-            const previewPath = pItem.kind === 'photo' ? previewPaths[pItem.media_id] : undefined;
-            const resolvedItem = readyPath ? { ...pItem, path: readyPath, offloaded: false } : previewPath ? { ...pItem, path: previewPath } : pItem;
+            const previewPath = previewPaths[pItem.media_id];
+            const resolvedItem = readyPath ? { ...pItem, path: readyPath, offloaded: false } : previewPath && pItem.kind === 'photo' ? { ...pItem, path: previewPath } : pItem;
             const waitingVideo = pItem.kind === 'video' && pItem.offloaded && !readyPath;
             return (
-              <div key={pItem.media_id} ref={i === index ? currentPage : undefined} className="viewer-page" style={{ transform: `translateX(${(i - index) * stride + offset}px)`, width: size.w }}>
+              <div key={pItem.media_id} ref={i === index ? currentPage : undefined} className="viewer-page" style={{ transform: `translateX(${(i - index) * stride + offset}px)`, width: mediaW }}>
                 {pItem.kind === 'photo' && pItem.offloaded && !readyPath && !previewPath
                   ? <Poster item={pItem} />
                   : pItem.kind === 'photo'
-                  ? <PhotoPage ref={(h) => { if (h) photos.current.set(i, h); else photos.current.delete(i); }} item={resolvedItem} width={size.w} height={size.h} squarePreview={i === start ? squarePreview : undefined} />
+                  ? <PhotoPage ref={(h) => { if (h) photos.current.set(i, h); else photos.current.delete(i); }} item={resolvedItem} width={mediaW} height={size.h} squarePreview={i === start ? squarePreview : undefined} />
                   : i === index
-                    ? (waitingVideo
-                      ? <Poster item={pItem} />
-                      : <Player ref={player} item={resolvedItem} poster={previewOf(resolvedItem)}
+                    ? (<Player ref={player} item={resolvedItem} pending={waitingVideo}
+                          poster={waitingVideo && previewPath ? core.fileUrl(previewPath) : previewOf(resolvedItem)}
                           squarePreview={initialVideoPreview && squarePreview ? { url: squarePreview, side: Math.min(initialVideoPreview.width, initialVideoPreview.height) } : undefined}
                           favorited={isFav(pItem)} resume={i === start && !leftStart.current} onToggleFavorite={() => void toggleFavorite()}
-                          onClose={close} onShare={share} onIdle={setIdle} onScrubbing={setScrubbing} />)
+                          onShare={share} onIdle={setIdle} onScrubbing={setScrubbing} />)
                     : <Poster item={pItem} />}
               </div>
             );
@@ -518,15 +539,23 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
             <button onClick={() => setRetryTick((n) => n + 1)} style={{ border: 0, borderRadius: 7, padding: '4px 10px', background: 'rgba(96,165,250,0.22)', color: '#60a5fa', fontWeight: 600, cursor: 'pointer' }}>{L('offload.retry')}</button>
           </div>
         )}
-        {counter && !chromeHidden && !(video && idle) && (video || !portrait) && <div className="viewer-counter">{counter}</div>}
+        {/* back, at the top left (photo and video alike) */}
+        {!chromeHidden && !(video && idle) && (
+          <button className="viewer-round viewer-back" aria-label={L('viewer.close.mac')} title={L('viewer.close.mac')} onMouseDown={(e) => e.stopPropagation()} onClick={close}><ChevronLeft size={20} strokeWidth={2.4} /></button>
+        )}
+        {/* beside the panel, the dots sit below the media (over it, above the caption's text) */}
+        {dots && panelW > 0 && !chromeHidden && !(video && idle) && (
+          <div className="viewer-dots" style={{ bottom: video || portrait ? 70 : 32 }} onMouseDown={(e) => e.stopPropagation()}>{dots}</div>
+        )}
         {multi && index > 0 && !chromeHidden && !(video && idle) && (
           <button className="viewer-round viewer-prev" aria-label={L('viewer.previous.mac')} title={L('viewer.previous.mac')} onMouseDown={(e) => e.stopPropagation()} onClick={() => step(-1)}><ChevronLeft size={20} strokeWidth={2.4} /></button>
         )}
         {multi && index < items.length - 1 && !chromeHidden && !(video && idle) && (
           <button className="viewer-round viewer-next" aria-label={L('viewer.next.mac')} title={L('viewer.next.mac')} onMouseDown={(e) => e.stopPropagation()} onClick={() => step(1)}><ChevronRight size={20} strokeWidth={2.4} /></button>
         )}
-        {!chromeHidden && captionShows(item) && (
-          <Caption item={item} maxHeight={size.h * 0.5} trailing={video || portrait ? 16 : 160} bottom={video || portrait ? 52 : 0} lift={video || portrait ? 0 : 8} opacity={video && (idle || scrubbing) ? 0 : captionOpacity} />
+        {!chromeHidden && panelW === 0 && (captionShows(item) || dots) && (
+          <Caption item={item} maxHeight={size.h * 0.5} trailing={video || portrait ? 16 : 160} bottom={video || portrait ? 52 : 0} lift={video || portrait ? 0 : 8} opacity={video && (idle || scrubbing) ? 0 : captionOpacity}
+            header={dots && <div onMouseDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>{dots}</div>} />
         )}
         {!video && !chromeHidden && !portrait && (
           <div className="viewer-photo-pill" onMouseDown={(e) => e.stopPropagation()}>
@@ -534,22 +563,55 @@ function Viewer({ items, index: start, source, squarePreview, onClose }: {
               <Star size={15} strokeWidth={2.2} fill={isFav(item) ? '#F5B800' : 'none'} color={isFav(item) ? '#F5B800' : 'currentColor'} />
             </button>
             <button className="viewer-pill-btn" aria-label={L('viewer.share.mac')} title={L('viewer.share.mac')} onClick={(e) => share(e.currentTarget)}><Share size={15} strokeWidth={2.2} /></button>
-            <button className="viewer-pill-btn" aria-label={L('viewer.close.mac')} title={L('viewer.close.mac')} onClick={close}><X size={16} strokeWidth={2.4} /></button>
           </div>
         )}
         {!video && !chromeHidden && portrait && (
           <div className="viewer-photo-dock" onMouseDown={(e) => e.stopPropagation()}>
-            {counter && <span className="viewer-dock-counter">{counter}</span>}
             <div className="viewer-dock-spacer" />
             <button className="player-btn" aria-label={isFav(item) ? L('common.unfavorite') : L('common.favorite')} title={isFav(item) ? L('common.unfavorite') : L('common.favorite')} onClick={() => void toggleFavorite()}>
               <Star size={15} strokeWidth={2.2} fill={isFav(item) ? '#F5B800' : 'none'} color={isFav(item) ? '#F5B800' : 'currentColor'} />
             </button>
             <button className="player-btn" aria-label={L('viewer.share.mac')} title={L('viewer.share.mac')} onClick={(e) => share(e.currentTarget)}><Share size={15} strokeWidth={2.2} /></button>
-            <button className="player-btn" aria-label={L('viewer.close.mac')} title={L('viewer.close.mac')} onClick={close}><X size={16} strokeWidth={2.4} /></button>
           </div>
         )}
+        </div>
+        {panelW > 0 && <PostPanel item={item} />}
       </div>
     </div>
+  );
+}
+
+/** Where the media is among its post's: a dot for each, the current one bright. */
+function Dots({ count, current, onSelect }: { count: number; current: number; onSelect: (i: number) => void }) {
+  return (
+    <div className="viewer-dot-row" role="tablist" aria-label={`${current + 1} / ${count}`}>
+      {Array.from({ length: count }, (_, i) => (
+        <button key={i} className={`viewer-dot${i === current ? ' on' : ''}`} role="tab" aria-selected={i === current} aria-label={`${i + 1} / ${count}`}
+          onClick={(e) => { e.stopPropagation(); if (i !== current) onSelect(i); }} />
+      ))}
+    </div>
+  );
+}
+
+/** The post beside the media (opened from 浏览), as X on the web and the Mac: the author, all of
+ *  the text (selectable), the link, then its tags; a post with no text may show only its tags. */
+function PostPanel({ item }: { item: FeedItem }) {
+  return (
+    <aside className="viewer-panel selectable" onMouseDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
+      {(item.author_name || item.screen_name) && (
+        <div className="viewer-panel-author">
+          {item.author_name && <div className="viewer-panel-name">{item.author_name}</div>}
+          {item.screen_name && <div className="viewer-panel-handle">@{item.screen_name}</div>}
+        </div>
+      )}
+      {item.text && <div className="viewer-panel-text">{item.text}</div>}
+      {item.url && <a className="viewer-panel-link" href={item.url} target="_blank" rel="noreferrer">{item.url}</a>}
+      {item.tags.length > 0 && (
+        <div className="viewer-panel-tags">
+          {item.tags.map((t) => <TagChip key={t.label} label={t.label} origin={t.origin} />)}
+        </div>
+      )}
+    </aside>
   );
 }
 

@@ -1,4 +1,4 @@
-.app { display: flex; height: 100%; }
+.app { display: flex; height: 100%; position: relative; }
 .main { position: relative; flex: 1; min-width: 0; height: 100%; background: var(--window); }
 .main-page { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .main-page[hidden] { display: none; }

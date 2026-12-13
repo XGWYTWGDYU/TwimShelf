@@ -101,6 +101,8 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
   const openPost = useCallback((p: Post, media: number) => {
     const at = items.indexOf(p.media[media]);
     openViewer(items, Math.max(0, at), {
+      // the post beside the media, and in and out at once (as the Mac)
+      fromBrowse: true,
       source: (id) => {
         const card = browse.current?.querySelector(`.card-media[data-media-id="${CSS.escape(id)}"]`);
         const scroller = card?.closest('.masonry-scroller');
