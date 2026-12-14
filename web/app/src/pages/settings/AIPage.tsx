@@ -371,12 +371,6 @@ export default function AIPage() {
                             onClick={() => { selectTagger(item.id); if (automatic) void runTagging(); }} />
                         </>
                       )}
-                      {window.twimshelf?.showItemInFolder && (
-                        <>
-                          <RowDivider />
-                          <ActionRow title={L('mac.showInFinder')} onClick={() => window.twimshelf?.showItemInFolder?.(item.path)} />
-                        </>
-                      )}
                       <RowDivider />
                       <ActionRow title={L('common.delete')} danger onClick={() => void confirmDeleteLocal(item)} />
                     </>

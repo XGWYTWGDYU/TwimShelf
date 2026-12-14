@@ -4,7 +4,7 @@
 // opens in the same pane with a Back button. Esc, the close button or a click beside it closes it.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { L } from '@twimshelf/core';
-import { Download, Eye, HardDrive, Info, Package, Puzzle, RefreshCw, Search, SlidersHorizontal, Sparkles, Tags, X } from 'lucide-react';
+import { Download, Eye, HardDrive, Info, Package, Puzzle, RefreshCw, Search, Sparkles, Tags, X } from 'lucide-react';
 import { PanelContext } from '../../components/panel';
 import { closeSettings } from '../../lib/router';
 import SettingsPage from './SettingsPage';
@@ -13,12 +13,11 @@ import './SettingsPanel.css';
 
 type Place = { sub?: string; label: string; icon: ReactNode };
 
-const z = 17, sw = 1.8;
+const z = 14, sw = 1.8;
 
 /** The places, in groups (a line between groups), as Claude's list. */
 function groups(): Place[][] {
   return [
-    [{ label: L('settings.general'), icon: <SlidersHorizontal size={z} strokeWidth={sw} /> }],
     [
       { sub: 'downloads', label: L('common.downloadPosts'), icon: <Download size={z} strokeWidth={sw} /> },
       { sub: 'import-backup', label: L('common.importAndBackup'), icon: <Package size={z} strokeWidth={sw} /> },
@@ -43,7 +42,7 @@ const parentOf: Record<string, string | undefined> = {
   'optimize-storage': 'sync',
   'import-records': 'import-backup',
   problems: 'about',
-  'clear-all-data': undefined,
+  'clear-all-data': 'storage',
 };
 
 export default function SettingsPanel({ sub }: { sub?: string }) {
@@ -51,7 +50,8 @@ export default function SettingsPanel({ sub }: { sub?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const all = useMemo(groups, []);
   const nested = !!sub && Object.hasOwn(parentOf, sub);
-  const selected = nested ? parentOf[sub!] : sub;
+  // no overview page: the panel opens on Download Posts
+  const selected = nested ? parentOf[sub!] : (sub ?? 'downloads');
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {

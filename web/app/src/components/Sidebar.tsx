@@ -1,8 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { CheckCircle2, Folder, GalleryVerticalEnd, Image, Images, Layers2, Settings, SquareDashed, Star, TriangleAlert, Trash2, Video, BadgeCheck } from 'lucide-react';
-import { L, store, type SyncStatus } from '@twimshelf/core';
-import { useAsync, useInterval, useStore } from '../lib/hooks';
-import { core } from '../lib/core';
+import { L, store } from '@twimshelf/core';
+import { useStore } from '../lib/hooks';
 import { folders, stats } from '../lib/library';
 import { background, folderRoute, go, href, useRoute, type Route } from '../lib/router';
 import { openMenu, type MenuEntry } from './Menu';
@@ -100,7 +99,7 @@ export function Sidebar() {
           <Row to={{ page: 'grid', place: 'trash' }} icon={<Trash2 size={z} strokeWidth={sw} />} label={L('place.trash')} count={trashed > 0 ? trashed : null} />
         </Section>
       </div>
-      <LibraryBar posts={s?.posts} />
+      <LibraryBar stats={s} />
       <div className="side-resize" onMouseDown={(e) => {
         const x = e.clientX;
         const move = (ev: MouseEvent) => width.set(Math.min(320, Math.max(190, w + ev.clientX - x)));
@@ -112,23 +111,18 @@ export function Sidebar() {
   );
 }
 
-/** The foot of the sidebar, where Claude keeps its account: this library (what it holds and how
- *  it syncs) and the way into the settings, which float over the window. */
-function LibraryBar({ posts }: { posts?: number }) {
-  const sync = useAsync(() => core.read<SyncStatus>(core.b.tl_sync_status()).catch(() => null), []);
-  useInterval(sync.reload, sync.loading ? null : 5000);
-  const st = sync.data;
-  const state = !st?.account_id ? L('sync.state.notJoined') : (st.syncing ?? 0) > 0 ? L('mac.sync.syncing') : L('sync.state.on');
+/** The foot of the sidebar, where Claude keeps its account: what this library holds (posts,
+ *  photos, videos) and the way into the settings, which float over the window. */
+function LibraryBar({ stats: st }: { stats?: { posts: number; photos: number; videos: number } | null }) {
   const open = useRoute().page === 'settings';
+  const n = (v?: number) => (v ?? 0).toLocaleString();
   return (
     <div className="side-footer">
       <button type="button" className={`side-library${open ? ' on' : ''}`} data-testid="open-settings" aria-label={L('place.settings')}
         onClick={() => { closeViewerImmediately(); go({ page: 'settings' }); }}>
-        <img className="side-library-icon" src={`${import.meta.env.BASE_URL}icons/Icon-192.png`} alt="" />
-        <span className="side-library-texts">
-          <span className="side-library-name">{L('web.appName')}</span>
-          <span className="side-library-detail">{posts !== undefined ? `${L('web.library.posts', posts.toLocaleString())} · ` : ''}{state}</span>
-        </span>
+        <span className="side-library-stat"><b>{n(st?.posts)}</b><span>{L('common.posts')}</span></span>
+        <span className="side-library-stat"><b>{n(st?.photos)}</b><span>{L('place.photos')}</span></span>
+        <span className="side-library-stat"><b>{n(st?.videos)}</b><span>{L('place.videos')}</span></span>
         <Settings className="side-library-gear" size={16} strokeWidth={2} />
       </button>
     </div>

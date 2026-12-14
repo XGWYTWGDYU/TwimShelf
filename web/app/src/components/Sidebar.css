@@ -11,10 +11,9 @@
 /* the library bar (Claude's account bar): the app, what the library holds and its sync, a gear */
 .side-library { appearance: none; border: none; background: transparent; font: inherit; color: var(--fg); width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px var(--sp-2); border-radius: var(--r-md); text-align: left; cursor: default; }
 .side-library:hover, .side-library.on { background: var(--bg-active); }
-.side-library-icon { width: 28px; height: 28px; flex: none; border-radius: 7px; }
-.side-library-texts { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.side-library-name { font-size: var(--text-base); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.side-library-detail { font-size: var(--text-xs); color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.side-library-stat { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.side-library-stat b { font-size: var(--text-base); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.side-library-stat span { font-size: var(--text-xs); color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .side-library-gear { flex: none; color: var(--fg-3); }
 .side-library:hover .side-library-gear { color: var(--fg-2); }
 .side-title { font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--fg-3); padding: var(--sp-4) var(--sp-3) var(--sp-1); }

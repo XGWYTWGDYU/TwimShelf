@@ -16,9 +16,10 @@ import { libraryChanged, libraryVersion, stats } from '../../lib/library';
 import { clearSecrets, dateStamp, exportFile, info, readText, removeFile, size } from './serverFiles';
 import { setAuto, selectTagger, stopTagging } from './aiTagging';
 import {
-  Card, CardRow, NavRow, Pill, RowDivider, SectionGroup, SectionHeading, SettingsScreen, SlimBar, settings,
+  Card, CardRow, NavRow, Pill, RowDivider, runWipeFlow, SectionGroup, SectionHeading, SettingsScreen, SlimBar, settings, ToggleRow,
   type TileColor,
 } from './settingsControls';
+import { checkForUpdate, updateRepo } from '../../lib/update';
 
 const CLEARABLE_KEYS = new Set(['thumbnails', 'cache', 'bin']);
 
@@ -183,6 +184,7 @@ export function StoragePage() {
   const sizeText = (key: string) => (groups[key] ? size(bytes(key)) : '—');
   const stale = (key: string) => measuring && !fresh.has(key);
 
+  const wipe = useTask();
   return <SettingsScreen title={L('storage.title')}>
     <Card spacing={12} className="storage-gray">
       <div className="storage-head">
@@ -226,6 +228,14 @@ export function StoragePage() {
             onClick={() => setPanel(key)}><Info size={17} strokeWidth={1.8} /></button>
         </div>
       </Fragment>)}
+    </Card>
+
+    {/* clearing everything this device holds: the last thing on the page that measures it */}
+    <Card>
+      <CardRow
+        title={L('mac.wipe.title')}
+        trailing={<Button kind="danger" disabled={wipe.busy} onClick={() => void wipe.run(() => runWipeFlow())}>{L('mac.eraseEllipsis')}</Button>}
+      />
     </Card>
 
     {panel && <StoragePartPanel
@@ -315,6 +325,13 @@ const PROJECT_URL = 'https://github.com/XGWYTWGDYU/TwimShelf';
 
 export function AboutPage() {
   const server = useAsync(info, []);
+  const [loginItem, setLoginItem] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  // the server's page: 检查更新 is offered when the server is a GitHub build (it only tells)
+  const serverRepo = useAsync(async () => (window.twimshelf?.desktop ? null : (await info()).update_repo ?? null), []);
+  useEffect(() => { window.twimshelf?.getLoginItem?.().then(setLoginItem, () => {}); }, []);
+  const hasLogin = !!(window.twimshelf?.desktop && window.twimshelf.getLoginItem);
+  const hasUpdate = !!updateRepo() || !!serverRepo.data;
   const [extras, setExtras] = useState(() => localStorage.getItem('about.extras') === 'true');
   const [, setTaps] = useState(0);
   const task = useTask();
@@ -361,6 +378,27 @@ export function AboutPage() {
         <NavRow id="about-github" title="GitHub" onClick={() => window.open(PROJECT_URL, '_blank', 'noopener,noreferrer')} />
       </Card>
     </div>
+
+    {/* the app itself: its updates, starting it with the computer, and (in a browser) signing out */}
+    {(hasUpdate || hasLogin || !window.twimshelf) && <div className="section-group">
+      <Card>
+        {hasUpdate && <CardRow
+          title={L('update.check')}
+          trailing={<Button disabled={checkingUpdate} onClick={() => {
+            setCheckingUpdate(true);
+            void checkForUpdate(true).finally(() => setCheckingUpdate(false));
+          }}>{checkingUpdate ? L('update.checking') : L('update.check')}</Button>} />}
+        {hasUpdate && (hasLogin || !window.twimshelf) && <RowDivider />}
+        {hasLogin && <ToggleRow
+          title={L('settings.launchAtLogin')}
+          checked={loginItem}
+          onChange={(v) => { void window.twimshelf?.setLoginItem?.(v).then(setLoginItem, () => {}); }} />}
+        {!window.twimshelf && <CardRow
+          title={L('settings.signOut')}
+          detail={L('settings.signOut.footer')}
+          trailing={<Button onClick={() => { location.href = '/logout'; }}>{L('settings.signOut')}</Button>} />}
+      </Card>
+    </div>}
 
     <div className="section-group">
       <SectionHeading title={L('about.acknowledgments')} />

@@ -1,39 +1,23 @@
-import { useEffect, useState } from 'react';
-import {
-  L,
-  type DiscoveryStatus, type DownloadStatus, type ImportProgress,
-  type ModelDownloadStatus, type SyncStatus, type VerifyStatus,
-} from '@twimshelf/core';
-import {
-  ChevronDown, RefreshCw, Scale, Columns3,
-} from 'lucide-react';
-import { Button, Page } from '../../components/ui';
+import { useEffect } from 'react';
+import { L } from '@twimshelf/core';
+import { ChevronDown, Scale, Columns3 } from 'lucide-react';
+import { Button } from '../../components/ui';
 import { mascotEnabled, setMascotEnabled } from '../../components/Mascot';
 import { clawdLicense } from '../../components/clawdIcons';
 import { alertMessage } from '../../components/pickers';
-import { Select, useTask } from '../../components/libraryControls';
-import { core } from '../../lib/core';
-import { useAsync, useInterval, useStore } from '../../lib/hooks';
-import { libraryVersion, stats } from '../../lib/library';
+import { Select } from '../../components/libraryControls';
+import { useStore } from '../../lib/hooks';
 import TagsPage from '../TagsPage';
 import { cardDensities, cardDensity, setCardDensity } from '../browse/density';
 import AIPage from './AIPage';
-import {
-  activeTagger, allTaggers, enableAutoTagging,
-  localAIInfo, tagging,
-} from './aiTagging';
-import { checkForUpdate, updateRepo } from '../../lib/update';
+import { enableAutoTagging } from './aiTagging';
 import DownloadsPage from './DownloadsPage';
 import ExtensionPage from './ExtensionPage';
 import ImportRecordsPage from './ImportRecordsPage';
 import { AboutPage, ProblemsPage, StoragePage, WipePage } from './MaintenancePages';
 import OptimizeStoragePage from './OptimizeStoragePage';
 import ModelHubPage from './ModelHubPage';
-import { info as serverInfo, size } from './serverFiles';
-import {
-  ActivityRow, Card, CardRow, Pill, RowDivider,
-  runWipeFlow, SectionGroup, settings, SettingsScreen, StatsStrip, ToggleRow,
-} from './settingsControls';
+import { Card, CardRow, RowDivider, SectionGroup, settings, SettingsScreen, ToggleRow } from './settingsControls';
 import SyncPage from './SyncPage';
 import TransferPage from './TransferPage';
 
@@ -54,7 +38,7 @@ const pages = {
   'clear-all-data': WipePage,
 };
 
-export default function SettingsPage({ sub, active = true }: { sub?: string; active?: boolean }) {
+export default function SettingsPage({ sub }: { sub?: string }) {
   useEffect(enableAutoTagging, []);
 
   if (sub && Object.hasOwn(pages, sub)) {
@@ -62,233 +46,8 @@ export default function SettingsPage({ sub, active = true }: { sub?: string; act
     return <Screen key={sub} />;
   }
 
-  return <SettingsOverview active={active} />;
-}
-
-function SettingsOverview({ active }: { active: boolean }) {
-  const counts = useStore(stats);
-  const version = useStore(libraryVersion);
-  const selectedTagger = useStore(activeTagger);
-  const tagActivity = useStore(tagging);
-  const task = useTask();
-  const [loginItem, setLoginItem] = useState(false);
-  const [checkingUpdate, setCheckingUpdate] = useState(false);
-  // the server's page: 检查更新 is offered when the server is a GitHub build (it only tells)
-  const serverRepo = useAsync(async () => (window.twimshelf?.desktop ? null : (await serverInfo()).update_repo ?? null), []);
-
-  useEffect(() => {
-    window.twimshelf?.getLoginItem?.().then(setLoginItem, () => {});
-  }, []);
-
-  const live = useAsync(async () => {
-    const [dl, aiCounts, taggers, localAI, sync, discovery, ext, modelDl, verify, imp] = await Promise.all([
-      core.read<DownloadStatus>(core.b.tl_download_status()).catch(() => null),
-      core.read<[number, number]>(core.b.tl_ai_counts()).catch(() => [0, 0] as [number, number]),
-      allTaggers().catch(() => []),
-      localAIInfo(),
-      core.read<SyncStatus>(core.b.tl_sync_status()).catch(() => null),
-      core.read<DiscoveryStatus>(core.b.tl_discovery_status()).catch(() => null),
-      core.read<{ clients: { id: string }[] }>(core.b.tl_ext_clients()).catch(() => null),
-      core.read<ModelDownloadStatus | null>(core.b.tl_model_status()).catch(() => null),
-      core.read<VerifyStatus | null>(core.b.tl_verify_status()).catch(() => null),
-      core.read<ImportProgress | null>(core.b.tl_import_status()).catch(() => null),
-    ]);
-    return { dl, aiCounts, taggers, localAI, sync, discovery, ext, modelDl, verify, imp };
-  }, [version]);
-
-  useInterval(live.reload, !active || live.loading ? null : 2000);
-
-  const d = live.data;
-  const dl = d?.dl;
-  const [aiDone = 0, aiTotal = 0] = d?.aiCounts ?? [0, 0];
-  const activeModel = d?.taggers.find((m) => m.id === selectedTagger);
-  const sync = d?.sync;
-  const hasAccount = !!sync?.account_id;
-  const onlinePeers = hasAccount
-    ? (d?.discovery?.peers ?? []).filter((p) => p.account === sync?.account_id && p.host && p.port).length
-    : 0;
-  const syncing = (sync?.syncing ?? 0) > 0;
-
-  const dlFinish = (dl?.done ?? 0) + (dl?.skipped ?? 0) + (dl?.failed ?? 0);
-
-
-
-  const syncPillText = !hasAccount
-    ? L('sync.state.notJoined')
-    : syncing
-      ? L('mac.sync.syncing')
-      : onlinePeers > 0
-        ? L('mac.sync.online', onlinePeers)
-        : L('sync.state.on');
-
-  const receiving = sync?.receiving;
-  const otherActivities: {
-    key: string;
-    kind: 'download' | 'model' | 'tagging' | 'verify' | 'importing';
-    title: string;
-    detail?: string;
-    progress?: number;
-    previewPath?: string | null;
-    previewIsVideo?: boolean;
-  }[] = [];
-
-  if (dl?.running) {
-    const recent = dl.recent.at(-1);
-    otherActivities.push({
-      key: 'download',
-      kind: 'download',
-      title: L('activity.downloadingPosts'),
-      detail: `${dlFinish} / ${dl.total}${dl.failed > 0 ? L('settings.failedSuffix', dl.failed) : ''}${dl.active.length ? L('activity.activeSuffix', dl.active.length) : ''}`,
-      progress: dl.total > 0 ? dlFinish / dl.total : undefined,
-      previewPath: recent,
-      previewIsVideo: recent ? /\.(mp4|mov|m4v|webm)$/i.test(recent) : false,
-    });
-  }
-  if (d?.modelDl?.running) {
-    const m = d.modelDl;
-    otherActivities.push({
-      key: 'model',
-      kind: 'model',
-      title: L('activity.downloadingModel', m.repo),
-      detail: m.verifying ? L('models.verifying') : m.total_bytes > 0 ? `${size(m.done_bytes)} / ${size(m.total_bytes)}` : L('models.connecting'),
-      progress: m.total_bytes > 0 ? m.done_bytes / m.total_bytes : undefined,
-    });
-  }
-  if (tagActivity.running) {
-    otherActivities.push({
-      key: 'tagging',
-      kind: 'tagging',
-      title: L('ai.activity.new', tagActivity.modelName || activeModel?.title || L('models.tagging')),
-      detail: tagActivity.total > 0 ? `${tagActivity.done} / ${Math.max(tagActivity.total, tagActivity.done)}` : L('web.ai.processed', tagActivity.done),
-      progress: tagActivity.total > 0 ? tagActivity.done / Math.max(tagActivity.total, tagActivity.done) : (aiTotal > 0 ? aiDone / aiTotal : undefined),
-      previewPath: tagActivity.currentPath,
-      previewIsVideo: tagActivity.currentKind === 'video',
-    });
-  }
-  if (d?.imp?.running) {
-    const imp = d.imp;
-    otherActivities.push({
-      key: 'importing',
-      kind: 'importing',
-      title: imp.waiting ? L('activity.importWaiting') : L('activity.importing'),
-      detail: L('activity.importProgress', imp.folders_done, imp.folders_total, imp.files_done)
-        + (imp.issues > 0 ? L('activity.importIssues', imp.issues) : ''),
-      progress: imp.folders_total > 0 ? imp.folders_done / imp.folders_total : undefined,
-      previewPath: imp.current,
-    });
-  }
-  if (d?.verify?.running) {
-    const v = d.verify;
-    otherActivities.push({
-      key: 'verify',
-      kind: 'verify',
-      title: L('activity.verifying'),
-      detail: `${v.checked} / ${v.total} · ${size(v.bytes)}${v.bad > 0 ? L('activity.foundBad', v.bad) : ''}`,
-      progress: v.total > 0 ? v.checked / v.total : undefined,
-      previewPath: v.current,
-    });
-  }
-
-  return (
-    <Page title={L('settings.general')}>
-      <div className="settings-canvas">
-        {syncing && (
-          <Card tint="accent" spacing={16}>
-            <ActivityRow
-              kind="sync"
-              title={receiving && receiving.total > 0 ? L('activity.receiving') : L('activity.syncing')}
-              detail={
-                receiving && receiving.total > 0
-                  ? L('activity.filesLeft', Math.max(0, receiving.total - receiving.received))
-                    + (receiving.total_bytes > 0
-                      ? L('activity.received', receiving.received, receiving.total, size(receiving.bytes), size(receiving.total_bytes))
-                      : L('activity.receivedShort', receiving.received, receiving.total, size(receiving.bytes)))
-                  : L('activity.syncDetail')
-              }
-              progress={receiving && receiving.total_bytes > 0 ? receiving.bytes / receiving.total_bytes : undefined}
-              previewPath={receiving?.last_path}
-            />
-          </Card>
-        )}
-
-        <SectionGroup
-          title={L('common.library')}
-          trailing={<Pill text={syncPillText} color={syncing ? 'blue' : 'secondary'} icon={<RefreshCw size={10} strokeWidth={2.5} />} />}>
-          <div className="general-stats"><StatsStrip stats={counts} /></div>
-        </SectionGroup>
-
-        {otherActivities.length > 0 && (
-          <Card tint="accent" spacing={16}>
-            {otherActivities.map((act) => (
-              <ActivityRow
-                key={act.key}
-                kind={act.kind}
-                title={act.title}
-                detail={act.detail}
-                progress={act.progress}
-                previewPath={act.previewPath}
-                previewIsVideo={act.previewIsVideo}
-              />
-            ))}
-          </Card>
-        )}
-
-        {/* the app on this device: one list, as Claude's */}
-        <SectionGroup title={L('sidebar.app')}>
-          <Card>
-            {(!!updateRepo() || !!serverRepo.data) && (
-              <>
-                <CardRow
-                  title={L('update.check')}
-                  trailing={
-                    <Button
-                      disabled={checkingUpdate}
-                      onClick={() => {
-                        setCheckingUpdate(true);
-                        void checkForUpdate(true).finally(() => setCheckingUpdate(false));
-                      }}>
-                      {checkingUpdate ? L('update.checking') : L('update.check')}
-                    </Button>
-                  }
-                />
-                <RowDivider />
-              </>
-            )}
-            {window.twimshelf?.desktop && window.twimshelf.getLoginItem && (
-              <>
-                <ToggleRow
-                  title={L('settings.launchAtLogin')}
-                  checked={loginItem}
-                  onChange={(v) => {
-                    void window.twimshelf?.setLoginItem?.(v).then(setLoginItem, () => {});
-                  }}
-                />
-                <RowDivider />
-              </>
-            )}
-            {!window.twimshelf && (
-              <>
-                <CardRow
-                  title={L('settings.signOut')}
-                  detail={L('settings.signOut.footer')}
-                  trailing={<Button onClick={() => { location.href = '/logout'; }}>{L('settings.signOut')}</Button>}
-                />
-                <RowDivider />
-              </>
-            )}
-            <CardRow
-              title={L('mac.wipe.title')}
-              trailing={
-                <Button kind="danger" disabled={task.busy} onClick={() => void task.run(() => runWipeFlow())}>
-                  {L('mac.eraseEllipsis')}
-                </Button>
-              }
-            />
-          </Card>
-        </SectionGroup>
-      </div>
-    </Page>
-  );
+  // no overview page: the panel opens on its first place
+  return <DownloadsPage />;
 }
 
 function DisplayPage() {
