@@ -827,7 +827,8 @@ enum Core {
     /// the main thread.
     struct UpdateInfo: Codable, Equatable { let version: String; let pageUrl: String; let notes: String; let assetName: String?; let assetUrl: String?; let assetSize: UInt64; let assetDigest: String? }
     static func checkUpdate(repo: String, current: String, suffixes: [String]) throws -> UpdateInfo? {
-        struct Q: Encodable { let repo: String; let current: String; let suffixes: [String]; let flutter = false }
+        // the native apps' own releases (apple-v<version>), as the version in project.yml
+        struct Q: Encodable { let repo: String; let current: String; let suffixes: [String]; let flutter = false; let product = "apple" }
         return try call(tl_update_check(json(Q(repo: repo, current: current, suffixes: suffixes))), as: UpdateInfo?.self)
     }
     /// Downloads and checks the release's installer; its file.

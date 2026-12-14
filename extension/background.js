@@ -207,8 +207,9 @@ chrome.runtime.onInstalled.addListener(() => { pump().catch(() => {}); checkUpda
 // ------------------------------------------------------------------------------------------
 // 检查更新: the newest release on GitHub (the repository in the manifest's homepage_url), only
 // told in the popup. An unpacked extension cannot update itself: the person replaces the folder.
-// The extension has its own version, in the name of its package in every release
-// (TwimShelf-extension-<version>.zip); the release's tag is the app's version.
+// The extension has its own version and its own releases (extension-v<version>), with its package
+// named after it (TwimShelf-extension-<version>.zip); GitHub's "latest" release is always the
+// extension's (the apps' releases are never marked latest).
 
 /** "1.5.6" newer than "1.5.4"? (numbers compared part by part; a "v" in front ignored) */
 function newer(tag, current) {

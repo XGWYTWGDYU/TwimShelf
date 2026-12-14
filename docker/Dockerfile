@@ -4,7 +4,8 @@
 #   docker run -d -p 2778:2778 -v /path/to/data:/data twimshelf
 #
 # /app holds the program (server + web app), /data everything it keeps (see docker/README.md).
-# The version is config.yaml's, as for every other build (./build.sh docker builds and saves it).
+# The version is the server's own (server/Cargo.toml), which the server reports and the image's
+# tags and label carry (./build.sh docker builds and saves it; pass it as VERSION by hand).
 # The tools are the repository's pinned ones: RUST_VERSION from rust-toolchain.toml, NODE_VERSION
 # from .node-version (docker build --build-arg RUST_VERSION=… --build-arg NODE_VERSION=… by hand).
 #
@@ -23,14 +24,14 @@ ARG CUDA_VERSION=12.9
 FROM rust:${RUST_VERSION}-bookworm AS server
 RUN apt-get update && apt-get install -y --no-install-recommends cmake ninja-build nasm meson pkg-config g++ && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
-COPY config.yaml Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY core core
 COPY server server
 # owner/name of a GitHub build: the web page then tells of newer releases (empty: never looks)
 ARG TL_UPDATE_REPO=""
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    export TL_VERSION="$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' config.yaml)" TL_UPDATE_REPO="$TL_UPDATE_REPO" && \
+    export TL_UPDATE_REPO="$TL_UPDATE_REPO" && \
     cargo build -p tl-server --release --locked && cp target/release/twimshelf-server /twimshelf-server
 
 # ---- llama.cpp (core/engines/llama): Vulkan and CUDA, the core picks the device ----

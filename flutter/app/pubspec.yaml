@@ -1,6 +1,9 @@
 name: twimshelf
 description: "The Flutter app."
 publish_to: 'none'
+# The Flutter app's own version (Android and iOS/iPadOS): <version>+<build number>. Raise it to
+# release the app (flutter-v<version>; the other front ends have their own); the build number, which
+# Android's versionCode and iOS's CFBundleVersion use, goes up with every release.
 version: 2.2.0+20
 
 environment:

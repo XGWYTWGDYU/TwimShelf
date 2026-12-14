@@ -440,7 +440,8 @@ public static unsafe class TlCore
     public static UpdateInfo? CheckUpdate(string repo, string current, IEnumerable<string> suffixes, string? arch) =>
         OkOrNull(Native.tl_update_check(Json(new JsonObject
         {
-            ["repo"] = repo, ["current"] = current, ["suffixes"] = Strings(suffixes), ["flutter"] = false, ["arch"] = arch,
+            // the Windows app's own releases (windows-v<version>), as the version in TwimShelf.csproj
+            ["repo"] = repo, ["current"] = current, ["suffixes"] = Strings(suffixes), ["flutter"] = false, ["arch"] = arch, ["product"] = "windows",
         })), J.UpdateInfo);
     /// Downloads and checks the release's installer into dir; its path. Blocks.
     public static string DownloadUpdate(UpdateInfo info, string dir) => OkString(Native.tl_update_download(Json(info, J.UpdateInfo), dir));

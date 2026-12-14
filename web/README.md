@@ -80,4 +80,4 @@ TL_DATA=/path/to/test-data TL_WEB=web/app/dist TL_PASSWORD=dev TL_PORT=8080 /tmp
 | Viewer and player | `app/src/viewer/*` | `Apple/macOS/MacPlayer.swift`, `Apple/Shared/PostCaptionView.swift` |
 | Folders overview | `app/src/pages/FoldersPage.tsx` | `MacFoldersOverview` in `MacMainWindow.swift` |
 | Settings | `app/src/pages/settings/*` | `Apple/macOS/MacSettings*.swift` |
-| Electron | `web/electron` (name, id and version from `config.yaml` via `scripts/apply.py desktop`; the icon is the committed `web/electron/icon.png`) | — |
+| Electron | `web/electron` (name and id from `config.yaml` via `scripts/apply.py desktop`, the version from its own `package.json`; the icon is the committed `web/electron/icon.png`) | — |

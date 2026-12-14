@@ -1,15 +1,24 @@
 # Builds every app of every platform on GitHub's machines.
 #
 #   Pull request            build and test, keep the packages as workflow artifacts
-#   Push to main            the same; and when config.yaml has a version without a tag yet
-#                           (v<version>), publish a release with all the packages
+#   Push to main            the same; and each front end whose own version has no release yet
+#                           (tag <product>-v<version>) is released, with its own packages
 #   Run workflow (by hand)  the same as a push
 #
-# So releasing is: raise `version` and `build_number` in config.yaml, push to main.
+# Each front end has its own version, in its own manifest, and is released on its own:
+#   apple      project.yml (MARKETING_VERSION, CURRENT_PROJECT_VERSION)  the native macOS and iOS apps
+#   flutter    flutter/app/pubspec.yaml (version: <version>+<build>)      Android and the Flutter iOS app
+#   windows    windows/TwimShelf/TwimShelf.csproj (<Version>)              the native Windows app
+#   desktop    web/electron/package.json                                    the Linux desktop app (Electron)
+#   server     server/Cargo.toml                                            the Docker image (server + web app)
+#   extension  extension/manifest.json                                      the browser extension
+# So releasing one is: raise its version there, push to main. A version that a release from before
+# (v<version>, when one release carried all of them) already has is not released again. The apps'
+# update checks look only at their own releases.
 #
-# The Linux server (Docker) is built for amd64 and arm64 on every run; with a release it is also
-# published as ghcr.io/<owner>/twimshelf:<version> and :latest (a new package on GitHub starts
-# private: make it public once in the package's settings).
+# The Linux server (Docker) is built for amd64 and arm64 on every run; with a server release it is
+# also published as ghcr.io/<owner>/twimshelf:<version> and :latest, <version> being the server's
+# (a new package on GitHub starts private: make it public once in the package's settings).
 #
 # Optional repository secrets, for an Android package that can update itself across releases.
 # Without them each build is signed with that machine's throwaway debug key:
@@ -42,21 +51,43 @@ jobs:
   plan:
     runs-on: ubuntu-24.04
     outputs:
-      version: ${{ steps.plan.outputs.version }}
-      release: ${{ steps.plan.outputs.release }}
+      releases: ${{ steps.plan.outputs.releases }}
+      server-version: ${{ steps.plan.outputs.server-version }}
+      server-release: ${{ steps.plan.outputs.server-release }}
     steps:
       - uses: actions/checkout@v4
       - id: plan
         run: |
-          version=$(python3 scripts/apply.py get version)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          release=false
-          if [[ "$GITHUB_EVENT_NAME" != pull_request && "$GITHUB_REF" == refs/heads/main ]] &&
-             ! git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
-            release=true
-          fi
-          echo "release=$release" >> "$GITHUB_OUTPUT"
-          echo "Version $version, publish a release: $release" >> "$GITHUB_STEP_SUMMARY"
+          # the front ends whose version has no release yet: a matrix for the release job
+          # (artifacts: the build jobs' artifacts its packages are in)
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, subprocess, sys
+          artifacts = {
+              'apple': ['native-macos', 'native-ios'],
+              'flutter': ['flutter-ios', 'flutter-android'],
+              'windows': ['windows-x64'],
+              'desktop': ['electron-linux-amd64', 'electron-linux-arm64'],
+              'server': [],
+              'extension': [],
+          }
+          publish = os.environ['GITHUB_EVENT_NAME'] != 'pull_request' and os.environ['GITHUB_REF'] == 'refs/heads/main'
+          def released(*tags):
+              return any(subprocess.run(['git', 'ls-remote', '--exit-code', '--tags', 'origin', f'refs/tags/{t}'],
+                                        stdout=subprocess.DEVNULL).returncode == 0 for t in tags)
+          releases, summary = [], []
+          for product, names in artifacts.items():
+              version = subprocess.check_output([sys.executable, 'scripts/apply.py', 'version', product], text=True).strip()
+              release = publish and not released(f'{product}-v{version}', f'v{version}')
+              summary.append(f'| {product} | {version} | {"yes" if release else "no"} |')
+              if release:
+                  releases.append({'product': product, 'version': version, 'artifacts': ' '.join(names)})
+              if product == 'server':
+                  print(f'server-version={version}')
+                  print(f'server-release={"true" if release else "false"}')
+          print('releases=' + json.dumps(releases))
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
+              f.write('| Front end | Version | Release |\n|---|---|---|\n' + '\n'.join(summary) + '\n')
+          PY
 
   test-core:
     runs-on: macos-26
@@ -110,7 +141,15 @@ jobs:
         run: ./build.sh --yes ${{ matrix.target }}
       - name: Licenses of everything in the packages
         if: matrix.target == 'flutter-ios'
-        run: python3 scripts/third_party_notices.py build/apps/THIRD-PARTY-NOTICES.txt
+        run: python3 scripts/third_party_notices.py build/notices/THIRD-PARTY-NOTICES.txt
+      # (every front end's release carries them)
+      - if: matrix.target == 'flutter-ios'
+        uses: actions/upload-artifact@v4
+        with:
+          name: notices
+          path: build/notices/THIRD-PARTY-NOTICES.txt
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.target }}
@@ -316,8 +355,8 @@ jobs:
       contents: read
       packages: write
     env:
-      VERSION: ${{ needs.plan.outputs.version }}
-      RELEASE: ${{ needs.plan.outputs.release }}
+      VERSION: ${{ needs.plan.outputs.server-version }}
+      RELEASE: ${{ needs.plan.outputs.server-release }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -343,12 +382,12 @@ jobs:
 
   docker-publish:
     needs: [plan, docker]
-    if: needs.plan.outputs.release == 'true'
+    if: needs.plan.outputs.server-release == 'true'
     runs-on: ubuntu-24.04
     permissions:
       packages: write
     env:
-      VERSION: ${{ needs.plan.outputs.version }}
+      VERSION: ${{ needs.plan.outputs.server-version }}
     steps:
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
@@ -363,26 +402,50 @@ jobs:
           echo "Published $image:$VERSION and :latest" >> "$GITHUB_STEP_SUMMARY"
 
   release:
-    # after the image is published too: a release without it would leave the version's image unmade
+    # one release per front end whose version is new (the plan), tagged <product>-v<version>, with
+    # only its own packages. It waits for every build, then each front end checks that its own
+    # packages were made (a front end whose build failed is not released; the others are). The
+    # server's waits for its image to be published: a release without it would leave it unmade.
     needs: [plan, test-core, apple, android, electron-linux, windows, docker-publish]
-    if: needs.plan.outputs.release == 'true'
+    if: >-
+      always() && needs.plan.result == 'success' && needs.test-core.result == 'success' &&
+      needs.plan.outputs.releases != '[]' && needs.plan.outputs.releases != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.releases) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     env:
-      VERSION: ${{ needs.plan.outputs.version }}
+      PRODUCT: ${{ matrix.product }}
+      VERSION: ${{ matrix.version }}
+      ARTIFACTS: ${{ matrix.artifacts }}
+      DOCKER_PUBLISHED: ${{ needs.docker-publish.result }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          path: packages
-          merge-multiple: true
+          path: artifacts
+      - name: This front end's packages
+        run: |
+          mkdir packages
+          for a in $ARTIFACTS; do
+            [[ -d "artifacts/$a" ]] || { echo "::error::$a was not built: $PRODUCT $VERSION is not released"; exit 1; }
+            cp artifacts/"$a"/* packages/
+          done
+          if [[ $PRODUCT == server && $DOCKER_PUBLISHED != success ]]; then
+            echo "::error::the image was not published: server $VERSION is not released"; exit 1
+          fi
+          # the licenses of everything in the apps
+          [[ $PRODUCT == extension || ! -f artifacts/notices/THIRD-PARTY-NOTICES.txt ]] || cp artifacts/notices/THIRD-PARTY-NOTICES.txt packages/
       - name: Package browser extension
+        if: matrix.product == 'extension'
         run: |
           python3 - <<'PY'
           import json, pathlib, zipfile
-          # the extension has its own version (not the app's): the apps read it from this name
+          # the apps find the newest extension by this name, in any release
           version = json.loads(pathlib.Path("extension/manifest.json").read_text())["version"]
           out = pathlib.Path("packages") / f"TwimShelf-extension-{version}.zip"
           src = pathlib.Path("extension")
@@ -399,9 +462,22 @@ jobs:
       - name: Build info and checksums
         working-directory: packages
         run: |
-          python3 ../scripts/build_info.py "$GITHUB_SHA" > BUILD-INFO.json
+          python3 ../scripts/build_info.py "$PRODUCT" "$GITHUB_SHA" > BUILD-INFO.json
           sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS.txt"
           mv "$RUNNER_TEMP/SHA256SUMS.txt" SHA256SUMS.txt
           ls -la
       - name: Publish
-        run: gh release create "v$VERSION" packages/* --target "$GITHUB_SHA" --title "TwimShelf $VERSION" --notes ""
+        run: |
+          case $PRODUCT in
+            apple) title="TwimShelf for macOS and iOS $VERSION" ;;
+            flutter) title="TwimShelf for Android (Flutter) $VERSION" ;;
+            windows) title="TwimShelf for Windows $VERSION" ;;
+            desktop) title="TwimShelf for Linux $VERSION" ;;
+            server) title="TwimShelf Server (Docker) $VERSION" ;;
+            extension) title="TwimShelf browser extension $VERSION" ;;
+          esac
+          # GitHub's "latest" release is the extension's: the extension looks for its updates there,
+          # and so do the apps from before each front end had its own releases (they find the
+          # extension there, and take no other front end's release for their own)
+          latest=false; [[ $PRODUCT == extension ]] && latest=true
+          gh release create "$PRODUCT-v$VERSION" packages/* --target "$GITHUB_SHA" --title "$title" --notes "" --latest=$latest

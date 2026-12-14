@@ -102,28 +102,6 @@ pub fn managed_status(lib: &Library) -> Value {
     })
 }
 
-fn valid_repo(r: &str) -> bool {
-    let mut it = r.split('/');
-    let ok = |s: Option<&str>| s.map_or(false, |s| !s.is_empty() && s.len() <= 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) && s != "." && s != "..");
-    ok(it.next()) && ok(it.next()) && it.next().is_none()
-}
-
-#[derive(Deserialize)]
-struct ReleaseAsset {
-    name: String,
-    browser_download_url: String,
-    #[serde(default)] size: u64,
-    #[serde(default)] digest: Option<String>,
-}
-#[derive(Deserialize)]
-struct ReleaseInfo {
-    tag_name: String,
-    html_url: String,
-    #[serde(default)] draft: bool,
-    #[serde(default)] prerelease: bool,
-    #[serde(default)] assets: Vec<ReleaseAsset>,
-}
-
 struct ExtensionRelease {
     version: String,
     page_url: String,
@@ -132,35 +110,23 @@ struct ExtensionRelease {
     asset_digest: Option<String>,
 }
 
+/// The newest extension package in the repository's releases. The extension has its own version
+/// and its own releases (`extension-v<version>`), its package named after it
+/// (`TwimShelf-extension-<version>.zip`); releases from before (`v<version>`) carried it beside the
+/// apps, under the same name.
 fn fetch_extension_release(repo: &str) -> anyhow::Result<ExtensionRelease> {
     let repo = if repo.trim().is_empty() { DEFAULT_REPO } else { repo.trim() };
-    if !valid_repo(repo) { bail!(tr!("update.badRepo")) }
-    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
-    let r: ReleaseInfo = download::runtime().block_on(async {
-        let resp = client().get(&url)
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28")
-            .timeout(Duration::from_secs(20))
-            .send().await?;
-        if !resp.status().is_success() { bail!(tr!("update.http", code = resp.status().as_u16())) }
-        Ok::<_, anyhow::Error>(resp.json().await?)
-    })?;
-    if r.draft || r.prerelease { bail!(tr!("update.noInstaller")) }
-    // Prefer the dedicated small extension zip asset; fall back to the release tag source zip so
-    // downloading also works against releases published before the extension zip asset existed.
-    let asset = r.assets.iter().find(|a| {
-        let n = a.name.to_ascii_lowercase();
-        n.contains("extension") && n.ends_with(".zip")
-    });
-    // The extension has its own version, in its package's name (TwimShelf-extension-<version>.zip);
-    // the release's tag is the app's version (the two were the same before 2.1.5).
-    let version = asset.and_then(|a| asset_version(&a.name))
-        .unwrap_or_else(|| r.tag_name.trim_start_matches(['v', 'V']).to_string());
-    let (asset_url, asset_size, asset_digest) = match asset {
-        Some(a) => (a.browser_download_url.clone(), a.size, a.digest.clone()),
-        None => (format!("https://github.com/{repo}/archive/refs/tags/{}.zip", r.tag_name), 0, None),
-    };
-    Ok(ExtensionRelease { version, page_url: r.html_url, asset_url, asset_size, asset_digest })
+    let list = crate::update::releases(repo)?;
+    let mut best: Option<ExtensionRelease> = None;
+    for r in &list {
+        for a in &r.assets {
+            let Some(version) = asset_version(&a.name) else { continue };
+            if best.as_ref().map_or(true, |b| newer(&version, &b.version)) {
+                best = Some(ExtensionRelease { version, page_url: r.html_url.clone(), asset_url: a.browser_download_url.clone(), asset_size: a.size, asset_digest: a.digest.clone() });
+            }
+        }
+    }
+    best.ok_or_else(|| anyhow::anyhow!(tr!("update.noInstaller")))
 }
 
 /// The version in an extension package's name: `TwimShelf-extension-1.2.3.zip` → `1.2.3`.

@@ -17,7 +17,6 @@
 #   FLUTTER_ROOT    an existing Flutter SDK                  (default: flutter on PATH, else one in <dir>/cache/sdk)
 #   ANDROID_HOME    an existing Android SDK                  (default: <dir>/cache/sdk/android)
 #   TL_UPDATE_REPO  owner/name: makes a GitHub build (检查更新); leave empty for local builds
-#   TL_VERSION      the version in the packages' file names (default: version in config.yaml)
 # Windows builds use build.ps1 on Windows.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -166,9 +165,9 @@ need_flutter_apple() {
   export LANG="${LANG:-en_US.UTF-8}" LC_ALL="${LC_ALL:-en_US.UTF-8}"
 }
 
-version() {
-  if [[ -n "${TL_VERSION:-}" ]]; then echo "$TL_VERSION"; else python3 "$ROOT/scripts/apply.py" get version; fi
-}
+# a front end's own version, from its own manifest (apple: project.yml, flutter: pubspec.yaml,
+# server: server/Cargo.toml); the packages are named with it
+version() { python3 "$ROOT/scripts/apply.py" version "$1"; }
 
 # Follow the workspace's configured Derived Data location, just like Xcode's UI.
 # Xcode may append a project-specific directory to that location; ask for the actual
@@ -255,7 +254,7 @@ build_electron() {   # build_electron <linux|mac>
     llama_dir="$CACHE/llama-linux-out"
     build_llama_linux "$llama_dir"
   fi
-  # name, id, version and build number from config.yaml (product.json)
+  # name and id from config.yaml (product.json); the version is package.json's
   python3 "$ROOT/scripts/apply.py" desktop
   ELECTRON_OUT="$CACHE/electron-out"; local out=$ELECTRON_OUT; rm -rf "$out"
   (cd "$ROOT/web/electron" && TL_SERVER_BIN="$CACHE/cargo-target/release/twimshelf-server" TL_WEB_DIST="$ROOT/web/app/dist" \
@@ -266,23 +265,23 @@ build_electron() {   # build_electron <linux|mac>
 core_for() { FLUTTER="$FLUTTER" "$ROOT/scripts/flutter/build_core.sh" "$1"; }
 
 build_target() {
-  local t=$1 v; v=$(version)
+  local t=$1 v
   mkdir -p "$DIST"
   case "$t" in
     native-macos)
-      need_xcode; need_rust
+      need_xcode; need_rust; v=$(version apple)
       xcodebuild -project "$ROOT/TwimShelf.xcodeproj" -scheme TwimShelf-macOS -configuration Release \
         -destination 'platform=macOS,arch=arm64' ${TL_UPDATE_REPO:+TL_UPDATE_REPO=$TL_UPDATE_REPO} build
       local products; products=$(native_products TwimShelf-macOS 'platform=macOS,arch=arm64')
       "$ROOT/scripts/package_dmg.sh" "$products/TwimShelf.app" "$DIST/TwimShelf-$v-macOS-arm64.dmg" ;;
     native-ios)
-      need_xcode; need_rust
+      need_xcode; need_rust; v=$(version apple)
       xcodebuild -project "$ROOT/TwimShelf.xcodeproj" -scheme TwimShelf-iOS -configuration Release -destination generic/platform=iOS \
         ${TL_UPDATE_REPO:+TL_UPDATE_REPO=$TL_UPDATE_REPO} CODE_SIGNING_ALLOWED=NO build
       local products; products=$(native_products TwimShelf-iOS 'generic/platform=iOS')
       "$ROOT/scripts/package_ipa.sh" "$products/TwimShelf.app" "$DIST/TwimShelf-$v-iOS-unsigned.ipa" ;;
     flutter-ios)
-      need_xcode; need_rust; need_flutter; need_flutter_apple
+      need_xcode; need_rust; need_flutter; need_flutter_apple; v=$(version flutter)
       core_for "${t#flutter-}"
       # without a fresh pod install, the pods' frameworks come out without their Info.plist
       # (signing or installing then refuses them)
@@ -291,7 +290,7 @@ build_target() {
       (cd "$ROOT/flutter/app" && "$FLUTTER" build "${t#flutter-}" --release $( [[ $t == flutter-ios ]] && echo --no-codesign ) $(flutter_defines))
       "$ROOT/scripts/package_ipa.sh" "$ROOT/flutter/app/build/ios/iphoneos/Runner.app" "$DIST/TwimShelf-Flutter-$v-iOS-unsigned.ipa" ;;
     flutter-android)
-      need_rust; need_flutter; need_android
+      need_rust; need_flutter; need_android; v=$(version flutter)
       [[ $OS == Darwin ]] && android_key
       PATH="$ANDROID_HOME/cmake/$ANDROID_CMAKE/bin:$PATH" core_for android
       # 64-bit ARM only (Qualcomm and MediaTek phones and tablets); what an older build left there
@@ -316,6 +315,7 @@ build_target() {
       # computer needs only Docker (its own build cache stays in Docker's storage). One image for
       # every GPU: Vulkan (AMD, Intel) and CUDA (NVIDIA; its runtime makes the image about 1 GB larger)
       have docker || fail "Docker is needed: https://docs.docker.com/get-docker/ (or OrbStack, Colima)"
+      v=$(version server)
       docker build -f "$ROOT/docker/Dockerfile" --build-arg VERSION="$v" --build-arg RUST_VERSION="$RUST_TOOLCHAIN" --build-arg NODE_VERSION="$(tr -d ' \n' < "$ROOT/.node-version")" -t "twimshelf:$v" -t "twimshelf:latest" "$ROOT"
       local arch; arch=$(docker image inspect --format '{{.Architecture}}' "twimshelf:$v")
       docker save "twimshelf:$v" | gzip > "$DIST/TwimShelf-$v-docker-linux-$arch.tar.gz" ;;

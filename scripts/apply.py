@@ -4,9 +4,10 @@
   python3 scripts/apply.py            everything
   python3 scripts/apply.py native     the native Apple apps only (Xcode's pre-build step)
   python3 scripts/apply.py flutter    the Flutter app only (iOS and Android)
-  python3 scripts/apply.py desktop    the desktop app only (web/electron: name, id, version)
+  python3 scripts/apply.py desktop    the desktop app only (web/electron: name, id)
   python3 scripts/apply.py generate   only the generated files below (no links or projects)
-  python3 scripts/apply.py versions [--check]   only the version, in the files in git that carry it
+  python3 scripts/apply.py versions [--check]   Cargo.lock in step with the server's version
+  python3 scripts/apply.py version apple [build]  a front end's own version (or build number)
   python3 scripts/apply.py get flutter.share_extension    one value (for build scripts)
   python3 scripts/apply.py where cache|apps|build         a build location (absolute)
 
@@ -16,16 +17,16 @@ identity, share extensions, and build location. The two are merged when read; ne
 is written, and nothing made from them is committed.
 
 Writes small generated files that the projects read (never edits code; none of them is in git):
-  Apple/Identity.xcconfig                    native: bundle ids, version, signing, app groups
+  Apple/Identity.xcconfig                    native: bundle ids, signing, app groups
   flutter/app/ios/Flutter/Identity.xcconfig   Flutter iOS
   flutter/app/android/identity.properties     Android: applicationId, share target
   flutter/app/lib/app/identity.g.dart         Dart: the app's name
-  web/electron/product.json                   the desktop app (React + Electron): name, id,
-                                              version and build number
-  windows/TwimShelf/product.json              the native Windows app's setup: version, "send to"
-config.yaml's version into the files in git that carry one (flutter/app/pubspec.yaml,
-server/Cargo.toml with Cargo.lock, web/electron/package.json): commit them with config.yaml. The
-browser extension has its own version (extension/manifest.json), raised by hand when it changes.
+  web/electron/product.json                   the desktop app (React + Electron): name, id
+  windows/TwimShelf/product.json              the native Windows app's setup: version (from
+                                              TwimShelf.csproj), "send to"
+config.yaml holds no version: each front end has its own, in its own manifest (VERSIONS below), and
+is released on its own (tag <product>-v<version>). `versions` keeps Cargo.lock's copy of the
+server's version in step (commit it with server/Cargo.toml).
 the native Xcode project, from project.yml by XcodeGen (on a Mac, when project.yml changed)
 the build location (build.dir: <dir>/cache for every cache, <dir>/apps for packages):
   the Xcode projects' Derived Data location (per-user project settings, not committed) and
@@ -234,7 +235,8 @@ def mac_signing(team, identity=''):
 
 
 def native(c):
-    """Apple/Identity.xcconfig: ids, version, signing, app groups, share extensions."""
+    """Apple/Identity.xcconfig: ids, signing, app groups, share extensions (the version is in
+    project.yml)."""
     n = c['native']
     check_id('native.bundle_id', n['bundle_id'])
     share_ios, share_mac = bool(n.get('share_extension_ios')), bool(n.get('share_extension_mac'))
@@ -247,8 +249,6 @@ def native(c):
     group_mac = f"{team}.{n['bundle_id']}" if share_mac else ''
     write('Apple/Identity.xcconfig', HEADER + '\n'.join([
         f"TL_BUNDLE_ID = {n['bundle_id']}",
-        f"MARKETING_VERSION = {c['version']}",
-        f"CURRENT_PROJECT_VERSION = {c['build_number']}",
         f"TL_TEAM = {team}",
         f"TL_APP_GROUP_IOS = {group_ios}",
         f"TL_IOS_ENTITLEMENTS = {'Apple/iOS/TwimShelf.entitlements' if share_ios else ''}",
@@ -282,7 +282,8 @@ def native_project(state):
 
 
 def flutter(c):
-    """The Flutter app's generated files: ids, team, app groups, share extensions, version."""
+    """The Flutter app's generated files: ids, team, app groups, share extensions (the version is
+    in pubspec.yaml)."""
     f = c['flutter']
     check_id('flutter.apple_bundle_id', f['apple_bundle_id'])
     check_id('flutter.android_package', f['android_package'], android=True)
@@ -313,14 +314,13 @@ def flutter(c):
 def desktop(c):
     """The desktop app (web/electron, React + Electron): what it is called, its application id
     (menu entry, icon name, window class; on Linux also where the Flutter app it replaces kept its
-    library), and the version and build number it shows (About, the packages). product.json is not
-    in git; web/electron/icon.png is committed directly."""
+    library). Its version is package.json's. product.json is not in git; web/electron/icon.png is
+    committed directly."""
     if not (ROOT / 'web/electron/package.json').exists():
         return
     d = c.get('desktop', {})
     check_id('desktop.app_id', d['app_id'])
     product = {'name': 'TwimShelf', 'appId': d['app_id'], 'desktopId': d['app_id'],
-               'version': str(c['version']), 'buildNumber': str(c['build_number']),
                'updateRepo': os.environ.get('TL_UPDATE_REPO', '')}
     write('web/electron/product.json', json.dumps(product, indent=2, ensure_ascii=False) + '\n')
 
@@ -333,7 +333,7 @@ def windows(c):
         return
     w = c.get('windows', {})
     product = {'id': 'TwimShelf', 'name': 'TwimShelf', 'publisher': 'TwimShelf',
-               'executable': 'TwimShelf.exe', 'file': 'TwimShelf', 'version': str(c['version']),
+               'executable': 'TwimShelf.exe', 'file': 'TwimShelf', 'version': version('windows'),
                'sendTo': bool(w.get('share_extension', True))}
     write('windows/TwimShelf/product.json', json.dumps(product, indent=2, ensure_ascii=False) + '\n')
     cache = locations(c)['cache']
@@ -342,36 +342,58 @@ def windows(c):
     link('windows/TwimShelf/lib', cache / 'core-libs' / 'windows')
 
 
-# Files in git that carry the version: (file, pattern with the version as its second group, what
-# the version is written as). config.yaml's `version` is the only place it is set.
-VERSIONED = (
-    ('flutter/app/pubspec.yaml', r'^(version: )(.*)$', '{version}+{build_number}'),
-    ('server/Cargo.toml', r'^(version = ")([^"]*)(")', '{version}'),
-    ('Cargo.lock', r'^(name = "tl-server"\nversion = ")([^"]*)(")', '{version}'),
-    ('web/electron/package.json', r'^(  "version": ")([^"]*)(")', '{version}'),
-)
+# Each front end's own version, in its own manifest: (file, pattern with the version as its first
+# group and the build number, where there is one, as its second). Raise it there to release that
+# front end (tag <product>-v<version>, see .github/workflows/build.yml).
+VERSIONS = {
+    'apple': ('project.yml', r'^    MARKETING_VERSION: (\S+)\n    CURRENT_PROJECT_VERSION: (\d+)$'),
+    'flutter': ('flutter/app/pubspec.yaml', r'^version: ([^+\s]+)\+(\d+)$'),
+    'windows': ('windows/TwimShelf/TwimShelf.csproj', r'^    <Version>([^<]+)</Version>$'),
+    'desktop': ('web/electron/package.json', r'^  "version": "([^"]+)"'),
+    'server': ('server/Cargo.toml', r'^version = "([^"]+)"'),
+    'extension': ('extension/manifest.json', r'^  "version": "([^"]+)"'),
+}
 
 
-def versions(c, check=False):
-    """Writes config.yaml's version into the files above (those that are here: the Docker image
-    builds with a part of the repository). With `check`, changes nothing and names what differs."""
-    stale = []
-    for path, pattern, form in VERSIONED:
-        p = ROOT / path
-        if not p.exists():
-            continue
-        want = form.format(version=c['version'], build_number=c['build_number'])
-        text = p.read_text(encoding='utf-8')
-        m = re.search(pattern, text, flags=re.M)
-        if not m:
-            sys.exit(f'config: no version found in {path}')
-        if m.group(2) == want:
-            continue
-        stale.append(f'{path}: {m.group(2)}, config.yaml says {want}')
-        if not check:
-            with open(p, 'w', encoding='utf-8', newline='') as f:
-                f.write(text[:m.start(2)] + want + text[m.end(2):])
-    return stale
+def version(product, build=False):
+    """A front end's version (or build number) from its manifest."""
+    path, pattern = VERSIONS[product]
+    p = ROOT / path
+    m = re.search(pattern, p.read_text(encoding='utf-8'), flags=re.M) if p.exists() else None
+    if not m:
+        sys.exit(f'config: no version found in {path}')
+    if build:
+        if m.lastindex < 2:
+            sys.exit(f'config: {product} has no build number')
+        return m.group(2)
+    return m.group(1)
+
+
+# Cargo.lock carries the server's version too (cargo --locked refuses a lock that differs)
+LOCKED = ('Cargo.lock', r'^(name = "tl-server"\nversion = ")([^"]*)(")')
+
+
+def versions(check=False):
+    """Every front end's version can be read, and Cargo.lock has the server's (written unless
+    `check`). Only the files that are here: the Docker image builds with a part of the repository.
+    The differences, for `check`."""
+    for product, (path, _) in VERSIONS.items():
+        if (ROOT / path).exists():
+            version(product)
+    p = ROOT / LOCKED[0]
+    if not p.exists() or not (ROOT / VERSIONS['server'][0]).exists():
+        return []
+    want = version('server')
+    text = p.read_text(encoding='utf-8')
+    m = re.search(LOCKED[1], text, flags=re.M)
+    if not m:
+        sys.exit(f'config: no version found in {LOCKED[0]}')
+    if m.group(2) == want:
+        return []
+    if not check:
+        with open(p, 'w', encoding='utf-8', newline='') as f:
+            f.write(text[:m.start(2)] + want + text[m.end(2):])
+    return [f'{LOCKED[0]}: tl-server {m.group(2)}, server/Cargo.toml says {want}']
 
 
 def main():
@@ -386,12 +408,17 @@ def main():
             v = v[k]
         print(str(v).lower() if isinstance(v, bool) else v)
         return
+    if which == 'version':
+        if len(sys.argv) < 3 or sys.argv[2] not in VERSIONS:
+            sys.exit('usage: apply.py version ' + '|'.join(VERSIONS) + ' [build]')
+        print(version(sys.argv[2], build=sys.argv[3:4] == ['build']))
+        return
     if which == 'versions':
-        stale = versions(c, check='--check' in sys.argv)
+        stale = versions(check='--check' in sys.argv)
         if stale and '--check' in sys.argv:
             sys.exit('\n'.join(stale) + '\nrun: python3 scripts/apply.py versions')
         return
-    versions(c)
+    versions()
     if which == 'generate':
         native(c)
         flutter(c)

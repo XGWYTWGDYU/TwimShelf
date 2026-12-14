@@ -30,7 +30,7 @@ docker compose -f docker/compose.yaml up -d
 
 在浏览器访问 `http://<服务器地址>:2778`。
 
-也可以从源码构建，版本号取自 `config.yaml`，镜像打包后放在构建目录的 `apps` 里：
+也可以从源码构建，版本号取自服务器自己的 `server/Cargo.toml`，镜像打包后放在构建目录的 `apps` 里：
 
 ```bash
 ./build.sh docker

@@ -266,7 +266,8 @@ class Core {
   /// 检查更新 (GitHub builds): the newer release, null when this build is current. Blocks on
   /// the network: run it off the UI isolate.
   static UpdateInfo? checkUpdate({required String repo, required String current, List<String> suffixes = const [], String? arch}) => _call((arena) {
-        final q = {'repo': repo, 'current': current, 'suffixes': suffixes, 'flutter': true, 'arch': arch};
+        // the Flutter app's own releases (flutter-v<version>), as the version in pubspec.yaml
+        final q = {'repo': repo, 'current': current, 'suffixes': suffixes, 'flutter': true, 'arch': arch, 'product': 'flutter'};
         final value = _read(_bindings.tl_update_check(_string(jsonEncode(q), arena)));
         return value == null ? null : UpdateInfo.fromJson(value as Map<String, dynamic>);
       });

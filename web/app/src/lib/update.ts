@@ -1,4 +1,5 @@
-// 检查更新 (GitHub releases, in GitHub builds only). The Linux Electron build downloads and
+// 检查更新 (GitHub releases, in GitHub builds only), each against its own releases: the desktop
+// app's (desktop-v…) and the server's (server-v…). The Linux Electron build downloads and
 // installs; the server's web page only tells of a newer release — a Docker image is updated on
 // the server (`checkServerUpdate`).
 import { L } from '@twimshelf/core';
@@ -35,7 +36,8 @@ async function checkServerUpdate(manual: boolean): Promise<void> {
   const save = (p: typeof prefs) => { try { localStorage.setItem(SERVER_PREFS, JSON.stringify(p)); } catch { /* not kept */ } };
   if (!manual && prefs.lastCheck && Date.now() - prefs.lastCheck < ONE_DAY_MS) return;
   try {
-    const query = { repo, current: srv.version, suffixes: [], flutter: false };
+    // the server's own releases (server-v<version>, the image's version: server/Cargo.toml)
+    const query = { repo, current: srv.version, suffixes: [], flutter: false, product: 'server' };
     const update = await core.read<UpdateInfo | null>(core.b.tl_update_check(JSON.stringify(query)));
     save({ ...prefs, lastCheck: Date.now() });
     if (!update) {
@@ -73,6 +75,8 @@ export async function checkForUpdate(manual: boolean): Promise<void> {
       suffixes: tw.platform === 'darwin' ? ['.dmg'] : ['.AppImage'],
       flutter: false,
       arch: tw.arch || 'x64',
+      // the desktop app's own releases (desktop-v<version>, web/electron/package.json)
+      product: 'desktop',
     };
     const update = await core.read<UpdateInfo | null>(core.b.tl_update_check(JSON.stringify(query)));
     await tw.setUpdatePrefs?.({ ...prefs, lastCheck: Date.now() });

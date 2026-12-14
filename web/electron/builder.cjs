@@ -1,6 +1,7 @@
 // electron-builder's settings for the desktop app (build.sh electron-linux / electron-macos).
 // build.sh passes the server binary (TL_SERVER_BIN) and the built React app (TL_WEB_DIST);
-// scripts/apply.py writes product.json (name, id, version, build number) from config.yaml first.
+// scripts/apply.py writes product.json (name, id) from config.yaml first; the version is
+// package.json's, the desktop app's own.
 const path = require('node:path');
 const product = require('./product.json');
 
@@ -9,8 +10,6 @@ module.exports = {
   productName: product.name,
   directories: { output: process.env.TL_ELECTRON_OUT || path.join(__dirname, 'release') },
   files: ['main.cjs', 'preload.cjs', 'product.json', 'icon.png'],
-  extraMetadata: { version: product.version },
-  buildVersion: product.buildNumber,
   extraResources: [
     { from: process.env.TL_SERVER_BIN, to: 'server/twimshelf-server' },
     { from: process.env.TL_WEB_DIST, to: 'web' },

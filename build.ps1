@@ -12,7 +12,6 @@
 # <dir>\cache, the setup and APKs in <dir>\apps.
 #   FLUTTER_ROOT    an existing Flutter SDK; ANDROID_HOME an existing Android SDK
 #   TL_UPDATE_REPO  owner/name: a GitHub build (检查更新); empty for local builds
-#   TL_VERSION      the version in the packages' file names (default: version in config.yaml)
 #   TL_LLAMA_SOURCE a local llama.cpp checkout of the tag in core/engines/llama/CMakeLists.txt,
 #                   for networks that cannot download it
 param([string[]]$Targets = @(), [switch]$Check, [switch]$Yes)
@@ -141,7 +140,9 @@ function Need-Android {
   $env:ANDROID_NDK_HOME = "$env:ANDROID_HOME\ndk\$ndk"
 }
 
-function Version { if ($env:TL_VERSION) { $env:TL_VERSION } else { (python "$Root\scripts\apply.py" get version).Trim() } }
+# a front end's own version, from its own manifest (windows: TwimShelf.csproj, flutter: pubspec.yaml);
+# the packages are named with it
+function Version($product) { (python "$Root\scripts\apply.py" version $product).Trim() }
 function Defines {
   "--dart-define=TL_SHARE=$(python "$Root\scripts\apply.py" get flutter.share_extension)"
   if ($env:TL_UPDATE_REPO) { "--dart-define=TL_UPDATE_REPO=$env:TL_UPDATE_REPO" }
@@ -234,7 +235,7 @@ function Build-Llama-Windows {
 
 function Build-Windows {
   Need-VisualStudio; Need-Rust; Need-DotNet; if (-not $Arm) { Need-Vulkan }
-  $v = Version
+  $v = Version windows
   Build-Core-Windows
   # Windows on ARM has no on-device AI (Qualcomm GPUs): no llama.cpp in that app, services only
   if ($Arm) { Remove-Item "$Root\windows\TwimShelf\lib\*" -Include 'tl_llama.dll', 'llama*.dll', 'ggml*.dll', 'mtmd.dll', 'cudart64_*.dll', 'cublas*.dll' -Force -ErrorAction SilentlyContinue }
@@ -242,7 +243,8 @@ function Build-Windows {
   # the app, published with Native AOT (it carries the Windows App SDK; nothing to install first)
   $publish = "$Cache\windows\publish-$Arch"
   Remove-Item $publish -Recurse -Force -ErrorAction SilentlyContinue
-  $props = @("-p:Version=$v", "-p:Platform=$(if ($Arm) { 'ARM64' } else { 'x64' })")
+  # the version is TwimShelf.csproj's own
+  $props = @("-p:Platform=$(if ($Arm) { 'ARM64' } else { 'x64' })")
   if ($env:TL_UPDATE_REPO) { $props += "-p:TlUpdateRepo=$env:TL_UPDATE_REPO" }
   Push-Location "$Root\windows\TwimShelf"
   dotnet publish -c Release -r "win-$Arch" -o $publish @props
@@ -274,7 +276,7 @@ function Build-Windows {
 
 function Build-Android {
   Need-Rust; Need-Flutter; Need-Android
-  $v = Version
+  $v = Version flutter
   if (-not (Have cargo-ndk)) { if (Ask 'Install cargo-ndk (cargo install cargo-ndk)?') { cargo install cargo-ndk } }
   $env:CARGO_TARGET_DIR = "$Cache\cargo"
   rustup target add aarch64-linux-android | Out-Null

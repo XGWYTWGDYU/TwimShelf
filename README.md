@@ -28,7 +28,7 @@ TwimShelf 是一个本地的帖子存储库，基于rust后端和多种不同的
 
 ## 下载
 
-在 [Releases](https://github.com/XGWYTWGDYU/TwimShelf/releases/latest) 页面下载。所有安装包都由 GitHub Actions 从公开源码自动构建
+在 [Releases](https://github.com/XGWYTWGDYU/TwimShelf/releases) 页面下载（每个平台分别发布，有各自的版本号）。所有安装包都由 GitHub Actions 从公开源码自动构建
 
 - **macOS**：需要 macOS 27 或更新，仅支持 Apple 芯片。安装包采用ad-hoc签名，未经公证。首次打开时系统会阻止，使用xattr命令清除隔离标签即可
 - **iPhone、iPad**：`.ipa` 没有签名，需要用自己的侧载工具重新签名后安装
@@ -88,7 +88,7 @@ cd TwimShelf
 
 Windows 上运行 `powershell -ExecutionPolicy Bypass -File build.ps1`。详细说明、Xcode 的用法和常见问题见 **[构建指南](BUILDING.md)**。
 
-Bundle ID 和包名、版本号、签名、分享扩展开关、构建目录都集中在 [`config.yaml`](config.yaml) 里修改，完整构建所需磁盘空间非常大，可按需调整构建目录
+Bundle ID 和包名、签名、分享扩展开关、构建目录都集中在 [`config.yaml`](config.yaml) 里修改，完整构建所需磁盘空间非常大，可按需调整构建目录
 
 ## 源码结构
 

@@ -16,7 +16,7 @@ SCENARIO=model "$out/queue"
 
 python3 scripts/checks/frontend_contracts/run.py
 python3 scripts/checks/icons.py
-# config.yaml's version is in every file in git that carries one
+# every front end's version can be read, and Cargo.lock has the server's
 python3 scripts/apply.py versions --check
 # the bindings made from the core's header (core/include/tl_core.h) are current
 python3 scripts/windows_bindings.py --check

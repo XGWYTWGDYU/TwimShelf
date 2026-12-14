@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- TwimShelf for Windows: WinUI 3, unpackaged (no MSIX, no app container), published with
        Native AOT. The Rust core (tl_core.dll) and llama.cpp (tl_llama.dll) sit beside the exe.
-       Build: build.ps1 windows (it builds the core first and passes the version). -->
+       Build: build.ps1 windows (it builds the core first). -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
@@ -26,10 +26,9 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon Condition="Exists('Assets\AppIcon.ico')">Assets\AppIcon.ico</ApplicationIcon>
-    <!-- the version config.yaml gives (scripts/apply.py writes it into product.json), so any build
-         shows it, not only build.ps1's -->
-    <Version Condition="'$(Version)' == '' And Exists('product.json')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)product.json')), '"version"\s*:\s*"([^"]+)"').Groups[1].Value)</Version>
-    <Version Condition="'$(Version)' == ''">0.0.0</Version>
+    <!-- The Windows app's own version: raise it here to release it (windows-v<version>; the other
+         front ends have their own). The setup, the uninstall entry and 检查更新 use it. -->
+    <Version>2.2.0</Version>
     <Product>TwimShelf</Product>
     <Company>TwimShelf</Company>
     <Copyright>TwimShelf contributors</Copyright>

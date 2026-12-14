@@ -15,16 +15,15 @@ const product = (() => {
   try { return require('./product.json'); } catch { return {}; }
 })();
 
-// what the app is called and its version: config.yaml, written to product.json by scripts/apply.py;
-// icon.png is committed beside this file
+// what the app is called: config.yaml, written to product.json by scripts/apply.py; its version is
+// its own, package.json's (app.getVersion()); icon.png is committed beside this file
 const name = product.name || 'TwimShelf';
 const icon = path.join(__dirname, 'icon.png');
 app.setName(name);
 if (product.appId && process.platform === 'linux') app.setDesktopName(`${product.appId}.desktop`);
 app.setAboutPanelOptions({
   applicationName: name,
-  applicationVersion: product.version || app.getVersion(),
-  version: product.buildNumber || '',
+  applicationVersion: app.getVersion(),
   ...(fs.existsSync(icon) ? { iconPath: icon } : {}),
 });
 
@@ -385,7 +384,7 @@ ipcMain.on('focus-window', (e) => {
 ipcMain.on('desktop-meta', (e) => {
   e.returnValue = {
     updateRepo: product.updateRepo || process.env.TL_UPDATE_REPO || '',
-    appVersion: product.version || app.getVersion(),
+    appVersion: app.getVersion(),
     arch: process.arch === 'arm64' ? 'arm64' : 'x64',
     // the desktop app's own bundled icon for the About page
     icon: fs.existsSync(icon) ? `data:image/png;base64,${fs.readFileSync(icon).toString('base64')}` : '',

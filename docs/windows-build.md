@@ -9,7 +9,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1 windows
 
 It checks the tools (Visual Studio Build Tools with C++, Rust, the .NET SDK of `global.json`, the
 Vulkan SDK for GPU AI), offers to install what is missing with winget, builds the Rust core,
-llama.cpp, the app and the setup (version from `config.yaml`, icon from the committed
+llama.cpp, the app and the setup (version from `TwimShelf.csproj`, icon from the committed
 `windows/TwimShelf/Assets/AppIcon.ico`), and writes `TwimShelf-<version>-windows-<arch>-setup.exe`
 to `build\apps` (`build.dir` in `config.yaml` moves everything elsewhere). `-Check` only checks.
 It builds for the machine it runs on: x64, or ARM64 on an ARM64 Windows (without local models:

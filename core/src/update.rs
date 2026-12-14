@@ -1,5 +1,7 @@
-//! 检查更新 (GitHub builds only): the newest published release of the build's repository, and its
-//! installer for this platform. The front ends decide what "install" means there (iOS: the
+//! 检查更新 (GitHub builds only): the newest published release of this front end in the build's
+//! repository, and its installer for this platform. Each front end has its own version and its own
+//! releases, tagged `<product>-v<version>` (`apple-v2.3.0`, `windows-v2.2.1`); a release tagged
+//! `v<version>` is from before that, when one release carried every front end. The front ends decide what "install" means there (iOS: the
 //! release page; elsewhere the downloaded installer is opened). Only GitHub's public API is
 //! contacted, without credentials, and only by a build that names its repository.
 use crate::download::runtime;
@@ -18,6 +20,8 @@ pub struct UpdateQuery {
     pub repo: String,
     /// This build's version (`1.2.3`).
     pub current: String,
+    /// Whose releases: `apple`, `flutter`, `windows`, `desktop`, `server` (the tag's prefix).
+    #[serde(default)] pub product: String,
     /// Installer endings in order of preference (`.dmg`, `.apk`, `.msix`, `.exe`, `.AppImage`);
     /// empty: no installer (iOS opens the release page).
     #[serde(default)] pub suffixes: Vec<String>,
@@ -40,9 +44,42 @@ pub struct UpdateInfo {
 }
 
 #[derive(Deserialize)]
-struct Release { tag_name: String, html_url: String, #[serde(default)] body: Option<String>, #[serde(default)] draft: bool, #[serde(default)] prerelease: bool, #[serde(default)] assets: Vec<Asset> }
+pub(crate) struct Release { pub tag_name: String, pub html_url: String, #[serde(default)] pub body: Option<String>, #[serde(default)] pub draft: bool, #[serde(default)] pub prerelease: bool, #[serde(default)] pub assets: Vec<Asset> }
 #[derive(Deserialize)]
-struct Asset { name: String, browser_download_url: String, #[serde(default)] size: u64, #[serde(default)] digest: Option<String> }
+pub(crate) struct Asset { pub name: String, pub browser_download_url: String, #[serde(default)] pub size: u64, #[serde(default)] pub digest: Option<String> }
+
+/// The version a release's tag gives `product`: `apple-v2.3.0` → `2.3.0` for `apple`; a tag from
+/// before the front ends had their own versions (`v2.2.0`) carried all of them. None: another
+/// front end's release.
+pub(crate) fn tag_version<'a>(tag: &'a str, product: &str) -> Option<&'a str> {
+    let legacy = |t: &'a str| t.strip_prefix(['v', 'V']).filter(|r| r.starts_with(|c: char| c.is_ascii_digit()));
+    if product.is_empty() { return legacy(tag) }
+    tag.strip_prefix(product).and_then(|r| r.strip_prefix('-')).and_then(legacy).or_else(|| legacy(tag))
+}
+
+/// The repository's published releases (not drafts or test versions), newest first: one page,
+/// which reaches back far enough for every front end.
+pub(crate) fn releases(repo: &str) -> anyhow::Result<Vec<Release>> {
+    if !valid_repo(repo) { bail!(tr!("update.badRepo")) }
+    let url = format!("https://api.github.com/repos/{repo}/releases?per_page=100");
+    let list: Vec<Release> = runtime().block_on(async {
+        let resp = client().get(&url).header("Accept", "application/vnd.github+json").header("X-GitHub-Api-Version", "2022-11-28")
+            .timeout(std::time::Duration::from_secs(20)).send().await?;
+        if !resp.status().is_success() { bail!(tr!("update.http", code = resp.status().as_u16())) }
+        Ok::<_, anyhow::Error>(resp.json().await?)
+    })?;
+    Ok(list.into_iter().filter(|r| !r.draft && !r.prerelease).collect())
+}
+
+/// `product`'s newest release in `list`, with its version.
+fn newest<'a>(list: &'a [Release], product: &str) -> Option<(&'a Release, &'a str)> {
+    let mut best: Option<(&Release, &str)> = None;
+    for r in list {
+        let Some(v) = tag_version(&r.tag_name, product) else { continue };
+        if best.map_or(true, |(_, b)| newer(v, b)) { best = Some((r, v)) }
+    }
+    best
+}
 
 /// `v1.10.0` > `1.9.2`: numeric parts compared in order, missing ones are 0, build data after `+`
 /// ignored. A test version (`1.2.0-beta`) comes before its final release, never after it.
@@ -60,7 +97,7 @@ pub fn newer(candidate: &str, current: &str) -> bool {
     pre(current) && !pre(candidate)
 }
 
-fn valid_repo(r: &str) -> bool {
+pub(crate) fn valid_repo(r: &str) -> bool {
     let mut it = r.split('/');
     let ok = |s: Option<&str>| s.map_or(false, |s| !s.is_empty() && s.len() <= 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) && s != "." && s != "..");
     ok(it.next()) && ok(it.next()) && it.next().is_none()
@@ -78,22 +115,16 @@ fn pick<'a>(q: &UpdateQuery, assets: &'a [Asset]) -> Option<&'a Asset> {
     None
 }
 
-/// The newest release when it is newer than this build; None when this build is current.
+/// This front end's newest release when it is newer than this build; None when this build is current.
 pub fn check(q: &UpdateQuery) -> anyhow::Result<Option<UpdateInfo>> {
-    if !valid_repo(&q.repo) { bail!(tr!("update.badRepo")) }
-    let url = format!("https://api.github.com/repos/{}/releases/latest", q.repo);
-    let r: Release = runtime().block_on(async {
-        let resp = client().get(&url).header("Accept", "application/vnd.github+json").header("X-GitHub-Api-Version", "2022-11-28")
-            .timeout(std::time::Duration::from_secs(20)).send().await?;
-        if !resp.status().is_success() { bail!(tr!("update.http", code = resp.status().as_u16())) }
-        Ok::<_, anyhow::Error>(resp.json().await?)
-    })?;
-    if r.draft || r.prerelease || !newer(&r.tag_name, &q.current) { return Ok(None) }
+    let list = releases(&q.repo)?;
+    let Some((r, version)) = newest(&list, &q.product) else { return Ok(None) };
+    if !newer(version, &q.current) { return Ok(None) }
     let asset = pick(q, &r.assets);
     Ok(Some(UpdateInfo {
-        version: r.tag_name.trim_start_matches(['v', 'V']).to_string(),
-        page_url: r.html_url,
-        notes: r.body.unwrap_or_default(),
+        version: version.to_string(),
+        page_url: r.html_url.clone(),
+        notes: r.body.clone().unwrap_or_default(),
         asset_name: asset.map(|a| a.name.clone()),
         asset_url: asset.map(|a| a.browser_download_url.clone()),
         asset_size: asset.map_or(0, |a| a.size),
@@ -177,6 +208,18 @@ mod tests {
         assert!(!newer("1.0.0-rc.2", "1.0.0-rc.1"));
         assert!(!newer("0.9", "1.0"));
     }
+    #[test] fn tags() {
+        assert_eq!(tag_version("apple-v2.3.0", "apple"), Some("2.3.0"));
+        assert_eq!(tag_version("windows-v2.3.0", "apple"), None);
+        assert_eq!(tag_version("v2.2.0", "apple"), Some("2.2.0"), "a release from before carried every front end");
+        assert_eq!(tag_version("apple-vx", "apple"), None);
+        assert_eq!(tag_version("v2.2.0", ""), Some("2.2.0"));
+        let r = |tag: &str| Release { tag_name: tag.into(), html_url: String::new(), body: None, draft: false, prerelease: false, assets: vec![] };
+        let list = [r("windows-v3.0.0"), r("apple-v2.10.0"), r("apple-v2.9.0"), r("v2.2.0")];
+        assert_eq!(newest(&list, "apple").map(|x| x.1), Some("2.10.0"));
+        assert_eq!(newest(&list, "flutter").map(|x| x.1), Some("2.2.0"));
+        assert_eq!(newest(&list, "windows").map(|x| x.1), Some("3.0.0"));
+    }
     #[test] fn repos() {
         assert!(valid_repo("owner/TwimShelf"));
         for bad in ["owner", "a/b/c", "../x", "a/..", "a b/c", ""] { assert!(!valid_repo(bad), "{bad}") }
@@ -184,7 +227,7 @@ mod tests {
     #[test] fn assets() {
         let a = |n: &str| Asset { name: n.into(), browser_download_url: String::new(), size: 0, digest: None };
         let list = [a("App-1.2-macos.dmg"), a("App-Flutter-1.2-macos.dmg"), a("App-Flutter-1.2-windows-arm64.msix"), a("App-Flutter-1.2-windows-x64.msix"), a("App-Flutter-1.2-android.apk")];
-        let q = |s: &[&str], flutter: bool, arch: Option<&str>| UpdateQuery { repo: "o/r".into(), current: "1".into(), suffixes: s.iter().map(|x| x.to_string()).collect(), flutter, arch: arch.map(Into::into) };
+        let q = |s: &[&str], flutter: bool, arch: Option<&str>| UpdateQuery { repo: "o/r".into(), current: "1".into(), product: String::new(), suffixes: s.iter().map(|x| x.to_string()).collect(), flutter, arch: arch.map(Into::into) };
         assert_eq!(pick(&q(&[".dmg"], false, None), &list).unwrap().name, "App-1.2-macos.dmg");
         assert_eq!(pick(&q(&[".dmg"], true, None), &list).unwrap().name, "App-Flutter-1.2-macos.dmg");
         assert_eq!(pick(&q(&[".msix", ".exe"], true, Some("x64")), &list).unwrap().name, "App-Flutter-1.2-windows-x64.msix");

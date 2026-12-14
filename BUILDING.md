@@ -53,7 +53,6 @@ macOS 和 Linux 上用 `build.sh`，Windows 上用 `build.ps1`。脚本会构建
 | --- | --- |
 | `FLUTTER_ROOT` | 已有的 Flutter SDK（版本应与 `.fvmrc` 一致，不一致时脚本会提醒） |
 | `ANDROID_HOME` | 已有的 Android SDK |
-| `TL_VERSION` | 只改变安装包文件名里的版本号 |
 | `TL_UPDATE_REPO` | `owner/name`，打开「检查更新」。本地构建通常留空，这时应用不会联网检查更新 |
 
 ## 用 Xcode 构建和运行
@@ -130,14 +129,14 @@ Mac 版把 scheme 换成 `TwimShelf-macOS`、destination 换成 `'platform=macOS
 
 和其他平台一样遵循 `config.yaml`：
 
-- **版本号**：取自 `version`，写进镜像标签 `twimshelf:<version>`、镜像元数据和服务器报告的版本。
+- **版本号**：服务器自己的版本号，取自 `server/Cargo.toml`，写进镜像标签 `twimshelf:<version>`、镜像元数据和服务器报告的版本（不在 `config.yaml` 里，见下文「版本号」）。
 - **构建目录**：镜像另外打包成 `<build.dir>/apps/TwimShelf-<version>-docker-linux-<架构>.tar.gz`，可以拷到别的机器上 `docker load`。
 - **Bundle ID、签名、分享扩展**：服务器用不到，不受影响。
 
 全部编译都在镜像里完成（Rust 服务器和 React 网页版），本机只需要 Docker，不需要 Rust 或 Node。Docker 自己的构建缓存放在 Docker（或 OrbStack）的磁盘镜像里，不受 `build.dir` 控制，要换磁盘请在 Docker 的设置里移动它的数据位置。不用脚本时也可以直接构建：
 
 ```bash
-docker build -f docker/Dockerfile --build-arg VERSION="$(python3 scripts/apply.py get version)" --build-arg RUST_VERSION="$(sed -nE 's/^channel *= *"([^"]+)".*/\1/p' rust-toolchain.toml)" --build-arg NODE_VERSION="$(tr -d ' \n' < .node-version)" -t twimshelf .
+docker build -f docker/Dockerfile --build-arg VERSION="$(python3 scripts/apply.py version server)" --build-arg RUST_VERSION="$(sed -nE 's/^channel *= *"([^"]+)".*/\1/p' rust-toolchain.toml)" --build-arg NODE_VERSION="$(tr -d ' \n' < .node-version)" -t twimshelf .
 ```
 
 运行、登录、更新和公网访问见 [docker/README.md](docker/README.md)。
@@ -162,11 +161,11 @@ TL_DATA=/某个测试目录 TL_WEB=web/app/dist TL_PORT=2778 "$(python3 scripts/
 
 `core` 和 `server` 是同一个 Cargo workspace（根目录的 `Cargo.toml`），共用一份 `Cargo.lock`。
 
-服务器报告的版本取自环境变量 `TL_VERSION`（镜像构建时从 `config.yaml` 读取），不设时用 `server/Cargo.toml` 的版本，两者都来自 `config.yaml`。网页版的远程调用（`web/packages/core/src/generated/bindings.ts`）和服务器的分发表（`server/src/dispatch.rs`）由 `scripts/gen_web_bindings.py` 从核心的 C 头文件 `core/include/tl_core.h` 生成，给核心加了新函数后运行一次（Windows 版的 `windows/TwimShelf/Core/Native.g.cs` 同样由 `scripts/windows_bindings.py` 从它生成）。网页版的数据类型 `web/packages/core/src/models.ts` 是手写的，核心的类型变了要同步修改。
+服务器报告的版本就是 `server/Cargo.toml` 的版本，也是 Docker 镜像的版本。网页版的远程调用（`web/packages/core/src/generated/bindings.ts`）和服务器的分发表（`server/src/dispatch.rs`）由 `scripts/gen_web_bindings.py` 从核心的 C 头文件 `core/include/tl_core.h` 生成，给核心加了新函数后运行一次（Windows 版的 `windows/TwimShelf/Core/Native.g.cs` 同样由 `scripts/windows_bindings.py` 从它生成）。网页版的数据类型 `web/packages/core/src/models.ts` 是手写的，核心的类型变了要同步修改。
 
 ## 浏览器扩展
 
-`extension` 目录是独立的 Chromium 扩展（Manifest V3），和主项目没有关联：没有构建步骤。扩展有自己的版本号，就是 `manifest.json` 里的 `version`，不跟随 `config.yaml`：改了扩展就手动提高它。发布时打包成 `TwimShelf-extension-<扩展版本>.zip`，桌面版 App 按这个文件名判断扩展有没有更新。其余内容构建脚本都不处理。在 `chrome://extensions` 打开开发者模式，选择「加载已解压的扩展程序」并选中这个目录；改了代码后在同一页面点刷新。扩展和 App 之间的接口在 `core/src/extension.rs`：桌面版 App 监听 27800–27809 端口（仅本机和局域网），服务器在自己的端口下提供 `/ext/`。
+`extension` 目录是独立的 Chromium 扩展（Manifest V3），和主项目没有关联：没有构建步骤。扩展和每个前端一样有自己的版本号，就是 `manifest.json` 里的 `version`：改了扩展就手动提高它，推送后单独发布为 `extension-v<版本>`。发布时打包成 `TwimShelf-extension-<扩展版本>.zip`，桌面版 App 在所有 Release 里按这个文件名找最新的扩展。其余内容构建脚本都不处理。在 `chrome://extensions` 打开开发者模式，选择「加载已解压的扩展程序」并选中这个目录；改了代码后在同一页面点刷新。扩展和 App 之间的接口在 `core/src/extension.rs`：桌面版 App 监听 27800–27809 端口（仅本机和局域网），服务器在自己的端口下提供 `/ext/`。
 
 ## 其他平台
 
@@ -192,7 +191,7 @@ security add-generic-password -s "TwimShelf Android release key" -a twimshelf -w
 ./build.sh electron-linux
 ```
 
-Linux 桌面版是 React 前端（`web/app`，和网页版同一份代码，外观和功能一样）装在 Electron 里（`web/electron`），自带服务器程序，只在本机 127.0.0.1 上运行。脚本需要 Rust 和 `.node-version` 指定的 Node（缺少时询问并下载）。应用的名称、ID（`desktop.app_id`）和版本号来自 `config.yaml`，由 `scripts/apply.py desktop` 写进 `web/electron/product.json`（不进 Git）；图标直接放在 `web/electron/icon.png`。数据放在 `~/.local/share/TwimShelf`；从原来的 Flutter Linux 版升级时，原来的资料库会被找到并继续使用。
+Linux 桌面版是 React 前端（`web/app`，和网页版同一份代码，外观和功能一样）装在 Electron 里（`web/electron`），自带服务器程序，只在本机 127.0.0.1 上运行。脚本需要 Rust 和 `.node-version` 指定的 Node（缺少时询问并下载）。应用的名称和 ID（`desktop.app_id`）来自 `config.yaml`，由 `scripts/apply.py desktop` 写进 `web/electron/product.json`（不进 Git）；版本号是它自己的，在 `web/electron/package.json`；图标直接放在 `web/electron/icon.png`。数据放在 `~/.local/share/TwimShelf`；从原来的 Flutter Linux 版升级时，原来的资料库会被找到并继续使用。
 
 在 Mac 上可以用 `./build.sh electron-macos` 打一个同样的测试包（`TwimShelf Electron.app`，不签名、不发布），只用来在 Mac 上检查桌面版的界面。
 
@@ -213,13 +212,12 @@ $env:TL_LLAMA_SOURCE = 'D:\src\llama.cpp-0.8.0'
 
 ## 配置：config.yaml
 
-Bundle ID 和包名、版本号、签名、分享扩展开关和构建位置都在根目录的 [`config.yaml`](config.yaml) 里，代码里用到它们的地方都引用这里。这里写的是公开的默认值。应用名称 TwimShelf 直接写在代码里，不在配置中。改完之后不需要手动做什么，`build.sh`、`build.ps1` 和 Xcode 的构建按钮都会先按它重新生成配置（`scripts/apply.py`）。
+Bundle ID 和包名、签名、分享扩展开关和构建位置都在根目录的 [`config.yaml`](config.yaml) 里，代码里用到它们的地方都引用这里。这里写的是公开的默认值。应用名称 TwimShelf 直接写在代码里，不在配置中。改完之后不需要手动做什么，`build.sh`、`build.ps1` 和 Xcode 的构建按钮都会先按它重新生成配置（`scripts/apply.py`）。
 
 由配置生成的文件都不进 Git：原生版的 Xcode 工程、各个 `Identity.xcconfig`、`identity.properties`、`identity.g.dart`、`product.json`。新克隆下来先运行一次 `./build.sh --configure`。
 
 | 配置项 | 含义 |
 | --- | --- |
-| `version`、`build_number` | 所有平台共用的版本号和构建号 |
 | `build.dir` | 构建缓存和产物的位置 |
 | `native.bundle_id` | 原生版的 Bundle ID 前缀：iOS 用 `<前缀>.ios`，Mac 用 `<前缀>.mac` |
 | `flutter.apple_bundle_id` | Flutter 版 iOS / iPadOS 的 Bundle ID |
@@ -319,18 +317,35 @@ cargo test -p tl-server
 | 触发方式 | 结果 |
 | --- | --- |
 | Pull Request | 构建和测试，安装包保存为 workflow artifact |
-| 推送到 `main` | 同上。如果 `config.yaml` 的版本号还没有对应的 `v<version>` tag，所有任务通过后自动发布 Release |
+| 推送到 `main` | 同上。哪个前端的版本号还没有对应的 `<前端>-v<version>` tag，就在它的安装包构建成功后单独发布它的 Release |
 | 手动运行（Actions 页面） | 和推送相同 |
 
 只改文档（`*.md`、`docs/`）的推送不会触发构建。
 
-**发布新版本**：提高 `config.yaml` 里的 `version` 和 `build_number`，运行一次 `python3 scripts/apply.py versions`（任何一次构建也会做），它把版本号写进 `flutter/app/pubspec.yaml`、`server/Cargo.toml`、`Cargo.lock` 和 `web/electron/package.json`（浏览器扩展的版本号单独管理，见上文）；把这几个文件和 `config.yaml` 一起提交，推送到 `main`。版本号没写齐时 CI 的检查会失败。
+### 版本号
 
-Release 页面没有说明文字，只包含所有安装包、`SHA256SUMS.txt`、`BUILD-INFO.json` 和 `THIRD-PARTY-NOTICES.txt`。
+各前端分别发布，每个前端在自己的清单里有自己的版本号，`config.yaml` 里没有版本号：
+
+| 前端 | Tag | 版本号在哪里 |
+| --- | --- | --- |
+| 原生 macOS、iOS / iPadOS（含分享扩展） | `apple-v<version>` | `project.yml` 的 `MARKETING_VERSION`（构建号 `CURRENT_PROJECT_VERSION`） |
+| Flutter 版：Android、iOS / iPadOS | `flutter-v<version>` | `flutter/app/pubspec.yaml` 的 `version: <版本>+<构建号>`（构建号就是 Android 的 versionCode 和 iOS 的 CFBundleVersion） |
+| 原生 Windows 版（含安装和卸载程序） | `windows-v<version>` | `windows/TwimShelf/TwimShelf.csproj` 的 `<Version>` |
+| Linux 桌面版（Electron） | `desktop-v<version>` | `web/electron/package.json` 的 `version` |
+| 服务器和网页版（Docker 镜像） | `server-v<version>` | `server/Cargo.toml` 的 `version`（`Cargo.lock` 跟着改） |
+| 浏览器扩展 | `extension-v<version>` | `extension/manifest.json` 的 `version` |
+
+`python3 scripts/apply.py version <前端>` 读出某个前端的版本号（加 `build` 读构建号），构建脚本用它给安装包命名。
+
+**发布新版本**：提高那个前端的版本号（Apple 和 Flutter 同时提高构建号；改了 `server/Cargo.toml` 就运行一次 `python3 scripts/apply.py versions`，或任意一次构建，让 `Cargo.lock` 跟上，然后一起提交），推送到 `main`。工作流照常构建所有平台，但只发布版本号变了的前端：每个前端一个 Release，只带它自己的安装包。服务器的 Release 同时把镜像推送为 `ghcr.io/<owner>/twimshelf:<服务器版本>` 和 `:latest`。各应用的「检查更新」只看自己前端的 Release，比较的是自己的版本号。
+
+GitHub 的「Latest」标记只给浏览器扩展的 Release：扩展从那里检查更新，各前端分开发布之前的旧版应用也从那里找扩展（旧版应用的检查更新看不懂新的 tag，会认为已是最新，需要手动更新一次）。分开发布之前的 Release 用 `v<version>` 作 tag，包含所有前端；某个前端的版本号已经有这样的 tag 时不会再发布。
+
+Release 页面没有说明文字，只包含这个前端的安装包、`SHA256SUMS.txt`、`BUILD-INFO.json` 和 `THIRD-PARTY-NOTICES.txt`（扩展的 Release 没有最后一个）。
 
 **架构**：Windows 版构建 x64 安装包，Linux 桌面版在 amd64 和 arm64 的机器上各构建一个 AppImage，Android 只有 arm64-v8a。
 
-**Linux 服务器的镜像**：每次运行都分别在 x86_64 和 arm64 的机器上构建 Docker 镜像（同时带 Vulkan 和 CUDA）；发布新版本时推送到 GitHub Container Registry，标签是 `ghcr.io/<owner>/twimshelf:<version>` 和 `:latest`，一个标签同时包含两种架构。镜像由工作流发布，会关联到仓库并继承仓库的可见性：公开仓库发布的镜像任何人都能直接拉取。如果在仓库所有者的 Packages 页面看到它是私有的，在该包的 Package settings › Change visibility 里改为公开。
+**Linux 服务器的镜像**：每次运行都分别在 x86_64 和 arm64 的机器上构建 Docker 镜像（同时带 Vulkan 和 CUDA）；发布服务器的新版本时推送到 GitHub Container Registry，标签是 `ghcr.io/<owner>/twimshelf:<服务器版本>` 和 `:latest`，一个标签同时包含两种架构。镜像由工作流发布，会关联到仓库并继承仓库的可见性：公开仓库发布的镜像任何人都能直接拉取。如果在仓库所有者的 Packages 页面看到它是私有的，在该包的 Package settings › Change visibility 里改为公开。
 
 **Fork 之后**：工作流可以直接运行，不需要配置任何密钥，「检查更新」会自动指向你的仓库。如果要发布，请先把 Bundle ID 和包名改成自己的。
 

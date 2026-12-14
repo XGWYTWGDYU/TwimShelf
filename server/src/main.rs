@@ -162,8 +162,8 @@ fn file_routes() -> Router<Shared> {
         .route("/api/move", post(move_file))
 }
 
-/// config.yaml's version (the image build passes it), or the crate's for a plain `cargo build`.
-const VERSION: &str = match option_env!("TL_VERSION") { Some(v) if !v.is_empty() => v, _ => env!("CARGO_PKG_VERSION") };
+/// The server's own version (server/Cargo.toml), also the Docker image's.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The name the account's other devices show for this server (`TL_DEVICE_NAME`).
 pub fn device_name() -> String { env("TL_DEVICE_NAME", "TwimShelf Linux Server") }
