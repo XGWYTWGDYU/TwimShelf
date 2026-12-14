@@ -13,7 +13,26 @@ protocol MacViewerChrome: NSView {
     func fadeInChrome()
 }
 
-final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacViewerChrome {
+/// The viewers' bottom bars: a black veil over a live blur of whatever lies under them (the video
+/// where it reaches the bar, else the black around it). Put behind the bar's other subviews.
+func addLiveBlurBackground(to bar: NSView) {
+    let blur = NSVisualEffectView()
+    blur.material = .underWindowBackground
+    blur.blendingMode = .withinWindow
+    blur.state = .active
+    blur.appearance = NSAppearance(named: .darkAqua)
+    let veil = NSView()
+    veil.wantsLayer = true
+    veil.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.55).cgColor
+    for v in [veil, blur] {
+        v.translatesAutoresizingMaskIntoConstraints = false
+        bar.addSubview(v, positioned: .below, relativeTo: nil)
+        NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: bar.topAnchor), v.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
+                                     v.leadingAnchor.constraint(equalTo: bar.leadingAnchor), v.trailingAnchor.constraint(equalTo: bar.trailingAnchor)])
+    }
+}
+
+final class MacPlayerView: NSView, MacViewerChrome {
     /// Called when the user closes the player (close button or Esc).
     var onClose: (() -> Void)?
     /// Called when the user toggles the favorite button next to share.
@@ -22,11 +41,6 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
     /// Notifies the parent viewer when the bottom control bar shows or hides (so the caption follows).
     var onControlsVisible: ((Bool) -> Void)?
     /// Picture in picture started (the host hides the player but keeps it) / ended.
-    var onPiPWillStart: (() -> Void)?
-    var onPiPStart: (() -> Void)?
-    var onPiPRestore: (() -> Void)?
-    var onPiPEnd: (() -> Void)?
-    var onPiPFailed: (() -> Void)?
     static let barHeight: CGFloat = 52
     static let starGold = NSColor(red: 0.96, green: 0.72, blue: 0.0, alpha: 1)
     private let player: AVPlayer
@@ -38,22 +52,12 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
     private let scrubBar = MacTopEdgeScrubBar()
     private let time = NSTextField(labelWithString: "0:00 / 0:00")
     private let playButton = NSButton()
-    private let pipButton = NSButton()
     private let favoriteButton = NSButton()
     private let shareButton = NSButton()
     private var fileURL: URL
     /// Its original is on other devices (Optimize Storage): the preview shows under the same
     /// controls until `attachOriginal` (the page never turns into another kind of page).
     private(set) var isPending = false
-    /// Behind the video, where its fit leaves bars: the same picture filling the view, blurred
-    /// under a dark veil (the preview's still until the video has frames).
-    private let backdrop = CALayer()
-    private let backdropStill = CALayer()
-    /// Frames for the backdrop, a few a second (blurred small: a video layer takes no filters).
-    private var backdropOutput: AVPlayerItemVideoOutput?
-    private var lastBackdropGrab: CFTimeInterval = 0
-    private static let blurContext = CIContext(options: [.cacheIntermediates: false])
-    private let backdropVeil = CALayer()
     /// The preview, while pending.
     private let previewLayer = CALayer()
     /// Back, at the top left (a Liquid Glass button).
@@ -68,8 +72,8 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         if controlsLeading.constant != dx { controlsLeading.constant = dx; controlsTrailing.constant = dx }
         controls.isHidden = !shown
     }
-    private var pip: AVPictureInPictureController?
-    /// Solid black bottom dock (Twitter-style) with the progress track flush along its top edge.
+    /// The bottom dock with the progress track flush along its top edge: a dark veil over a live
+    /// blur of what is under it (the video where it reaches the dock, else the black around it).
     private let controls = NSView()
     private let dockSurface = NSView()
     private var timeObserver: Any?
@@ -132,48 +136,8 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
     convenience init(pendingPreview preview: NSImage?) {
         self.init(url: URL(fileURLWithPath: "/dev/null"), startAt: .zero, pending: true)
         previewLayer.contents = preview
-        setBackdrop(preview)
     }
 
-    /// A picture for the backdrop (a preview or a poster), blurred.
-    func setBackdrop(_ image: NSImage?) {
-        guard let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
-        backdropStill.contents = Self.blurred(CIImage(cgImage: cg))
-    }
-
-    private static func blurred(_ image: CIImage) -> CGImage? {
-        let e = image.extent
-        guard e.width > 0, e.height > 0 else { return nil }
-        let k = 160 / max(e.width, e.height)
-        let small = image.transformed(by: CGAffineTransform(scaleX: k, y: k))
-        let out = small.clampedToExtent().applyingGaussianBlur(sigma: 8).cropped(to: small.extent)
-        return blurContext.createCGImage(out, from: small.extent)
-    }
-
-    private func attachBackdropOutput() {
-        guard backdropOutput == nil, let item = player.currentItem else { return }
-        let o = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
-        item.add(o)
-        backdropOutput = o
-    }
-
-    private func detachBackdropOutput() {
-        if let o = backdropOutput { player.currentItem?.remove(o) }
-        backdropOutput = nil
-    }
-
-    private func grabBackdrop() {
-        let now = CACurrentMediaTime()
-        guard now - lastBackdropGrab > 0.4, let o = backdropOutput else { return }
-        let t = o.itemTime(forHostTime: now)
-        guard o.hasNewPixelBuffer(forItemTime: t), let pb = o.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: nil) else { return }
-        lastBackdropGrab = now
-        if let cg = Self.blurred(CIImage(cvPixelBuffer: pb)) {
-            CATransaction.begin(); CATransaction.setDisableActions(true)
-            backdropStill.contents = cg
-            CATransaction.commit()
-        }
-    }
 
     /// The original arrived: it plays here, in place of the preview.
     func attachOriginal(_ url: URL) {
@@ -184,7 +148,6 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         item.preferredForwardBufferDuration = 2
         player.replaceCurrentItem(with: item)
         observeEnd()
-        attachBackdropOutput()
         player.playImmediately(atRate: speed)
         scheduleHide()
     }
@@ -214,13 +177,6 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         wantsLayer = true
         appearance = NSAppearance(named: .darkAqua)
         applyBackdropColor()
-        backdropStill.contentsGravity = .resizeAspectFill
-        backdrop.addSublayer(backdropStill)
-        backdrop.masksToBounds = true
-        backdropVeil.backgroundColor = NSColor.black.withAlphaComponent(0.4).cgColor
-        attachBackdropOutput()
-        layer?.addSublayer(backdrop)
-        layer?.addSublayer(backdropVeil)
         previewLayer.contentsGravity = .resizeAspect
         layer?.addSublayer(previewLayer)
         playerLayer.player = player
@@ -230,7 +186,7 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
             readiness = playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
                 guard layer.isReadyForDisplay else { return }
                 DispatchQueue.main.async {
-                    guard let self, !self.restoringFromPiP, self.playerLayer.isReadyForDisplay else { return }
+                    guard let self, self.playerLayer.isReadyForDisplay else { return }
                     CATransaction.begin(); CATransaction.setDisableActions(true)
                     self.playerLayer.opacity = 1
                     self.previewLayer.isHidden = true
@@ -260,12 +216,12 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
             hud.leadingAnchor.constraint(equalTo: hudBox.leadingAnchor, constant: 16), hud.trailingAnchor.constraint(equalTo: hudBox.trailingAnchor, constant: -16),
         ])
 
-        // Twitter-style solid black bottom dock with the progress bar flush along its top edge.
+        // the bottom dock: a live blur of what lies under it, darkened by a black veil
         controls.wantsLayer = true
         dockSurface.wantsLayer = true
-        dockSurface.layer?.backgroundColor = NSColor.black.cgColor
         dockSurface.translatesAutoresizingMaskIntoConstraints = false
         controls.addSubview(dockSurface)
+        addLiveBlurBackground(to: dockSurface)
 
         playButton.isBordered = false
         // an icon from the start (sync() switches play/pause later): never NSButton's "Button"
@@ -298,8 +254,7 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
 
         time.textColor = NSColor.white.withAlphaComponent(0.75)
         time.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        for (b, sym, label, id, sel) in [(pipButton, "pip.enter", L("viewer.pip"), "playerPiP", #selector(togglePiP)),
-                                         (favoriteButton, "star", L("common.favorite"), "playerFavorite", #selector(favoriteTapped)),
+        for (b, sym, label, id, sel) in [(favoriteButton, "star", L("common.favorite"), "playerFavorite", #selector(favoriteTapped)),
                                          (shareButton, "square.and.arrow.up", L("viewer.share"), "playerShare", #selector(shareTapped))] {
             b.isBordered = false
             b.image = NSImage(systemSymbolName: sym, accessibilityDescription: label)
@@ -320,7 +275,7 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         updateSpeedTitle()
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        for v in [playButton, time, spacer, speedButton, favoriteButton, shareButton, pipButton] { dockRow.addArrangedSubview(v) }
+        for v in [playButton, time, spacer, speedButton, favoriteButton, shareButton] { dockRow.addArrangedSubview(v) }
         // back, at the top left (whatever else is shown), as a system glass button
         Self.styleBack(backButton, target: self, action: #selector(closeTapped), id: "playerClose")
         controls.addSubview(backButton)
@@ -362,13 +317,9 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         if !pending { player.playImmediately(atRate: 1) }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self))
         scheduleHide()
-        if AVPictureInPictureController.isPictureInPictureSupported(), let p = AVPictureInPictureController(playerLayer: playerLayer) {
-            p.delegate = self
-            pip = p
-        } else { pipButton.isHidden = true }
     }
 
-    // MARK: Close, picture in picture
+    // MARK: Close
 
     @objc private func closeTapped() { onClose?() }
     @objc private func favoriteTapped() { onToggleFavorite?() }
@@ -406,80 +357,11 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         scheduleHide()
     }
 
-    @objc private func togglePiP() {
-        guard let pip else { return }
-        if pip.isPictureInPictureActive { pip.stopPictureInPicture() } else { pip.startPictureInPicture() }
-    }
-
-    func pictureInPictureControllerWillStartPictureInPicture(_ c: AVPictureInPictureController) { onPiPWillStart?() }
-    func pictureInPictureControllerDidStartPictureInPicture(_ c: AVPictureInPictureController) { onPiPStart?() }
-    func pictureInPictureController(_ c: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
-        AppLog.error("pip", error.localizedDescription)
-        onPiPFailed?()
-    }
-    /// Back from picture in picture: the system's window flies in above everything and becomes the
-    /// video. Until it has landed (`didStop`) the video's place stays black and the controls and
-    /// caption stay hidden, so the video never shows twice and the window never covers the dock
-    /// and then drops behind it.
-    private var restoringFromPiP = false
-    func pictureInPictureController(_ c: AVPictureInPictureController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler done: @escaping (Bool) -> Void) {
-        restoringFromPiP = true
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        playerLayer.opacity = 0
-        CATransaction.commit()
-        controls.alphaValue = 0
-        onControlsVisible?(false)
-        onPiPRestore?(); done(true)
-    }
-    func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) {
-        if restoringFromPiP {
-            restoringFromPiP = false
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            playerLayer.opacity = 1
-            CATransaction.commit()
-            NSAnimationContext.runAnimationGroup { $0.duration = 0.25; controls.animator().alphaValue = 1 }
-            onControlsVisible?(true)
-        }
-        onPiPEnd?()
-    }
     required init?(coder: NSCoder) { fatalError() }
-
-    /// Closes an active PiP window immediately in-place (without flying back to the main window)
-    /// when the user opens another video while this one is in PiP.
-    func closePiPImmediately() -> AVPlayer? {
-        hideTimer?.invalidate()
-        onPiPWillStart = nil
-        onPiPStart = nil
-        onPiPRestore = nil
-        onPiPEnd = nil
-        onPiPFailed = nil
-        if let t = timeObserver { player.removeTimeObserver(t); timeObserver = nil }
-        if let e = endObserver { NotificationCenter.default.removeObserver(e); endObserver = nil }
-        let activePiP = pip
-        pip = nil
-        activePiP?.delegate = nil
-        let returned: AVPlayer? = isLent ? { handedBack = true; return player }() : nil
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        readiness = nil
-        playerLayer.player = nil
-        playerLayer.removeFromSuperlayer()
-        playerLayer.frame = .zero
-        CATransaction.commit()
-        if !handedBack { player.pause() }
-        if activePiP?.isPictureInPictureActive == true {
-            activePiP?.stopPictureInPicture()
-        }
-        return returned
-    }
 
     func teardown() {
         // gone from the screen: no timer of this view hides the pointer afterwards
         hideTimer?.invalidate()
-        if pip?.isPictureInPictureActive == true { pip?.stopPictureInPicture() }
-        detachBackdropOutput()
         if !handedBack { player.pause() }
         if let t = timeObserver { player.removeTimeObserver(t); timeObserver = nil }
         if let e = endObserver { NotificationCenter.default.removeObserver(e); endObserver = nil }
@@ -491,7 +373,6 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         teardown()
         readiness = nil
         playerLayer.player = nil
-        detachBackdropOutput()
         return player
     }
 
@@ -510,8 +391,7 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         super.layout()
         CATransaction.begin(); CATransaction.setDisableActions(true)
         playerLayer.frame = bounds
-        for l in [backdrop, backdropVeil, previewLayer] { l.frame = bounds }
-        backdropStill.frame = backdrop.bounds
+        previewLayer.frame = bounds
         CATransaction.commit()
     }
 
@@ -533,7 +413,6 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
 
     private func sync() {
         onMediaGeometryChanged?()
-        grabBackdrop()
         let t = player.currentTime().seconds
         if !scrubbing, duration > 0 { scrubBar.progress = t / duration }
         time.stringValue = "\(Self.fmt(t)) / \(Self.fmt(duration))"
@@ -554,13 +433,11 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
 
     func prepareChromeFadeIn() { controls.alphaValue = 0 }
     func fadeInChrome() {
-        guard !restoringFromPiP else { return }
         NSAnimationContext.runAnimationGroup { $0.duration = 0.22; controls.animator().alphaValue = 1 }
     }
 
     private func scheduleHide() {
         hideTimer?.invalidate()
-        guard !restoringFromPiP else { return }
         controls.animator().alphaValue = 1
         onControlsVisible?(true)
         NSCursor.unhide()
@@ -603,8 +480,6 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
         case 49: togglePlay()                 // space
-        case 123: seek(by: -5)                // ←
-        case 124: seek(by: 5)                 // →
         case 126: player.volume = min(player.volume + 0.1, 1); flash("🔊 \(Int(player.volume * 100))%")
         case 125: player.volume = max(player.volume - 0.1, 0); flash("🔊 \(Int(player.volume * 100))%")
         case 53: onClose?()                   // esc
@@ -626,11 +501,6 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
 /// with the buttons.
 final class MacPhotoView: NSView, MacViewerChrome {
     var onClose: (() -> Void)?
-    var onPiPWillStart: (() -> Void)?
-    var onPiPStart: (() -> Void)?
-    var onPiPRestore: (() -> Void)?
-    var onPiPEnd: (() -> Void)?
-    var onPiPFailed: (() -> Void)?
     private var items: [FeedItem]
     private var videoPositions: [Int: CMTime] = [:]
     private let videoPosition: ((FeedItem) -> CMTime)?
@@ -670,6 +540,9 @@ final class MacPhotoView: NSView, MacViewerChrome {
     /// The post beside the media (as X on the web): author, text, date, then its tags. Wide
     /// windows only; a narrow one keeps the caption over the media.
     private let panel = NSHostingView(rootView: MacPostPanel(item: nil))
+    /// The panel's own colour under it, there from the first frame (the SwiftUI panel draws a moment
+    /// later: the black of the viewer showed through until then).
+    private let panelSurface = MacOpaqueView(color: .windowBackgroundColor)
     private var panelWidth: NSLayoutConstraint!
     private static let panelSide: CGFloat = 340
     /// Where the media and its controls are: the viewer less the post's panel.
@@ -743,9 +616,9 @@ final class MacPhotoView: NSView, MacViewerChrome {
             pillRow.bottomAnchor.constraint(equalTo: photoPill.bottomAnchor, constant: -4),
         ])
 
-        // Portrait solid black dock holding counter + Favorite + Share + Close
+        // the portrait dock (counter, Favorite, Share): the video's bar, a dark veil over a live blur
         photoDock.wantsLayer = true
-        photoDock.layer?.backgroundColor = NSColor.black.cgColor
+        addLiveBlurBackground(to: photoDock)
         for b in [dockFavorite, dockShare] {
             b.contentTintColor = .white
             b.widthAnchor.constraint(equalToConstant: 32).isActive = true
@@ -809,13 +682,15 @@ final class MacPhotoView: NSView, MacViewerChrome {
         caption.sizingOptions = []
         panel.sizingOptions = []
         panel.setAccessibilityIdentifier("postPanel")
-        [caption, photoPill, photoDock, prev, next, back, dots, offloadBanner, panel].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; addSubview($0) }
+        [caption, photoPill, photoDock, prev, next, back, dots, offloadBanner, panelSurface, panel].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; addSubview($0) }
         addLayoutGuide(mediaGuide)
         captionBottom = caption.bottomAnchor.constraint(equalTo: bottomAnchor)
         panelWidth = panel.widthAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             panel.topAnchor.constraint(equalTo: topAnchor), panel.bottomAnchor.constraint(equalTo: bottomAnchor),
             panel.trailingAnchor.constraint(equalTo: trailingAnchor), panelWidth,
+            panelSurface.topAnchor.constraint(equalTo: panel.topAnchor), panelSurface.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
+            panelSurface.leadingAnchor.constraint(equalTo: panel.leadingAnchor), panelSurface.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
             mediaGuide.topAnchor.constraint(equalTo: topAnchor), mediaGuide.bottomAnchor.constraint(equalTo: bottomAnchor),
             mediaGuide.leadingAnchor.constraint(equalTo: leadingAnchor), mediaGuide.trailingAnchor.constraint(equalTo: panel.leadingAnchor),
             caption.leadingAnchor.constraint(equalTo: leadingAnchor), caption.trailingAnchor.constraint(equalTo: mediaGuide.trailingAnchor), captionBottom,
@@ -953,11 +828,6 @@ final class MacPhotoView: NSView, MacViewerChrome {
             self.videoControlsVisible = on
             self.updateChrome()
         },
-                       onPiPWillStart: { [weak self] in self?.onPiPWillStart?() },
-                       onPiPStart: { [weak self] in self?.onPiPStart?() },
-                       onPiPRestore: { [weak self] in self?.onPiPRestore?() },
-                       onPiPEnd: { [weak self] in self?.onPiPEnd?() },
-                       onPiPFailed: { [weak self] in self?.onPiPFailed?() },
                        player: index == lentIndex ? lentPlayer : nil)
     }
 
@@ -1106,6 +976,7 @@ final class MacPhotoView: NSView, MacViewerChrome {
         let shown = panelShown
         let w: CGFloat = shown ? Self.panelSide : 0
         panel.isHidden = !shown
+        panelSurface.isHidden = !shown
         if shown { panel.rootView = MacPostPanel(item: current) }
         guard panelWidth.constant != w else { return }
         panelWidth.constant = w
@@ -1327,26 +1198,6 @@ final class MacPhotoView: NSView, MacViewerChrome {
         pages.values.forEach { $0.teardown() }
     }
 
-    /// Closes an active PiP window immediately in-place (caller removes `self` from superview first
-    /// so PIP.framework has no replacementWindow to animate back to).
-    func closePiPImmediately() {
-        finishMotion()
-        stopLink()
-        rememberCurrentVideo()
-        onPiPWillStart = nil
-        onPiPStart = nil
-        onPiPRestore = nil
-        onPiPEnd = nil
-        onPiPFailed = nil
-        if lentPlayer != nil {
-            lentPlayer = nil
-            if let returned = pages[lentIndex]?.closePiPImmediately() {
-                giveBack?(returned)
-            }
-        }
-        pages.values.forEach { _ = $0.closePiPImmediately(); $0.teardown() }
-    }
-
     override var acceptsFirstResponder: Bool { true }
     @objc private func closeTapped() { onClose?() }
     @objc private func toggleFavorite() {
@@ -1395,12 +1246,8 @@ final class MacPhotoView: NSView, MacViewerChrome {
         pb.writeObjects(objs)
     }
     override func keyDown(with event: NSEvent) {
-        // on a video whose sideways drag seeks, ← → seek too (the arrow buttons turn the page)
-        if let p = page?.player {
-            if event.keyCode == 123 { p.seek(by: -5); return }
-            if event.keyCode == 124 { p.seek(by: 5); return }
-            if p.handleViewerKey(event) { return }
-        }
+        // ← → turn the page, on a video too (they never seek); space, ↑ ↓ and F go to the video
+        if let p = page?.player, p.handleViewerKey(event) { return }
         switch event.keyCode {
         case 53: onClose?()
         case 123: goPrev()
@@ -1626,9 +1473,6 @@ final class MacViewerPage: NSView {
     /// It became the page on screen: a video starts playing.
     func activate(videoStart: CMTime, isFavorited: Bool = false, onClose: @escaping () -> Void,
                   onToggleFavorite: (() -> Void)? = nil, onControlsVisible: ((Bool) -> Void)? = nil,
-                  onPiPWillStart: (() -> Void)? = nil, onPiPStart: (() -> Void)? = nil,
-                  onPiPRestore: (() -> Void)? = nil, onPiPEnd: (() -> Void)? = nil,
-                  onPiPFailed: (() -> Void)? = nil,
                   player lent: AVPlayer? = nil) {
         if item.kind == .photo {
             ensurePhotoIfOffloaded()
@@ -1648,17 +1492,11 @@ final class MacViewerPage: NSView {
             // without the original: the same player over the preview, until it is here
             let p = url.map { MacPlayerView(url: $0, startAt: videoStart, player: lent) } ?? MacPlayerView(pendingPreview: self.image.image)
             p.embedded = true
-            if url != nil { p.setBackdrop(self.image.image) }
             p.isFavorited = isFavorited
             p.onMediaGeometryChanged = { [weak self] in self?.onMediaGeometryChanged?() }
             p.onClose = onClose
             p.onToggleFavorite = onToggleFavorite
             p.onControlsVisible = onControlsVisible
-            p.onPiPWillStart = onPiPWillStart
-            p.onPiPStart = onPiPStart
-            p.onPiPRestore = onPiPRestore
-            p.onPiPEnd = onPiPEnd
-            p.onPiPFailed = onPiPFailed
             p.frame = self.bounds
             p.autoresizingMask = [.width, .height]
             self.addSubview(p)
@@ -1702,13 +1540,6 @@ final class MacViewerPage: NSView {
             }
         }
         beginFetch()
-    }
-
-    func closePiPImmediately() -> AVPlayer? {
-        guard let p = player else { return nil }
-        player = nil
-        p.removeFromSuperview()
-        return p.closePiPImmediately()
     }
 
     /// The viewer closes on the feed card's player: let go of it, playing.

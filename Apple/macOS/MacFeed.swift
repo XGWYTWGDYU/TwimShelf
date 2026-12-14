@@ -514,7 +514,6 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
     private var gridTransitionOverlay: NSView?
     private var isClosingViewer = false
     /// A viewer or standalone player currently in picture in picture: kept hidden in its host while its floating window plays.
-    private var pipViewer: NSView?
 
     private let scroll = NSScrollView()
     private let collection = ResizingFeedCollectionView()
@@ -1054,11 +1053,10 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
             return visibleCard(current.mediaId)?.viewerSourceFrame ?? tappedCard(current.mediaId)?.viewerSourceFrame
         }
         detachInline()
-        teardownPiPViewer()
         let v: NSView
         // (an offloaded one goes to the viewer, which fetches its original first)
         if item.kind == .video, !item.isOffloaded, list == nil, entries.allSatisfy({ !$0.contains { $0.mediaId == item.mediaId } }) {
-            // a video on its own (not in any list here): the player alone, with picture in picture
+            // a video on its own (not in any list here): the player alone
             // (kept here while it plays: optimize storage removes no original in use)
             Core.mediaHold(item.mediaId, held: true)
             let p = MacPlayerView(url: item.fileURL, startAt: t, player: lent)
@@ -1075,11 +1073,6 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
                 if let p, p.isLent { giveBack(p.handBack()) } else { p?.teardown() }
                 self?.closeViewer()
             }
-            p.onPiPWillStart = { [weak self, weak p] in if let p { self?.willEnterPiP(for: p) } }
-            p.onPiPStart = { [weak self, weak p] in if let p { self?.enterPiP(for: p) } }
-            p.onPiPRestore = { [weak self, weak p] in if let p { self?.restoreFromPiP(p) } }
-            p.onPiPEnd = { [weak self, weak p] in if let p { self?.endPiP(for: p) } }
-            p.onPiPFailed = { [weak self, weak p] in if let p { self?.cancelEnterPiP(for: p) } }
             v = p
         } else {
             // every media of the list in its order, so ← → goes on past the post into the next
@@ -1094,95 +1087,12 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
             ph.onClose = { [weak self] in self?.closeViewer() }
             // opened from 浏览: the post beside the media
             ph.showsPostPanel = fromBrowse
-            ph.onPiPWillStart = { [weak self, weak ph] in if let ph { self?.willEnterPiP(for: ph) } }
-            ph.onPiPStart = { [weak self, weak ph] in if let ph { self?.enterPiP(for: ph) } }
-            ph.onPiPRestore = { [weak self, weak ph] in if let ph { self?.restoreFromPiP(ph) } }
-            ph.onPiPEnd = { [weak self, weak ph] in if let ph { self?.endPiP(for: ph) } }
-            ph.onPiPFailed = { [weak self, weak ph] in if let ph { self?.cancelEnterPiP(for: ph) } }
             v = ph
         }
         // from 浏览 the viewer cuts in and out; a grid's zooms from and back into its tile
         showViewer(v, source: sourceFrame, initialFrame: nil,
                    gridTransition: gridTransition, setHiddenMediaId: gridTransition == nil ? nil : setHiddenMediaId,
                    cut: gridTransition == nil)
-    }
-
-    private func teardownPiPViewer() {
-        guard let v = pipViewer else { return }
-        pipViewer = nil
-        // Remove from superview BEFORE stopping PiP so macOS PIP.framework has no window rect
-        // to fly the old PiP window back into while the new video opens.
-        v.removeFromSuperview()
-        if let ph = v as? MacPhotoView {
-            ph.closePiPImmediately()
-        } else if let p = v as? MacPlayerView {
-            if let returned = p.closePiPImmediately() { inline.giveBack(returned) }
-        }
-    }
-
-    private func willEnterPiP(for v: NSView) {
-        guard viewer === v else { return }
-        // Hide the viewer visuals at Frame 0 of `willStartPictureInPicture` (keeping `v` in the
-        // window until `didStart` so AVKit reads `playerLayer`'s source rect cleanly) so no black
-        // player backdrop or PiP placeholder frames ever flash behind the flying PiP tile.
-        v.layer?.removeAllAnimations()
-        v.layer?.mask = nil
-        gridTransitionOverlay?.removeFromSuperview()
-        gridTransitionOverlay = nil
-        gridSetHiddenMediaId?(nil)
-        v.alphaValue = 0
-        setImmersive(false)
-        toast.isHidden = false
-        view.window?.makeFirstResponder(responderAfterViewer?() ?? collection)
-    }
-
-    private func cancelEnterPiP(for v: NSView) {
-        guard viewer === v else { return }
-        v.alphaValue = 1
-        setImmersive(true)
-        toast.isHidden = true
-        view.window?.makeFirstResponder(v)
-    }
-
-    private func enterPiP(for v: NSView) {
-        guard viewer === v else { return }
-        pipViewer = v
-        viewer = nil
-        isClosingViewer = false
-        v.alphaValue = 0
-        v.isHidden = true
-        setImmersive(false)
-        toast.isHidden = false
-        view.window?.makeFirstResponder(responderAfterViewer?() ?? collection)
-        updateInline()
-    }
-
-    private func restoreFromPiP(_ v: NSView) {
-        if let other = viewer, other !== v { dismissViewerImmediately() }
-        pipViewer = nil
-        viewer = v
-        isClosingViewer = false
-        v.isHidden = false
-        v.alphaValue = 1
-        v.layer?.opacity = 1
-        v.superview?.addSubview(v, positioned: .above, relativeTo: nil)
-        setImmersive(true)
-        toast.isHidden = true
-        view.window?.makeFirstResponder(v)
-    }
-
-    private func endPiP(for v: NSView) {
-        guard pipViewer === v else { return }
-        pipViewer = nil
-        if viewer !== v {
-            if let ph = v as? MacPhotoView {
-                ph.teardown()
-            } else if let p = v as? MacPlayerView {
-                if p.isLent { inline.giveBack(p.handBack()) } else { p.teardown() }
-            }
-            v.removeFromSuperview()
-            updateInline()
-        }
     }
 
     private func showViewer(_ v: NSView, source: ((FeedItem) -> NSRect?)? = nil, initialFrame: NSRect? = nil,
