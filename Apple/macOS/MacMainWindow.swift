@@ -23,14 +23,13 @@ final class MacRootViewController: NSViewController {
         let side = NSSplitViewItem(sidebarWithViewController: sidebar)
         side.minimumThickness = 190
         side.maximumThickness = 320
-        side.canCollapse = true
+        // the sidebar is always there: no button, menu item or narrow window folds it away
+        side.canCollapse = false
         // the content gives way when the window resizes or its page changes, not the sidebar
         side.holdingPriority = .init(rawValue: 260)
-        // collapses by itself when the window gets narrow, as Mail does
-        side.collapseBehavior = .preferResizingSiblingsWithFixedSplitView
         let main = NSSplitViewItem(viewController: content)
         main.minimumThickness = 480
-        main.canCollapse = false        // only the sidebar folds away
+        main.canCollapse = false
         // the pane reaches under the sidebar's glass (its safe area keeps the pages clear of it):
         // what a grid draws past its edge while zooming shows through the glass, as in Photos
         main.automaticallyAdjustsSafeAreaInsets = true
@@ -63,23 +62,6 @@ final class MacRootViewController: NSViewController {
 
     /// Goes somewhere: the sidebar selects it, the content follows.
     func go(_ p: MacPlace) { sidebar.select(p) }
-
-    /// The sidebar folds away by itself when the window gets narrow and comes back when it is
-    /// wide again (as in Mail), unless it was hidden by hand.
-    private var autoCollapsed = false
-    override func viewDidLayout() {
-        super.viewDidLayout()
-        guard content.place != .browse else { return }
-        guard let side = split.splitViewItems.first, view.window?.inLiveResize == true || !side.isCollapsed || autoCollapsed else { return }
-        let w = view.bounds.width
-        if w < 900, !side.isCollapsed {
-            autoCollapsed = true
-            side.animator().isCollapsed = true
-        } else if w > 1000, side.isCollapsed, autoCollapsed {
-            autoCollapsed = false
-            side.animator().isCollapsed = false
-        }
-    }
 }
 
 // MARK: - Sidebar

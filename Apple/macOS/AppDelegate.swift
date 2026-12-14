@@ -1451,9 +1451,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
                 }
             }
         }
-        if mode == .browse, let side = root.split.splitViewItems.first, side.isCollapsed {
-            side.isCollapsed = false
-        }
         updateToolbarStates()
     }
 
@@ -1538,7 +1535,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
     private func desiredToolbarIdentifiers(_ mode: ToolbarMode) -> [NSToolbarItem.Identifier] {
         let shown = visibleItems(mode)
         var ids: [NSToolbarItem.Identifier] = []
-        if mode != .browse && mode != .browseViewer && mode != .viewer { ids.append(.toggleSidebar) }
         ids.append(.sidebarTrackingSeparator)
         if mode == .viewer || mode == .browseViewer { return ids }
         if shown.contains(ID.back) { ids.append(ID.back) }
@@ -1552,7 +1548,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         desiredToolbarIdentifiers(toolbarMode ?? .browse)
     }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, ID.back, ID.title, .flexibleSpace] + Self.pageItems.filter { $0 != ID.back && $0 != ID.title }
+        [.sidebarTrackingSeparator, ID.back, ID.title, .flexibleSpace] + Self.pageItems.filter { $0 != ID.back && $0 != ID.title }
     }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
@@ -1757,8 +1753,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
 
         let viewItem = NSMenuItem(); main.addItem(viewItem)
         let view = NSMenu(title: L("menu.view"))
-        view.addItem(withTitle: L("menu.showSidebar"), action: #selector(NSSplitViewController.toggleSidebar(_:)), keyEquivalent: "s").keyEquivalentModifierMask = [.command, .control]
-        view.addItem(.separator())
         view.addItem(withTitle: L("grid.zoomIn"), action: #selector(zoomInMenu), keyEquivalent: "+")
         view.addItem(withTitle: L("grid.zoomOut"), action: #selector(zoomOutMenu), keyEquivalent: "-")
         view.addItem(.separator())
@@ -1879,9 +1873,6 @@ extension AppDelegate {
             NSAnimationContext.current.duration = 0
             testWindow.setContentSize(size)
             if let host = testWindow.contentViewController as? MacRootViewController {
-                // Exercise both sidebar states explicitly; programmatic resize does
-                // not produce AppKit's live-resize callbacks.
-                host.split.splitViewItems.first?.isCollapsed = size.width < 900
                 host.view.needsLayout = true
                 host.view.layoutSubtreeIfNeeded()
             }
