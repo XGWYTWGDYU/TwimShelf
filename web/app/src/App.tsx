@@ -8,7 +8,7 @@ import { DropImport } from './components/DropImport';
 import { PetLayer } from './components/PetLayer';
 import { ActivityPanel } from './components/ActivityPanel';
 import { WelcomeHost } from './components/WelcomeModal';
-import { go, useRoute, type GridPlace, type Route } from './lib/router';
+import { background, go, useRoute, type GridPlace, type Route } from './lib/router';
 import { installAppMenu } from './lib/commands';
 import { core, desktop } from './lib/core';
 import { useStore } from './lib/hooks';
@@ -24,13 +24,12 @@ import './App.css';
 import GridPage from './pages/grid/GridPage';
 import FoldersPage from './pages/FoldersPage';
 import TagsPage from './pages/TagsPage';
-import SettingsPage from './pages/settings/SettingsPage';
+import SettingsPanel from './pages/settings/SettingsPanel';
 
 type PageSlot =
   | { key: string; kind: 'grid'; place: GridPlace; folder?: string }
   | { key: 'folders'; kind: 'folders' }
-  | { key: 'tags'; kind: 'tags' }
-  | { key: 'settings'; kind: 'settings' };
+  | { key: 'tags'; kind: 'tags' };
 
 function slotOf(r: Route): PageSlot | null {
   switch (r.page) {
@@ -38,12 +37,14 @@ function slotOf(r: Route): PageSlot | null {
     case 'grid': return { key: `grid:${r.place}:${r.folder ?? ''}`, kind: 'grid', place: r.place, folder: r.folder };
     case 'folders': return { key: 'folders', kind: 'folders' };
     case 'tags': return { key: 'tags', kind: 'tags' };
-    case 'settings': return { key: 'settings', kind: 'settings' };
+    case 'settings': return null;
   }
 }
 
 export default function App() {
-  const r = useRoute();
+  const route = useRoute();
+  // the settings float over the window (as Claude's): the window keeps showing the place under them
+  const r = useStore(background);
   const folderList = useStore(folders);
   useEffect(installAppMenu, []);
   useEffect(() => {
@@ -75,8 +76,6 @@ export default function App() {
   // 浏览 keeps its search while another page is shown; every other visited page stays mounted too
   const lastBrowse = useRef<Extract<Route, { page: 'browse' }>>({ page: 'browse' });
   if (r.page === 'browse') lastBrowse.current = r;
-  const lastSettingsSub = useRef<string | undefined>(undefined);
-  if (r.page === 'settings') lastSettingsSub.current = r.sub;
   const currentSlot = slotOf(r);
   const [mounted, setMounted] = useState<PageSlot[]>(() => (currentSlot ? [currentSlot] : []));
   useEffect(() => {
@@ -113,7 +112,6 @@ export default function App() {
                 {slot.kind === 'grid' && <GridPage place={slot.place} folder={slot.folder} active={active} />}
                 {slot.kind === 'folders' && <FoldersPage />}
                 {slot.kind === 'tags' && <TagsPage />}
-                {slot.kind === 'settings' && <SettingsPage sub={active && r.page === 'settings' ? r.sub : lastSettingsSub.current} active={active} />}
               </Suspense>
             </div>
           );
@@ -122,6 +120,7 @@ export default function App() {
       </main>
       {/* the viewer covers the whole window, the sidebar too (as the Mac) */}
       <ViewerHost />
+      {route.page === 'settings' && <SettingsPanel sub={route.sub} />}
       <PetLayer />
       <Toasts />
       <MenuHost />

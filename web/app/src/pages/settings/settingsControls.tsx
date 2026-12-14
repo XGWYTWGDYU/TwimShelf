@@ -10,6 +10,7 @@ import { openMenuBelow, type MenuEntry } from '../../components/Menu';
 import { alertMessage, choose, prompt } from '../../components/pickers';
 import { ClawdIcon, mascotEnabled, type MascotName } from '../../components/Mascot';
 import { core } from '../../lib/core';
+import { usePanel } from '../../components/panel';
 import { useStore } from '../../lib/hooks';
 import { clearVideoFrames, poster } from '../../lib/thumbs';
 import { folders } from '../../lib/library';
@@ -61,10 +62,12 @@ export function SectionGroup({ title, note, trailing, footer, children }: {
 export function Card({ tint, padding, spacing, className, children }: {
   tint?: TileColor; padding?: number; spacing?: number; className?: string; children: ReactNode;
 }) {
+  // in the settings panel the rows lie on the page (Claude's list), at its own spacing
+  const panel = usePanel();
   return (
     <div
       className={`s-card${tint ? ` tint-${tint}` : ''}${className ? ` ${className}` : ''}`}
-      style={{ padding, gap: spacing }}>
+      style={panel ? undefined : { padding, gap: spacing }}>
       {children}
     </div>
   );
@@ -184,32 +187,6 @@ export function ToggleRow({ icon, color = 'blue', mascot, alwaysMascot, title, d
 
 export function RowDivider({ inset = 0 }: { inset?: number }) {
   return <hr className="row-divider" style={inset ? { marginLeft: inset } : undefined} />;
-}
-
-export function NavTile({ title, detail, icon, color = 'blue', mascot, progress, badge, badgeColor = 'secondary', id, onClick }: {
-  title: string; detail?: string | null; icon: ReactNode; color?: TileColor; mascot?: MascotName; progress?: number;
-  badge?: string | null; badgeColor?: TileColor; id?: string; onClick: () => void;
-}) {
-  return (
-    <button type="button" className="nav-tile" data-testid={id} onClick={onClick}>
-      <div className="nav-tile-top">
-        <IconTile icon={icon} color={color} size={40} mascot={mascot} />
-        <div className="nav-tile-top-right">
-          {badge && <Pill text={badge} color={badgeColor} />}
-          <ChevronRight size={14} strokeWidth={2.2} />
-        </div>
-      </div>
-      <div className="nav-tile-body">
-        <div className="nav-tile-title">{title}</div>
-        <div className="nav-tile-detail">{detail || '\u00a0'}</div>
-      </div>
-      {progress !== undefined && (
-        <div className="nav-tile-bar">
-          <SlimBar value={progress} color={color} />
-        </div>
-      )}
-    </button>
-  );
 }
 
 export function OptionCard({ title, detail, icon, color = 'blue', selected, disabled, onClick }: {

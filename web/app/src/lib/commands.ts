@@ -4,7 +4,7 @@
 import { L } from '@twimshelf/core';
 import type { NativeMenuItem } from './core';
 import { createFolder } from './folderActions';
-import { folderRoute, go, route } from './router';
+import { closeSettings, folderRoute, go, route } from './router';
 import { showWelcomeModal } from '../components/WelcomeModal';
 
 export type Command = 'newFolder' | 'zoomIn' | 'zoomOut' | 'select' | 'groupByPost' | 'reshuffle' | 'fullScreen'
@@ -59,7 +59,7 @@ export function run(c: Command): void {
     case 'goPhotos': go({ page: 'grid', place: 'photos' }); return;
     case 'goVideos': go({ page: 'grid', place: 'videos' }); return;
     case 'settings':
-      if (route.get().page === 'settings') go({ page: 'browse' });
+      if (route.get().page === 'settings') closeSettings();
       else go({ page: 'settings' });
       return;
     case 'welcome':

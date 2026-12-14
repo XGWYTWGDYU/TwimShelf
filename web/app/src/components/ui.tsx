@@ -2,13 +2,39 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { L } from '@twimshelf/core';
-import { ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Toolbar } from './Toolbar';
+import { usePanel } from './panel';
 import './ui.css';
 
 export function Page({ title, subtitle, actions, children, back }: {
   title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode; back?: () => void;
 }) {
+  const panel = usePanel();
+  if (panel) {
+    // in the settings panel: no window toolbar; a page a level down gets a Back button and its
+    // title over the content, and a page's own buttons sit on that line
+    const head = panel.nested || actions || subtitle;
+    return (
+      <div className="panel-page">
+        {head && (
+          <div className="panel-page-head">
+            {panel.nested && back && (
+              <button type="button" className="panel-back" aria-label={L('mac.toolbar.back')} onClick={back}>
+                <ChevronLeft size={18} strokeWidth={2} />
+              </button>
+            )}
+            <div className="panel-page-titles">
+              <h2 className="panel-page-title">{title}</h2>
+              {subtitle ? <div className="panel-page-subtitle">{subtitle}</div> : null}
+            </div>
+            {actions && <div className="panel-page-actions">{actions}</div>}
+          </div>
+        )}
+        {children}
+      </div>
+    );
+  }
   return (
     <div className="page">
       <Toolbar title={title} subtitle={subtitle} back={back}>{actions}</Toolbar>

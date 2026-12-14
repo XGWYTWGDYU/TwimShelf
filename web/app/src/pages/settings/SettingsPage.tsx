@@ -5,8 +5,7 @@ import {
   type ModelDownloadStatus, type SyncStatus, type VerifyStatus,
 } from '@twimshelf/core';
 import {
-  ArrowDownCircle, ChevronDown, Download, Eye, HardDrive, Info, LogOut, Package, Power, Puzzle, Scale,
-  RefreshCw, Sparkles, Tags, Trash2, Columns3,
+  ChevronDown, RefreshCw, Scale, Columns3,
 } from 'lucide-react';
 import { Button, Page } from '../../components/ui';
 import { mascotEnabled, setMascotEnabled } from '../../components/Mascot';
@@ -32,7 +31,7 @@ import OptimizeStoragePage from './OptimizeStoragePage';
 import ModelHubPage from './ModelHubPage';
 import { info as serverInfo, size } from './serverFiles';
 import {
-  ActivityRow, Card, CardRow, NavRow, NavTile, Pill, RowDivider,
+  ActivityRow, Card, CardRow, Pill, RowDivider,
   runWipeFlow, SectionGroup, settings, SettingsScreen, StatsStrip, ToggleRow,
 } from './settingsControls';
 import SyncPage from './SyncPage';
@@ -109,22 +108,10 @@ function SettingsOverview({ active }: { active: boolean }) {
     ? (d?.discovery?.peers ?? []).filter((p) => p.account === sync?.account_id && p.host && p.port).length
     : 0;
   const syncing = (sync?.syncing ?? 0) > 0;
-  const extCount = d?.ext?.clients.length ?? 0;
 
   const dlFinish = (dl?.done ?? 0) + (dl?.skipped ?? 0) + (dl?.failed ?? 0);
-  const dlDetail = dl?.running
-    ? `${L('activity.downloadingPosts')} · ${dlFinish} / ${dl.total}`
-    : dl?.paused
-      ? L('mac.download.paused', dl.paused)
-      : undefined;
-  const dlProgress = dl?.running && dl.total > 0 ? dlFinish / dl.total : undefined;
 
-  const aiDetail = (activeModel ? activeModel.title : L('mac.models.none'))
-    + (aiTotal > 0 ? L('mac.models.analysed', aiDone, aiTotal) : '');
 
-  const syncDetail = hasAccount
-    ? (onlinePeers > 0 ? L('mac.sync.online', onlinePeers) : L('mac.sync.noneOnline'))
-    : L('mac.sync.noAccount');
 
   const syncPillText = !hasAccount
     ? L('sync.state.notJoined')
@@ -203,7 +190,7 @@ function SettingsOverview({ active }: { active: boolean }) {
   }
 
   return (
-    <Page title={L('place.settings')}>
+    <Page title={L('settings.general')}>
       <div className="settings-canvas">
         {syncing && (
           <Card tint="accent" spacing={16}>
@@ -224,17 +211,11 @@ function SettingsOverview({ active }: { active: boolean }) {
           </Card>
         )}
 
-        <div className="s-hero">
-          <div className="s-hero-top">
-            <h2 className="s-hero-title">{L('common.library')}</h2>
-            <Pill
-              text={syncPillText}
-              color={syncing ? 'blue' : 'secondary'}
-              icon={<RefreshCw size={10} strokeWidth={2.5} />}
-            />
-          </div>
-          <StatsStrip stats={counts} />
-        </div>
+        <SectionGroup
+          title={L('common.library')}
+          trailing={<Pill text={syncPillText} color={syncing ? 'blue' : 'secondary'} icon={<RefreshCw size={10} strokeWidth={2.5} />} />}>
+          <div className="general-stats"><StatsStrip stats={counts} /></div>
+        </SectionGroup>
 
         {otherActivities.length > 0 && (
           <Card tint="accent" spacing={16}>
@@ -252,149 +233,59 @@ function SettingsOverview({ active }: { active: boolean }) {
           </Card>
         )}
 
-        <SectionGroup title={L('mac.manage')}>
-          <div className="nav-tiles-grid">
-            <NavTile
-              id="nav-download"
-              title={L('common.downloadPosts')}
-              detail={dlDetail}
-              icon={<Download size={19} strokeWidth={2} />}
-              color="blue"
-              mascot={dl?.running ? 'bag' : undefined}
-              progress={dlProgress}
-              onClick={() => settings('downloads')}
-            />
-            <NavTile
-              id="nav-transfer"
-              title={L('common.importAndBackup')}
-              icon={<Package size={19} strokeWidth={2} />}
-              color="brown"
-              onClick={() => settings('import-backup')}
-            />
-            <NavTile
-              id="nav-tags"
-              title={L('common.tags')}
-              icon={<Tags size={19} strokeWidth={2} />}
-              color="indigo"
-              onClick={() => settings('tags')}
-            />
-            <NavTile
-              id="nav-models"
-              title={L('common.aiModels')}
-              detail={aiDetail}
-              icon={<Sparkles size={19} strokeWidth={2} />}
-              color="purple"
-              mascot={tagActivity.running ? 'camera' : undefined}
-              onClick={() => settings('ai')}
-            />
-            <NavTile
-              id="nav-sync"
-              title={L('mac.sync')}
-              detail={syncDetail}
-              icon={<RefreshCw size={19} strokeWidth={2} />}
-              color="green"
-              badge={syncing ? L('mac.sync.syncing') : undefined}
-              badgeColor="blue"
-              onClick={() => settings('sync')}
-            />
-            <NavTile
-              id="nav-extension"
-              title={L('ext.title')}
-              detail={extCount === 0 ? L('ext.state.none') : L('ext.state.count', String(extCount))}
-              icon={<Puzzle size={19} strokeWidth={2} />}
-              color="indigo"
-              onClick={() => settings('extension')}
-            />
-          </div>
-        </SectionGroup>
-
-        <Card spacing={12}>
-          <NavRow
-            id="nav-display"
-            icon={<Eye size={15} strokeWidth={2} />}
-            color="blue"
-            title={L('settings.display')}
-            onClick={() => settings('display')}
-          />
-        </Card>
-
-        {(!!updateRepo() || !!serverRepo.data) && (
-          <Card spacing={12}>
+        {/* the app on this device: one list, as Claude's */}
+        <SectionGroup title={L('sidebar.app')}>
+          <Card>
+            {(!!updateRepo() || !!serverRepo.data) && (
+              <>
+                <CardRow
+                  title={L('update.check')}
+                  trailing={
+                    <Button
+                      disabled={checkingUpdate}
+                      onClick={() => {
+                        setCheckingUpdate(true);
+                        void checkForUpdate(true).finally(() => setCheckingUpdate(false));
+                      }}>
+                      {checkingUpdate ? L('update.checking') : L('update.check')}
+                    </Button>
+                  }
+                />
+                <RowDivider />
+              </>
+            )}
+            {window.twimshelf?.desktop && window.twimshelf.getLoginItem && (
+              <>
+                <ToggleRow
+                  title={L('settings.launchAtLogin')}
+                  checked={loginItem}
+                  onChange={(v) => {
+                    void window.twimshelf?.setLoginItem?.(v).then(setLoginItem, () => {});
+                  }}
+                />
+                <RowDivider />
+              </>
+            )}
+            {!window.twimshelf && (
+              <>
+                <CardRow
+                  title={L('settings.signOut')}
+                  detail={L('settings.signOut.footer')}
+                  trailing={<Button onClick={() => { location.href = '/logout'; }}>{L('settings.signOut')}</Button>}
+                />
+                <RowDivider />
+              </>
+            )}
             <CardRow
-              icon={<ArrowDownCircle size={15} strokeWidth={2} />}
-              color="blue"
-              title={L('update.check')}
+              title={L('mac.wipe.title')}
               trailing={
-                <Button
-                  disabled={checkingUpdate}
-                  onClick={() => {
-                    setCheckingUpdate(true);
-                    void checkForUpdate(true).finally(() => setCheckingUpdate(false));
-                  }}>
-                  {checkingUpdate ? L('update.checking') : L('update.check')}
+                <Button kind="danger" disabled={task.busy} onClick={() => void task.run(() => runWipeFlow())}>
+                  {L('mac.eraseEllipsis')}
                 </Button>
               }
             />
           </Card>
-        )}
-
-        <Card spacing={12}>
-          {window.twimshelf?.desktop && window.twimshelf.getLoginItem && (
-            <>
-              <ToggleRow
-                icon={<Power size={15} strokeWidth={2} />}
-                color="green"
-                title={L('settings.launchAtLogin')}
-                checked={loginItem}
-                onChange={(v) => {
-                  void window.twimshelf?.setLoginItem?.(v).then(setLoginItem, () => {});
-                }}
-              />
-              <RowDivider inset={42} />
-            </>
-          )}
-          <NavRow
-            id="nav-storage"
-            icon={<HardDrive size={15} strokeWidth={2} />}
-            color="gray"
-            title={L('storage.title')}
-            onClick={() => settings('storage')}
-          />
-          <RowDivider inset={42} />
-          <NavRow
-            id="settingsAbout"
-            icon={<Info size={15} strokeWidth={2} />}
-            color="gray"
-            title={L('settings.about')}
-            onClick={() => settings('about')}
-          />
-        </Card>
-
-        {!window.twimshelf && (
-          <SectionGroup footer={L('settings.signOut.footer')}>
-            <Card spacing={12}>
-              <NavRow
-                icon={<LogOut size={15} strokeWidth={2} />}
-                color="gray"
-                title={L('settings.signOut')}
-                onClick={() => { location.href = '/logout'; }}
-              />
-            </Card>
-          </SectionGroup>
-        )}
-
-        <Card tint="red" spacing={12}>
-          <CardRow
-            icon={<Trash2 size={15} strokeWidth={2} />}
-            color="red"
-            title={L('mac.wipe.title')}
-            trailing={
-              <Button kind="danger" disabled={task.busy} onClick={() => void task.run(() => runWipeFlow())}>
-                {L('mac.eraseEllipsis')}
-              </Button>
-            }
-          />
-        </Card>
+        </SectionGroup>
       </div>
     </Page>
   );

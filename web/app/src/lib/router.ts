@@ -54,7 +54,18 @@ export function href(r: Route): string {
 }
 
 export const route = store<Route>(parse(location.hash));
-window.addEventListener('hashchange', () => route.set(parse(location.hash)));
+/** The place behind the settings panel: the route the window shows while settings float over it. */
+export const background = store<Route>(route.get().page === 'settings' ? { page: 'browse' } : route.get());
+window.addEventListener('hashchange', () => {
+  const r = parse(location.hash);
+  if (r.page !== 'settings') background.set(r);
+  route.set(r);
+});
+
+/** Closes the settings panel: back to the place it floats over. */
+export function closeSettings(): void {
+  go(background.get());
+}
 
 export function go(r: Route): void {
   location.hash = href(r);

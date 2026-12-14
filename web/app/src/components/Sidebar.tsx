@@ -1,9 +1,10 @@
 import { useEffect, type ReactNode } from 'react';
-import { CheckCircle2, Folder, GalleryVerticalEnd, Image, Images, Layers2, LogOut, Settings, SquareDashed, Star, TriangleAlert, Trash2, Video, BadgeCheck } from 'lucide-react';
-import { L, store } from '@twimshelf/core';
-import { useStore } from '../lib/hooks';
+import { CheckCircle2, Folder, GalleryVerticalEnd, Image, Images, Layers2, Settings, SquareDashed, Star, TriangleAlert, Trash2, Video, BadgeCheck } from 'lucide-react';
+import { L, store, type SyncStatus } from '@twimshelf/core';
+import { useAsync, useInterval, useStore } from '../lib/hooks';
+import { core } from '../lib/core';
 import { folders, stats } from '../lib/library';
-import { folderRoute, go, href, useRoute, type Route } from '../lib/router';
+import { background, folderRoute, go, href, useRoute, type Route } from '../lib/router';
 import { openMenu, type MenuEntry } from './Menu';
 import { createFolder, deleteFolder, renameFolder } from '../lib/folderActions';
 import { MascotSwap, useMascotPress, type MascotName } from './Mascot';
@@ -20,8 +21,9 @@ function same(a: Route, b: Route): boolean {
 }
 
 function Row({ to, icon, mascotName, label, count, tint, menu }: { to: Route; icon: ReactNode; mascotName?: MascotName; label: string; count?: number | null; tint?: string; menu?: () => MenuEntry[] }) {
-  const r = useRoute();
-  const on = same(r, to) || (to.page === 'settings' && r.page === 'settings');
+  // while settings float over the window, the place under them stays selected
+  const r = useStore(background);
+  const on = same(r, to);
   const { mascot, phase, pulse } = useMascotPress(mascotName);
   const activate = () => { closeViewerImmediately(); pulse(); go(to); };
   return (
@@ -97,23 +99,8 @@ export function Sidebar() {
           {(s?.bad ?? 0) > 0 && <Row to={{ page: 'grid', place: 'bad' }} icon={<TriangleAlert size={z} strokeWidth={sw} />} label={L('place.bad')} count={s?.bad} tint="var(--danger)" />}
           <Row to={{ page: 'grid', place: 'trash' }} icon={<Trash2 size={z} strokeWidth={sw} />} label={L('place.trash')} count={trashed > 0 ? trashed : null} />
         </Section>
-        {/* last, in a section of its own, as in the native Mac app */}
-        <Section title={L('sidebar.app')}>
-          <Row to={{ page: 'settings' }} mascotName="settings" icon={<Settings size={z} strokeWidth={sw} />} label={L('place.settings')} />
-        </Section>
       </div>
-      {!window.twimshelf && (
-        <div className="side-footer">
-          <button
-            type="button"
-            className="side-row side-logout"
-            onClick={() => { location.href = '/logout'; }}
-          >
-            <span className="side-icon"><LogOut size={z} strokeWidth={sw} /></span>
-            <span className="side-label">{L('settings.signOut')}</span>
-          </button>
-        </div>
-      )}
+      <LibraryBar posts={s?.posts} />
       <div className="side-resize" onMouseDown={(e) => {
         const x = e.clientX;
         const move = (ev: MouseEvent) => width.set(Math.min(320, Math.max(190, w + ev.clientX - x)));
@@ -122,5 +109,28 @@ export function Sidebar() {
         window.addEventListener('mouseup', up);
       }} />
     </nav>
+  );
+}
+
+/** The foot of the sidebar, where Claude keeps its account: this library (what it holds and how
+ *  it syncs) and the way into the settings, which float over the window. */
+function LibraryBar({ posts }: { posts?: number }) {
+  const sync = useAsync(() => core.read<SyncStatus>(core.b.tl_sync_status()).catch(() => null), []);
+  useInterval(sync.reload, sync.loading ? null : 5000);
+  const st = sync.data;
+  const state = !st?.account_id ? L('sync.state.notJoined') : (st.syncing ?? 0) > 0 ? L('mac.sync.syncing') : L('sync.state.on');
+  const open = useRoute().page === 'settings';
+  return (
+    <div className="side-footer">
+      <button type="button" className={`side-library${open ? ' on' : ''}`} data-testid="open-settings" aria-label={L('place.settings')}
+        onClick={() => { closeViewerImmediately(); go({ page: 'settings' }); }}>
+        <img className="side-library-icon" src={`${import.meta.env.BASE_URL}icons/Icon-192.png`} alt="" />
+        <span className="side-library-texts">
+          <span className="side-library-name">{L('web.appName')}</span>
+          <span className="side-library-detail">{posts !== undefined ? `${L('web.library.posts', posts.toLocaleString())} · ` : ''}{state}</span>
+        </span>
+        <Settings className="side-library-gear" size={16} strokeWidth={2} />
+      </button>
+    </div>
   );
 }

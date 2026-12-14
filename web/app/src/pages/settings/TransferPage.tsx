@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import { L, type ExportProgress, type ExportReport, type ImportProgress, type ImportReport, type OffloadStatus } from '@twimshelf/core';
 import {
-  Archive, Check, Download, FileClock, HardDriveDownload,
+  Archive, Check, FileClock,
   Package, SquareDashed, TriangleAlert,
 } from 'lucide-react';
 import { Button, Dialog, TextField } from '../../components/ui';
@@ -16,7 +16,7 @@ import {
 } from './ImportRecordsPage';
 import { dateStamp, exportFile, size, upload } from './serverFiles';
 import {
-  ActivityRow, Card, CardRow, IconTile, NavRow, NavTile, Pill,
+  ActivityRow, Card, CardRow, NavRow, Pill,
   PopupSelect, RowDivider, SectionGroup, settings, SettingsScreen,
 } from './settingsControls';
 
@@ -231,39 +231,26 @@ export default function TransferPage() {
       )}
 
       <SectionGroup title={L('common.import')} note={L('mac.import.footer')}>
-        <div className="nav-tiles-grid">
-          {(Object.keys(importers) as ImportKind[]).map((kind) => {
-            const { titleKey, detailKey, color, icon: Icon } = importers[kind];
+        <Card>
+          {(Object.keys(importers) as ImportKind[]).map((kind, i) => {
+            const { titleKey, detailKey } = importers[kind];
             return (
-              <NavTile
-                key={kind}
-                id={`import-${kind}`}
-                title={L(titleKey)}
-                detail={L(detailKey)}
-                icon={<Icon size={19} strokeWidth={2} />}
-                color={color}
-                onClick={() => pickFile(kind)}
-              />
+              <Fragment key={kind}>
+                {i > 0 && <RowDivider />}
+                <NavRow id={`import-${kind}`} title={L(titleKey)} detail={L(detailKey)} onClick={() => pickFile(kind)} />
+              </Fragment>
             );
           })}
-        </div>
+        </Card>
       </SectionGroup>
 
       <SectionGroup title={L('common.backup')}>
-        <Card tint="purple" spacing={14}>
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14 }}>
-            <IconTile icon={<HardDriveDownload size={20} strokeWidth={2} />} color="purple" size={44} />
-            <div className="card-row-texts" style={{ gap: 6 }}>
-              <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--fg)' }}>{L('mac.backup.title')}</div>
-              <div className="card-row-detail" style={{ fontSize: 12.5 }}>{L('mac.backup.detail')}</div>
-              {/* a backup holds every original: not while some are only on other devices */}
-              {blocked && <div className="card-row-detail" style={{ fontSize: 12.5, color: 'var(--orange)' }}>{blocked}</div>}
-            </div>
-            <Button kind="primary" disabled={task.busy || !!blocked} onClick={backup}>
-              <Download size={14} strokeWidth={2.2} />
-              <span>{L('mac.backup.button')}</span>
-            </Button>
-          </div>
+        <Card>
+          <CardRow
+            title={L('mac.backup.title')}
+            detail={<>{L('mac.backup.detail')}{blocked && <><br /><span style={{ color: 'var(--orange)' }}>{blocked}</span></>}</>}
+            trailing={<Button disabled={task.busy || !!blocked} onClick={backup}>{L('mac.backup.button')}</Button>}
+          />
         </Card>
       </SectionGroup>
 
