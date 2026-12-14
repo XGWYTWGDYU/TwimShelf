@@ -180,6 +180,9 @@ final class ModelsModel: ObservableObject {
 
 // MARK: - Page
 
+/// AI 模型, laid out as on the iPad: what runs, tagging, the default model, the installed and
+/// external models (each a row that opens to its prompt and actions), where models come from,
+/// and models on the account's other devices.
 struct ModelsPageView: View {
     @EnvironmentObject private var env: PaneEnv
     @StateObject private var live = LiveTick()
@@ -189,11 +192,12 @@ struct ModelsPageView: View {
         let _ = live.count
         let store = ModelStore.shared
         SettingsCanvas {
-            runningCard
-            hero(store)
+            running
+            tagging(store)
+            defaultModel(store)
             installed(store)
             external(store)
-            hubEntry
+            available
             remote(store)
         }
         .onAppear {
@@ -205,249 +209,210 @@ struct ModelsPageView: View {
         .sheet(item: $m.draft) { d in ExternalEditor(draft: d) { m.draft = nil } }
     }
 
-    // MARK: Blocks
+    private func section<C: View>(_ title: String?, footer: String? = nil, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let title { SectionHeading(title) }
+            Card(spacing: 12) { content() }
+            if let footer { SectionFooter(footer) }
+        }
+    }
 
-    /// What is running (tagging, a model download), with the buttons that stop it.
-    @ViewBuilder private var runningCard: some View {
+    // MARK: Sections
+
+    /// What is running (tagging, a model download), with the rows that stop it.
+    @ViewBuilder private var running: some View {
         let acts = ActivityCenter.shared.activities.filter { $0.kind == .tagging || $0.kind == .model }
         if !acts.isEmpty {
-            Card(tint: .accentColor, spacing: 14) {
-                ForEach(acts) { ActivityRow(activity: $0) }
-                HStack(spacing: 8) {
-                    Spacer()
-                    if acts.contains(where: { $0.kind == .tagging }) { Button(L("models.stopTagging")) { AutoTagger.shared.stop() } }
-                    if acts.contains(where: { $0.kind == .model }) { Button(L("models.cancelDownload")) { Core.cancelModelDownload() } }
+            section(L("models.inProgress")) {
+                ForEach(acts) { a in
+                    ActivityRow(activity: a)
+                    RowDivider(inset: 0)
+                }
+                if acts.contains(where: { $0.kind == .tagging }) {
+                    ButtonRow(symbol: "stop", title: L("models.stopTagging"), destructive: true) { AutoTagger.shared.stop() }
+                }
+                if acts.contains(where: { $0.kind == .tagging }), acts.contains(where: { $0.kind == .model }) { RowDivider(inset: 38) }
+                if acts.contains(where: { $0.kind == .model }) {
+                    ButtonRow(symbol: "xmark", title: L("models.cancelDownload"), destructive: true) { Core.cancelModelDownload() }
                 }
             }
         }
     }
 
-    /// The tagging at a glance: a ring of how much is analysed, the switch, the default models.
-    private func hero(_ store: ModelStore) -> some View {
+    private func tagging(_ store: ModelStore) -> some View {
         let c = AutoTagger.shared.counts
         let failures = Core.aiFailures()
-        let value = c.total > 0 ? Double(c.done) / Double(c.total) : 0
-        return VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .center, spacing: 22) {
-                ZStack {
-                    ProgressRing(value: value, lineWidth: 11, color: .accentColor)
-                    VStack(spacing: 0) {
-                        Text("\(Int((value * 100).rounded()))%").font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit()
-                        Text(L("models.analysed")).font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
-                .frame(width: 104, height: 104)
-                VStack(alignment: .leading, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L("mac.models.tagging")).font(.system(size: 20, weight: .bold, design: .rounded))
-                        Text(L("mac.models.analysedCount", c.done, c.total)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-                    }
-                    Toggle(isOn: Binding(get: { store.autoTag }, set: { store.autoTag = $0; if $0 { AutoTagger.shared.startIfEnabled() } })) {
-                        Text(L("models.autoTag")).font(.system(size: 13.5, weight: .medium))
-                    }
-                    .toggleStyle(.switch)
-                }
+        return section(L("models.tagging")) {
+            ToggleRow(symbol: "wand.and.stars", title: L("models.autoTag"),
+                      isOn: Binding(get: { store.autoTag }, set: { store.autoTag = $0; if $0 { AutoTagger.shared.startIfEnabled() } }))
+            RowDivider(inset: 38)
+            CardRow(symbol: "photo.stack", title: L("models.analysed")) { ValueText("\(c.done) / \(c.total)") }
+            if let e = AutoTagger.shared.lastError {
+                RowDivider(inset: 38)
+                CardRow(symbol: "exclamationmark.octagon", color: .red, title: L("models.error"), detail: e) { EmptyView() }
             }
-
-            defaultPicker(L("mac.models.tagger"), symbol: "eye.fill", color: .accentColor, ids: store.taggerIds, selected: store.activeTaggerId, name: { store.displayName($0) }) { store.activeTaggerId = $0 }
-
-            if let e = AutoTagger.shared.lastError { Banner(text: e, symbol: "exclamationmark.octagon.fill", color: .accentColor) }
             if !failures.isEmpty {
+                RowDivider(inset: 38)
                 // shown, never dropped silently: which media, why, and a way to try again
-                let reasons = Dictionary(grouping: failures, by: \.reason).sorted { $0.value.count > $1.value.count }
-                HStack(alignment: .top, spacing: 10) {
-                    Banner(text: L("mac.models.failures", failures.count) + reasons.prefix(2).map { L("mac.models.failures.group", $0.value.count, $0.key) }.joined(separator: L("list.semicolon")) + L("mac.models.failures.tail"), color: .accentColor)
-                    VStack(spacing: 6) {
-                        Button(L("mac.detailsEllipsis")) {
-                            let lines = failures.prefix(30).map { L("models.failure.line", $0.mediaId.prefix(12), $0.attempts, $0.reason) }
-                            macAlert(env.window, L("models.failures.title"), (lines + (failures.count > 30 ? [L("models.failures.more", failures.count - 30)] : [])).joined(separator: "\n")
-                                     + L("models.failures.footer"))
-                        }
-                        Button(L("models.retry")) { Core.aiFailuresClear(); AutoTagger.shared.startIfEnabled(); NotificationCenter.default.post(name: AutoTagger.progressChanged, object: nil) }
+                NavRow(symbol: "exclamationmark.triangle", title: L("models.failures"), value: L("common.count", failures.count), id: "n:aifail") {
+                    let lines = failures.prefix(30).map { L("models.failure.line", $0.mediaId.prefix(12), $0.attempts, $0.reason) }
+                    macChoose(env.window, title: L("models.failures.title"),
+                              message: (lines + (failures.count > 30 ? [L("models.failures.more", failures.count - 30)] : [])).joined(separator: "\n") + L("models.failures.footer"),
+                              options: [L("models.retry")]) { _ in
+                        Core.aiFailuresClear(); AutoTagger.shared.startIfEnabled(); NotificationCenter.default.post(name: AutoTagger.progressChanged, object: nil)
                     }
                 }
             }
             if !store.taggerIds.isEmpty {
-                HStack { Spacer(); Button { m.retagAll(env.window) } label: { Label(L("models.retagAllEllipsis"), systemImage: "arrow.triangle.2.circlepath") } }
+                RowDivider(inset: 38)
+                ButtonRow(symbol: "arrow.clockwise", title: L("models.retagAllEllipsis"), id: "retagAll") { m.retagAll(env.window) }
             }
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background { CardSurface() }
     }
 
-    private func defaultPicker(_ title: String, symbol: String, color: Color, ids: [String], selected: String?, name: @escaping (String) -> String, set: @escaping (String) -> Void) -> some View {
-        HStack(spacing: 10) {
-            IconTile(symbol: symbol, color: color, size: 30)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.caption).foregroundStyle(.secondary)
-                if ids.isEmpty { Text(L("common.notInstalled")).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary) }
+    private func defaultModel(_ store: ModelStore) -> some View {
+        section(L("models.defaultModel")) {
+            CardRow(symbol: "eye", title: L("models.tagging")) {
+                if store.taggerIds.isEmpty { ValueText(L("common.notInstalled")) }
                 else {
-                    Picker("", selection: Binding(get: { selected ?? "" }, set: { if !$0.isEmpty { set($0) } })) {
-                        if selected == nil { Text(L("mac.notChosen")).tag("") }
-                        ForEach(ids, id: \.self) { Text(name($0)).tag($0) }
+                    Picker("", selection: Binding(get: { store.activeTaggerId ?? "" }, set: { if !$0.isEmpty { store.activeTaggerId = $0 } })) {
+                        if store.activeTaggerId == nil { Text(L("mac.notChosen")).tag("") }
+                        ForEach(store.taggerIds, id: \.self) { Text(store.displayName($0)).tag($0) }
                     }
                     .labelsHidden().fixedSize()
+                    .accessibilityIdentifier("defaultTagger")
                 }
-            }
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// A model the whole width of the page: what it is, whether it is the default and its menu in
-    /// one row. Its prompt opens below, where a prompt has the room it needs.
-    private func modelCard<Pills: View, Menu: View>(id: String, symbol: String, color: Color, title: String, isDefault: Bool, setDefault: @escaping () -> Void, canOpen: Bool = true,
-                                                    @ViewBuilder pills: () -> Pills, @ViewBuilder menu: () -> Menu, @ViewBuilder details: () -> some View = { EmptyView() }, @ViewBuilder prompt: () -> some View) -> some View {
-        Card(spacing: 12) {
-            HStack(alignment: .center, spacing: 12) {
-                IconTile(symbol: symbol, color: color, size: 36)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(2)
-                    HStack(spacing: 5) { pills() }
-                }
-                Spacer(minLength: 8)
-                if isDefault { Pill(text: L("prompt.default"), color: .accentColor, symbol: "star.fill") }
-                else { Button(L("mac.models.setDefault"), action: setDefault) }
-                menu()
-                if canOpen {
-                    Button {
-                        withAnimation(.snappy) { if !m.expanded.insert(id).inserted { m.expanded.remove(id) } }
-                    } label: {
-                        Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
-                            .rotationEffect(.degrees(m.expanded.contains(id) ? 180 : 0))
-                            .frame(width: 24, height: 24).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).foregroundStyle(.secondary)
-                    .accessibilityLabel(L("models.expand"))
-                    .accessibilityIdentifier("card-" + id)
-                }
-            }
-            details()
-            if canOpen, m.expanded.contains(id) {
-                Divider()
-                prompt()
             }
         }
     }
-
-    private func moreMenu(@ViewBuilder _ items: () -> some View) -> some View {
-        Menu { items() } label: { Image(systemName: "ellipsis.circle").font(.system(size: 16)) }
-            .menuStyle(.borderlessButton).fixedSize()
-    }
-
-    // MARK: Models
 
     @ViewBuilder private func installed(_ store: ModelStore) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeading(L("models.installed", store.installed.count), note: L("mac.models.installed.detail"))
+        section(L("models.installed", store.installed.count)) {
             if store.installed.isEmpty {
-                Card { Text(L("mac.models.none")).foregroundStyle(.secondary) }
-            } else {
-                VStack(spacing: 12) {
-                    ForEach(store.installed, id: \.id) { mi in
-                        modelCard(id: mi.id, symbol: "eye.fill", color: .accentColor, title: store.displayName(mi.id),
-                                  isDefault: store.activeTaggerId == mi.id,
-                                  setDefault: { store.activeTaggerId = mi.id },
-                                  canOpen: true,
-                                  pills: {
-                                      Pill(text: L("mac.models.role.tagger"), color: .accentColor)
-                                      Pill(text: ActivityCenter.bytes(mi.bytes), color: .secondary)
-                                  },
-                                  menu: {
-                                      moreMenu {
-                                          Button(L("mac.showInFinder")) { NSWorkspace.shared.activateFileViewerSelecting([mi.url]) }
-                                          Divider()
-                                          Button(L("mac.deleteEllipsis"), role: .destructive) { m.delete(mi, env.window) }
-                                      }
-                                  },
-                                  prompt: { ModelPromptEditor(model: mi.id) { m.retagAll(env.window) } })
+                CardRow(symbol: "tray", title: L("models.noneInstalled")) { EmptyView() }
+            }
+            ForEach(Array(store.installed.enumerated()), id: \.element.id) { i, mi in
+                if i > 0 { RowDivider(inset: 38) }
+                let card = "m:" + mi.id
+                ExpanderRow(symbol: "eye", title: store.displayName(mi.id),
+                            detail: (mi.id == store.activeTaggerId ? L("models.defaultPrefix") : "") + ActivityCenter.bytes(mi.bytes),
+                            expanded: m.expanded.contains(card), id: card) { toggle(card) }
+                if m.expanded.contains(card) {
+                    ModelPromptEditor(model: mi.id) { m.retagAll(env.window) }.padding(.leading, 38)
+                    if store.activeTaggerId != mi.id {
+                        RowDivider(inset: 38)
+                        ButtonRow(symbol: "star", title: L("models.setDefaultTagger"), id: "d:" + mi.id) { store.activeTaggerId = mi.id }
                     }
+                    RowDivider(inset: 38)
+                    ButtonRow(symbol: "folder", title: L("mac.showInFinder")) { NSWorkspace.shared.activateFileViewerSelecting([mi.url]) }
+                    RowDivider(inset: 38)
+                    ButtonRow(symbol: "trash", title: L("common.delete"), destructive: true, id: "x:" + mi.id) { m.delete(mi, env.window) }
                 }
             }
         }
     }
 
-    @ViewBuilder private func external(_ store: ModelStore) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeading(L("models.external"))
-            VStack(spacing: 12) {
-                ForEach(ExternalModels.all, id: \.id) { e in
-                    modelCard(id: e.id, symbol: e.isLocal ? "desktopcomputer" : "cloud.fill", color: .accentColor, title: e.title, isDefault: e.id == store.activeTaggerId,
-                              setDefault: { store.activeTaggerId = e.id },
-                              pills: {
-                                  Pill(text: e.kindLabel, color: .accentColor)
-                                  if !e.host.isEmpty { Pill(text: e.host, color: .secondary) }
-                                  if !e.model.isEmpty { Text(e.model).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                              },
-                              menu: {
-                                  moreMenu {
-                                      Button(L("mac.models.test")) { m.test(e) }
-                                      Button(L("mac.editEllipsis")) { m.edit(e) }
-                                      Divider()
-                                      Button(L("mac.deleteEllipsis"), role: .destructive) { m.deleteExternal(e, env.window) }
-                                  }
-                              },
-                              details: {
-                                  if let r = m.externalTests[e.id] { Text(r).font(.caption).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
-                              },
-                              prompt: { ModelPromptEditor(model: e.id) { m.retagAll(env.window) } })
-                }
-                Button { m.edit(.new()) } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "plus.circle.fill").font(.system(size: 18)).foregroundStyle(.tint)
-                        Text(ExternalModels.all.isEmpty ? L("models.addExternal") : L("mac.models.addAnother")).font(.system(size: 13.5, weight: .medium))
+    /// External models: used exactly like the built-in ones.
+    private func external(_ store: ModelStore) -> some View {
+        section(L("models.external")) {
+            ForEach(ExternalModels.all, id: \.id) { e in
+                let card = "x:" + e.id
+                ExpanderRow(symbol: e.isLocal ? "server.rack" : "cloud", title: e.title,
+                            detail: (e.id == store.activeTaggerId ? L("models.defaultPrefix") : "") + e.kindLabel,
+                            expanded: m.expanded.contains(card), id: card) { toggle(card) }
+                if m.expanded.contains(card) {
+                    ModelPromptEditor(model: e.id) { m.retagAll(env.window) }.padding(.leading, 38)
+                    if store.activeTaggerId != e.id {
+                        RowDivider(inset: 38)
+                        ButtonRow(symbol: "star", title: L("models.setDefaultTagger"), id: "d:" + e.id) { store.activeTaggerId = e.id }
                     }
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.secondary.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    private var hubEntry: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeading(L("models.available"))
-            Card(spacing: 14) {
-                CardRow(symbol: "square.grid.2x2.fill", color: .accentColor, title: L("hub.title"), detail: L("hub.entry.detail")) {
-                    Button(L("hub.open")) { env.open(L("hub.title"), MacSettingsPages.modelHub()) }
-                        .accessibilityIdentifier("openModelHub")
+                    RowDivider(inset: 38)
+                    NavRow(symbol: "network", title: L("models.external.connection"), value: e.host, id: "c:" + e.id) { m.edit(e) }
+                    RowDivider(inset: 38)
+                    ButtonRow(symbol: "checkmark.circle", title: L("mac.models.test")) { m.test(e) }
+                    if let r = m.externalTests[e.id] {
+                        Text(r).font(.caption).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).padding(.leading, 38)
+                    }
+                    RowDivider(inset: 38)
+                    ButtonRow(symbol: "trash", title: L("mac.deleteEllipsis"), destructive: true) { m.deleteExternal(e, env.window) }
                 }
                 RowDivider(inset: 38)
-                CardRow(symbol: "arrow.down.circle.fill", color: .accentColor, title: L("models.source"), detail: L("models.source.footer")) {
-                    Picker("", selection: Binding(get: { m.source }, set: { m.source = $0; Core.setModelSource($0) })) {
-                        ForEach(ModelHub.sources, id: \.0) { Text($0.1).tag($0.0) }
-                    }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize()
-                    .accessibilityIdentifier("modelSource")
+            }
+            ButtonRow(symbol: "plus.circle", title: L("models.addExternalEllipsis"), id: "b:addExternal") { m.edit(.new()) }
+        }
+    }
+
+    private var available: some View {
+        section(L("models.available"), footer: L("models.source.footer")) {
+            NavRow(symbol: "square.grid.2x2", title: L("hub.title"), detail: L("hub.entry.detail"), id: "openModelHub") {
+                env.open(L("hub.title"), MacSettingsPages.modelHub())
+            }
+            RowDivider(inset: 38)
+            CardRow(symbol: "arrow.down.circle", title: L("models.source")) {
+                Picker("", selection: Binding(get: { m.source }, set: { m.source = $0; Core.setModelSource($0) })) {
+                    ForEach(ModelHub.sources, id: \.0) { Text($0.1).tag($0.0) }
                 }
+                .labelsHidden().fixedSize()
+                .accessibilityIdentifier("modelSource")
             }
         }
     }
 
     @ViewBuilder private func remote(_ store: ModelStore) -> some View {
         if SyncService.shared.hasAccount {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionHeading(L("models.peers.title"), note: L("models.appleOnly"),
-                               trailing: AnyView(Button(L("mac.models.query")) { m.loadRemote() }.disabled(m.remoteState == "loading")))
-                Card(spacing: 10) {
-                    if m.remoteState == "loading" { Text(L("models.peers.querying")).foregroundStyle(.secondary) }
-                    else if m.remote.isEmpty {
-                        Text(m.remoteError ?? (SyncService.shared.reachablePeers.isEmpty ? (SyncService.shared.discoveredAccountPeers.isEmpty ? L("models.peers.none") : L("models.peers.connecting")) : (m.remoteState == "done" ? L("models.peers.nothing") : L("mac.models.peers.tap")))).foregroundStyle(.secondary)
-                    }
-                    ForEach(m.remote, id: \.info.id) { r in
-                        CardRow(symbol: "laptopcomputer.and.iphone", color: .accentColor, title: store.displayName(r.info.id), detail: "\(r.peer.name) · \(ActivityCenter.bytes(r.info.bytes))") {
-                            Button(L("models.pull")) {
-                                do { try SyncService.shared.pull(r); m.remote.removeAll { $0 == r } }
-                                catch { macAlert(env.window, L("models.pull.failed"), error.localizedDescription) }
-                            }
-                        }
-                    }
+            section(L("models.peers.title"), footer: L("models.appleOnly")) {
+                if m.remoteState == "loading" {
+                    CardRow(symbol: "hourglass", title: L("models.peers.querying")) { ProgressView().controlSize(.small) }
+                    RowDivider(inset: 38)
+                } else if m.remote.isEmpty {
+                    CardRow(symbol: "laptopcomputer.and.iphone", title: m.remoteError ?? (SyncService.shared.reachablePeers.isEmpty ? (SyncService.shared.discoveredAccountPeers.isEmpty ? L("models.peers.none") : L("models.peers.connecting")) : (m.remoteState == "done" ? L("models.peers.nothing") : L("mac.models.peers.tap")))) { EmptyView() }
+                    RowDivider(inset: 38)
                 }
+                ForEach(m.remote, id: \.info.id) { r in
+                    NavRow(symbol: "arrow.down.to.line.circle", title: store.displayName(r.info.id), detail: "\(r.peer.name) · \(ActivityCenter.bytes(r.info.bytes))") { pull(r) }
+                    RowDivider(inset: 38)
+                }
+                ButtonRow(symbol: "arrow.clockwise", title: L("models.peers.query"), disabled: m.remoteState == "loading") { m.loadRemote() }
             }
         }
+    }
+
+    // MARK: Actions
+
+    private func toggle(_ id: String) {
+        withAnimation(.snappy) { if !m.expanded.insert(id).inserted { m.expanded.remove(id) } }
+    }
+
+    private func pull(_ r: SyncService.RemoteModel) {
+        if Core.modelStatus()?.running == true { return macAlert(env.window, L("models.busy")) }
+        macChoose(env.window, title: L("models.pull.title", r.peer.name), message: L("models.pull.message", ModelStore.shared.displayName(r.info.id), ActivityCenter.bytes(r.info.bytes)),
+                  options: [L("models.pull")]) { _ in
+            do { try SyncService.shared.pull(r); m.remote.removeAll { $0 == r } }
+            catch { macAlert(env.window, L("models.pull.failed"), error.localizedDescription) }
+        }
+    }
+}
+
+/// A row that opens and closes what belongs to it (a model's prompt and actions) under it.
+private struct ExpanderRow: View {
+    let symbol: String
+    let title: String
+    var detail: String?
+    let expanded: Bool
+    var id: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            CardRow(symbol: symbol, title: title, detail: detail) {
+                Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
+                    .rotationEffect(.degrees(expanded ? 180 : 0))
+            }
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, -14).padding(.vertical, -12)
+        .accessibilityIdentifier("card-" + id)
     }
 }
 

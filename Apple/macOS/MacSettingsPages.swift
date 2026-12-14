@@ -68,7 +68,6 @@ struct SettingsRootView: View {
                 }
             }
 
-            preferences(stats)
             Card(spacing: 12) {
                 NavRow(symbol: "eye.fill", color: .blue, title: L("settings.display"), id: "nav-display") {
                     env.open(L("settings.display"), MacSettingsPages.display())
@@ -120,31 +119,12 @@ struct SettingsRootView: View {
         .background { CardSurface() }
     }
 
-    private func preferences(_ stats: LibraryStats?) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeading(L("mac.prefs"))
-            Card(spacing: 14) {
-                groupLabel(L("common.search"))
-                VStack(alignment: .leading, spacing: 8) {
-                    FlowLayout(spacing: 6) {
-                        ForEach(SearchKeyword.all, id: \.key) { kw in Pill(text: kw.info.word, color: .accentColor, symbol: kw.info.symbol) }
-                    }
-                }
-                .padding(.vertical, 2)
-            }
-        }
-    }
-
     private var danger: some View {
         Card(tint: .red, spacing: 12) {
             CardRow(symbol: "trash.fill", color: .red, title: L("mac.wipe.title")) {
                 Button(L("mac.eraseEllipsis"), role: .destructive) { MacWipeFlow.start(env.window) }.accessibilityIdentifier("wipeAll")
             }
         }
-    }
-
-    private func groupLabel(_ text: String) -> some View {
-        Text(text).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
     }
 }
 

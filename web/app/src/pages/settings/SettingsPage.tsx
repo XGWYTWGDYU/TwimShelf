@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  KEYWORDS, keywordWord, L,
+  L,
   type DiscoveryStatus, type DownloadStatus, type ImportProgress,
   type ModelDownloadStatus, type SyncStatus, type VerifyStatus,
 } from '@twimshelf/core';
@@ -306,19 +306,6 @@ function SettingsOverview({ active }: { active: boolean }) {
               onClick={() => settings('extension')}
             />
           </div>
-        </SectionGroup>
-
-        <SectionGroup title={L('mac.prefs')}>
-          <Card spacing={14}>
-            <div className="card-group-label">{L('common.search')}</div>
-            <div style={{ padding: 12, borderRadius: 12, background: 'var(--bg-subtle)' }}>
-              <div className="chips-row" style={{ gap: 6 }}>
-                {KEYWORDS.map((kw) => (
-                  <Pill key={kw.id} text={keywordWord(kw)} color="blue" />
-                ))}
-              </div>
-            </div>
-          </Card>
         </SectionGroup>
 
         <Card spacing={12}>

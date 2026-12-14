@@ -317,6 +317,52 @@ struct NavRow: View {
     }
 }
 
+/// A row that does something when touched (the whole row): its title in the accent colour, or
+/// red for what removes or stops.
+struct ButtonRow: View {
+    var symbol: String? = nil
+    let title: String
+    var destructive = false
+    var disabled = false
+    var id: String? = nil
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                if let symbol {
+                    Image(systemName: symbol).font(.system(size: 13)).frame(width: 26, height: 26)
+                }
+                Text(title).font(.system(size: 13))
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(destructive ? Color.red : Color.accentColor)
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, -14).padding(.vertical, -12)
+        .disabled(disabled)
+        .opacity(disabled ? 0.45 : 1)
+        .accessibilityIdentifier(id ?? title)
+    }
+}
+
+/// A value at the end of a row, in the secondary colour.
+struct ValueText: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(.system(size: 13)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1) }
+}
+
+/// A note under a card, where its rows start.
+struct SectionFooter: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 14)
+    }
+}
+
 /// A row with a switch.
 struct ToggleRow: View {
     var symbol: String? = nil
