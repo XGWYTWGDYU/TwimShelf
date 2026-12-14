@@ -206,15 +206,17 @@ struct ModelsPageView: View {
             if m.remoteState == "idle", !SyncService.shared.reachablePeers.isEmpty { m.loadRemote() }
         }
         .onDisappear { live.stop() }
-        .sheet(item: $m.draft) { d in ExternalEditor(draft: d) { m.draft = nil } }
+        .sheet(item: $m.draft) { d in
+            if d.isNew { ExternalEditor(draft: d) { m.draft = nil } }
+            else {
+                ExternalEditor(draft: d, testResult: m.externalTests[d.model.id], test: { m.test(d.model) },
+                               delete: { m.draft = nil; DispatchQueue.main.async { m.deleteExternal(d.model, env.window) } }) { m.draft = nil }
+            }
+        }
     }
 
     private func section<C: View>(_ title: String?, footer: String? = nil, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let title { SectionHeading(title) }
-            Card(spacing: 12) { content() }
-            if let footer { SectionFooter(footer) }
-        }
+        FormSection(title: title, footer: footer) { content() }
     }
 
     // MARK: Sections
@@ -275,12 +277,8 @@ struct ModelsPageView: View {
             CardRow(symbol: "eye", title: L("models.tagging")) {
                 if store.taggerIds.isEmpty { ValueText(L("common.notInstalled")) }
                 else {
-                    Picker("", selection: Binding(get: { store.activeTaggerId ?? "" }, set: { if !$0.isEmpty { store.activeTaggerId = $0 } })) {
-                        if store.activeTaggerId == nil { Text(L("mac.notChosen")).tag("") }
-                        ForEach(store.taggerIds, id: \.self) { Text(store.displayName($0)).tag($0) }
-                    }
-                    .labelsHidden().fixedSize()
-                    .accessibilityIdentifier("defaultTagger")
+                    MenuValue(options: store.taggerIds.map { ($0, store.displayName($0)) }, selected: store.activeTaggerId, placeholder: L("mac.notChosen")) { store.activeTaggerId = $0 }
+                        .accessibilityIdentifier("defaultTagger")
                 }
             }
         }
@@ -328,13 +326,6 @@ struct ModelsPageView: View {
                     }
                     RowDivider(inset: 38)
                     NavRow(symbol: "network", title: L("models.external.connection"), value: e.host, id: "c:" + e.id) { m.edit(e) }
-                    RowDivider(inset: 38)
-                    ButtonRow(symbol: "checkmark.circle", title: L("mac.models.test")) { m.test(e) }
-                    if let r = m.externalTests[e.id] {
-                        Text(r).font(.caption).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).padding(.leading, 38)
-                    }
-                    RowDivider(inset: 38)
-                    ButtonRow(symbol: "trash", title: L("mac.deleteEllipsis"), destructive: true) { m.deleteExternal(e, env.window) }
                 }
                 RowDivider(inset: 38)
             }
@@ -344,16 +335,13 @@ struct ModelsPageView: View {
 
     private var available: some View {
         section(L("models.available"), footer: L("models.source.footer")) {
-            NavRow(symbol: "square.grid.2x2", title: L("hub.title"), detail: L("hub.entry.detail"), id: "openModelHub") {
+            NavRow(symbol: "square.grid.2x2", title: L("hub.title"), value: L("hub.entry.detail"), id: "openModelHub") {
                 env.open(L("hub.title"), MacSettingsPages.modelHub())
             }
             RowDivider(inset: 38)
             CardRow(symbol: "arrow.down.circle", title: L("models.source")) {
-                Picker("", selection: Binding(get: { m.source }, set: { m.source = $0; Core.setModelSource($0) })) {
-                    ForEach(ModelHub.sources, id: \.0) { Text($0.1).tag($0.0) }
-                }
-                .labelsHidden().fixedSize()
-                .accessibilityIdentifier("modelSource")
+                MenuValue(options: ModelHub.sources.map { ($0.0, $0.1) }, selected: m.source) { m.source = $0; Core.setModelSource($0) }
+                    .accessibilityIdentifier("modelSource")
             }
         }
     }
@@ -369,7 +357,7 @@ struct ModelsPageView: View {
                     RowDivider(inset: 38)
                 }
                 ForEach(m.remote, id: \.info.id) { r in
-                    NavRow(symbol: "arrow.down.to.line.circle", title: store.displayName(r.info.id), detail: "\(r.peer.name) · \(ActivityCenter.bytes(r.info.bytes))") { pull(r) }
+                    NavRow(symbol: "arrow.down.to.line.circle", title: store.displayName(r.info.id), value: "\(r.peer.name) · \(ActivityCenter.bytes(r.info.bytes))") { pull(r) }
                     RowDivider(inset: 38)
                 }
                 ButtonRow(symbol: "arrow.clockwise", title: L("models.peers.query"), disabled: m.remoteState == "loading") { m.loadRemote() }
@@ -404,8 +392,7 @@ private struct ExpanderRow: View {
     var body: some View {
         Button(action: action) {
             CardRow(symbol: symbol, title: title, detail: detail) {
-                Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
-                    .rotationEffect(.degrees(expanded ? 180 : 0))
+                Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
             .contentShape(Rectangle())
@@ -421,6 +408,9 @@ private struct ExpanderRow: View {
 /// Add or edit an external model: name, address, key, model name.
 private struct ExternalEditor: View {
     let draft: ExternalDraft
+    var testResult: String? = nil
+    var test: (() -> Void)? = nil
+    var delete: (() -> Void)? = nil
     let close: () -> Void
     @State private var name: String
     @State private var url: String
@@ -428,8 +418,11 @@ private struct ExternalEditor: View {
     @State private var model: String
     @State private var error: String?
 
-    init(draft: ExternalDraft, close: @escaping () -> Void) {
+    init(draft: ExternalDraft, testResult: String? = nil, test: (() -> Void)? = nil, delete: (() -> Void)? = nil, close: @escaping () -> Void) {
         self.draft = draft
+        self.testResult = testResult
+        self.test = test
+        self.delete = delete
         self.close = close
         _name = State(initialValue: draft.model.name)
         _url = State(initialValue: draft.model.url)
@@ -454,7 +447,11 @@ private struct ExternalEditor: View {
             }
             .textFieldStyle(.roundedBorder)
             if let error { Banner(text: error, symbol: "exclamationmark.triangle.fill", color: .accentColor) }
+            if let testResult { Text(testResult).font(.caption).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
             HStack {
+                // as the iPad's connection page: try the saved connection, or remove the model
+                if let test { Button(L("mac.models.test"), action: test) }
+                if let delete { Button(L("mac.deleteEllipsis"), role: .destructive, action: delete) }
                 Spacer()
                 Button(L("common.cancel"), role: .cancel) { close() }.keyboardShortcut(.cancelAction)
                 Button(L("common.save")) { save() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)

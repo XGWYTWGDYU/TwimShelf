@@ -266,7 +266,8 @@ struct CardRow<Trailing: View>: View {
     @ViewBuilder var trailing: Trailing
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            if let symbol { IconTile(symbol: symbol, color: color, size: 26, mascot: mascot, alwaysMascot: alwaysMascot) }
+            if symbol == "" { Color.clear.frame(width: 26, height: 26) }
+            else if let symbol { IconTile(symbol: symbol, color: color, size: 26, mascot: mascot, alwaysMascot: alwaysMascot) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 13))
                 if let detail, !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
@@ -330,12 +331,11 @@ struct ButtonRow: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 if let symbol {
-                    Image(systemName: symbol).font(.system(size: 13)).frame(width: 26, height: 26)
+                    IconTile(symbol: symbol, color: destructive ? .red : .primary, size: 26)
                 }
-                Text(title).font(.system(size: 13))
+                Text(title).font(.system(size: 13)).foregroundStyle(destructive ? Color.red : Color.accentColor)
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(destructive ? Color.red : Color.accentColor)
             .padding(.horizontal, 14).padding(.vertical, 12)
             .contentShape(Rectangle())
         }
@@ -350,8 +350,54 @@ struct ButtonRow: View {
 /// A value at the end of a row, in the secondary colour.
 struct ValueText: View {
     let text: String
-    init(_ text: String) { self.text = text }
-    var body: some View { Text(text).font(.system(size: 13)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1) }
+    var lines = 1
+    init(_ text: String, lines: Int = 1) { self.text = text; self.lines = lines }
+    var body: some View {
+        Text(text).font(.system(size: 13)).foregroundStyle(.secondary).monospacedDigit().lineLimit(lines)
+            .multilineTextAlignment(.trailing).frame(maxWidth: lines > 1 ? 420 : nil, alignment: .trailing)
+    }
+}
+
+/// A value you pick from a menu, as on the iPad: the value in grey with small arrows, no border.
+struct MenuValue<T: Hashable>: View {
+    let options: [(T, String)]
+    let selected: T?
+    var placeholder: String = ""
+    let set: (T) -> Void
+    var body: some View {
+        Menu {
+            ForEach(options, id: \.0) { o in
+                Button { set(o.0) } label: {
+                    if o.0 == selected { Label(o.1, systemImage: "checkmark") } else { Text(o.1) }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(options.first { $0.0 == selected }?.1 ?? placeholder).lineLimit(1).truncationMode(.middle)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold))
+            }
+            .font(.system(size: 13))
+            .foregroundStyle(.secondary)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+}
+
+/// A group of rows as on the iPad: a heading, the rows on one card, a note under it.
+struct FormSection<Content: View>: View {
+    var title: String? = nil
+    var footer: String? = nil
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let title { SectionHeading(title) }
+            Card(spacing: 12) { content }
+            if let footer { SectionFooter(footer) }
+        }
+    }
 }
 
 /// A note under a card, where its rows start.
