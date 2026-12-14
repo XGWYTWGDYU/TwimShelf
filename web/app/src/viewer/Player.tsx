@@ -117,23 +117,12 @@ export const Player = forwardRef<PlayerHandle, { item: FeedItem; poster?: string
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [item.media_id]);
 
-    // the bars: the same picture, small, blurred under a dark veil (a few frames a second)
-    const backdrop = useRef<HTMLCanvasElement>(null);
-    const lastGrab = useRef(0);
     // the time, 30 times a second while it plays
     useEffect(() => {
       let raf = 0;
-      const tick = (now: number) => {
+      const tick = () => {
         const v = video.current;
         if (v && !scrubbing.current) setT(v.currentTime);
-        const c = backdrop.current;
-        if (v && c && v.videoWidth > 0 && v.readyState >= 2 && now - lastGrab.current > 400) {
-          lastGrab.current = now;
-          c.width = 64;
-          c.height = Math.max(1, Math.round(64 * v.videoHeight / v.videoWidth));
-          c.getContext('2d')?.drawImage(v, 0, 0, c.width, c.height);
-          c.classList.add('ready');
-        }
         raf = requestAnimationFrame(tick);
       };
       raf = requestAnimationFrame(tick);
@@ -212,9 +201,6 @@ export const Player = forwardRef<PlayerHandle, { item: FeedItem; poster?: string
     const frac = d > 0 ? Math.min(1, t / d) : 0;
     return (
       <div className="player" onMouseMove={wake} onMouseDown={down} onMouseUp={up} onMouseLeave={up}>
-        {poster && <img className="player-backdrop" src={poster} alt="" draggable={false} />}
-        <canvas ref={backdrop} className="player-backdrop" />
-        <div className="player-veil" />
         <video ref={video} className="player-video" src={pending ? undefined : core.fileUrl(item.path)} poster={poster} autoPlay playsInline loop
           controlsList="nodownload nofullscreen noremoteplayback" disableRemotePlayback
           onLoadedMetadata={(e) => { const v = e.currentTarget; setD(v.duration); const at = resume ? position(item.media_id) : 0; if (at > 0 && at < v.duration) v.currentTime = at; }}

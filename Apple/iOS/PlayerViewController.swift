@@ -62,9 +62,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
     private let startAt: CMTime
     private var initialSeekTime: CMTime?
     private let playerLayer = AVPlayerLayer()
-    /// Where the video leaves the stage bare (its bars): the same picture filling it, blurred
-    /// under a dark veil. The video itself keeps its own fit.
-    private let backdrop = VideoBackdropView()
     private let posterView = UIImageView()
     private var posterObservation: NSKeyValueObservation?
     private var timeObserver: Any?
@@ -249,7 +246,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         handedBack = true
         if let e = endObserver { NotificationCenter.default.removeObserver(e); endObserver = nil }
         playerLayer.player = nil
-        backdrop.fill.player = nil
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -274,8 +270,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
 
-        backdrop.fill.player = player
-        stage.addSubview(backdrop)
         playerLayer.player = player
         playerLayer.videoGravity = .resizeAspect
         stage.layer.addSublayer(playerLayer)
@@ -476,7 +470,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         guard !playerLayer.isReadyForDisplay else { return }
         posterView.image = image
         posterView.isHidden = false
-        backdrop.still.image = image
         posterObservation = playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
             guard layer.isReadyForDisplay else { return }
             DispatchQueue.main.async {
@@ -497,7 +490,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         let c = shown ? Self.viewerBackdrop : UIColor.clear
         view.backgroundColor = c
         stage.backgroundColor = c
-        backdrop.isHidden = !shown
     }
 
     func setTransitionMediaHidden(_ hidden: Bool) {
@@ -507,7 +499,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         playerLayer.isHidden = hidden
         CATransaction.commit()
         posterView.alpha = hidden ? 0 : 1
-        self.backdrop.alpha = hidden ? 0 : 1
         let backdrop = hidden ? UIColor.clear : Self.viewerBackdrop
         view.backgroundColor = backdrop
         stage.backgroundColor = backdrop
@@ -547,7 +538,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         playerLayer.player = nil
-        backdrop.fill.player = nil
         playerLayer.removeFromSuperlayer()
         playerLayer.frame = .zero
         CATransaction.commit()
@@ -580,7 +570,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if playerLayer.superlayer !== stage.layer {
-            stage.layer.insertSublayer(playerLayer, above: backdrop.layer)
+            stage.layer.insertSublayer(playerLayer, at: 0)
         }
         playerLayer.frame = stage.bounds
         playerLayer.opacity = 1
@@ -800,7 +790,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         CATransaction.begin(); CATransaction.setDisableActions(true)
         if parkedPiPWindow == nil { playerLayer.frame = stage.bounds }
         posterView.frame = stage.bounds
-        backdrop.frame = stage.bounds
         CATransaction.commit()
         layoutMediaShade()
         if abs(stageHeight - captionStageHeight) > 1 { refreshCaption() }
@@ -975,9 +964,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         controls.translatesAutoresizingMaskIntoConstraints = false
         stage.addSubview(controls)
 
-        // Twitter-style solid black bottom dock with the full-width progress bar flush along its top edge.
-        dockView.backgroundColor = .black
+        // the bottom dock, the full-width progress bar flush along its top edge: a black veil over a
+        // live blur of what is under it (the video where it reaches the dock, else the black around it)
+        dockView.backgroundColor = .clear
         dockView.overrideUserInterfaceStyle = .dark
+        addLiveBlurBackground(to: dockView)
         dockView.translatesAutoresizingMaskIntoConstraints = false
         controls.addSubview(dockView)
 
@@ -2509,9 +2500,10 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
             }
         }
 
-        // Portrait solid black bottom dock
-        photoDock.backgroundColor = .black
+        // the portrait bottom dock: the video's bar, a black veil over a live blur
+        photoDock.backgroundColor = .clear
         photoDock.overrideUserInterfaceStyle = .dark
+        addLiveBlurBackground(to: photoDock)
         photoDock.alpha = 0
         photoDock.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(photoDock)
@@ -3465,38 +3457,18 @@ private struct StripThumb: View {
     }
 }
 
-/// Behind a video in the player: the same picture filling the stage, blurred under a dark veil,
-/// where the video's own fit leaves bars (the preview's picture until the video has frames).
-final class VideoBackdropView: UIView {
-    let fill = AVPlayerLayer()
-    let still = UIImageView()
-    private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
-    private let veil = UIView()
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .black
-        clipsToBounds = true
-        isUserInteractionEnabled = false
-        still.contentMode = .scaleAspectFill
-        addSubview(still)
-        fill.videoGravity = .resizeAspectFill
-        layer.addSublayer(fill)
-        veil.backgroundColor = UIColor.black.withAlphaComponent(0.35)
-        addSubview(blur)
-        addSubview(veil)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        fill.frame = bounds
-        CATransaction.commit()
-        still.frame = bounds
-        blur.frame = bounds
-        veil.frame = bounds
+/// The viewers' bottom bars: a black veil over a live blur of what lies under them. Put behind
+/// the bar's other subviews.
+func addLiveBlurBackground(to bar: UIView) {
+    let blur = UIVisualEffectView(effect: UIBlurEffect(style: .dark))
+    let veil = UIView()
+    veil.backgroundColor = UIColor.black.withAlphaComponent(0.5)
+    for v in [veil, blur] {
+        v.isUserInteractionEnabled = false
+        v.translatesAutoresizingMaskIntoConstraints = false
+        bar.insertSubview(v, at: 0)
+        NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: bar.topAnchor), v.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
+                                     v.leadingAnchor.constraint(equalTo: bar.leadingAnchor), v.trailingAnchor.constraint(equalTo: bar.trailingAnchor)])
     }
 }
 

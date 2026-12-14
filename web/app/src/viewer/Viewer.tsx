@@ -362,11 +362,8 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
       if (closing.current) return;
       const it = items[st.current.index];
       const p = it.kind === 'video' ? player.current : null;
-      // on a video, ← → seek (as the Mac player's keys); the round buttons turn the page
-      const seeks = true;
-      if (p && seeks && e.key === 'ArrowLeft') p.seek(-5);
-      else if (p && seeks && e.key === 'ArrowRight') p.seek(5);
-      else if (p && e.key === ' ') p.togglePlay();
+      // ← → turn the page, on a video too (they never seek); space and ↑ ↓ go to the video
+      if (p && e.key === ' ') p.togglePlay();
       else if (p && e.key === 'ArrowUp') p.volume(0.1);
       else if (p && e.key === 'ArrowDown') p.volume(-0.1);
       else if (e.key === 'Escape') close();

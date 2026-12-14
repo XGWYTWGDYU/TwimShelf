@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -670,10 +671,9 @@ class VideoPageState extends State<VideoPage> {
               onPanEnd: gestures ? (_) => _panEnd() : null,
               child: _session == null
                   ? Stack(fit: StackFit.expand, children: [
-                      if (widget.previewPath != null) ...[
-                        BlurredBackdrop(image: localFileImage(widget.previewPath!)),
-                        Image(image: localFileImage(widget.previewPath!), fit: BoxFit.contain, gaplessPlayback: true),
-                      ] else
+                      if (widget.previewPath != null)
+                        Image(image: localFileImage(widget.previewPath!), fit: BoxFit.contain, gaplessPlayback: true)
+                      else
                         ?widget.fallbackPreview,
                     ])
                   : VideoSessionView(
@@ -681,7 +681,6 @@ class VideoPageState extends State<VideoPage> {
                       fill: Colors.transparent,
                       showPlayBadgeWhenStopped: widget.fallbackPreview == null,
                       fallback: widget.fallbackPreview,
-                      blurredBars: true,
                     ),
             ),
           ),
@@ -945,8 +944,13 @@ class VideoPageState extends State<VideoPage> {
                             )
                           else
                             const SizedBox(height: 28),
-                          ColoredBox(
-                            color: Colors.black,
+                          // a black veil over a live blur of what is under the dock (the video
+                          // where it reaches the dock, else the black around it)
+                          ClipRect(
+                            child: BackdropFilter(
+                            filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                            child: ColoredBox(
+                            color: const Color(0x8C000000),
                             child: Padding(
                               padding: EdgeInsets.fromLTRB(8 + pad.left, 6, 8 + pad.right, 4 + pad.bottom),
                               child: AnimatedOpacity(
@@ -997,6 +1001,7 @@ class VideoPageState extends State<VideoPage> {
                               ),
                             ),
                           ),
+                          )),
                         ],
                       ),
                       // Kept fully inside the Stack bounds (no negative `top`): Flutter's hit-testing

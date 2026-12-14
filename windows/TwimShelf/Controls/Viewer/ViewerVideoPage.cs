@@ -122,23 +122,7 @@ public sealed partial class ViewerVideoPage : Grid, IFetchingPage
             IsHitTestVisible = false,
         };
 
-        // the bars: the same picture filling the page, under in-app acrylic (blurred, darkened);
-        // the video keeps its own fit
-        var backdrop = new Image { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
-        var veil = new Border
-        {
-            IsHitTestVisible = false,
-            Background = new AcrylicBrush
-            {
-                TintColor = Windows.UI.Color.FromArgb(0xFF, 0, 0, 0),
-                TintOpacity = 0.45,
-                TintLuminosityOpacity = 0.55,
-                FallbackColor = Windows.UI.Color.FromArgb(0xFF, 0, 0, 0),
-            },
-        };
-        _poster.RegisterPropertyChangedCallback(Image.SourceProperty, (_, _) => backdrop.Source = _poster.Source);
-        Children.Add(backdrop);
-        Children.Add(veil);
+        // (the bars around the video stay black: the dock's own blur is the only one)
         Children.Add(_poster);
         Children.Add(_player);
         Children.Add(_hud);

@@ -148,7 +148,17 @@ public sealed partial class Viewer : UserControl
     bool _scrubHover;
     readonly Border _photoCard;
     readonly Button _photoFavorite, _photoShare;
-    readonly Grid _photoDock = new() { Height = 52, Padding = new Thickness(18, 0, 18, 0), Background = new SolidColorBrush(Colors.Black), VerticalAlignment = VerticalAlignment.Bottom, RequestedTheme = ElementTheme.Dark };
+    readonly Grid _photoDock = new() { Height = 52, Padding = new Thickness(18, 0, 18, 0), Background = DockBrush(), VerticalAlignment = VerticalAlignment.Bottom, RequestedTheme = ElementTheme.Dark };
+
+    /// The bottom bars: a black veil over a live blur of what is under them (in-app acrylic: the
+    /// video where it reaches the bar, else the black around it).
+    static AcrylicBrush DockBrush() => new()
+    {
+        TintColor = Windows.UI.Color.FromArgb(0xFF, 0, 0, 0),
+        TintOpacity = 0.55,
+        TintLuminosityOpacity = 0.5,
+        FallbackColor = Windows.UI.Color.FromArgb(0xE6, 0, 0, 0),
+    };
     readonly Button _dockFavorite, _dockShare;
     readonly Dictionary<string, bool> _favoriteOverrides = [];
     bool _initialPagesCreated;
@@ -344,7 +354,7 @@ public sealed partial class Viewer : UserControl
             Grid.SetColumn((FrameworkElement)row[i], i);
             _videoRow.Children.Add(row[i]);
         }
-        var dockSurface = new Border { Background = new SolidColorBrush(Colors.Black), Height = 52, VerticalAlignment = VerticalAlignment.Bottom, Child = _videoRow };
+        var dockSurface = new Border { Background = DockBrush(), Height = 52, VerticalAlignment = VerticalAlignment.Bottom, Child = _videoRow };
         _videoDock.Children.Add(dockSurface);
         _videoDock.Children.Add(_scrubHit);
         _videoDock.PointerPressed += (_, e) => e.Handled = true;
@@ -1782,13 +1792,12 @@ public sealed partial class Viewer : UserControl
             case VirtualKey.Escape:
                 Close();
                 break;
+            // ← → only turn the page (on a video too)
             case VirtualKey.Left:
-                if (shift && ActiveVideo is { } vl) vl.SeekBy(-5);
-                else Step(-1);
+                Step(-1);
                 break;
             case VirtualKey.Right:
-                if (shift && ActiveVideo is { } vr) vr.SeekBy(5);
-                else Step(1);
+                Step(1);
                 break;
             case VirtualKey.J when ActiveVideo is { } vj:
                 vj.SeekBy(-5);

@@ -1,5 +1,5 @@
-/* The media viewer: always pure black backdrop so the solid black bottom dock blends seamlessly;
-   Twitter-style solid black bottom dock with top-edge scrubber for videos (and portrait photos);
+/* The media viewer: a black backdrop; the bottom dock (videos, and portrait photos) is a black
+   veil over a live blur of what is under it, with the scrubber along its top edge;
    a single frosted dark glass capsule holding Share & Close for landscape photos; post caption in
    a frosted dark glass card in the media region. */
 .viewer {
@@ -45,7 +45,7 @@ html .viewer.idle, html .viewer.idle * { cursor: none !important; }
 .viewer-pill-btn:active { background: rgba(128, 128, 128, 0.3); }
 
 /* Portrait photo viewer: Twitter-style solid black bottom dock */
-.viewer-photo-dock { position: absolute; left: 0; right: 0; bottom: 0; height: 52px; padding: 0 18px; background: #000; color: #fff; display: flex; align-items: center; gap: 12px; z-index: 3; }
+.viewer-photo-dock { position: absolute; left: 0; right: 0; bottom: 0; height: 52px; padding: 0 18px; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(24px) saturate(1.2); -webkit-backdrop-filter: blur(24px) saturate(1.2); color: #fff; display: flex; align-items: center; gap: 12px; z-index: 3; }
 .viewer-dock-counter { font: 600 13px/16px var(--font); font-variant-numeric: tabular-nums; color: #fff; }
 .viewer-dock-spacer { flex: 1; }
 
@@ -68,7 +68,9 @@ html .viewer.idle, html .viewer.idle * { cursor: none !important; }
 .player-video { position: relative; max-width: 100%; max-height: 100%; width: auto; height: auto; display: block; background: transparent; }
 .player-square-preview { position: absolute; inset: 0; margin: auto; pointer-events: none; }
 .player-video::-webkit-media-controls { display: none !important; }
-.player-dock { position: absolute; left: 0; right: 0; bottom: 0; height: 52px; background: #000; color: #fff; transition: opacity 0.25s; z-index: 3; }
+/* the bottom bars: a black veil over a live blur of what is under them (the video where it reaches
+   the bar, else the black around it); the video keeps its own fit */
+.player-dock { position: absolute; left: 0; right: 0; bottom: 0; height: 52px; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(24px) saturate(1.2); -webkit-backdrop-filter: blur(24px) saturate(1.2); color: #fff; transition: opacity 0.25s; z-index: 3; }
 .player-dock.hidden { opacity: 0; pointer-events: none; }
 .player-top-bar { position: absolute; left: 0; right: 0; top: -18px; height: 36px; display: flex; align-items: center; touch-action: none; cursor: pointer; }
 .player-top-track { position: relative; width: 100%; height: 2.5px; border-radius: 0; background: rgba(255, 255, 255, 0.28); overflow: hidden; transition: height 0.16s ease, border-radius 0.16s ease; }
@@ -105,8 +107,3 @@ html .viewer.idle, html .viewer.idle * { cursor: none !important; }
 .viewer-panel-tags { display: flex; flex-wrap: wrap; gap: 8px; }
 .viewer-panel-tags.ruled { padding-top: 14px; border-top: 1px solid var(--line); }
 .viewer-panel-tags .pill { font-size: 14px; height: 28px; padding: 0 10px; border-radius: 7px; }
-/* a video's bars: the same picture filling them, blurred under a dark veil (the video keeps its fit) */
-.player-backdrop { position: absolute; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px); object-fit: cover; filter: blur(32px); pointer-events: none; }
-canvas.player-backdrop { opacity: 0; }
-canvas.player-backdrop.ready { opacity: 1; }
-.player-veil { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.4); pointer-events: none; }
