@@ -268,6 +268,11 @@ final class MacPlayerView: NSView, AVPictureInPictureControllerDelegate, MacView
         controls.addSubview(dockSurface)
 
         playButton.isBordered = false
+        // an icon from the start (sync() switches play/pause later): never NSButton's "Button"
+        playButton.title = ""
+        playButton.imagePosition = .imageOnly
+        playButton.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)
+        playButton.setAccessibilityLabel(L("viewer.play"))
         playButton.contentTintColor = .white
         playButton.target = self
         playButton.action = #selector(togglePlay)
