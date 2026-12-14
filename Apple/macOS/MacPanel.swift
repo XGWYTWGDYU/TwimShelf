@@ -408,7 +408,7 @@ struct TagCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .background { cardBackground }
         .contextMenu {
             Button(L("tags.onlyInBrowse", tag.label)) { model.showOnHome(tag.label) }
@@ -423,7 +423,7 @@ struct TagCard: View {
     }
 
     /// The settings pages' white content card (not glass).
-    private var cardBackground: some View { CardSurface(radius: 18) }
+    private var cardBackground: some View { CardSurface() }
 
     private func stat(_ name: String, _ n: Int, _ c: Color) -> some View {
         HStack(spacing: 4) {

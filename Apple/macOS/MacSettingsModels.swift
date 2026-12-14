@@ -271,9 +271,9 @@ struct ModelsPageView: View {
                 HStack { Spacer(); Button { m.retagAll(env.window) } label: { Label(L("models.retagAllEllipsis"), systemImage: "arrow.triangle.2.circlepath") } }
             }
         }
-        .padding(22)
+        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { CardSurface(radius: 24) }
+        .background { CardSurface() }
     }
 
     private func defaultPicker(_ title: String, symbol: String, color: Color, ids: [String], selected: String?, name: @escaping (String) -> String, set: @escaping (String) -> Void) -> some View {
@@ -292,9 +292,7 @@ struct ModelsPageView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     /// A model the whole width of the page: what it is, whether it is the default and its menu in
@@ -401,7 +399,7 @@ struct ModelsPageView: View {
                         Text(ExternalModels.all.isEmpty ? L("models.addExternal") : L("mac.models.addAnother")).font(.system(size: 13.5, weight: .medium))
                     }
                     .frame(maxWidth: .infinity, minHeight: 56)
-                    .background(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.secondary.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.secondary.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -417,7 +415,7 @@ struct ModelsPageView: View {
                     Button(L("hub.open")) { env.open(L("hub.title"), MacSettingsPages.modelHub()) }
                         .accessibilityIdentifier("openModelHub")
                 }
-                RowDivider(inset: 42)
+                RowDivider(inset: 38)
                 CardRow(symbol: "arrow.down.circle.fill", color: .accentColor, title: L("models.source"), detail: L("models.source.footer")) {
                     Picker("", selection: Binding(get: { m.source }, set: { m.source = $0; Core.setModelSource($0) })) {
                         ForEach(ModelHub.sources, id: \.0) { Text($0.1).tag($0.0) }

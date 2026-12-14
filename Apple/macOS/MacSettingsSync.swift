@@ -155,14 +155,14 @@ struct SyncPageView: View {
     @ViewBuilder private func noAccount(_ svc: SyncService) -> some View {
         let groups = svc.joinableAccounts
         Card(tint: .green, spacing: 14) {
-            HStack(alignment: .top, spacing: 14) {
-                IconTile(symbol: "person.crop.circle.badge.plus", color: .green, size: 44)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(L("sync.first")).font(.system(size: 16, weight: .semibold))
-                    Text(L("sync.first.footer")).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .center, spacing: 12) {
+                IconTile(symbol: "person.crop.circle.badge.plus", color: .green, size: 32)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("sync.first")).font(.system(size: 13, weight: .semibold))
+                    Text(L("sync.first.footer")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
-                Button { svc.createAccount() } label: { Label(L("sync.create"), systemImage: "plus") }.buttonStyle(.borderedProminent).controlSize(.large)
+                Button { svc.createAccount() } label: { Label(L("sync.create"), systemImage: "plus") }.buttonStyle(.borderedProminent)
             }
         }
         VStack(alignment: .leading, spacing: 10) {

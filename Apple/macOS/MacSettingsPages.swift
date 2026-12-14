@@ -30,7 +30,6 @@ enum MacSettingsPages {
 struct SettingsRootView: View {
     @EnvironmentObject private var env: PaneEnv
     @StateObject private var live = LiveTick()
-    private let tiles = [GridItem(.adaptive(minimum: 230), spacing: 14, alignment: .top)]
 
     var body: some View {
         let _ = live.count
@@ -47,16 +46,25 @@ struct SettingsRootView: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading(L("mac.manage"))
-                LazyVGrid(columns: tiles, spacing: 14) {
-                    NavTile(title: L("common.downloadPosts"), detail: downloading.map { "\($0.title) · \($0.detail)" }, symbol: "arrow.down", color: .blue, mascot: downloading != nil ? "bag" : nil,
-                            progress: downloading?.progress, id: "nav-download") { env.open(L("common.downloadPosts"), MacSettingsPages.download()) }
-                    NavTile(title: L("common.importAndBackup"), detail: nil, symbol: "shippingbox.fill", color: .brown, id: "nav-transfer") { env.open(L("common.importAndBackup"), MacSettingsPages.transfer()) }
-                    NavTile(title: L("common.tags"), detail: nil, symbol: "tag.fill", color: .indigo, id: "nav-tags") { env.open(L("common.tags"), MacTagsPage()) }
-                    NavTile(title: L("common.aiModels"), detail: (ModelStore.shared.activeTaggerId.map { ModelStore.shared.displayName($0) } ?? L("mac.models.none")) + (counts.total > 0 ? L("mac.models.analysed", counts.done, counts.total) : ""),
-                            symbol: "sparkles", color: .purple, id: "nav-models") { env.open(L("common.aiModels"), MacSettingsPages.models()) }
-                    NavTile(title: L("mac.sync"), detail: svc.hasAccount ? (online > 0 ? L("mac.sync.online", online) : L("mac.sync.noneOnline")) : L("mac.sync.noAccount"), symbol: "arrow.triangle.2.circlepath", color: .green,
-                            badge: (svc.status?.syncing ?? 0) > 0 ? L("mac.sync.syncing") : nil, badgeColor: .blue, id: "nav-sync") { env.open(L("mac.sync"), MacSettingsPages.sync()) }
-                    NavTile(title: L("ext.title"), detail: ExtensionReceiver.summary, symbol: "puzzlepiece.extension.fill", color: .indigo, id: "nav-extension") { env.open(L("ext.title"), MacSettingsPages.browserExtension()) }
+                // rows, as in System Settings and on iOS: what the library holds, then what works on it
+                Card(spacing: 12) {
+                    NavRow(symbol: "arrow.down.circle", color: .blue, mascot: downloading != nil ? "bag" : nil, title: L("common.downloadPosts"),
+                           detail: downloading.map { "\($0.title) · \($0.detail)" }, progress: downloading?.progress, id: "nav-download") { env.open(L("common.downloadPosts"), MacSettingsPages.download()) }
+                    RowDivider(inset: 38)
+                    NavRow(symbol: "shippingbox", color: .brown, title: L("common.importAndBackup"), id: "nav-transfer") { env.open(L("common.importAndBackup"), MacSettingsPages.transfer()) }
+                    RowDivider(inset: 38)
+                    NavRow(symbol: "tag", color: .indigo, title: L("common.tags"), id: "nav-tags") { env.open(L("common.tags"), MacTagsPage()) }
+                }
+                Card(spacing: 12) {
+                    NavRow(symbol: "sparkles", color: .purple, title: L("common.aiModels"),
+                           detail: (ModelStore.shared.activeTaggerId.map { ModelStore.shared.displayName($0) } ?? L("mac.models.none")) + (counts.total > 0 ? L("mac.models.analysed", counts.done, counts.total) : ""),
+                           id: "nav-models") { env.open(L("common.aiModels"), MacSettingsPages.models()) }
+                    RowDivider(inset: 38)
+                    NavRow(symbol: "arrow.triangle.2.circlepath", color: .green, title: L("mac.sync"),
+                           detail: svc.hasAccount ? (online > 0 ? L("mac.sync.online", online) : L("mac.sync.noneOnline")) : L("mac.sync.noAccount"),
+                           badge: (svc.status?.syncing ?? 0) > 0 ? L("mac.sync.syncing") : nil, badgeColor: .blue, id: "nav-sync") { env.open(L("mac.sync"), MacSettingsPages.sync()) }
+                    RowDivider(inset: 38)
+                    NavRow(symbol: "puzzlepiece.extension", color: .indigo, title: L("ext.title"), detail: ExtensionReceiver.summary, id: "nav-extension") { env.open(L("ext.title"), MacSettingsPages.browserExtension()) }
                 }
             }
 
@@ -65,7 +73,7 @@ struct SettingsRootView: View {
                 NavRow(symbol: "eye.fill", color: .blue, title: L("settings.display"), id: "nav-display") {
                     env.open(L("settings.display"), MacSettingsPages.display())
                 }
-                RowDivider(inset: 42)
+                RowDivider(inset: 38)
                 NavRow(symbol: "lock.shield.fill", color: .blue, title: L("applock.section"), id: "nav-privacy") {
                     env.open(L("applock.section"), MacSettingsPages.privacy())
                 }
@@ -81,11 +89,11 @@ struct SettingsRootView: View {
             // last: starting with the Mac, what the app takes on this Mac, the app itself, and clearing everything
             Card(spacing: 12) {
                 LoginItemRow()
-                RowDivider(inset: 42)
+                RowDivider(inset: 38)
                 NavRow(symbol: "internaldrive.fill", color: .gray, title: L("storage.title"), id: "nav-storage") {
                     env.open(L("storage.title"), MacSettingsPages.storage())
                 }
-                RowDivider(inset: 42)
+                RowDivider(inset: 38)
                 NavRow(symbol: "info.circle.fill", color: .gray, title: L("settings.about"), id: "settingsAbout") {
                     env.open(L("settings.about"), MacSettingsPages.about())
                 }
@@ -107,9 +115,9 @@ struct SettingsRootView: View {
             }
             StatsStrip(stats: stats)
         }
-        .padding(22)
+        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { CardSurface(radius: 24) }
+        .background { CardSurface() }
     }
 
     private func preferences(_ stats: LibraryStats?) -> some View {
@@ -122,8 +130,7 @@ struct SettingsRootView: View {
                         ForEach(SearchKeyword.all, id: \.key) { kw in Pill(text: kw.info.word, color: .accentColor, symbol: kw.info.symbol) }
                     }
                 }
-                .padding(12)
-                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.vertical, 2)
             }
         }
     }
@@ -227,7 +234,7 @@ struct DownloadPageView: View {
                         actionRow(L("settings.pause"), symbol: "pause", color: .orange) {
                             do { try Core.stopDownload(pause: true) } catch { macAlert(env.window, L("settings.pauseFailed"), error.localizedDescription) }
                         }
-                        RowDivider(inset: 42)
+                        RowDivider(inset: 38)
                         actionRow(L("settings.cancelDownload"), symbol: "xmark", color: .red, destructive: true) {
                             do { try Core.stopDownload(pause: false) } catch { macAlert(env.window, L("common.couldNotCancel"), error.localizedDescription) }
                         }
@@ -242,7 +249,7 @@ struct DownloadPageView: View {
                         actionRow(L("settings.resume"), symbol: "play.fill", color: .blue) {
                             do { try Core.resumeDownload() } catch { macAlert(env.window, L("settings.resumeFailed"), error.localizedDescription) }
                         }
-                        RowDivider(inset: 42)
+                        RowDivider(inset: 38)
                         actionRow(L("settings.cancelJobs"), symbol: "xmark", color: .red, destructive: true) {
                             do { try Core.stopDownload(pause: false) } catch { macAlert(env.window, L("common.couldNotCancel"), error.localizedDescription) }
                         }
@@ -261,7 +268,7 @@ struct DownloadPageView: View {
                             ForEach(Array(DownloadModel.routes.enumerated()), id: \.offset) { i, r in Text(r.title).tag(i) }
                         }.labelsHidden().pickerStyle(.menu).fixedSize()
                     }
-                    RowDivider(inset: 42)
+                    RowDivider(inset: 38)
                     CardRow(symbol: "folder.fill", color: .teal, title: L("settings.intoFolder")) {
                         Menu {
                             Picker("", selection: $m.folder) {
@@ -307,28 +314,28 @@ struct DownloadPageView: View {
                         return true
                     }
                     if let name = m.batchName {
-                        RowDivider(inset: 42)
+                        RowDivider(inset: 38)
                         CardRow(symbol: "doc.text.fill", color: .green, title: name) {
                             Text(L("mac.batch.count", m.batch.count)).foregroundStyle(.secondary)
                         }
                     }
                     if batchOptionsExpanded {
-                        RowDivider(inset: 42)
+                        RowDivider(inset: 38)
                         CardRow(symbol: "number", color: .gray, title: L("settings.batch.posts")) {
                             Text(m.batch.isEmpty ? "—" : "\(m.batch.count)").foregroundStyle(.secondary).monospacedDigit()
                         }
-                        RowDivider(inset: 42)
+                        RowDivider(inset: 38)
                         CardRow(symbol: "arrow.triangle.branch", color: .teal, title: L("settings.batch.concurrency")) {
                             Stepper(value: $m.concurrency, in: 1...16) { Text("\(m.concurrency)").monospacedDigit() }.fixedSize()
                         }
-                        RowDivider(inset: 42)
+                        RowDivider(inset: 38)
                         CardRow(symbol: "timer", color: .orange, title: L("settings.batch.interval")) {
                             Stepper(value: $m.interval, in: 0...10_000, step: 250) {
                                 Text(String(format: L("settings.batch.seconds"), Double(m.interval) / 1000)).monospacedDigit()
                             }.fixedSize()
                         }
                     }
-                    RowDivider(inset: 42)
+                    RowDivider(inset: 38)
                     actionRow(L("settings.batch.start"), symbol: "square.and.arrow.down.on.square", color: .green, enabled: !m.batch.isEmpty) {
                         m.startBatch(env.window)
                     }
@@ -376,7 +383,7 @@ private struct MacCookiesSection: View {
                         MacCookieEditor(account: acc, onChanged: reload, onDone: { open = nil; reload() }, onDelete: { confirmDelete(acc) })
                             .id(acc.id)
                     }
-                    RowDivider(inset: 42)
+                    RowDivider(inset: 38)
                 }
                 expanderRow(symbol: "plus.circle.fill", color: .blue, title: L("cookie.add"), detail: nil, isOpen: open == "") { toggle("") }
                 if open == "" {
@@ -562,14 +569,16 @@ struct TransferPageView: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading(L("common.import"), note: L("mac.import.footer"))
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 14, alignment: .top)], spacing: 14) {
-                    NavTile(title: L("mac.import.legacy"), detail: L("mac.import.legacy.detail"), symbol: "archivebox.fill", color: .brown) {
+                Card(spacing: 12) {
+                    NavRow(symbol: "archivebox", color: .brown, title: L("mac.import.legacy"), detail: L("mac.import.legacy.detail")) {
                         importFile([.zip]) { try Core.importLegacyZip($0, folder: $1) }
                     }
-                    NavTile(title: L("mac.import.loose"), detail: L("mac.import.loose.detail"), symbol: "square.dashed", color: .indigo) {
+                    RowDivider(inset: 38)
+                    NavRow(symbol: "square.dashed", color: .indigo, title: L("mac.import.loose"), detail: L("mac.import.loose.detail")) {
                         importFile([.zip]) { try Core.importLooseZip($0, folder: $1) }
                     }
-                    NavTile(title: L("mac.import.pack"), detail: L("mac.import.pack.detail"), symbol: "shippingbox.fill", color: .blue) {
+                    RowDivider(inset: 38)
+                    NavRow(symbol: "shippingbox", color: .blue, title: L("mac.import.pack"), detail: L("mac.import.pack.detail")) {
                         importFile([.tlpack, .zip]) { try Core.importPack($0, folder: $1) }
                     }
                 }
@@ -578,19 +587,19 @@ struct TransferPageView: View {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading(L("common.backup"))
                 Card(tint: .purple, spacing: 14) {
-                    HStack(alignment: .top, spacing: 14) {
-                        IconTile(symbol: "externaldrive.fill.badge.timemachine", color: .purple, size: 44)
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(L("mac.backup.title")).font(.system(size: 15, weight: .semibold))
+                    HStack(alignment: .center, spacing: 12) {
+                        IconTile(symbol: "externaldrive.fill.badge.timemachine", color: .purple, size: 32)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L("mac.backup.title")).font(.system(size: 13, weight: .semibold))
                             Text(L("mac.backup.detail"))
-                                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             // a backup holds every original: not while some are only on other devices
                             if let why = OffloadSupport.backupBlocked() {
                                 Label(why, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                             }
                         }
                         Spacer(minLength: 8)
-                        Button { backup() } label: { Label(L("mac.backup.button"), systemImage: "arrow.down.doc.fill") }.buttonStyle(.borderedProminent).controlSize(.large)
+                        Button { backup() } label: { Label(L("mac.backup.button"), systemImage: "arrow.down.doc.fill") }.buttonStyle(.borderedProminent)
                             .disabled(OffloadSupport.backupBlocked() != nil)
                     }
                 }
@@ -740,7 +749,7 @@ struct DisplayPageView: View {
             Card(spacing: 14) {
                 ToggleRow(symbol: "pawprint.fill", color: .orange, mascot: "settings", alwaysMascot: true, title: L("mascot.toggle"),
                           isOn: Binding(get: { Mascot.isOn }, set: { Mascot.isOn = $0 }))
-                RowDivider(inset: 42)
+                RowDivider(inset: 38)
                 CardRow(symbol: "doc.text", color: .gray, title: L("mascot.licenses")) {
                     Button(L("common.view")) {
                         let a = NSAlert()
@@ -861,7 +870,7 @@ struct OptimizeStoragePageView: View {
                     }
                     // the limit belongs to 原图总量上限 only: free space on the device needs no number
                     if isTarget {
-                        RowDivider(inset: 42)
+                        RowDivider(inset: 38)
                         CardRow(symbol: "externaldrive", color: .orange, title: L("offload.policy.maxBytes")) {
                             Picker("", selection: Binding(
                                 get: { currentBytes },
@@ -887,7 +896,7 @@ struct OptimizeStoragePageView: View {
                 }
                 let peers = SyncService.shared.status?.peers ?? []
                 ForEach(peers, id: \.device) { p in
-                    RowDivider(inset: 42)
+                    RowDivider(inset: 38)
                     let kind = SyncService.shared.kinds[p.device]
                     let sym = p.server == true ? "server.rack" : SyncService.Peer.symbol(for: kind)
                     let keeps = p.keepsOriginals == true || p.server == true
@@ -1029,11 +1038,11 @@ struct AboutPageView: View {
                                 }
                             }
                         }
-                        RowDivider(inset: 42)
+                        RowDivider(inset: 38)
                         CardRow(symbol: "exclamationmark.triangle.fill", color: .orange, title: L("common.problemLog")) {
                             Button(L("common.view")) { env.open(L("common.problemLog"), MacSettingsPages.problems()) }
                         }
-                        RowDivider(inset: 42)
+                        RowDivider(inset: 38)
                         CardRow(symbol: "stethoscope", color: .teal, title: L("mac.diagnostics")) {
                             Button(L("mac.exportEllipsis")) { macExportDiagnostics(env.window) }
                         }

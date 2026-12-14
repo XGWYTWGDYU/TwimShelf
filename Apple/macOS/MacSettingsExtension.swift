@@ -145,7 +145,7 @@ struct ExtensionPageView: View {
                     let clients = state?.clients ?? []
                     if clients.isEmpty { Text(L("ext.state.none")).foregroundStyle(.secondary) }
                     ForEach(Array(clients.enumerated()), id: \.element.id) { i, c in
-                        if i > 0 { RowDivider(inset: 42) }
+                        if i > 0 { RowDivider(inset: 38) }
                         CardRow(symbol: "puzzlepiece.extension.fill", color: .indigo, title: c.name,
                                 detail: L("ext.client.detail", Self.date(c.added), Self.date(c.seen))) {
                             HStack(spacing: 8) {

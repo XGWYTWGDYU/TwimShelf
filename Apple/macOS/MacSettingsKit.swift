@@ -83,17 +83,17 @@ final class LiveTick: ObservableObject {
 
 // MARK: - Design language
 //
-// Settings are made of cards on a soft page: a hero with the numbers that matter, glass tiles
-// that open the sub-pages, option cards you pick by touching them, and content cards for
-// everything else. Colour carries meaning (blue downloads, purple intelligence, green sync,
-// orange problems, red what cannot be undone); symbols sit on small gradient tiles.
+// As in System Settings: grey grouped cards on the plain page (no shadow, no outline), rows
+// of a symbol, a title and a control, thin lines between rows, and a small bold heading over a
+// group. Symbols are plain line symbols in the text colour; colour is kept for meaning (orange
+// problems, red what cannot be undone).
 
 /// The page: a scrolling column on a readable width (no background of its own).
 struct SettingsCanvas<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) { content }
+            VStack(alignment: .leading, spacing: 18) { content }
                 .frame(maxWidth: 880, alignment: .leading)
                 .padding(.horizontal, 28)
                 .padding(.top, 20)
@@ -112,34 +112,38 @@ struct SectionHeading: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 15, weight: .semibold))
+                Text(title).font(.system(size: 13, weight: .bold))
                 if let note { Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 8)
-            // ends where the controls in the cards below end (a card's padding, less this heading's)
-            trailing.padding(.trailing, 14)
+            trailing
         }
-        .padding(.horizontal, 4)
+        // starts and ends where the rows of the card below do
+        .padding(.horizontal, 14)
     }
 }
 
-/// The surface of a content card.
+/// The grey of a grouped card, a shade off the page (darker in light mode, lighter in dark).
+let cardFill = Color(nsColor: NSColor(name: nil) { a in
+    a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor.white.withAlphaComponent(0.06) : NSColor.black.withAlphaComponent(0.04)
+})
+
+/// The surface of a content card: flat grey (a tint washes it in a colour that means something).
 struct CardSurface: View {
     var tint: Color? = nil
-    var radius: CGFloat = 20
+    var radius: CGFloat = 12
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        shape.fill(Color(nsColor: .controlBackgroundColor))
-            .overlay { if let tint { shape.fill(tint.opacity(0.08)) } }
-            .overlay(shape.strokeBorder((tint ?? Color.primary).opacity(tint == nil ? 0.07 : 0.22), lineWidth: 1))
-            .shadow(color: .black.opacity(0.04), radius: 10, y: 3)
+        shape.fill(cardFill)
+            // only what cannot be undone (red) is washed in its colour; a warning keeps its colour in its symbols
+            .overlay { if let tint, tint == .red { shape.fill(tint.opacity(0.08)) } }
     }
 }
 
 /// A content card.
 struct Card<Content: View>: View {
     var tint: Color? = nil
-    var padding: CGFloat = 18
+    var padding: CGFloat = 14
     var spacing: CGFloat = 14
     @ViewBuilder var content: Content
     var body: some View {
@@ -161,7 +165,6 @@ struct GlassSurface: View {
             Color.clear.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
         }
         .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.07), lineWidth: selected ? 2 : 1))
-        .shadow(color: .black.opacity(0.05), radius: 8, y: 2)
     }
 }
 
@@ -263,9 +266,9 @@ struct CardRow<Trailing: View>: View {
     @ViewBuilder var trailing: Trailing
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            if let symbol { IconTile(symbol: symbol, color: color, size: 30, mascot: mascot, alwaysMascot: alwaysMascot) }
+            if let symbol { IconTile(symbol: symbol, color: color, size: 26, mascot: mascot, alwaysMascot: alwaysMascot) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13.5, weight: .medium))
+                Text(title).font(.system(size: 13))
                 if let detail, !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 10)
@@ -274,28 +277,41 @@ struct CardRow<Trailing: View>: View {
     }
 }
 
-/// A row that opens a subpage: the whole row is the button, with the same arrow as the tiles.
+/// A row that opens a subpage: the whole row is the button, with an arrow at its end (and a
+/// value before the arrow, a badge, or a thin progress under the title).
 struct NavRow: View {
     var symbol: String? = nil
     var color: Color = .accentColor
+    var mascot: String? = nil
     let title: String
     var detail: String? = nil
+    var value: String? = nil
+    var badge: String? = nil
+    var badgeColor: Color = .secondary
+    var progress: Double? = nil
     var id: String? = nil
     let action: () -> Void
     @State private var hovering = false
     var body: some View {
         Button(action: action) {
-            CardRow(symbol: symbol, color: color, title: title, detail: detail) {
-                Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(.tertiary)
-                    .offset(x: hovering ? 2 : 0)
+            CardRow(symbol: symbol, color: color, mascot: mascot, title: title, detail: detail) {
+                HStack(spacing: 8) {
+                    if let badge { Pill(text: badge, color: badgeColor) }
+                    if let value, !value.isEmpty { Text(value).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1) }
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
+                        .offset(x: hovering ? 2 : 0)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if let progress { SlimBar(value: progress).padding(.leading, symbol == nil ? 0 : 38).offset(y: 8) }
             }
             // the whole width of its card and up to the divider (or edge) above and below: not the
             // row's own text alone (the card's padding and the gaps around a divider were dead)
-            .padding(.horizontal, 18).padding(.vertical, 12)
+            .padding(.horizontal, 14).padding(.vertical, 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, -18).padding(.vertical, -12)
+        .padding(.horizontal, -14).padding(.vertical, -12)
         .onHover { h in withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { hovering = h } }
         .accessibilityIdentifier(id ?? title)
     }
@@ -324,7 +340,7 @@ struct ToggleRow: View {
 /// A thin line between rows of one card, inset past the symbol tiles.
 struct RowDivider: View {
     var inset: CGFloat = 0
-    var body: some View { Divider().padding(.leading, inset).opacity(0.6) }
+    var body: some View { Divider().padding(.leading, inset).opacity(0.7) }
 }
 
 /// A tile that opens a sub-page: symbol, title, a live line (and optionally a thin progress).
@@ -363,13 +379,11 @@ struct NavTile: View {
                 // the bar lies over the tile's foot, in room every tile keeps, so all tiles are as tall as each other
                 if let progress { SlimBar(value: progress, color: color).padding(.horizontal, 16).padding(.bottom, 12) }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
         .background { CardSurface() }
-        .scaleEffect(hovering ? 1.012 : 1)
-        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: hovering)
-        .onHover { hovering = $0 }
+        .onHover { h in withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { hovering = h } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(detail ?? "")
@@ -407,8 +421,8 @@ struct OptionCard: View {
         }
         .buttonStyle(.plain)
         .background {
-            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(selected ? color.opacity(0.10) : Color(nsColor: .controlBackgroundColor))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(selected ? color : Color.primary.opacity(hovering ? 0.18 : 0.08), lineWidth: selected ? 2 : 1))
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(selected ? color.opacity(0.10) : cardFill)
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(selected ? color : Color.primary.opacity(hovering ? 0.12 : 0), lineWidth: selected ? 2 : 1))
         }
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: selected)
@@ -570,8 +584,8 @@ struct PlaceholderEditor: View {
             }
         }
         .frame(minHeight: minHeight)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
     }
 }
 

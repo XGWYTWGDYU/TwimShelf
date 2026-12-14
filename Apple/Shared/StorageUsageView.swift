@@ -178,7 +178,8 @@ struct StorageUsageView: View {
                     Text(L("storage.recommendations"))
                         .font(StorageLook.isMac ? .system(size: 13, weight: .semibold) : .system(size: 15, weight: .semibold))
                         .foregroundStyle(.primary)
-                        .padding(.horizontal, 4)
+                        // on the Mac where the rows of the card start, as the settings headings do
+                        .padding(.horizontal, StorageLook.isMac ? 16 : 4)
                     card {
                         ForEach(Array(m.recommendations.enumerated()), id: \.element) { i, key in
                             if i > 0 { Divider().padding(.leading, 56) }
