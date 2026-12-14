@@ -159,5 +159,11 @@
 .sp-content .nav-row-btn:disabled { opacity: 0.5; }
 .sp-content .nav-row-btn .card-row-trailing { color: var(--fg-3); }
 .sp:focus, .sp:focus-visible { outline: none; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.22), 0 0 0 1px var(--line); }
-.sp-content .about-hero img { width: 72px; height: 72px; }
+.sp-content .about-icon-btn img { width: 80px; height: 80px; }
 .sp-content .about-title { font-size: 14px; }
+
+/* the devices of the account: a list of rows, a hairline between them */
+.sp-content .sync-devices-grid { display: flex; flex-direction: column; gap: 0; margin-top: 4px; }
+.sp-content .sync-devices-grid > .s-card { padding: 10px 0; gap: 8px; }
+.sp-content .sync-devices-grid > .s-card + .s-card { border-top: 1px solid var(--line); }
+.sp-content .sync-device .icon-tile { display: grid; }

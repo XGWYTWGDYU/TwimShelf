@@ -317,19 +317,17 @@ export default function SyncPage() {
                             : L('sync.justFound'),
                       ].filter(Boolean);
                       return (
-                        <Card key={p.device} spacing={10}>
-                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-                            <IconTile icon={deviceIcon(p.kind, 18)} color={online ? 'green' : 'gray'} size={40} mascot={deviceMascot(p.kind)} />
-                            <div className="card-row-texts" style={{ gap: 4 }}>
-                              <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--fg)' }}>{p.name}</div>
-                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 500, color: 'var(--fg-2)' }}>
+                        <Card key={p.device} className="sync-device">
+                          {/* one row: the device, then whether it is online and how it synced */}
+                          <div className="sync-device-row">
+                            <IconTile icon={deviceIcon(p.kind, 18)} color={online ? 'green' : 'gray'} size={32} mascot={deviceMascot(p.kind)} />
+                            <div className="sync-device-texts">
+                              <div className="sync-device-name">{p.name}</div>
+                              <div className={`sync-device-line${failed ? ' failed' : ''}`}>
                                 <span className={`status-dot${online ? ' online' : ''}`} />
-                                <span>{online ? L('sync.online') : L('sync.found')}</span>
+                                <span>{[online ? L('sync.online') : L('sync.found'), ...detailParts].join(' · ')}</span>
                               </div>
                             </div>
-                          </div>
-                          <div style={{ fontSize: 11, color: failed ? 'var(--danger)' : 'var(--fg-2)', lineHeight: 1.4 }}>
-                            {detailParts.join(' · ')}
                           </div>
                           {skew && <Banner text={skew} icon={<ClockAlert size={14} />} color="orange" />}
                         </Card>
@@ -339,19 +337,16 @@ export default function SyncPage() {
                     {offline.map((k) => {
                       const skew = clockSkewText(k);
                       return (
-                        <Card key={k.device} spacing={10} className="offline-device">
-                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, opacity: 0.8 }}>
-                            <IconTile icon={deviceIcon(kinds[k.device], 18)} color="gray" size={40} mascot={deviceMascot(kinds[k.device])} />
-                            <div className="card-row-texts" style={{ gap: 4 }}>
-                              <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--fg)' }}>{k.name}</div>
-                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 500, color: 'var(--fg-2)' }}>
+                        <Card key={k.device} className="sync-device offline-device">
+                          <div className="sync-device-row">
+                            <IconTile icon={deviceIcon(kinds[k.device], 18)} color="gray" size={32} mascot={deviceMascot(kinds[k.device])} />
+                            <div className="sync-device-texts">
+                              <div className="sync-device-name">{k.name}</div>
+                              <div className="sync-device-line">
                                 <span className="status-dot" />
-                                <span>{L('sync.offline')}</span>
+                                <span>{[L('sync.offline'), deviceTypeName(kinds[k.device]), L('sync.lastSynced', formatAgo(k.last_sync))].filter(Boolean).join(' · ')}</span>
                               </div>
                             </div>
-                          </div>
-                          <div style={{ fontSize: 11, color: 'var(--fg-2)', lineHeight: 1.4 }}>
-                            {[deviceTypeName(kinds[k.device]), L('sync.lastSynced', formatAgo(k.last_sync))].filter(Boolean).join(' · ')}
                           </div>
                           {skew && <Banner text={skew} icon={<ClockAlert size={14} />} color="orange" />}
                         </Card>

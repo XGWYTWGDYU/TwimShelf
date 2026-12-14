@@ -30,7 +30,9 @@ private struct ModelPromptEditor: View {
             Text(L("models.promptSection")).font(.system(size: 13, weight: .semibold))
             // five names do not fit a narrow pane side by side
             ViewThatFits(in: .horizontal) {
-                fieldPicker.pickerStyle(.segmented)
+                // the tabs span the editor's width (equal segments)
+                FillSegments(titles: PromptField.allCases.map(\.title),
+                             selection: Binding(get: { PromptField.allCases.firstIndex(of: field) ?? 0 }, set: { field = PromptField.allCases[$0] }))
                 fieldPicker.pickerStyle(.menu).fixedSize()
             }
             PlaceholderEditor(text: Binding(get: { texts[field] ?? "" }, set: { texts[field] = $0 }), placeholder: field.title, minHeight: 130)
@@ -64,6 +66,40 @@ private struct ModelPromptEditor: View {
         macChoose(env.window, title: L("prompt.saved"), message: L("prompt.saved.retag"), options: [L("prompt.saved.later"), L("prompt.saved.now")]) { i in
             if i == 1 { retag() }
         }
+    }
+}
+
+/// The native segmented control with its segments sharing the whole width it is given (SwiftUI's
+/// segmented picker keeps its own width); narrower than its labels need, it does not fit, and the
+/// prompt editor falls back to a menu.
+private struct FillSegments: NSViewRepresentable {
+    let titles: [String]
+    @Binding var selection: Int
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let c = NSSegmentedControl(labels: titles, trackingMode: .selectOne, target: context.coordinator, action: #selector(Coordinator.changed(_:)))
+        c.segmentDistribution = .fillEqually
+        c.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        return c
+    }
+
+    func updateNSView(_ c: NSSegmentedControl, context: Context) {
+        context.coordinator.parent = self
+        if c.selectedSegment != selection { c.selectedSegment = selection }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSSegmentedControl, context: Context) -> CGSize? {
+        let ideal = nsView.intrinsicContentSize
+        guard let w = proposal.width, w.isFinite else { return ideal }
+        return CGSize(width: max(w, ideal.width), height: ideal.height)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    @MainActor final class Coordinator: NSObject {
+        var parent: FillSegments
+        init(_ parent: FillSegments) { self.parent = parent }
+        @objc func changed(_ c: NSSegmentedControl) { parent.selection = c.selectedSegment }
     }
 }
 

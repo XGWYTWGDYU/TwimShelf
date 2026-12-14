@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { L, type TagCount } from '@twimshelf/core';
+import { KEYWORDS, keywordWord, L, quoteSearchWord, type TagCount } from '@twimshelf/core';
 import { ArrowUpDown, ArrowUpRight, Ellipsis, Search, Tags, X } from 'lucide-react';
 import { Empty, Page } from '../components/ui';
 import { change, LoadState, useTask } from '../components/libraryControls';
@@ -263,7 +263,7 @@ export default function TagsPage({ back }: { back?: () => void }) {
                           className="icon-btn tag-card-action tag-card-arrow"
                           aria-label={L('tags.onlyInBrowse', t.label)}
                           title={L('tags.onlyInBrowse', t.label)}
-                          onClick={() => go({ page: 'browse', q: t.label })}>
+                          onClick={() => go({ page: 'browse', q: onlyTagQuery(t.label) })}>
                           <ArrowUpRight size={13} strokeWidth={2.2} />
                         </button>
                       </span>
@@ -309,4 +309,11 @@ export default function TagsPage({ back }: { back?: () => void }) {
       )}
     </Page>
   );
+}
+
+/** 浏览 showing only one tag, as a tag capsule in the card does: the tag, limited to tags (the
+ *  search box then shows it as its condition). It replaces what was searched, as on the Mac. */
+function onlyTagQuery(label: string): string {
+  const k = KEYWORDS.find((x) => x.id === 'tags');
+  return [quoteSearchWord(label), k ? keywordWord(k) : ''].filter(Boolean).join(' ');
 }

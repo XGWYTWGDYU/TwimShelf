@@ -2,9 +2,9 @@
 // button on top, the places on the left (with a search over their names) and the chosen place on
 // the right as a plain list of rows. A place a level down (the model store, import records)
 // opens in the same pane with a Back button. Esc, the close button or a click beside it closes it.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { L } from '@twimshelf/core';
-import { Download, Eye, HardDrive, Info, Package, Puzzle, RefreshCw, Search, Sparkles, Tags, X } from 'lucide-react';
+import { Download, Eye, HardDrive, Info, Package, Puzzle, RefreshCw, Sparkles, Tags, X } from 'lucide-react';
 import { PanelContext } from '../../components/panel';
 import { closeSettings } from '../../lib/router';
 import SettingsPage from './SettingsPage';
@@ -46,7 +46,6 @@ const parentOf: Record<string, string | undefined> = {
 };
 
 export default function SettingsPanel({ sub }: { sub?: string }) {
-  const [query, setQuery] = useState('');
   const box = useRef<HTMLDivElement>(null);
   const all = useMemo(groups, []);
   const nested = !!sub && Object.hasOwn(parentOf, sub);
@@ -65,8 +64,7 @@ export default function SettingsPanel({ sub }: { sub?: string }) {
     return () => window.removeEventListener('keydown', key);
   }, []);
 
-  const q = query.trim().toLowerCase();
-  const shown = all.map((g) => g.filter((p) => !q || p.label.toLowerCase().includes(q))).filter((g) => g.length > 0);
+  const shown = all;
 
   return (
     <div className="sp-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) closeSettings(); }}>
@@ -79,11 +77,6 @@ export default function SettingsPanel({ sub }: { sub?: string }) {
         </header>
         <div className="sp-body">
           <nav className="sp-nav" aria-label={L('place.settings')}>
-            <label className="sp-search">
-              <Search size={15} strokeWidth={1.8} />
-              <input value={query} placeholder={L('common.search')} onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter' && shown[0]?.[0]) settings(shown[0][0].sub); }} />
-            </label>
             {shown.map((g, i) => (
               <div key={i} className="sp-group">
                 {g.map((p) => (
