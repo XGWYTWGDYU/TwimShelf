@@ -6,6 +6,8 @@ typealias MacPlace = LibraryPlace
 /// The window's content: a sidebar of glass over the content (as Photos: the content pane reaches
 /// under it, its pages keep clear of it); a media viewer covers the whole window.
 final class MacRootViewController: NSViewController {
+    /// The content's split item (its title bar separator follows the page: none on the settings).
+    private(set) var mainItem: NSSplitViewItem?
     let split = NSSplitViewController()
     let sidebar = MacSidebarViewController()
     let content: MacContentController
@@ -28,6 +30,7 @@ final class MacRootViewController: NSViewController {
         // the content gives way when the window resizes or its page changes, not the sidebar
         side.holdingPriority = .init(rawValue: 260)
         let main = NSSplitViewItem(viewController: content)
+        mainItem = main
         main.minimumThickness = 480
         main.canCollapse = false
         // the pane reaches under the sidebar's glass (its safe area keeps the pages clear of it):
@@ -437,7 +440,9 @@ final class MacContentController: NSViewController {
                 NSLayoutConstraint.activate([
                     sp.view.leadingAnchor.constraint(equalTo: s.leadingAnchor),
                     sp.view.trailingAnchor.constraint(equalTo: s.trailingAnchor),
-                    sp.view.topAnchor.constraint(equalTo: s.safeAreaLayoutGuide.topAnchor),
+                    // under the toolbar: the pages inset their content by the toolbar's safe area, and
+                    // what scrolls beneath it softens into the toolbar's edge blur (System Settings)
+                    sp.view.topAnchor.constraint(equalTo: s.topAnchor),
                     sp.view.bottomAnchor.constraint(equalTo: s.bottomAnchor),
                 ])
                 s.frame = pageFrame

@@ -15,6 +15,8 @@ private func tierSymbol(_ tier: String) -> (String, Color) {
 /// downloads, the models this app offers, a search of Hugging Face filtered down to what this
 /// device can run, and what was left out. Importing, exporting and pulling stay on the models page.
 struct ModelHubPageView: View {
+    /// The toolbar's search field (top right, as the iPad's search bar).
+    let search: PageSearch
     @EnvironmentObject private var env: PaneEnv
     @StateObject private var live = LiveTick()
     @StateObject private var hub = ModelHubModel()
@@ -23,7 +25,6 @@ struct ModelHubPageView: View {
     var body: some View {
         let _ = live.count
         SettingsCanvas {
-            searchField
             FormSection(footer: L("hub.device.footer")) {
                 CardRow(symbol: "cpu", title: L("hub.device.title")) { ValueText(ModelHub.deviceLine(hub.device)) }
                 RowDivider(inset: 38)
@@ -48,29 +49,13 @@ struct ModelHubPageView: View {
             if !hub.hidden.isEmpty { hidden }
         }
         .onAppear {
+            search.text = hub.query
+            search.onSubmit = { [weak hub] q in MainActor.assumeIsolated { hub?.query = q; hub?.search() } }
             live.start(every: 1)
             hub.refreshDevice()
             if !hub.searched { hub.search() }
         }
         .onDisappear { live.stop() }
-    }
-
-    /// The search over the store, as the iPad's search bar.
-    private var searchField: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(L("hub.search.placeholder", ModelHub.sourceName), text: $hub.query)
-                .textFieldStyle(.plain)
-                .onSubmit { hub.search() }
-                .accessibilityIdentifier("hubSearch")
-            if !hub.query.isEmpty {
-                Button { hub.query = ""; hub.search() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }
-                    .buttonStyle(.plain)
-            }
-        }
-        .font(.system(size: 13))
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(cardFill, in: Capsule())
     }
 
     private var curated: some View {

@@ -736,9 +736,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
                 ModelsModel.debugOpenAll = true
                 ExternalModels.save(ExternalModel(id: "tour", name: "测试模型", url: "http://127.0.0.1:9/v1", model: "demo"))
                 self.main.panel.push(MacSettingsPages.models(), title: "AI 模型"); self.tourSnap = self.main.window }),
-            ("M2d-model-hub", { self.main.panel.pop(); self.main.panel.push(MacSettingsPages.modelHub(), title: L("hub.title")); self.tourSnap = self.main.window }),
+            ("M2d-model-hub", { self.main.panel.pop(); MainActor.assumeIsolated { self.main.panel.push(MacSettingsPages.modelHub(), title: L("hub.title")) }; self.tourSnap = self.main.window }),
             ("M2e-model-hub-repo", { self.main.panel.pop(); self.main.panel.push(MacSettingsPages.modelHubRepo("EZCon/Huihui-Qwen3-VL-4B-Instruct-abliterated-4bit-mlx"), title: "Qwen3-VL 4B"); self.tourSnap = self.main.window }),
-            ("M2f-model-hub-search", { self.main.panel.pop(); ModelHubModel.debugQuery = "qwen2.5-vl"; self.main.panel.push(MacSettingsPages.modelHub(), title: L("hub.title")); self.tourSnap = self.main.window }),
+            ("M2f-model-hub-search", { self.main.panel.pop(); ModelHubModel.debugQuery = "qwen2.5-vl"; MainActor.assumeIsolated { self.main.panel.push(MacSettingsPages.modelHub(), title: L("hub.title")) }; self.tourSnap = self.main.window }),
             ("A1-about", { self.main.panel.pop(); self.main.panel.push(MacSettingsPages.about(), title: L("settings.about")); self.tourSnap = self.main.window }),
             ("A2-about-extras", { LibraryPrefs.aboutExtras = true; self.main.panel.pop(); self.main.panel.push(MacSettingsPages.about(), title: L("settings.about")); self.tourSnap = self.main.window }),
             ("A3-settings-end", {
@@ -1270,6 +1270,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         static let done = NSToolbarItem.Identifier("done")
         static let back = NSToolbarItem.Identifier("back")
         static let title = NSToolbarItem.Identifier("titlePill")
+        static let pageSearch = NSToolbarItem.Identifier("pageSearch")
     }
     /// The title and subtitle of a grid page.
     private let titlePill = MacGlassTitle()
@@ -1301,6 +1302,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         }
     }
     private weak var searchToolbarItem: NSSearchToolbarItem?
+    /// The search field of a settings page that offers one (the model store), at the top right.
+    private lazy var pageSearchField: NSSearchField = {
+        let f = NSSearchField()
+        f.sendsWholeSearchString = true
+        f.target = self
+        f.action = #selector(pageSearchSubmitted(_:))
+        f.setAccessibilityIdentifier("hubSearch")
+        return f
+    }()
+    /// The page the search field was last set up for (its placeholder and text follow the page).
+    private weak var pageSearchOwner: PageSearch?
     /// How many turns in a row a toolbar change has waited for the toolbar's view (refreshChrome).
     private var toolbarRetries = 0
 
@@ -1390,6 +1402,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         else { mode = c.place == .browse ? .browse : c.place == .allFolders ? .folders : .plain }      // .plain: 整理 has no toolbar items of its own
         main.embeddedOpen = c.place == .settings
         toolbarMode = mode
+        // the page's search field shows what that page searched (a new page starts empty)
+        if mode == .settingsSub, let ps = main.panel.currentSearch, ps !== pageSearchOwner {
+            pageSearchOwner = ps
+            pageSearchField.placeholderString = ps.placeholder
+            pageSearchField.stringValue = ps.text
+        }
         fitSearchWidth()
         // One toolbar for the life of the window: putting in a new toolbar per page rebuilt the
         // title bar and its glass, while toggling item.isHidden runs AppKit's implicit fade/scale
@@ -1408,7 +1426,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         // (浏览 and media viewer show no title in the toolbar)
         let hideTitle = pill || viewerOpen || c.place == .browse
         if window.titleVisibility != (hideTitle ? .hidden : .visible) { window.titleVisibility = hideTitle ? .hidden : .visible }
-        window.titlebarSeparatorStyle = (viewerOpen || c.place == .browse) ? .none : .automatic
+        // (no line under the toolbar on the settings: the soft edge alone, as in System Settings)
+        window.titlebarSeparatorStyle = (viewerOpen || c.place == .browse || c.place == .settings) ? .none : .automatic
+        // (the split item's own style wins over the window's)
+        root.mainItem?.titlebarSeparatorStyle = c.place == .settings ? .none : .automatic
+        // the settings are a standard titled page: AppKit then softens what scrolls under the
+        // toolbar (the scroll edge effect, as in System Settings); a transparent title bar turns it off
+        let transparentBar = c.place != .settings || viewerOpen
+        if window.titlebarAppearsTransparent != transparentBar { window.titlebarAppearsTransparent = transparentBar }
         if let tb = window.toolbar {
             let desired = desiredToolbarIdentifiers(mode)
             // An item taken out moments ago can still be in the toolbar's view until the next turn
@@ -1511,7 +1536,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
     /// Every page's items, in one fixed order; a page shows its own (`visibleItems`).
     private static let pageItems: [NSToolbarItem.Identifier] = [ID.back, ID.zoom, ID.select, ID.more, ID.newFolder,
                                                                ID.selectAll, ID.share, ID.addTo, ID.takeOut, ID.unfavorite, ID.trash, ID.restore, ID.purge, ID.done,
-                                                               ID.search, ID.searchExport, ID.sortByAdded, ID.groupByPost, ID.quickDownload, ID.reshuffle]
+                                                               ID.search, ID.searchExport, ID.sortByAdded, ID.groupByPost, ID.quickDownload, ID.reshuffle, ID.pageSearch]
 
     /// What a page shows. Search belongs to 浏览 (results show there); elsewhere the toolbar
     /// has only the view's own controls.
@@ -1528,7 +1553,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         case .selecting: return [ID.selectAll, ID.share, ID.addTo] + (page?.folder != nil ? [ID.takeOut] : []) + (page?.isFavorites == true ? [ID.unfavorite] : []) + [ID.trash, ID.done]
         case .folders: return [ID.newFolder]
         case .plain, .settings, .viewer, .browseViewer: return []
-        case .settingsSub: return [ID.back]
+        case .settingsSub: return [ID.back] + (main.panel.currentSearch != nil ? [ID.pageSearch] : [])
         }
     }
 
@@ -1586,6 +1611,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             item.label = L("mac.toolbar.title")
             item.visibilityPriority = .high
             item.isBordered = false   // plain text, no capsule around it
+            return item
+        case ID.pageSearch:
+            let item = NSSearchToolbarItem(itemIdentifier: id)
+            item.searchField = pageSearchField
+            item.label = L("common.search")
+            item.visibilityPriority = .high
+            item.resignsFirstResponderWithCancel = true
+            item.preferredWidthForSearchField = min(max(window.frame.width * 0.36, 180), 480).rounded()
             return item
         case ID.search:
             let item = NSSearchToolbarItem(itemIdentifier: id)
@@ -1695,6 +1728,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         if root.content.place.folderName != nil { root.go(.allFolders) } else { main.panel.pop() }
     }
     @objc private func toggleSortByAdded() { tokenSearch.closeList(); feed.setByAdded(!LibraryPrefs.feedByAdded) }
+    @objc private func pageSearchSubmitted(_ field: NSSearchField) {
+        guard let ps = main.panel.currentSearch else { return }
+        ps.text = field.stringValue
+        ps.onSubmit(field.stringValue)
+    }
+
     @objc private func toggleGrouped() { tokenSearch.closeList(); feed.grouped.toggle(); refreshChrome() }
     @objc private func reshuffle() { feed.reshuffle() }
     @objc private func quickDownloadToolbarTapped(_ sender: Any?) { tokenSearch.closeList(); showQuickDownload(from: sender as? NSToolbarItem ?? toolbarItem(ID.quickDownload)) }

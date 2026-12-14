@@ -12,6 +12,7 @@ final class StorageViewController: UIHostingController<AnyView> {
                 StorageUsageView(links: links)
                     .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 24)
             }
+            .scrollIndicators(.hidden)
             // one colour for the whole page, whatever the content's height: the grouped gray of the
             // other settings pages, the sections white on it
             .frame(maxWidth: .infinity, maxHeight: .infinity)

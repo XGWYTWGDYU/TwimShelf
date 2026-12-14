@@ -170,6 +170,8 @@ final class MacSettingsPanel: NSViewController {
     var onStackChanged: (() -> Void)?
     var currentTitle: String { stack.last?.1 ?? L("place.settings") }
     var backTitle: String? { stack.count >= 2 ? stack[stack.count - 2].1 : nil }
+    /// The search the page shown offers (the toolbar's search field), if any.
+    var currentSearch: PageSearch? { (stack.last?.0 as? SettingsHost)?.search }
 
     @objc private func closeClicked() { onClose?() }
 

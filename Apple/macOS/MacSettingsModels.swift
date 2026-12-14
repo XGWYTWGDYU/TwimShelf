@@ -296,13 +296,11 @@ struct ModelsPageView: View {
                             detail: (mi.id == store.activeTaggerId ? L("models.defaultPrefix") : "") + ActivityCenter.bytes(mi.bytes),
                             expanded: m.expanded.contains(card), id: card) { toggle(card) }
                 if m.expanded.contains(card) {
-                    ModelPromptEditor(model: mi.id) { m.retagAll(env.window) }.padding(.leading, 38)
+                    ModelPromptEditor(model: mi.id) { m.retagAll(env.window) }
                     if store.activeTaggerId != mi.id {
                         RowDivider(inset: 38)
                         ButtonRow(symbol: "star", title: L("models.setDefaultTagger"), id: "d:" + mi.id) { store.activeTaggerId = mi.id }
                     }
-                    RowDivider(inset: 38)
-                    ButtonRow(symbol: "folder", title: L("mac.showInFinder")) { NSWorkspace.shared.activateFileViewerSelecting([mi.url]) }
                     RowDivider(inset: 38)
                     ButtonRow(symbol: "trash", title: L("common.delete"), destructive: true, id: "x:" + mi.id) { m.delete(mi, env.window) }
                 }
@@ -319,7 +317,7 @@ struct ModelsPageView: View {
                             detail: (e.id == store.activeTaggerId ? L("models.defaultPrefix") : "") + e.kindLabel,
                             expanded: m.expanded.contains(card), id: card) { toggle(card) }
                 if m.expanded.contains(card) {
-                    ModelPromptEditor(model: e.id) { m.retagAll(env.window) }.padding(.leading, 38)
+                    ModelPromptEditor(model: e.id) { m.retagAll(env.window) }
                     if store.activeTaggerId != e.id {
                         RowDivider(inset: 38)
                         ButtonRow(symbol: "star", title: L("models.setDefaultTagger"), id: "d:" + e.id) { store.activeTaggerId = e.id }

@@ -345,6 +345,7 @@ private struct IOSTagsRootView: View {
                 .padding(.bottom, 24)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .scrollIndicators(.hidden)
             .accessibilityIdentifier(model.isWide ? "tagCards" : "tagList")
             .onChange(of: model.isWide) { _, _ in
                 guard let anchor = tags.first(where: { visibleTags.contains($0.label) })?.label,

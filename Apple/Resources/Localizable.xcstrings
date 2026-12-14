@@ -13980,7 +13980,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Memory %1$@ · %2$@ free"
+            "value" : "Memory %1$@ · %2$@ of storage available"
           }
         },
         "ja" : {
@@ -14038,7 +14038,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GPU %1$@ · %2$@ graphics memory · %3$@ free"
+            "value" : "GPU %1$@ · %2$@ graphics memory · %3$@ of storage available"
           }
         },
         "ja" : {
@@ -14067,7 +14067,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No GPU that can run on-device models · %1$@ free"
+            "value" : "No GPU that can run on-device models · %1$@ of storage available"
           }
         },
         "ja" : {
@@ -18125,35 +18125,6 @@
         }
       }
     },
-    "mac.manage" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Manage"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "管理"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "管理"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "管理"
-          }
-        }
-      }
-    },
     "mac.method.auto" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19397,35 +19368,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已設定"
-          }
-        }
-      }
-    },
-    "mac.showInFinder" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show in Finder"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Finder で表示"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在访达中显示"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 Finder 中顯示"
           }
         }
       }

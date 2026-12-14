@@ -9,21 +9,35 @@ import UniformTypeIdentifiers
 @MainActor
 final class PaneEnv: ObservableObject {
     weak var host: NSViewController?
+    /// The page's search, shown as the window toolbar's search field while the page is open.
+    var search: PageSearch?
     var window: NSWindow? { host?.view.window }
     var push: (NSViewController, String) -> Void = { _, _ in }
     func open(_ title: String, _ page: NSViewController) { push(page, title) }
 }
 
+/// A search a settings page offers: the main window's toolbar shows it as its standard search
+/// field (top right) while the page is open, and hands the page what is searched.
+final class PageSearch {
+    let placeholder: String
+    var text = ""
+    /// Called on the main thread (the toolbar's field).
+    var onSubmit: (String) -> Void = { _ in }
+    init(placeholder: String) { self.placeholder = placeholder }
+}
+
 /// A settings page written in SwiftUI, shown in the settings panel like any other page.
 final class SettingsHost: NSViewController {
+    var search: PageSearch? { env.search }
     weak var panel: MacSettingsPanel? { didSet { env.push = { [weak panel] vc, title in panel?.push(vc, title: title) } } }
     let env = PaneEnv()
     private let make: (PaneEnv) -> AnyView
 
-    init<V: View>(_ content: @escaping () -> V) {
+    init<V: View>(search: PageSearch? = nil, _ content: @escaping () -> V) {
         make = { env in AnyView(content().environmentObject(env)) }
         super.init(nibName: nil, bundle: nil)
         env.host = self
+        env.search = search
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -100,6 +114,8 @@ struct SettingsCanvas<Content: View>: View {
                 .padding(.bottom, 32)
                 .frame(maxWidth: .infinity)
         }
+        // what scrolls under the toolbar fades into a soft blur, as in System Settings
+        .scrollEdgeEffectStyle(.soft, for: .top)
     }
 }
 

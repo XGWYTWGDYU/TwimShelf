@@ -12,7 +12,10 @@ enum MacSettingsPages {
     static func importReport(file: String, date: Date? = nil) -> SettingsHost { SettingsHost { ImportReportPageView(file: file, date: date) } }
     static func importDuplicates(file: String) -> SettingsHost { SettingsHost { ImportDuplicatesPageView(file: file) } }
     static func models() -> SettingsHost { SettingsHost { ModelsPageView() } }
-    static func modelHub() -> SettingsHost { SettingsHost { ModelHubPageView() } }
+    @MainActor static func modelHub() -> SettingsHost {
+        let search = PageSearch(placeholder: L("hub.search.placeholder", ModelHub.sourceName))
+        return SettingsHost(search: search) { ModelHubPageView(search: search) }
+    }
     static func modelHubRepo(_ repo: String) -> SettingsHost { SettingsHost { ModelHubRepoPageView(repo: repo) } }
     static func sync() -> SettingsHost { SettingsHost { SyncPageView() } }
     static func browserExtension(autoCheckUpdate: Bool = false) -> SettingsHost { SettingsHost { ExtensionPageView(autoCheckUpdate: autoCheckUpdate) } }
@@ -44,18 +47,16 @@ struct SettingsRootView: View {
             hero(stats, svc)
             ActivityCard(kinds: [.download, .model, .tagging, .verify, .importing])
 
-            VStack(alignment: .leading, spacing: 10) {
-                SectionHeading(L("mac.manage"))
-                // rows, as in System Settings and on iOS: what the library holds, then what works on it
-                Card(spacing: 12) {
+            // rows in groups, each with its heading, as on the iPad
+            FormSection(title: L("settings.section.content")) {
                     NavRow(symbol: "arrow.down.circle", color: .blue, mascot: downloading != nil ? "bag" : nil, title: L("common.downloadPosts"),
                            detail: downloading.map { "\($0.title) · \($0.detail)" }, progress: downloading?.progress, id: "nav-download") { env.open(L("common.downloadPosts"), MacSettingsPages.download()) }
                     RowDivider(inset: 38)
                     NavRow(symbol: "shippingbox", color: .brown, title: L("common.importAndBackup"), id: "nav-transfer") { env.open(L("common.importAndBackup"), MacSettingsPages.transfer()) }
                     RowDivider(inset: 38)
                     NavRow(symbol: "tag", color: .indigo, title: L("common.tags"), id: "nav-tags") { env.open(L("common.tags"), MacTagsPage()) }
-                }
-                Card(spacing: 12) {
+            }
+            FormSection(title: L("settings.section.smart")) {
                     NavRow(symbol: "sparkles", color: .purple, title: L("common.aiModels"),
                            detail: (ModelStore.shared.activeTaggerId.map { ModelStore.shared.displayName($0) } ?? L("mac.models.none")) + (counts.total > 0 ? L("mac.models.analysed", counts.done, counts.total) : ""),
                            id: "nav-models") { env.open(L("common.aiModels"), MacSettingsPages.models()) }
@@ -65,10 +66,8 @@ struct SettingsRootView: View {
                            badge: (svc.status?.syncing ?? 0) > 0 ? L("mac.sync.syncing") : nil, badgeColor: .blue, id: "nav-sync") { env.open(L("mac.sync"), MacSettingsPages.sync()) }
                     RowDivider(inset: 38)
                     NavRow(symbol: "puzzlepiece.extension", color: .indigo, title: L("ext.title"), detail: ExtensionReceiver.summary, id: "nav-extension") { env.open(L("ext.title"), MacSettingsPages.browserExtension()) }
-                }
             }
-
-            Card(spacing: 12) {
+            FormSection(title: L("common.view")) {
                 NavRow(symbol: "eye.fill", color: .blue, title: L("settings.display"), id: "nav-display") {
                     env.open(L("settings.display"), MacSettingsPages.display())
                 }
@@ -77,16 +76,15 @@ struct SettingsRootView: View {
                     env.open(L("applock.section"), MacSettingsPages.privacy())
                 }
             }
-            // GitHub builds only
-            if UpdateCheck.repo != nil {
-                Card(spacing: 12) {
+            // last: updates (GitHub builds only), starting with the Mac, what the app takes on this
+            // Mac, the app itself; then clearing everything
+            FormSection(title: L("sidebar.app")) {
+                if UpdateCheck.repo != nil {
                     CardRow(symbol: "arrow.down.app.fill", color: .blue, title: L("update.check")) {
                         Button(L("update.check")) { UpdateCheck.run(manual: true) { r in MacUpdate.show(r, window: env.window, manual: true) } }
                     }
+                    RowDivider(inset: 38)
                 }
-            }
-            // last: starting with the Mac, what the app takes on this Mac, the app itself, and clearing everything
-            Card(spacing: 12) {
                 LoginItemRow()
                 RowDivider(inset: 38)
                 NavRow(symbol: "internaldrive.fill", color: .gray, title: L("storage.title"), id: "nav-storage") {

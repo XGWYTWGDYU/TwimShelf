@@ -109,6 +109,8 @@ class FormViewController: UIViewController, UICollectionViewDelegate {
         collectionView = UICollectionView(frame: view.bounds, collectionViewLayout: layout)
         collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         collectionView.keyboardDismissMode = .interactive
+        // the settings pages scroll without a scroll bar
+        collectionView.showsVerticalScrollIndicator = false
         // Progress cards update their labels in place; let their constraints grow the row.
         collectionView.selfSizingInvalidation = .enabledIncludingConstraints
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
