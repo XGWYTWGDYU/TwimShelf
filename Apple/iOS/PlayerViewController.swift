@@ -187,6 +187,12 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
     /// While the viewer's pages slide: the controls (and the caption with them) stay where they
     /// are on the screen, `dx` against the page's own movement, so only the video moves; of two
     /// video pages on the screen, only the one nearer the middle shows its controls.
+    /// While the viewer's pages slide, its own back button (which stays put) stands in for this
+    /// one, so the way back neither moves nor blinks between a photo and a video.
+    var backSuppressed = false {
+        didSet { if isViewLoaded { landscapeBackButton.isHidden = backSuppressed } }
+    }
+
     func pinControls(dx: CGFloat, shown: Bool) {
         guard isViewLoaded else { return }
         let t = dx == 0 ? CGAffineTransform.identity : CGAffineTransform(translationX: dx, y: 0)
@@ -1043,6 +1049,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         controls.insertSubview(captionContainer, aboveSubview: landscapeScrim)
 
         controls.addSubview(landscapeBackButton)
+        landscapeBackButton.isHidden = backSuppressed
 
         landscapeActionPill.backgroundColor = UIColor.black.withAlphaComponent(0.48)
         landscapeActionPill.layer.cornerRadius = 20
@@ -2794,6 +2801,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     private func pageChanged() {
         if items.indices.contains(index) { holdMedia(items[index].mediaId) }
         for case let p as PlayerViewController in pages.children { p.pinControls(dx: 0, shown: true) }
+        endSwipeBack()
         // the photos either side are decoded ahead: a swipe shows them at once
         let near = [index - 1, index + 1].filter { items.indices.contains($0) }.map { items[$0] }.filter { $0.kind == .photo }
         MediaLoader.shared.prefetch(near, maxPixel: 2048)
@@ -2836,7 +2844,8 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     func pageViewController(_ pvc: UIPageViewController, willTransitionTo pending: [UIViewController]) {
         guard pending.first is PlayerViewController, currentPlayer == nil, hasAppeared else { return }
         photoChromeFaded = true
-        UIView.animate(withDuration: 0.15, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { self.setPhotoChromeAlpha(0) }
+        // (not the back button: it stays through the swipe)
+        UIView.animate(withDuration: 0.15, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { self.setPhotoChromeAlpha(0, back: false) }
     }
 
     /// A tap on a photo puts its controls and the post's text away, as a video's tap does; the
@@ -2852,10 +2861,10 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         }
     }
 
-    private func setPhotoChromeAlpha(_ a: CGFloat) {
+    private func setPhotoChromeAlpha(_ a: CGFloat, back: Bool = true) {
         photoDock.alpha = a
         photoGlassPill.alpha = a
-        photoBack.alpha = a
+        if back { photoBack.alpha = a }
         captionHost.alpha = a
     }
 
@@ -2994,8 +3003,34 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     /// the one it marks (not only once the page has settled).
     private var pageScrollObservation: NSKeyValueObservation?
     private var stripShown: Int?
+    /// Whether the back button showed as the current swipe began (nil: not sliding).
+    private var swipeBack: Bool?
+
+    /// The swipe is over: the page's own back button again (a video's, or the photo's).
+    private func endSwipeBack() {
+        guard swipeBack != nil else { return }
+        swipeBack = nil
+        for case let p as PlayerViewController in pages.children { p.backSuppressed = false }
+        let video = currentPlayer != nil
+        if photoBack.isHidden != video { photoBack.isHidden = video }
+        if !video, !photoChromeFaded, photoBack.alpha != chromeAlpha { photoBack.alpha = chromeAlpha }
+    }
+
     private func pagesScrolled(_ sv: UIScrollView) {
         let w = sv.bounds.width
+        // while sliding, one back button: the viewer's, shown as it was on the page the swipe left
+        if w > 0, abs(sv.contentOffset.x - w) > 0.5, hasAppeared, !closing {
+            if swipeBack == nil {
+                swipeBack = currentPlayer.map { $0.controlsShown } ?? (!photoBack.isHidden && photoBack.alpha > 0.5)
+            }
+            for case let p as PlayerViewController in pages.children where !p.backSuppressed { p.backSuppressed = true }
+            // (only when it changes: the glass redraws itself on every write)
+            let a: CGFloat = swipeBack == true ? 1 : 0
+            if photoBack.isHidden { photoBack.isHidden = false }
+            if photoBack.alpha != a { photoBack.alpha = a }
+        } else if swipeBack != nil, !sv.isDragging, !sv.isDecelerating, abs(sv.contentOffset.x - w) <= 0.5 {
+            endSwipeBack()   // (back at rest, perhaps without a new page)
+        }
         // a video page's controls stay put on the screen while its video slides
         if w > 0 {
             for case let p as PlayerViewController in pages.children where p.isViewLoaded {
