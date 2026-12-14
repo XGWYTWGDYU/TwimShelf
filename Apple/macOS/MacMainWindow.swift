@@ -90,12 +90,7 @@ final class MacSidebarViewController: NSViewController, NSOutlineViewDataSource,
     var onSelect: ((MacPlace) -> Void)?
     private let outline = NSOutlineView()
 
-    private final class Section {
-        let title: String; var rows: [Row]
-        /// App (just Settings) always stays open: no disclosure arrow, no folding.
-        let collapsible: Bool
-        init(_ t: String, _ r: [Row], collapsible: Bool = true) { title = t; rows = r; self.collapsible = collapsible }
-    }
+    private final class Section { let title: String; var rows: [Row]; init(_ t: String, _ r: [Row]) { title = t; rows = r } }
     private final class Row { let place: MacPlace; let count: Int?; init(_ p: MacPlace, _ c: Int?) { place = p; count = c } }
     private var sections: [Section] = []
     private var current: MacPlace = .browse
@@ -150,7 +145,7 @@ final class MacSidebarViewController: NSViewController, NSOutlineViewDataSource,
             Section(L("sidebar.mediaTypes"), [Row(.photos, o?.photos), Row(.videos, o?.videos)]),
             Section(L("place.folders"), [Row(.allFolders, nil)] + (o?.folders ?? []).map { Row(.folder($0.name), $0.count) }),
             Section(L("sidebar.other"), other),
-            Section(L("sidebar.app"), [Row(.settings, nil)], collapsible: false),
+            Section(L("sidebar.app"), [Row(.settings, nil)]),
         ]
         outline.reloadData()
         for s in sections { outline.expandItem(s) }
@@ -188,8 +183,9 @@ final class MacSidebarViewController: NSViewController, NSOutlineViewDataSource,
     func outlineView(_ o: NSOutlineView, isItemExpandable item: Any) -> Bool { item is Section }
     func outlineView(_ o: NSOutlineView, isGroupItem item: Any) -> Bool { item is Section }
     func outlineView(_ o: NSOutlineView, shouldSelectItem item: Any) -> Bool { item is Row }
-    func outlineView(_ o: NSOutlineView, shouldShowOutlineCellForItem item: Any) -> Bool { (item as? Section)?.collapsible ?? true }
-    func outlineView(_ o: NSOutlineView, shouldCollapseItem item: Any) -> Bool { (item as? Section)?.collapsible ?? true }
+    // the sections always stay open: no disclosure arrows, no folding
+    func outlineView(_ o: NSOutlineView, shouldShowOutlineCellForItem item: Any) -> Bool { false }
+    func outlineView(_ o: NSOutlineView, shouldCollapseItem item: Any) -> Bool { false }
 
     func outlineView(_ o: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         if let s = item as? Section {
