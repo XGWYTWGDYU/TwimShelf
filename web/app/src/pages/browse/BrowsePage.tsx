@@ -189,19 +189,22 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
       {searching && (
         <>
           {/* only Export: the field's ⊗ empties the search and leaves it */}
-          <button className="round-btn" aria-label={L('search.export')} title={L('search.export')} disabled={items.length === 0}
-            onClick={() => setExportOpen(true)}><Share size={14} strokeWidth={2} /></button>
+          <button className="round-btn glass" aria-label={L('search.export')} title={L('search.export')} disabled={items.length === 0}
+            onClick={() => setExportOpen(true)}><Share size={16} strokeWidth={1.9} /></button>
         </>
       )}
       {!searching && <>
-        <button className={`round-btn${byAdded ? ' on' : ''}`} aria-label={L('feed.sortByAdded')} title={L('feed.sortByAdded')}
-          onClick={() => { const v = !byAdded; setByAdded(v); setPref('feed.byAdded', v ? '1' : '0'); masonry.current?.scrollToTop(); }}><Clock size={14} strokeWidth={2} /></button>
-        <button className={`round-btn${grouped ? ' on' : ''}`} aria-label={L('feed.groupByPost')} title={L('feed.groupByPost')}
-          onClick={() => { const v = !grouped; setGrouped(v); setPref('grouped', v ? '1' : '0'); }}><Layers size={14} strokeWidth={2} /></button>
-        <button className={`round-btn${quick ? ' on' : ''}`} aria-label={L('search.download')} title={L('search.download')} aria-expanded={!!quick}
-          onClick={(e) => { const el = e.currentTarget; setQuick((q) => (q ? null : el)); }}><ArrowDown size={14} strokeWidth={2.2} /></button>
-        <div className={`shuffle-slot${byAdded ? ' gone' : ''}`}>
-          <button className="round-btn" aria-label={L('feed.reshuffle')} title={L('feed.reshuffle')} disabled={byAdded} onClick={reshuffle}><Shuffle size={14} strokeWidth={2} /></button>
+        <button className={`round-btn glass${byAdded ? ' on' : ''}`} aria-label={L('feed.sortByAdded')} title={L('feed.sortByAdded')}
+          onClick={() => { const v = !byAdded; setByAdded(v); setPref('feed.byAdded', v ? '1' : '0'); masonry.current?.scrollToTop(); }}><Clock size={16} strokeWidth={1.9} /></button>
+        <button className={`round-btn glass${grouped ? ' on' : ''}`} aria-label={L('feed.groupByPost')} title={L('feed.groupByPost')}
+          onClick={() => { const v = !grouped; setGrouped(v); setPref('grouped', v ? '1' : '0'); }}><Layers size={16} strokeWidth={1.9} /></button>
+        {/* download and shuffle share one capsule, as on the Mac */}
+        <div className="round-pair glass">
+          <button className={`round-btn${quick ? ' on' : ''}`} aria-label={L('search.download')} title={L('search.download')} aria-expanded={!!quick}
+            onClick={(e) => { const el = e.currentTarget; setQuick((q) => (q ? null : el)); }}><ArrowDown size={16} strokeWidth={1.9} /></button>
+          <div className={`shuffle-slot${byAdded ? ' gone' : ''}`}>
+            <button className="round-btn" aria-label={L('feed.reshuffle')} title={L('feed.reshuffle')} disabled={byAdded} onClick={reshuffle}><Shuffle size={16} strokeWidth={1.9} /></button>
+          </div>
         </div>
       </>}
       {quick && <QuickDownload anchor={quick} onClose={closeQuick} />}
@@ -212,8 +215,8 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
   const toolbar = (
     // no title or totals: the cards run up under the toolbar to the window's top edge
     <Toolbar overlay clear
-      center={<div className="browse-search glass">
-        <SearchBar value={route.q ?? ''} onSearch={search} />{buttons}</div>} />
+      center={<div className="browse-tools">
+        <div className="browse-search glass"><SearchBar value={route.q ?? ''} onSearch={search} /></div>{buttons}</div>} />
   );
 
   const end = posts.length > 0 && (

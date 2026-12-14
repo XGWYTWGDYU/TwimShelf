@@ -1,14 +1,21 @@
 /* 浏览: a background that is not quite white with white cards (MacCardView.feedBackground). The
-   toolbar's search is a capsule of glass: the field (28 high, about a quarter of the window, 150
-   to 380 wide) and the round buttons beside it (28, 6 apart; MacTokenSearch). */
+   toolbar's search as the Mac's (MacTokenSearch, NSSearchToolbarItem): at the right, a capsule of
+   glass 36 high, about a quarter of the window (180 to 480 wide), then round glass buttons 36 across,
+   8 apart; download and shuffle share one capsule. */
 .browse-page { position: relative; flex: 1; min-height: 0; --bg: var(--bg-feed); background: var(--bg-feed); }
 .browse-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 0 60px; text-align: center; white-space: pre-line; color: var(--fg-2); font-size: 13px; }
-.browse-search { height: 36px; border-radius: 18px; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 4px; width: clamp(150px, 42vw, 560px); box-sizing: content-box; }
-.round-btn { width: 28px; height: 28px; flex: none; border: 0; border-radius: 14px; padding: 0; display: grid; place-items: center; background: var(--bg-active); color: var(--fg); }
+.browse-tools { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.browse-search { height: 36px; border-radius: 18px; display: flex; align-items: center; padding: 0 6px 0 6px; width: clamp(180px, 27vw, 480px); min-width: 0; flex: 0 1 auto; box-sizing: border-box; }
+.browse-search .search { height: 36px; }
+.round-btn { width: 36px; height: 36px; flex: none; border: 0; border-radius: 18px; padding: 0; display: grid; place-items: center; background: transparent; color: var(--fg-2); }
+.round-btn.glass { background: var(--glass); }
 .round-btn.on { background: var(--accent); color: #fff; }
 .round-btn:active:not(:disabled) { filter: brightness(0.9); }
-.shuffle-slot { width: 28px; overflow: hidden; transition: width 0.26s ease-in-out, opacity 0.26s ease-in-out; flex: none; }
-.shuffle-slot.gone { width: 0; opacity: 0; margin-left: -6px; }
+.round-btn:disabled { color: var(--fg-3); }
+.round-pair { height: 36px; border-radius: 18px; display: flex; align-items: center; padding: 0 2px; flex: none; }
+.round-pair .round-btn { width: 36px; }
+.shuffle-slot { width: 36px; overflow: hidden; transition: width 0.26s ease-in-out, opacity 0.26s ease-in-out; flex: none; }
+.shuffle-slot.gone { width: 0; opacity: 0; }
 /* the end of the feed: a full-width divider with the count (MacFeedEnd) */
 .feed-end { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 20px; color: var(--fg-2); font-size: 12px; }
 .feed-end::before, .feed-end::after { content: ""; flex: 1; height: 0.5px; background: var(--line); }
@@ -16,7 +23,8 @@
 @media (max-width: 540px) {
   .browse-page .toolbar-titles { display: none; }
   .browse-page .toolbar { padding-inline: 8px; }
-  .browse-search { width: 100%; box-sizing: border-box; gap: 3px; }
-  .browse-search .round-btn { width: 24px; height: 24px; }
-  .browse-search .shuffle-slot:not(.gone) { width: 24px; }
+  .browse-tools { flex: 1; gap: 4px; }
+  .browse-search { flex: 1; width: auto; }
+  .round-btn, .round-pair .round-btn { width: 32px; height: 32px; }
+  .shuffle-slot:not(.gone) { width: 32px; }
 }
