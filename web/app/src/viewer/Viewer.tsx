@@ -81,7 +81,6 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
   const [index, setIndex] = useState(start);
   const [offset, setOffset] = useState(0);
-  const [chromeHidden, setChromeHidden] = useState(false);
   const [idle, setIdle] = useState(false);
   const [scrubbing, setScrubbing] = useState(false);
   // moved away from the media it opened on: no video resumes any more, each starts from its beginning
@@ -385,23 +384,13 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
     return () => window.removeEventListener('keydown', key, true);
   }, [items, close, step, copy]);
 
-  // ── a click on a photo: the caption and buttons go or come back; a double click zooms ──
-  const pendingClick = useRef(0);
-  useEffect(() => () => {
-    window.clearTimeout(pendingClick.current);
-    window.clearTimeout(swipe.current?.timer);
-  }, []);
+  // ── a double click on a photo zooms (one click does nothing on the desktop: the buttons stay) ──
+  useEffect(() => () => window.clearTimeout(swipe.current?.timer), []);
   const click = (e: React.MouseEvent) => {
     if (closing.current || animations.current.length) return;
-    if (items[st.current.index].kind !== 'photo' || e.button !== 0) return;
+    if (items[st.current.index].kind !== 'photo' || e.button !== 0 || e.detail !== 2) return;
     const r = box.current!.getBoundingClientRect();
-    if (e.detail === 2) {
-      window.clearTimeout(pendingClick.current);
-      photos.current.get(st.current.index)?.toggleZoom(e.clientX - r.left, e.clientY - r.top);
-      return;
-    }
-    if (e.detail !== 1) return;
-    pendingClick.current = window.setTimeout(() => setChromeHidden((h) => !h), 300);
+    photos.current.get(st.current.index)?.toggleZoom(e.clientX - r.left, e.clientY - r.top);
   };
 
   const [ensuredPaths, setEnsuredPaths] = useState<Record<string, string>>({});
@@ -540,24 +529,24 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
           </div>
         )}
         {/* back, at the top left (photo and video alike) */}
-        {!chromeHidden && !(video && idle) && (
+        {!(video && idle) && (
           <button className="viewer-round viewer-back" aria-label={L('viewer.close.mac')} title={L('viewer.close.mac')} onMouseDown={(e) => e.stopPropagation()} onClick={close}><ChevronLeft size={20} strokeWidth={2.4} /></button>
         )}
         {/* beside the panel, the dots sit below the media (over it, above the caption's text) */}
-        {dots && panelW > 0 && !chromeHidden && !(video && idle) && (
+        {dots && panelW > 0 && !(video && idle) && (
           <div className="viewer-dots" style={{ bottom: video || portrait ? 70 : 32 }} onMouseDown={(e) => e.stopPropagation()}>{dots}</div>
         )}
-        {multi && index > 0 && !chromeHidden && !(video && idle) && (
+        {multi && index > 0 && !(video && idle) && (
           <button className="viewer-round viewer-prev" aria-label={L('viewer.previous.mac')} title={L('viewer.previous.mac')} onMouseDown={(e) => e.stopPropagation()} onClick={() => step(-1)}><ChevronLeft size={20} strokeWidth={2.4} /></button>
         )}
-        {multi && index < items.length - 1 && !chromeHidden && !(video && idle) && (
+        {multi && index < items.length - 1 && !(video && idle) && (
           <button className="viewer-round viewer-next" aria-label={L('viewer.next.mac')} title={L('viewer.next.mac')} onMouseDown={(e) => e.stopPropagation()} onClick={() => step(1)}><ChevronRight size={20} strokeWidth={2.4} /></button>
         )}
-        {!chromeHidden && panelW === 0 && (captionShows(item) || dots) && (
+        {panelW === 0 && (captionShows(item) || dots) && (
           <Caption item={item} maxHeight={size.h * 0.5} trailing={video || portrait ? 16 : 160} bottom={video || portrait ? 52 : 0} lift={video || portrait ? 0 : 8} opacity={video && (idle || scrubbing) ? 0 : captionOpacity}
             header={dots && <div onMouseDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>{dots}</div>} />
         )}
-        {!video && !chromeHidden && !portrait && (
+        {!video && !portrait && (
           <div className="viewer-photo-pill" onMouseDown={(e) => e.stopPropagation()}>
             <button className="viewer-pill-btn" aria-label={isFav(item) ? L('common.unfavorite') : L('common.favorite')} title={isFav(item) ? L('common.unfavorite') : L('common.favorite')} onClick={() => void toggleFavorite()}>
               <Star size={15} strokeWidth={2.2} fill={isFav(item) ? '#F5B800' : 'none'} color={isFav(item) ? '#F5B800' : 'currentColor'} />
@@ -565,7 +554,7 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
             <button className="viewer-pill-btn" aria-label={L('viewer.share.mac')} title={L('viewer.share.mac')} onClick={(e) => share(e.currentTarget)}><Share size={15} strokeWidth={2.2} /></button>
           </div>
         )}
-        {!video && !chromeHidden && portrait && (
+        {!video && portrait && (
           <div className="viewer-photo-dock" onMouseDown={(e) => e.stopPropagation()}>
             <div className="viewer-dock-spacer" />
             <button className="player-btn" aria-label={isFav(item) ? L('common.unfavorite') : L('common.favorite')} title={isFav(item) ? L('common.unfavorite') : L('common.favorite')} onClick={() => void toggleFavorite()}>

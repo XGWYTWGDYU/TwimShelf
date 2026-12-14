@@ -670,7 +670,6 @@ final class MacPhotoView: NSView, MacViewerChrome {
     /// Where the media and its controls are: the viewer less the post's panel.
     private let mediaGuide = NSLayoutGuide()
     private var appearanceObservation: NSKeyValueObservation?
-    private var chromeHidden = false
     private var videoControlsVisible = true
     private var isPortraitLayout: Bool { mediaWidth > 0 && bounds.height >= mediaWidth }
     private var lastPortraitLayout: Bool?
@@ -1044,7 +1043,7 @@ final class MacPhotoView: NSView, MacViewerChrome {
         // a video still being fetched (or that could not be) has no player and its controls yet:
         // the photo's buttons (close, share, favorite) until it plays
         let isVideo = it.kind == .video && page?.player != nil
-        let hidden = isVideo ? !videoControlsVisible : chromeHidden
+        let hidden = isVideo && !videoControlsVisible
         let portrait = isPortraitLayout
         let multi = items.count > 1
         prev.isHidden = !multi || index == 0 || hidden
@@ -1056,9 +1055,9 @@ final class MacPhotoView: NSView, MacViewerChrome {
         while hi < items.count - 1, items[hi + 1].postId == post, !post.isEmpty { hi += 1 }
         postRange = multi && hi > lo ? lo...hi : nil
         // Landscape photo: Liquid Glass pill with Favorite & Share; Portrait photo: solid black dock
-        photoPill.isHidden = isVideo || portrait || chromeHidden
-        photoDock.isHidden = isVideo || !portrait || chromeHidden
-        back.isHidden = isVideo || chromeHidden
+        photoPill.isHidden = isVideo || portrait
+        photoDock.isHidden = isVideo || !portrait
+        back.isHidden = isVideo
         // the dots: below the media beside the post's panel; over the caption's text otherwise
         let dotsView = stripDots()
         dots.isHidden = hidden || dotsView == nil || !panelShown
@@ -1118,7 +1117,7 @@ final class MacPhotoView: NSView, MacViewerChrome {
     private func setCaption() {
         let it = current
         let isVideo = it.kind == .video
-        let hidden = isVideo ? !videoControlsVisible : chromeHidden
+        let hidden = isVideo && !videoControlsVisible
         let trailing: CGFloat = (isVideo || isPortraitLayout) ? 16 : 160
         // a photo's text lines up with the buttons' bubble at the bottom right (20 pt from the
         // bottom, as the bubble); where the scrim starts stays the same
@@ -1406,24 +1405,12 @@ final class MacPhotoView: NSView, MacViewerChrome {
         }
     }
 
-    private var pendingClick: DispatchWorkItem?
     override func mouseDown(with event: NSEvent) {
         guard current.kind == .photo, let p = page else { return }
         // (a click in the post's panel is the panel's)
         if !panel.isHidden, panel.frame.contains(convert(event.locationInWindow, from: nil)) { return }
-        if event.clickCount == 2 {
-            pendingClick?.cancel()
-            p.toggleZoom(at: event.locationInWindow)
-            return
-        }
-        // one click (not the first of a double click): the caption and buttons go or come back
-        let w = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.chromeHidden.toggle()
-            self.updateChrome()
-        }
-        pendingClick = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: w)
+        // a double click zooms; one click does nothing on the Mac (the buttons stay)
+        if event.clickCount == 2 { p.toggleZoom(at: event.locationInWindow) }
     }
 }
 
@@ -1455,7 +1442,11 @@ struct MacPostPanel: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         if let s = item.url, let url = URL(string: s) {
-                            Link(s, destination: url).font(.system(size: 15)).lineLimit(1).truncationMode(.middle)
+                            Link(destination: url) {
+                                Text(s).font(.system(size: 15)).lineLimit(1).truncationMode(.middle)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .help(s)
                         }
                         if !item.tags.isEmpty {
                             // a line between the post and its tags (none when the tags are all there is)

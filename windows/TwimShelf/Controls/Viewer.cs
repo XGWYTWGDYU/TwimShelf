@@ -210,13 +210,11 @@ public sealed partial class Viewer : UserControl
     bool _dragMoved;
     bool _pointerHeldVideo;
     bool _pinchingPhoto;
-    DispatcherQueueTimer? _singleClickTimer;
 
     enum GestureMode { None, Pan, Swipe, Dismiss }
     GestureMode _dragGesture;
 
     // Chrome visibility
-    bool _chromeHidden;
     bool _videoIdle;
     bool _scrubbing;
 
@@ -528,7 +526,6 @@ public sealed partial class Viewer : UserControl
             _renderingHooked = false;
         }
         _wheelEndTimer?.Stop();
-        _singleClickTimer?.Stop();
         // (closed some other way than Close: the media shown is no longer in use)
         HoldMedia(null);
     }
@@ -625,7 +622,6 @@ public sealed partial class Viewer : UserControl
         if (_closing) return;
         _closing = true;
         _springBack = null;
-        _singleClickTimer?.Stop();
         _wheelEndTimer?.Stop();
         FinishStripMotion();
 
@@ -671,7 +667,7 @@ public sealed partial class Viewer : UserControl
         _backdrop.Opacity = Math.Clamp(f.BackdropOpacity, 0, 1);
         _surface.Opacity = Math.Clamp(f.SurfaceOpacity, 0, 1);
 
-        var chromeVisible = !_chromeHidden && !(Current.IsVideo && _videoIdle);
+        var chromeVisible = !(Current.IsVideo && _videoIdle);
         _chromeLayer.Opacity = chromeVisible ? Math.Clamp(f.ChromeOpacity, 0, 1) : 0;
 
         // UIElement.Scale & UIElement.Translation are native WinUI 3 GPU Composition properties
@@ -706,7 +702,6 @@ public sealed partial class Viewer : UserControl
             _renderingHooked = false;
         }
         _wheelEndTimer?.Stop();
-        _singleClickTimer?.Stop();
 
         if (_sourceHidden)
         {
@@ -1515,7 +1510,6 @@ public sealed partial class Viewer : UserControl
         _pointerHeldVideo = false;
         _pinchingPhoto = false;
         _springBack = null;
-        _singleClickTimer?.Stop();
 
         if (e.Pointer.PointerDeviceType != PointerDeviceType.Touch)
             _strip.CapturePointer(e.Pointer);
@@ -1638,12 +1632,6 @@ public sealed partial class Viewer : UserControl
             ActiveVideo?.EndPointerHold();
             return;
         }
-        if (!_dragMoved && mode == GestureMode.None && ActivePhoto != null && _flight == null && !_closing)
-        {
-            _singleClickTimer ??= MakeSingleClickTimer();
-            _singleClickTimer.Stop();
-            _singleClickTimer.Start();
-        }
     }
 
     void OnStripPointerCanceled(object sender, PointerRoutedEventArgs e)
@@ -1666,7 +1654,6 @@ public sealed partial class Viewer : UserControl
     void OnStripDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
         if (_closing || _flight != null) return;
-        _singleClickTimer?.Stop();
         e.Handled = true;
 
         if (ActiveVideo is { } vp)
@@ -1679,19 +1666,6 @@ public sealed partial class Viewer : UserControl
             photo.ToggleDoubleTapZoom(e.GetPosition(this), Now());
     }
 
-    DispatcherQueueTimer MakeSingleClickTimer()
-    {
-        var t = DispatcherQueue.CreateTimer();
-        t.Interval = TimeSpan.FromMilliseconds(240);
-        t.IsRepeating = false;
-        t.Tick += (_, _) =>
-        {
-            if (_closing || ActivePhoto == null || _dragMoved || _dismiss.IsActive) return;
-            _chromeHidden = !_chromeHidden;
-            ApplyTransitionVisual(CurrentRestFrame());
-        };
-        return t;
-    }
 
     void OnStripManipulationStarted(object sender, ManipulationStartedRoutedEventArgs e)
     {
