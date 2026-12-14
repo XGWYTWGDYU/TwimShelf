@@ -6,6 +6,8 @@ import 'package:tl_core/tl_core.dart';
 import '../../app/library.dart';
 import '../../l10n/l10n.dart';
 import '../../services/offload_support.dart';
+import '../../widgets/choice_menu.dart';
+import '../settings_page.dart';
 
 class OptimizeStoragePage extends StatefulWidget {
   const OptimizeStoragePage({super.key, required this.library});
@@ -108,109 +110,77 @@ class _OptimizeStoragePageState extends State<OptimizeStoragePage> {
     }
   }
 
-  Widget _sectionHeader(BuildContext context, String title) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-        child: Text(title, style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.primary)),
-      );
-
   @override
   Widget build(BuildContext context) {
     final st = _status;
     final isOn = st?.offloading == true;
     final peers = _sync?.peers ?? const <PeerInfo>[];
+    final scheme = Theme.of(context).colorScheme;
 
+    // the same sections, icon tiles and menus as Settings and its other pages
     return Scaffold(
       appBar: AppBar(title: Text(L('offload.title'))),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        padding: EdgeInsets.only(top: 8, bottom: 8 + MediaQuery.paddingOf(context).bottom),
         children: [
-          Card(
-            child: Column(children: [
-              SwitchListTile(
-                secondary: const Icon(Icons.cloud_download_outlined),
-                title: Text(L('offload.toggle')),
-                value: isOn,
-                onChanged: _switchRole,
-              ),
-              if (OffloadSupport.fewFullWarning(st) case final warning?)
-                ListTile(
-                  key: const ValueKey('offload-few-full'),
-                  leading: const Icon(Icons.warning_amber_rounded, color: Colors.orange),
-                  title: Text(warning),
-                ),
-            ]),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
-            child: Text(L('offload.footer'), style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          ),
-          if (st != null && isOn) ...[
-            _sectionHeader(context, L('offload.section.policy')),
-            Card(
-              child: Column(children: [
-                ListTile(
-                  leading: const Icon(Icons.tune),
-                  title: Text(L('offload.policy.mode')),
-                  trailing: DropdownButton<bool>(
-                    underline: const SizedBox.shrink(),
-                    value: st.policy.isTarget,
-                    items: [
-                      DropdownMenuItem(value: false, child: Text(L('offload.policy.lowDisk'))),
-                      DropdownMenuItem(value: true, child: Text(L('offload.policy.target'))),
-                    ],
-                    onChanged: (target) {
-                      if (target == null) return;
-                      _setPolicy(target
-                          ? OffloadPolicy.target(OffloadSupport.targetPresets[2])
-                          : OffloadPolicy.lowDisk(OffloadSupport.lowDiskPresets[1]));
-                    },
-                  ),
-                ),
-                // the limit belongs to 原图总量上限 only: free space on the device needs no number
-                if (st.policy.isTarget)
-                  ListTile(
-                    leading: const Icon(Icons.sd_storage_outlined),
-                    title: Text(L('offload.policy.maxBytes')),
-                    trailing: DropdownButton<int>(
-                      underline: const SizedBox.shrink(),
-                      value: OffloadSupport.targetPresets.contains(st.policy.value) ? st.policy.value : OffloadSupport.targetPresets[2],
-                      items: [
-                        for (final b in OffloadSupport.targetPresets)
-                          DropdownMenuItem(value: b, child: Text(OffloadSupport.formatBytes(b))),
-                      ],
-                      onChanged: (b) {
-                        if (b == null) return;
-                        _setPolicy(OffloadPolicy.target(b));
-                      },
-                    ),
-                  ),
-              ]),
+          SettingsSection(footer: L('offload.footer'), children: [
+            SwitchListTile(
+              secondary: const SettingsIcon(Icons.cloud_download_outlined),
+              title: Text(L('offload.toggle')),
+              value: isOn,
+              onChanged: _switchRole,
             ),
-            const SizedBox(height: 16),
-          ],
-          _sectionHeader(context, L('offload.section.devices')),
-          Card(
-            child: Column(children: [
+            if (OffloadSupport.fewFullWarning(st) case final warning?)
               ListTile(
-                leading: Icon(Icons.smartphone, color: isOn ? Theme.of(context).colorScheme.primary : Colors.green),
-                title: Text((_sync?.device_name ?? '').isEmpty ? L('offload.thisDevice') : L('offload.thisDeviceNamed', [_sync!.device_name])),
-                subtitle: Text(isOn ? L('offload.role.offloading') : L('offload.role.full')),
+                key: const ValueKey('offload-few-full'),
+                leading: const SettingsIcon(Icons.warning_amber_rounded, iconColor: Colors.orange),
+                title: Text(warning),
               ),
-              for (final p in peers)
+          ]),
+          if (st != null && isOn)
+            SettingsSection(title: L('offload.section.policy'), children: [
+              ListTile(
+                leading: const SettingsIcon(Icons.tune),
+                title: Text(L('offload.policy.mode')),
+                trailing: ChoiceMenu<bool>(
+                  value: st.policy.isTarget,
+                  items: [
+                    (false, L('offload.policy.lowDisk')),
+                    (true, L('offload.policy.target')),
+                  ],
+                  onChanged: (target) => _setPolicy(target
+                      ? OffloadPolicy.target(OffloadSupport.targetPresets[2])
+                      : OffloadPolicy.lowDisk(OffloadSupport.lowDiskPresets[1])),
+                ),
+              ),
+              // the limit belongs to 原图总量上限 only: free space on the device needs no number
+              if (st.policy.isTarget)
                 ListTile(
-                  leading: Icon(
-                    p.server ? Icons.dns_outlined : Icons.devices,
-                    color: (p.server || p.keeps_originals == true) ? Colors.green : Colors.grey,
+                  leading: const SettingsIcon(Icons.sd_storage_outlined),
+                  title: Text(L('offload.policy.maxBytes')),
+                  trailing: ChoiceMenu<int>(
+                    value: OffloadSupport.targetPresets.contains(st.policy.value) ? st.policy.value : OffloadSupport.targetPresets[2],
+                    items: [for (final b in OffloadSupport.targetPresets) (b, OffloadSupport.formatBytes(b))],
+                    onChanged: (b) => _setPolicy(OffloadPolicy.target(b)),
                   ),
-                  title: Text(p.name),
-                  subtitle: Text(OffloadSupport.roleText(p)),
                 ),
             ]),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
-            child: Text(L('offload.devices.footer'), style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          ),
+          SettingsSection(title: L('offload.section.devices'), footer: L('offload.devices.footer'), children: [
+            ListTile(
+              leading: SettingsIcon(Icons.smartphone, iconColor: isOn ? scheme.primary : Colors.green),
+              title: Text((_sync?.device_name ?? '').isEmpty ? L('offload.thisDevice') : L('offload.thisDeviceNamed', [_sync!.device_name])),
+              subtitle: Text(isOn ? L('offload.role.offloading') : L('offload.role.full')),
+            ),
+            for (final p in peers)
+              ListTile(
+                leading: SettingsIcon(
+                  p.server ? Icons.dns_outlined : Icons.devices,
+                  iconColor: (p.server || p.keeps_originals == true) ? Colors.green : Colors.grey,
+                ),
+                title: Text(p.name),
+                subtitle: Text(OffloadSupport.roleText(p)),
+              ),
+          ]),
         ],
       ),
     );
