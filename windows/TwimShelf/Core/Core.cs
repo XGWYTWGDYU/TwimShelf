@@ -321,6 +321,7 @@ public static unsafe class TlCore
             Recent = j.TryGetProperty("recent", out var r) && r.ValueKind == JsonValueKind.True,
             Album = j.TryGetProperty("album", out var a) && a.ValueKind == JsonValueKind.True,
             Favorite = j.TryGetProperty("favorite", out var fav) && fav.ValueKind == JsonValueKind.True,
+            Offloaded = j.TryGetProperty("offloaded", out var off) && off.ValueKind == JsonValueKind.True,
             Tags = tags,
             Width = w,
             Height = h,
@@ -342,7 +343,17 @@ public static unsafe class TlCore
         [.. Ok(Native.tl_import_reports()).EnumerateArray().Select(r => (r[0].GetString() ?? "", DateTimeOffset.FromUnixTimeMilliseconds(r[1].GetInt64()).LocalDateTime, r[2].GetString() ?? "", r[3].GetInt64()))];
     public static ImportReport ImportReport(string path) => Ok(Native.tl_import_report(path), J.ImportReport);
     /// A record's duplicates with the library's media of the same content.
-    public static List<ImportDuplicate> ImportDuplicates(string report) => Ok(Native.tl_import_duplicates(report), J.ListImportDuplicate);
+    public static List<ImportDuplicate> ImportDuplicates(string report)
+    {
+        static string? S(JsonElement j, string k) => j.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        return Ok(Native.tl_import_duplicates(report)).EnumerateArray().Select(d => new ImportDuplicate
+        {
+            Path = S(d, "path") ?? "",
+            SameAs = S(d, "same_as"),
+            MediaId = S(d, "media_id") ?? "",
+            Item = d.TryGetProperty("item", out var i) && i.ValueKind == JsonValueKind.Object ? FeedItemFromJson(i) : null,
+        }).ToList();
+    }
     public static long ExportImportIssues(string report, string outZip) => OkLong(Native.tl_import_export_issues(report, outZip));
     public static DeletedReports DeleteImportReports(IEnumerable<string> files, IEnumerable<string> owned) =>
         Ok(Native.tl_delete_import_reports(Json(new JsonObject { ["reports"] = Strings(files), ["owned"] = Strings(owned) })), J.DeletedReports);

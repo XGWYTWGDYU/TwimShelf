@@ -153,16 +153,7 @@ public sealed class ImportDuplicate
     public string Path { get; init; } = "";
     public string? SameAs { get; init; }
     public string MediaId { get; init; } = "";
-    public DuplicateItem? Item { get; init; }
-}
-
-/// What a duplicate's tile shows of the library's media.
-public sealed class DuplicateItem
-{
-    public string MediaId { get; init; } = "";
-    public MediaKind Kind { get; init; }
-    public string Path { get; init; } = "";
-    public bool Offloaded { get; init; }
+    public FeedItem? Item { get; init; }
 }
 
 public sealed class ImportReport
@@ -736,7 +727,6 @@ public sealed class MediaViewPath
 [JsonSerializable(typeof(FeedRequest))]
 [JsonSerializable(typeof(FolderOverview))]
 [JsonSerializable(typeof(ImportReport))]
-[JsonSerializable(typeof(List<ImportDuplicate>))]
 [JsonSerializable(typeof(ImportProgress))]
 [JsonSerializable(typeof(ExportOptions))]
 [JsonSerializable(typeof(ExportReport))]

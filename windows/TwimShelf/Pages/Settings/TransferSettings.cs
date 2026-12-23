@@ -351,10 +351,12 @@ public sealed partial class ImportReportSettings(string file, ImportReport repor
                 {
                     if (populated) return;
                     populated = true;
-                    var cards = new List<SettingsCard>(items.Count);
+                    // (a List<object> set as Items: in the AOT build a List<SettingsCard> as ItemsSource
+                    // is not seen as a list, and the section opened empty)
+                    var cards = new List<object>(items.Count);
                     foreach (var i in items)
                         cards.Add(new SettingsCard { Header = new TextBlock { Text = i.Path, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true }, Description = i.Reason + (i.SameAs == null ? "" : L("import.matches") + i.SameAs) });
-                    ex.ItemsSource = cards;
+                    ex.Items = cards;
                 }
                 ex.Expanded += (_, _) => Populate();
                 if (groups.Count == 1 && items.Count <= 50)
@@ -374,8 +376,8 @@ public sealed partial class ImportReportSettings(string file, ImportReport repor
 }
 
 /// An import record's duplicates: the library's media with the same content as each file, as tiles
-/// of their own (not 浏览), the imported file's name under each; a tile opens the library's file in
-/// the system's viewer.
+/// of their own (not 浏览), the imported file's name under each; a tile opens that one media in the
+/// app's viewer (alone: no turning to the others).
 public sealed partial class ImportDuplicatesSettings(string file) : SettingsSubpage
 {
     public override string Title => ImportSummary.Category("duplicate");
@@ -471,11 +473,11 @@ public sealed partial class ImportDuplicatesSettings(string file) : SettingsSubp
         var button = new Button { Content = stack, Padding = new Thickness(0), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, "dup-" + index);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, fileName);
-        button.Click += (_, _) => Open(item);
+        button.Click += (_, _) => Open(item.MediaId);
         return button;
     }
 
-    async Task Load(Image image, DuplicateItem item)
+    async Task Load(Image image, FeedItem item)
     {
         try
         {
@@ -485,13 +487,16 @@ public sealed partial class ImportDuplicatesSettings(string file) : SettingsSubp
         catch { }
     }
 
-    /// The library's file in the system's viewer (the preview when the original is on other devices).
-    static void Open(DuplicateItem item)
+    /// That media alone in the viewer. Read again first: it may have been favorited or deleted in
+    /// the viewer since the tiles were made.
+    void Open(string mediaId)
     {
+        if (Viewer.IsOpen) return;
         try
         {
-            var path = !item.Offloaded && File.Exists(item.Path) ? item.Path : TlCore.MediaViewPath(item.MediaId)?.Path;
-            if (path != null) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+            if (TlCore.ImportDuplicates(file).FirstOrDefault(d => d.MediaId == mediaId)?.Item is { } item)
+                Viewer.Open([item], 0, new ViewerOpenOptions { Instant = true });
+            else Build();
         }
         catch (Exception e) { Dialogs.Toast(W, e.Message); }
     }
