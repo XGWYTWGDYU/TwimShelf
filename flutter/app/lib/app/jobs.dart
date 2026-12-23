@@ -1,4 +1,4 @@
-import 'identity.g.dart';
+import 'identity.dart';
 
 import 'package:tl_core/tl_core.dart';
 

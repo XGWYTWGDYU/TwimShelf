@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Each platform carries its own committed icons directly in git (no centralized config.yaml icon
+"""Each platform carries its own committed icons directly in git (no centralized icon
 pipeline or local override sets)."""
 import json
 import subprocess

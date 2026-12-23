@@ -11,16 +11,13 @@ const path = require('node:path');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 
-const product = (() => {
-  try { return require('./product.json'); } catch { return {}; }
-})();
-
-// what the app is called: config.yaml, written to product.json by scripts/apply.py; its version is
-// its own, package.json's (app.getVersion()); icon.png is committed beside this file
-const name = product.name || 'TwimShelf';
+// what the app is called, its id and its version: package.json (builder.cjs adds updateRepo to a
+// packaged one); icon.png is committed beside this file
+const product = require('./package.json');
+const name = product.productName;
 const icon = path.join(__dirname, 'icon.png');
 app.setName(name);
-if (product.appId && process.platform === 'linux') app.setDesktopName(`${product.appId}.desktop`);
+if (process.platform === 'linux') app.setDesktopName(`${product.appId}.desktop`);
 app.setAboutPanelOptions({
   applicationName: name,
   applicationVersion: app.getVersion(),
@@ -39,7 +36,7 @@ function dataPaths() {
   if (process.platform === 'linux') {
     const share = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
     // the Flutter app's data: the folder its owner chose (location.json), or its default one
-    let flutter = product.desktopId ? path.join(share, product.desktopId) : null;
+    let flutter = path.join(share, product.appId);
     try {
       const config = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
       const chosen = JSON.parse(fs.readFileSync(path.join(config, 'twimshelf', 'location.json'), 'utf8')).path;
@@ -161,7 +158,7 @@ function saveBounds(w) {
 // macOS test builds fall back to Electron's openAtLogin. Never used in Docker/Web.
 function autostartFile() {
   const config = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
-  const id = product.desktopId || product.appId || 'twimshelf';
+  const id = product.appId;
   return path.join(config, 'autostart', `${id}.desktop`);
 }
 
@@ -180,7 +177,7 @@ function setLoginItem(enabled) {
     }
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const execPath = (process.env.APPIMAGE || process.execPath).replace(/(["\\`$])/g, '\\$1');
-    const id = product.desktopId || product.appId || 'twimshelf';
+    const id = product.appId;
     const desktop = [
       '[Desktop Entry]',
       'Type=Application',

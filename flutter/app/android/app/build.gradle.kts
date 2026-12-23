@@ -6,9 +6,6 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// name, package and the share target: from config.yaml (scripts/apply.py)
-val identity = Properties().apply { rootProject.file("identity.properties").inputStream().use { load(it) } }
-
 android {
     buildFeatures { buildConfig = true }
     namespace = "org.twimshelf.app"
@@ -21,8 +18,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = identity.getProperty("applicationId")
-        manifestPlaceholders["shareEnabled"] = identity.getProperty("shareEnabled")
+        applicationId = "org.twimshelf.android.a2024d4b106801"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 31

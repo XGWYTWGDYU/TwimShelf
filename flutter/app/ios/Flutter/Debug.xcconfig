@@ -1,6 +1,6 @@
 #include? "../Pods/Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"
 #include "Generated.xcconfig"
-// name, bundle id, team: from config.yaml (scripts/apply.py)
+// bundle id, team, share extension
 #include "Identity.xcconfig"
 
 ENABLE_DEBUG_DYLIB = NO

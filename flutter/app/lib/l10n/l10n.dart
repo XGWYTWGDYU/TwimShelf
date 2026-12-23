@@ -3,7 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter/services.dart';
 
-import '../app/identity.g.dart';
+import '../app/identity.dart';
 
 // ignore: non_constant_identifier_names
 String L(String key, [List<Object?> args = const []]) => L10n.format(key, args);

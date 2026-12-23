@@ -40,7 +40,7 @@
     <NoWarn>$(NoWarn);CsWinRT1032</NoWarn>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
-    <!-- the core and llama.cpp: build.ps1 puts them in lib, a link into <build.dir>/cache (scripts/apply.py) -->
+    <!-- the core and llama.cpp: build.ps1 puts them in lib, a link into build/cache (scripts/apply.py) -->
     <TlNativeDir Condition="'$(TlNativeDir)' == ''">$(MSBuildThisFileDirectory)lib</TlNativeDir>
   </PropertyGroup>
 
@@ -62,7 +62,7 @@
     <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
     <!-- every library there: tl_core.dll, tl_llama.dll and llama.cpp's (ggml, its CPU and Vulkan backends) -->
     <None Include="$(TlNativeDir)\*.dll" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
-    <!-- what the setup installs (scripts/apply.py writes it from config.yaml) -->
+    <!-- what the setup installs (scripts/apply.py writes it) -->
     <None Include="product.json" Condition="Exists('product.json')" CopyToOutputDirectory="PreserveNewest" Link="payload.json" />
   </ItemGroup>
   <!-- The Windows App SDK carries on-device AI runtimes (about 40 MB) for its Windows AI APIs,

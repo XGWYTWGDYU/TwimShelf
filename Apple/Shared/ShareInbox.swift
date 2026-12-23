@@ -24,7 +24,7 @@ enum QuickDownloadRequest {
 }
 
 enum ShareInbox {
-    /// The App Group shared with the share extension (config.yaml → Info.plist `TLAppGroup`).
+    /// The App Group shared with the share extension (Apple/Identity.xcconfig → Info.plist `TLAppGroup`).
     static let groupID = Bundle.main.object(forInfoDictionaryKey: "TLAppGroup") as? String ?? ""
     /// Posted (Darwin notification) by the extension when a share is complete.
     static let darwinName = groupID + ".share-inbox"

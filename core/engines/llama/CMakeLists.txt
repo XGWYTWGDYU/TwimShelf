@@ -59,7 +59,7 @@ if(TL_LLAMA_VULKAN)
     # vulkan-shaders-gen passes paths to glslc unquoted, every shader fails on a path with a space,
     # and after 16 failures it waits forever at no CPU (llama.cpp b6500): say so instead
     if(CMAKE_BINARY_DIR MATCHES " ")
-      message(FATAL_ERROR "tl_llama: the Vulkan backend cannot be built in a path with spaces: ${CMAKE_BINARY_DIR}. Set build.dir in config.yaml to one without.")
+      message(FATAL_ERROR "tl_llama: the Vulkan backend cannot be built in a path with spaces: ${CMAKE_BINARY_DIR}. Move the repository to one without.")
     endif()
   else()
     message(WARNING "tl_llama: no Vulkan SDK found; building the CPU backend only")

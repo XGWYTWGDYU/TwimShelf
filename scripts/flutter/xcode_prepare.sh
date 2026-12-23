@@ -1,13 +1,13 @@
 #!/bin/bash
-# Run by the Flutter app's Xcode schemes before every build: config.yaml, the Dart packages, the
+# Run by the Flutter app's Xcode schemes before every build: the build folders, the Dart packages, the
 # Rust core library and the pods are put in place first. It installs no tools: a missing one is
 # named (./build.sh --check flutter-ios lists them; with --yes it installs them).
-# Xcode does not show a pre-action's output: it goes to <build.dir>/cache/logs/xcode-prepare.log, and a
+# Xcode does not show a pre-action's output: it goes to build/cache/logs/xcode-prepare.log, and a
 # failure also shows as a notification.
 #   xcode_prepare.sh [ios]
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-# build.dir of config.yaml: caches, logs and downloaded SDKs under <dir>/cache
+# caches, logs and downloaded SDKs under build/cache
 CACHE="$(python3 "$ROOT/scripts/apply.py" where cache 2>/dev/null || echo "$ROOT/build/cache")"
 mkdir -p "$CACHE/logs"
 LOG="$CACHE/logs/xcode-prepare.log"
@@ -24,7 +24,7 @@ export LANG="${LANG:-en_US.UTF-8}" LC_ALL="${LC_ALL:-en_US.UTF-8}"
 
 command -v cargo >/dev/null || fail "Rust is missing: run ./build.sh --check"
 
-# Flutter: the one this checkout was prepared with, one on PATH, or the one build.sh put in <build.dir>/cache/sdk
+# Flutter: the one this checkout was prepared with, one on PATH, or the one build.sh put in build/cache/sdk
 gen="$ROOT/flutter/app/ios/Flutter/Generated.xcconfig"
 FLUTTER_ROOT=$(sed -nE 's/^FLUTTER_ROOT=(.*)/\1/p' "$gen" 2>/dev/null)
 if [[ ! -x "${FLUTTER_ROOT:-/nonexistent}/bin/flutter" ]]; then
@@ -37,8 +37,8 @@ fi
 FLUTTER="$FLUTTER_ROOT/bin/flutter"
 export PUB_CACHE="$CACHE/pub"
 
-# config.yaml: the name, bundle id and build location this build gets
-python3 "$ROOT/scripts/apply.py" flutter || fail "Applying config.yaml failed"
+# the build folders
+python3 "$ROOT/scripts/apply.py" flutter || fail "Preparing the build folders failed"
 
 # Dart packages (writes the Generated.xcconfig Xcode reads next)
 (cd "$ROOT/flutter/app" && "$FLUTTER" pub get) || fail "flutter pub get failed"

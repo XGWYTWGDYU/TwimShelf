@@ -7,15 +7,16 @@
 #                              NVIDIA GPUs alike)
 #   ./build.sh --list          the targets and where each can be built
 #   ./build.sh --check         only check the tools; install nothing, build nothing
-#   ./build.sh --configure     only apply config.yaml (names, ids, share extension)
+#   ./build.sh --configure     only prepare: the Xcode project and the build folders
 #
-# Each build applies config.yaml first.
+# This computer's own team, bundle ids and share extensions (Apple) go into Local.xcconfig, see
+# BUILDING.md.
 #
 # Each missing tool is named with what installing it takes; nothing is installed without a yes
-# (or --yes). Where things go is build.dir in config.yaml: every cache (Rust, Xcode, Flutter,
-# Gradle, Dart packages, downloaded SDKs) in <dir>/cache, the packages in <dir>/apps. Optional:
-#   FLUTTER_ROOT    an existing Flutter SDK                  (default: flutter on PATH, else one in <dir>/cache/sdk)
-#   ANDROID_HOME    an existing Android SDK                  (default: <dir>/cache/sdk/android)
+# (or --yes). Everything goes to build/ in the repository: every cache (Rust, Xcode, Flutter,
+# Gradle, Dart packages, downloaded SDKs) in build/cache, the packages in build/apps. Optional:
+#   FLUTTER_ROOT    an existing Flutter SDK                  (default: flutter on PATH, else one in build/cache/sdk)
+#   ANDROID_HOME    an existing Android SDK                  (default: build/cache/sdk/android)
 #   TL_UPDATE_REPO  owner/name: makes a GitHub build (检查更新); leave empty for local builds
 # Windows builds use build.ps1 on Windows.
 set -euo pipefail
@@ -140,19 +141,16 @@ need_xcode() {
 # the native Xcode project is made from project.yml (scripts/apply.py runs it; not in git)
 need_xcodegen() { [[ $OS == Darwin ]] && need_tool xcodegen "XcodeGen (makes the Xcode project from project.yml)" xcodegen - - - || true; }
 
-# A release-signed APK on this computer: config.local.yaml names the keystore (android.keystore,
-# android.key_alias) and the keychain item holding its password (android.keychain_service).
+# A release-signed APK on this computer, when the keystore below is there (its password is in the
+# keychain item of that name); without it the APK is signed with the debug key.
 # key.properties is written for this build only. CI writes its own from the repository's secrets.
 ANDROID_KEY_WRITTEN=0
 android_key() {
   local props="$ROOT/flutter/app/android/key.properties" store alias service pass
   [[ -f "$props" ]] && return 0
-  store=$(python3 "$ROOT/scripts/apply.py" get android.keystore 2>/dev/null) || return 0
-  alias=$(python3 "$ROOT/scripts/apply.py" get android.key_alias)
-  service=$(python3 "$ROOT/scripts/apply.py" get android.keychain_service)
-  store="${store/#\~/$HOME}"
-  [[ -f "$store" ]] || fail "The Android keystore $store (config.local.yaml) does not exist"
-  pass=$(security find-generic-password -s "$service" -w 2>/dev/null) || fail "No keychain item \"$service\" with the keystore's password (config.local.yaml)"
+  store="$HOME/.android/keys/twimshelf-release.jks" alias=twimshelf service="TwimShelf Android release key"
+  [[ -f "$store" ]] || return 0
+  pass=$(security find-generic-password -s "$service" -w 2>/dev/null) || fail "No keychain item \"$service\" with the password of $store"
   printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$store" "$pass" "$alias" "$pass" > "$props"
   ANDROID_KEY_WRITTEN=1
   trap '[[ $ANDROID_KEY_WRITTEN == 1 ]] && rm -f "$ROOT/flutter/app/android/key.properties"' EXIT
@@ -180,9 +178,7 @@ native_products() {
 }
 
 flutter_defines() {
-  local d=("--dart-define=TL_SHARE=$(python3 "$ROOT/scripts/apply.py" get flutter.share_extension)")
-  [[ -n "${TL_UPDATE_REPO:-}" ]] && d+=("--dart-define=TL_UPDATE_REPO=$TL_UPDATE_REPO")
-  echo "${d[@]:-}"
+  [[ -z "${TL_UPDATE_REPO:-}" ]] || echo "--dart-define=TL_UPDATE_REPO=$TL_UPDATE_REPO"
 }
 
 # Node (React front end, Electron): the version in .node-version, from PATH or the build cache
@@ -254,8 +250,6 @@ build_electron() {   # build_electron <linux|mac>
     llama_dir="$CACHE/llama-linux-out"
     build_llama_linux "$llama_dir"
   fi
-  # name and id from config.yaml (product.json); the version is package.json's
-  python3 "$ROOT/scripts/apply.py" desktop
   ELECTRON_OUT="$CACHE/electron-out"; local out=$ELECTRON_OUT; rm -rf "$out"
   (cd "$ROOT/web/electron" && TL_SERVER_BIN="$CACHE/cargo-target/release/twimshelf-server" TL_WEB_DIST="$ROOT/web/app/dist" \
     TL_LLAMA_DIR="$llama_dir" \

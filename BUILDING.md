@@ -5,7 +5,7 @@
 - [服务器、网页版和 Docker](#服务器网页版和-docker)
 - [浏览器扩展](#浏览器扩展)
 - [其他平台](#其他平台)
-- [配置：config.yaml](#配置configyaml)
+- [配置](#配置)
 - [构建目录](#构建目录)
 - [开启苹果平台的分享扩展](#开启苹果平台的分享扩展)
 - [测试](#测试)
@@ -27,7 +27,7 @@ macOS 和 Linux 上用 `build.sh`，Windows 上用 `build.ps1`。脚本会构建
 | `./build.sh --list` | 列出所有构建目标，以及各自能在什么系统上构建 |
 | `./build.sh native-macos flutter-android` | 只构建指定的目标 |
 | `./build.sh --check` | 只检查工具是否齐全，不安装也不构建 |
-| `./build.sh --configure` | 只应用 `config.yaml`，不构建 |
+| `./build.sh --configure` | 只生成 Xcode 工程、准备构建目录，不构建 |
 | `./build.sh --yes` | 缺什么都自动安装 |
 
 | 构建目标 | 产物 | 构建环境 |
@@ -57,7 +57,7 @@ macOS 和 Linux 上用 `build.sh`，Windows 上用 `build.ps1`。脚本会构建
 
 ## 用 Xcode 构建和运行
 
-第一次打开前，先检查工具，再运行一次配置。原生版的 Xcode 工程不在 Git 里，由 XcodeGen 按 `project.yml` 生成；配置还会生成签名、Bundle ID 等设置，并把所有产物放到构建目录：
+第一次打开前，先检查工具，再运行一次 `--configure`。原生版的 Xcode 工程不在 Git 里，由 XcodeGen 按 `project.yml` 生成；这一步还会让所有产物都放到构建目录：
 
 ```bash
 ./build.sh --check
@@ -95,11 +95,11 @@ open flutter/app/ios/Runner.xcworkspace
 
 ### 不通过 Xcode
 
-把 10 位的 Team ID 写进 `config.local.yaml` 的 `native.development_team` 和 `flutter.development_team`（见[本机配置](#本机配置configlocalyaml)）。Team ID 可以在 [Apple Developer 账号页面](https://developer.apple.com/account)或 Xcode 的账号设置里查到。这个文件不进 Git。
+把 10 位的 Team ID 写进 `Local.xcconfig` 的 `TL_TEAM`（见[本机设置](#本机设置localxcconfig)）。Team ID 可以在 [Apple Developer 账号页面](https://developer.apple.com/account)或 Xcode 的账号设置里查到。这个文件不进 Git。
 
 ### 安装到真机和本机（命令行）
 
-先在 `config.local.yaml` 里填好 `development_team`。产物放进构建目录，要给 `xcodebuild` 指定 `-derivedDataPath`，否则会落到 Xcode 默认的 DerivedData：
+先在 `Local.xcconfig` 里填好 `TL_TEAM`。产物放进构建目录，要给 `xcodebuild` 指定 `-derivedDataPath`，否则会落到 Xcode 默认的 DerivedData：
 
 ```bash
 C=$(python3 scripts/apply.py where cache)
@@ -127,13 +127,11 @@ Mac 版把 scheme 换成 `TwimShelf-macOS`、destination 换成 `'platform=macOS
 ./build.sh docker
 ```
 
-和其他平台一样遵循 `config.yaml`：
-
-- **版本号**：服务器自己的版本号，取自 `server/Cargo.toml`，写进镜像标签 `twimshelf:<version>`、镜像元数据和服务器报告的版本（不在 `config.yaml` 里，见下文「版本号」）。
-- **构建目录**：镜像另外打包成 `<build.dir>/apps/TwimShelf-<version>-docker-linux-<架构>.tar.gz`，可以拷到别的机器上 `docker load`。
+- **版本号**：服务器自己的版本号，取自 `server/Cargo.toml`，写进镜像标签 `twimshelf:<version>`、镜像元数据和服务器报告的版本（见下文「版本号」）。
+- **构建目录**：镜像另外打包成 `build/apps/TwimShelf-<version>-docker-linux-<架构>.tar.gz`，可以拷到别的机器上 `docker load`。
 - **Bundle ID、签名、分享扩展**：服务器用不到，不受影响。
 
-全部编译都在镜像里完成（Rust 服务器和 React 网页版），本机只需要 Docker，不需要 Rust 或 Node。Docker 自己的构建缓存放在 Docker（或 OrbStack）的磁盘镜像里，不受 `build.dir` 控制，要换磁盘请在 Docker 的设置里移动它的数据位置。不用脚本时也可以直接构建：
+全部编译都在镜像里完成（Rust 服务器和 React 网页版），本机只需要 Docker，不需要 Rust 或 Node。Docker 自己的构建缓存放在 Docker（或 OrbStack）的磁盘镜像里，不在 `build` 里，要换磁盘请在 Docker 的设置里移动它的数据位置。不用脚本时也可以直接构建：
 
 ```bash
 docker build -f docker/Dockerfile --build-arg VERSION="$(python3 scripts/apply.py version server)" --build-arg RUST_VERSION="$(sed -nE 's/^channel *= *"([^"]+)".*/\1/p' rust-toolchain.toml)" --build-arg NODE_VERSION="$(tr -d ' \n' < .node-version)" -t twimshelf .
@@ -177,7 +175,7 @@ TL_DATA=/某个测试目录 TL_WEB=web/app/dist TL_PORT=2778 "$(python3 scripts/
 
 可以在 macOS、Linux 或 Windows 上构建，脚本会询问并下载 Android SDK 和 NDK（约 3 GB）。**项目路径里不能有空格**，原因见[常见问题](#常见问题)。
 
-默认使用调试密钥签名，适合自己使用。需要用自己的发布密钥时，密钥库放在仓库外面（比如 `~/.android/keys/`），密码存进钥匙串，再在 `config.local.yaml` 里写上 `android:` 一节（写法见 `config.local.example.yaml`）。在 Mac 上用 `./build.sh flutter-android` 构建时，脚本从钥匙串取出密码，只为这次构建写一份 `flutter/app/android/key.properties`，构建结束后删除：
+默认使用调试密钥签名，适合自己使用。需要用自己的发布密钥时，在 Mac 上把密钥库放到 `~/.android/keys/twimshelf-release.jks`（别名 `twimshelf`），密码存进钥匙串。`./build.sh flutter-android` 发现这个密钥库就会使用它：从钥匙串取出密码，只为这次构建写一份 `flutter/app/android/key.properties`，构建结束后删除：
 
 ```bash
 security add-generic-password -s "TwimShelf Android release key" -a twimshelf -w
@@ -191,7 +189,7 @@ security add-generic-password -s "TwimShelf Android release key" -a twimshelf -w
 ./build.sh electron-linux
 ```
 
-Linux 桌面版是 React 前端（`web/app`，和网页版同一份代码，外观和功能一样）装在 Electron 里（`web/electron`），自带服务器程序，只在本机 127.0.0.1 上运行。脚本需要 Rust 和 `.node-version` 指定的 Node（缺少时询问并下载）。应用的名称和 ID（`desktop.app_id`）来自 `config.yaml`，由 `scripts/apply.py desktop` 写进 `web/electron/product.json`（不进 Git）；版本号是它自己的，在 `web/electron/package.json`；图标直接放在 `web/electron/icon.png`。数据放在 `~/.local/share/TwimShelf`；从原来的 Flutter Linux 版升级时，原来的资料库会被找到并继续使用。
+Linux 桌面版是 React 前端（`web/app`，和网页版同一份代码，外观和功能一样）装在 Electron 里（`web/electron`），自带服务器程序，只在本机 127.0.0.1 上运行。脚本需要 Rust 和 `.node-version` 指定的 Node（缺少时询问并下载）。应用的名称、ID（`appId`）和版本号都在 `web/electron/package.json`；图标直接放在 `web/electron/icon.png`。数据放在 `~/.local/share/TwimShelf`；从原来的 Flutter Linux 版升级时，原来的资料库会被找到并继续使用。
 
 在 Mac 上可以用 `./build.sh electron-macos` 打一个同样的测试包（`TwimShelf Electron.app`，不签名、不发布），只用来在 Mac 上检查桌面版的界面。
 
@@ -210,41 +208,44 @@ $env:TL_LLAMA_SOURCE = 'D:\src\llama.cpp-0.8.0'
 ```
 
 
-## 配置：config.yaml
+## 配置
 
-Bundle ID 和包名、签名、分享扩展开关和构建位置都在根目录的 [`config.yaml`](config.yaml) 里，代码里用到它们的地方都引用这里。这里写的是公开的默认值。应用名称 TwimShelf 直接写在代码里，不在配置中。改完之后不需要手动做什么，`build.sh`、`build.ps1` 和 Xcode 的构建按钮都会先按它重新生成配置（`scripts/apply.py`）。
+没有统一的配置文件，每个前端的 ID 直接写在自己的工程里，这些是公开的默认值：
 
-由配置生成的文件都不进 Git：原生版的 Xcode 工程、各个 `Identity.xcconfig`、`identity.properties`、`identity.g.dart`、`product.json`。新克隆下来先运行一次 `./build.sh --configure`。
+| 前端 | 位置 | 内容 |
+| --- | --- | --- |
+| 原生苹果版 | `Apple/Identity.xcconfig` | `TL_BUNDLE_ID`：Bundle ID 前缀，iOS 用 `<前缀>.ios`，Mac 用 `<前缀>.mac`；签名和分享扩展的默认值 |
+| Flutter 版 iOS / iPadOS | `flutter/app/ios/Flutter/Identity.xcconfig` | `TL_FLUTTER_BUNDLE_ID`；签名和分享扩展的默认值 |
+| Android | `flutter/app/android/app/build.gradle.kts` | `applicationId` |
+| Linux 桌面版 | `web/electron/package.json` | `appId` |
 
-| 配置项 | 含义 |
-| --- | --- |
-| `build.dir` | 构建缓存和产物的位置 |
-| `native.bundle_id` | 原生版的 Bundle ID 前缀：iOS 用 `<前缀>.ios`，Mac 用 `<前缀>.mac` |
-| `flutter.apple_bundle_id` | Flutter 版 iOS / iPadOS 的 Bundle ID |
-| `flutter.android_package` | Android 的 applicationId |
-| `desktop.app_id` | Linux 桌面版（Electron）的应用 ID |
-| `native.share_extension_ios`、`native.share_extension_mac` | 原生版的分享扩展 |
-| `flutter.share_extension_ios` | Flutter 版 iOS 的分享扩展 |
-| `flutter.share_extension` | Android「分享到」 |
-| `windows.share_extension` | Windows「发送到」 |
-| `native.development_team`、`flutter.development_team` | 开发团队，默认留空 |
-| `native.mac_signing_identity` | Mac 版指定签名身份，默认留空 |
+应用名称 TwimShelf 直接写在代码里。原生版的 Xcode 工程和 Windows 的 `product.json` 由 `scripts/apply.py` 生成，不进 Git；`build.sh`、`build.ps1` 和 Xcode 的构建按钮都会先运行它，新克隆下来先运行一次 `./build.sh --configure`。
 
 **图标**：各平台使用各自独立的图标文件，直接保存在仓库对应位置（Apple 原生：`Apple/Resources/AppIcon.icon`；Windows：`windows/TwimShelf/Assets/AppIcon.{ico,png}`；Android / Flutter：`flutter/app/android/...`、`flutter/app/ios/...`、`flutter/app/assets/`；浏览器扩展：`extension/icons/`；网页版与 Linux 桌面版：`web/app/public/`、`web/electron/icon.png`）。
 
-**分发自己的版本**：请把 Bundle ID 和包名都改成自己的。
+**分发自己的版本**：请把上表里的 Bundle ID 和包名都改成自己的。
 
-### 本机配置：config.local.yaml
+### 本机设置：Local.xcconfig
 
-自己电脑上和公开默认值不同的东西，写在根目录的 `config.local.yaml` 里（不进 Git；把 [`config.local.example.yaml`](config.local.example.yaml) 复制过去改）。读取配置时它逐项覆盖 `config.yaml`，不会改写任何文件，所以提交时只会看到公开的值：
+自己的开发团队、签名、Bundle ID 和分享扩展开关，写在根目录的 `Local.xcconfig` 里。它不进 Git，两个苹果工程（原生版和 Flutter 版）都会引用它，里面的值覆盖上面的公开值；没有这个文件也能正常构建。每一行都是可选的：
 
-- 自己的 Bundle ID、开发团队、Mac 签名身份、分享扩展开关、构建目录
-- `android`：本机的 Android 发布密钥（见 [Android](#android)）
-- `private`：提交前额外要拦下的文字，比如自己的名字和邮箱
+```
+TL_TEAM = ABCDE12345
+TL_SHARE = YES
+TL_MAC_SIGN_IDENTITY = Apple Development
+TL_BUNDLE_ID = com.example.twimshelf
+TL_FLUTTER_BUNDLE_ID = com.example.twimshelf.flutter
+```
+
+- `TL_TEAM`：10 位 Team ID。
+- `TL_SHARE`：分享扩展，`YES` 或 `NO`（默认）。只想开其中一个平台时，用 `TL_SHARE_IOS` 或 `TL_SHARE_MAC`。
+- `TL_MAC_SIGN_IDENTITY`：Mac 版的签名身份，默认 `-`（临时签名）。想让 Xcode 自动管理签名，再加一行 `TL_MAC_SIGN_STYLE = Automatic`。
+
+改完重新构建即可，不需要运行别的命令。
 
 `.local/` 目录同样不进 Git，适合放本机工具和私有文档。
 
-构建一次之后，Git 会使用仓库里的 `.githooks`：提交和推送前，`scripts/check_private.py` 检查改动里有没有 `config.local.yaml` 里的这些值，有就拦下。
+构建一次之后，Git 会使用仓库里的 `.githooks`：提交和推送前，`scripts/check_private.py` 检查改动里有没有 `Local.xcconfig` 里的这些值，有就拦下。还想拦下别的文字（比如自己的名字和邮箱），写进 `.local/private-patterns.txt`，每行一个正则表达式。
 
 ### 工具版本
 
@@ -252,14 +253,20 @@ Rust 的版本固定在 `rust-toolchain.toml`，Flutter 的版本固定在 `.fvm
 
 ## 构建目录
 
-默认的 `build.dir` 是 `build`，相对于项目根目录，已被 Git 忽略。不论用脚本、Xcode 还是 Flutter 命令构建，位置都一样：
+构建目录固定是项目根目录下的 `build`，已被 Git 忽略，不能通过配置更改。不论用脚本、Xcode 还是 Flutter 命令构建，位置都一样：
 
 | 位置 | 内容 |
 | --- | --- |
 | `build/cache` | 所有缓存：Rust、Xcode Derived Data、Flutter、Gradle、Dart 依赖、下载的 SDK、日志 |
 | `build/apps` | 安装包 |
 
-完整构建所有平台大约需要几十 GB。空间不够时可以把 `build.dir` 改成其他磁盘上的绝对路径，改完运行一次 `./build.sh --configure`，各个构建目录的链接会指向新位置；或者直接删除 `build` 目录来清理。直接用 `cargo` 构建服务器时请设置 `CARGO_TARGET_DIR`（见上文），Docker 的构建缓存不在这里。CocoaPods 的 `Pods` 是个例外，它必须留在工程目录里（同样被 Git 忽略）。
+完整构建所有平台大约需要几十 GB。直接删除 `build` 目录就能清理。空间不够时可以把它放到其他磁盘上：把 `build` 换成指向那里的符号链接（Windows 上用目录联接：`mklink /J build D:\TwimShelfBuild`），再运行一次 `./build.sh --configure`：
+
+```bash
+ln -s /其他磁盘上的文件夹 build
+```
+
+目标文件夹要先建好；那个磁盘没有连接时，构建会直接报错停下。直接用 `cargo` 构建服务器时请设置 `CARGO_TARGET_DIR`（见上文），Docker 的构建缓存不在这里。CocoaPods 的 `Pods` 是个例外，它必须留在工程目录里（同样被 Git 忽略）。
 
 ## 开启苹果平台的分享扩展
 
@@ -272,8 +279,8 @@ iOS 和 Mac 的「分享到 TwimShelf」默认关闭。扩展通过 App Group �
 
 开启方法：
 
-1. 在 `config.local.yaml` 里把对应的 `share_extension_ios` 或 `share_extension_mac` 改成 `true`，并填写同一节的 `development_team`（只在 Xcode 里选 Team 不够）。
-2. 共享组由 Bundle ID 决定：iOS 使用 `group.<bundle_id>`，Mac 使用 `<Team ID>.<bundle_id>`，不用单独配置。
+1. 在 [`Local.xcconfig`](#本机设置localxcconfig) 里写上 `TL_SHARE = YES`（免费账号只开 Mac：`TL_SHARE_MAC = YES`）和 `TL_TEAM`（只在 Xcode 里选 Team 不够）；Mac 版还要写 `TL_MAC_SIGN_IDENTITY = Apple Development`。
+2. 共享组由 Bundle ID 决定：iOS 使用 `group.<Bundle ID>`，Mac 使用 `<Team ID>.<Bundle ID>`，不用单独配置。
 3. 重新构建即可。各个工程里一直带着分享扩展：开关只决定它签不签名、嵌不嵌进应用，所以开关时工程文件不会变。
 
 不开分享扩展时，主应用自己的导入功能不受影响。Android「分享到」和 Windows「发送到」不需要 App Group，默认开启。
@@ -324,7 +331,7 @@ cargo test -p tl-server
 
 ### 版本号
 
-各前端分别发布，每个前端在自己的清单里有自己的版本号，`config.yaml` 里没有版本号：
+各前端分别发布，每个前端在自己的清单里有自己的版本号：
 
 | 前端 | Tag | 版本号在哪里 |
 | --- | --- | --- |
@@ -364,7 +371,7 @@ Release 页面没有说明文字，只包含这个前端的安装包、`SHA256SU
 
 **Xcode 提示 Bundle ID 不可用（"cannot be registered to your development team"）**
 
-Apple 要求 Bundle ID 全球唯一，已经被其他团队注册的不能再用。在 `config.local.yaml` 里把 `native.bundle_id`（原生版）或 `flutter.apple_bundle_id`（Flutter 版）改成自己的，比如 `com.yourname.twimshelf`。注意：改 Bundle ID 后设备上会被当成另一个应用，数据不会自动带过来。
+Apple 要求 Bundle ID 全球唯一，已经被其他团队注册的不能再用。在 `Local.xcconfig` 里把 `TL_BUNDLE_ID`（原生版）或 `TL_FLUTTER_BUNDLE_ID`（Flutter 版）改成自己的，比如 `com.yourname.twimshelf`。注意：改 Bundle ID 后设备上会被当成另一个应用，数据不会自动带过来。
 
 **Xcode 提示 "Signing for ... requires a development team"**
 
@@ -376,7 +383,7 @@ iOS 真机必须选择 Team，见[用 Xcode 构建和运行](#用-xcode-构建�
 
 **Android 或 Windows 构建报错：`cannot be built in a path with spaces`**
 
-llama.cpp 的 Vulkan 后端在带空格的路径里无法构建。请把项目移到不含空格的路径，或者把 `build.dir` 改到不含空格的绝对路径。
+llama.cpp 的 Vulkan 后端在带空格的路径里无法构建。请把项目移到不含空格的路径。
 
 **Flutter 的 iOS 版报错：`did not contain an Info.plist`、`Library 'tl_core' not found`**
 

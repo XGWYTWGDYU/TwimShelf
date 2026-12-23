@@ -1,0 +1,37 @@
+// The native apps' ids, signing and share extensions: the public values. This computer's own go
+// into Local.xcconfig at the root of the repository (not in git; BUILDING.md「本机设置」), which
+// overrides them. Without that file the apps build as they do on GitHub.
+TL_BUNDLE_ID = org.twimshelf.release.b82168e857475
+TL_TEAM =
+// "-": signed for this Mac only, no Apple account needed
+TL_MAC_SIGN_IDENTITY = -
+TL_MAC_SIGN_STYLE = Manual
+// The share extensions, YES or NO. They hand files over through an App Group, which only works
+// signed by a team (TL_TEAM; on iOS a paid one).
+TL_SHARE = NO
+TL_SHARE_IOS = $(TL_SHARE)
+TL_SHARE_MAC = $(TL_SHARE)
+
+#include? "../Local.xcconfig"
+// where builds go: build/cache (made by scripts/apply.py)
+#include? "BuildLocation.xcconfig"
+
+// What follows from the switches: each setting takes its _YES or its _NO value. Without a share
+// extension the app has no entitlements at all, so that any account (on the Mac, none) can sign it;
+// the extension is still built, but neither signed nor embedded.
+TL_APP_GROUP_IOS_YES = group.$(TL_BUNDLE_ID)
+TL_APP_GROUP_IOS_NO =
+TL_APP_GROUP_IOS = $(TL_APP_GROUP_IOS_$(TL_SHARE_IOS))
+TL_APP_GROUP_MAC_YES = $(TL_TEAM).$(TL_BUNDLE_ID)
+TL_APP_GROUP_MAC_NO =
+TL_APP_GROUP_MAC = $(TL_APP_GROUP_MAC_$(TL_SHARE_MAC))
+TL_IOS_ENTITLEMENTS_YES = Apple/iOS/TwimShelf.entitlements
+TL_IOS_ENTITLEMENTS_NO =
+TL_IOS_ENTITLEMENTS = $(TL_IOS_ENTITLEMENTS_$(TL_SHARE_IOS))
+TL_MAC_ENTITLEMENTS_YES = Apple/macOS/TwimShelf.entitlements
+TL_MAC_ENTITLEMENTS_NO =
+TL_MAC_ENTITLEMENTS = $(TL_MAC_ENTITLEMENTS_$(TL_SHARE_MAC))
+TL_SHARE_EXCLUDE_YES =
+TL_SHARE_EXCLUDE_NO = TwimShelfShare.appex
+TL_SHARE_EXCLUDE_IOS = $(TL_SHARE_EXCLUDE_$(TL_SHARE_IOS))
+TL_SHARE_EXCLUDE_MAC = $(TL_SHARE_EXCLUDE_$(TL_SHARE_MAC))

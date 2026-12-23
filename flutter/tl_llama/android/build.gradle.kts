@@ -26,7 +26,7 @@ android {
         cmake {
             path = file("../../../core/engines/llama/CMakeLists.txt")
             version = "3.31.6"
-            // where .cxx really is (build.dir): llama.cpp's shader step cannot take a path with spaces
+            // where .cxx really is (build/cache): llama.cpp's shader step cannot take a path with spaces
             buildStagingDirectory = file(".cxx").canonicalFile
         }
     }

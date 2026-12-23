@@ -2,7 +2,7 @@ import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:twimshelf/actions/search_export.dart';
-import 'package:twimshelf/app/identity.g.dart';
+import 'package:twimshelf/app/identity.dart';
 import 'package:twimshelf/l10n/l10n.dart';
 import 'package:twimshelf/search/query.dart';
 

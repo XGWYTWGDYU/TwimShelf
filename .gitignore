@@ -12,7 +12,9 @@ __pycache__/
 *.xcodeproj/project.xcworkspace/xcuserdata/
 /*.mov
 
-# Builds: everything goes to build.dir of config.yaml (<dir>/cache, <dir>/apps; default build/).
+# Builds: everything goes to build/ (build/cache, build/apps). No slash after it here: it may be a
+# link to a folder on another disk, which "build/" above does not match.
+/build
 # These are links from the Flutter projects into that cache, made by scripts/apply.py.
 /flutter/*/.dart_tool
 /flutter/app/build
@@ -23,11 +25,11 @@ __pycache__/
 /flutter/tl_core/android/src/main/jniLibs
 /flutter/tl_*/pubspec.lock
 /flutter/app/android/local.properties
-# this computer's own values (see config.local.example.yaml) and private files
-/config.local.yaml
+# this computer's own values (BUILDING.md) and private files
+/Local.xcconfig
 /.local/
 
-# made by scripts/apply.py from config.yaml (+ config.local.yaml): never edit, never commit
+# made by scripts/apply.py: never edit, never commit
 /TwimShelf.xcodeproj/*
 # …except the Swift packages' pinned versions, which Xcode keeps inside it
 !/TwimShelf.xcodeproj/project.xcworkspace/
@@ -35,14 +37,10 @@ __pycache__/
 !/TwimShelf.xcodeproj/project.xcworkspace/xcshareddata/
 /TwimShelf.xcodeproj/project.xcworkspace/xcshareddata/*
 !/TwimShelf.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
-/Apple/Identity.xcconfig
-/flutter/app/ios/Flutter/Identity.xcconfig
-/flutter/app/android/identity.properties
-/flutter/app/lib/app/identity.g.dart
 **/BuildLocation.xcconfig
 /Apple/.applied.json
 
-# Rust (the workspace's own target folder; scripts build into build.dir instead)
+# Rust (the workspace's own target folder; scripts build into build/cache instead)
 /target/
 
 # signing keys never live here (see BUILDING.md); a build writes key.properties only for itself
@@ -51,7 +49,7 @@ __pycache__/
 *.keystore
 
 
-# the native Windows app: made by scripts/apply.py (product.json) or links into build.dir
+# the native Windows app: made by scripts/apply.py (product.json) or links into build/cache
 /windows/TwimShelf/product.json
 /windows/TwimShelf/bin
 /windows/TwimShelf/obj

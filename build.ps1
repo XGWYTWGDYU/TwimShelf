@@ -3,13 +3,12 @@
 #
 #   powershell -ExecutionPolicy Bypass -File build.ps1                    windows + android
 #   powershell -ExecutionPolicy Bypass -File build.ps1 windows            the native Windows app (WinUI 3)
-# Each build applies config.yaml first (names, ids, share).
 #   … -Check     only check the tools      … -Yes     install what is missing without asking
 #
 # Each missing tool is named with what installing it takes; nothing is installed without a yes.
-# Installs use winget (part of Windows 10/11 App Installer). Where things go is build.dir in
-# config.yaml: every cache (Rust, .NET, Flutter, Gradle, Dart packages, downloaded SDKs) in
-# <dir>\cache, the setup and APKs in <dir>\apps.
+# Installs use winget (part of Windows 10/11 App Installer). Everything goes to build\ in the
+# repository: every cache (Rust, .NET, Flutter, Gradle, Dart packages, downloaded SDKs) in
+# build\cache, the setup and APKs in build\apps.
 #   FLUTTER_ROOT    an existing Flutter SDK; ANDROID_HOME an existing Android SDK
 #   TL_UPDATE_REPO  owner/name: a GitHub build (检查更新); empty for local builds
 #   TL_LLAMA_SOURCE a local llama.cpp checkout of the tag in core/engines/llama/CMakeLists.txt,
@@ -82,7 +81,7 @@ function Need-Rust {
 }
 
 function Need-DotNet {
-  # the pinned SDK (global.json): one already installed, or one in <dir>\cache\sdk\dotnet
+  # the pinned SDK (global.json): one already installed, or one in build\cache\sdk\dotnet
   foreach ($d in @("$Cache\sdk\dotnet", $env:DOTNET_ROOT)) {
     if ($d -and (Test-Path "$d\dotnet.exe") -and ((& "$d\dotnet.exe" --list-sdks) -match "^$([regex]::Escape($DotNetVersion.Split('.')[0]))\.")) { $env:DOTNET_ROOT = $d; $env:Path = "$d;$env:Path"; return }
   }
@@ -144,7 +143,6 @@ function Need-Android {
 # the packages are named with it
 function Version($product) { (python "$Root\scripts\apply.py" version $product).Trim() }
 function Defines {
-  "--dart-define=TL_SHARE=$(python "$Root\scripts\apply.py" get flutter.share_extension)"
   if ($env:TL_UPDATE_REPO) { "--dart-define=TL_UPDATE_REPO=$env:TL_UPDATE_REPO" }
 }
 
@@ -157,7 +155,7 @@ function Build-Core-Windows {
   cargo rustc --locked --lib --release --features heif --target $RustTarget --crate-type cdylib
   $failed = $LASTEXITCODE; Pop-Location
   if ($failed) { Fail 'Building the Rust core failed' }
-  # windows\TwimShelf\lib is a link into <dir>\cache (scripts\apply.py)
+  # windows\TwimShelf\lib is a link into build\cache (scripts\apply.py)
   Copy-Item "$Cache\cargo\$RustTarget\release\tl_core.dll" "$Root\windows\TwimShelf\lib\" -Force
 }
 
@@ -295,9 +293,9 @@ function Build-Android {
 }
 
 if (-not $Targets) { $Targets = @('windows', 'flutter-android') }
-# config.yaml first: the names and ids, and where builds go
+# first the build folders, and what the setup installs (product.json)
 Need-Winget python 'Python 3' 'Python.Python.3.12'
-# -Check only looks: nothing is generated or made (where only reads config.yaml)
+# -Check only looks: nothing is generated or made (where only prints a path)
 if (-not $Check) {
   python "$Root\scripts\apply.py" flutter
   python "$Root\scripts\apply.py" windows

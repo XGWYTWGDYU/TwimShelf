@@ -40,7 +40,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <activity android:name=".ShareActivity" android:exported="true" android:enabled="${shareEnabled}"
+        <activity android:name=".ShareActivity" android:exported="true"
             android:label="@string/share_title" android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>

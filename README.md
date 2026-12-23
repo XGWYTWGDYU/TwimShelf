@@ -88,7 +88,7 @@ cd TwimShelf
 
 Windows 上运行 `powershell -ExecutionPolicy Bypass -File build.ps1`。详细说明、Xcode 的用法和常见问题见 **[构建指南](BUILDING.md)**。
 
-Bundle ID 和包名、签名、分享扩展开关、构建目录都集中在 [`config.yaml`](config.yaml) 里修改，完整构建所需磁盘空间非常大，可按需调整构建目录
+自己的开发团队、签名、Bundle ID 和分享扩展开关写进 `Local.xcconfig`（见[构建指南](BUILDING.md#本机设置localxcconfig)）。完整构建所需磁盘空间非常大，可以把 `build` 换成指向其他磁盘的符号链接
 
 ## 源码结构
 
@@ -103,12 +103,12 @@ Bundle ID 和包名、签名、分享扩展开关、构建目录都集中在 [`c
 | `server` | docker版本 |
 | `docker` | Docker 镜像和 compose 示例 |
 | `extension` | Chromium 浏览器扩展源码（随 GitHub Release 打包，并由桌面版 App 托管下载与更新） |
-| `scripts` | 配置生成、打包和检查脚本 |
+| `scripts` | 构建准备、打包和检查脚本 |
 | `.github/workflows` | 自动构建和发布 |
 
 ## 参与贡献
 
-欢迎通过 Issue 反馈问题，或者通过 Pull Request 提交改进。个人签名配置请写进 `config.local.yaml`
+欢迎通过 Issue 反馈问题，或者通过 Pull Request 提交改进。个人签名设置请写进 `Local.xcconfig`
 ## 关于本地 AI 功能
 
 - **安卓版本**：在天玑 9600 Pro、骁龙 8EE6、骁龙 8E 上通过测试，分别使用 llama+Vulkan 和 OpenCL

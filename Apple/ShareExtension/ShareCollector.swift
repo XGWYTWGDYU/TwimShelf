@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 /// library of its own. `publish` renames the folder to `<id>`, with what the person chose in
 /// `_share.json`, and the app imports it; `discard` removes all of it, and nothing was added anywhere.
 final class ShareCollector: @unchecked Sendable {
-    /// The App Group shared with the share extension (config.yaml → Info.plist `TLAppGroup`).
+    /// The App Group shared with the share extension (Apple/Identity.xcconfig → Info.plist `TLAppGroup`).
     static let groupID = Bundle.main.object(forInfoDictionaryKey: "TLAppGroup") as? String ?? ""
     static let darwinName = groupID + ".share-inbox"
     #if DEBUG && os(macOS)

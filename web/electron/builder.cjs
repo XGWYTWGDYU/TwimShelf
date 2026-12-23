@@ -1,15 +1,17 @@
 // electron-builder's settings for the desktop app (build.sh electron-linux / electron-macos).
 // build.sh passes the server binary (TL_SERVER_BIN) and the built React app (TL_WEB_DIST);
-// scripts/apply.py writes product.json (name, id) from config.yaml first; the version is
-// package.json's, the desktop app's own.
+// name, id and version are package.json's. The id (menu entry, icon name, window class) stays as it is:
+// it is the Flutter Linux app's, where an upgrade finds the library.
 const path = require('node:path');
-const product = require('./product.json');
+const product = require('./package.json');
 
 module.exports = {
   appId: product.appId,
-  productName: product.name,
+  productName: product.productName,
+  // what main.cjs reads at run time: the repository a GitHub build looks for updates in
+  extraMetadata: { updateRepo: process.env.TL_UPDATE_REPO || '' },
   directories: { output: process.env.TL_ELECTRON_OUT || path.join(__dirname, 'release') },
-  files: ['main.cjs', 'preload.cjs', 'product.json', 'icon.png'],
+  files: ['main.cjs', 'preload.cjs', 'icon.png'],
   extraResources: [
     { from: process.env.TL_SERVER_BIN, to: 'server/twimshelf-server' },
     { from: process.env.TL_WEB_DIST, to: 'web' },

@@ -1,6 +1,7 @@
 {
   "name": "twimshelf-desktop",
   "productName": "TwimShelf",
+  "appId": "org.twimshelf.desktop.a394128ded6644",
   "private": true,
   "version": "2.2.0",
   "description": "TwimShelf desktop app",

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Rust core for the Flutter app; all caches and output go to build.dir of config.yaml.
+# Builds the Rust core for the Flutter app; all caches and output go to build/cache.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 usage() { echo 'Usage: build_core.sh android|ios [--debug]' >&2; exit 2; }
@@ -22,7 +22,7 @@ if [[ $profile == release ]]; then
   export CARGO_PROFILE_RELEASE_PANIC=unwind
 fi
 # where things go comes from the caller (build.sh at the root, or your shell): nothing machine-specific here
-# build.dir of config.yaml: every cache under <dir>/cache
+# every cache under build/cache
 CACHE="$(python3 "$ROOT/scripts/apply.py" where cache)"
 export PATH="$CACHE/sdk/bin:$HOME/.cargo/bin:$PATH:/opt/homebrew/opt/rustup/bin:/usr/local/opt/rustup/bin"
 export CARGO_TARGET_DIR="$CACHE/cargo"

@@ -690,7 +690,7 @@
 				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/../../tl_core/ios/TlCore.xcframework/ios-arm64";
 				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/../../tl_core/ios/TlCore.xcframework/ios-arm64-simulator";
 				OTHER_LDFLAGS = "-ltl_core -lc++";
-				PRODUCT_BUNDLE_IDENTIFIER = "$(TL_FLUTTER_BUNDLE).share";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(TL_FLUTTER_BUNDLE_ID).share";
 				PRODUCT_NAME = ShareExtension;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -876,7 +876,7 @@
 				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/../../tl_core/ios/TlCore.xcframework/ios-arm64";
 				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/../../tl_core/ios/TlCore.xcframework/ios-arm64-simulator";
 				OTHER_LDFLAGS = "-ltl_core -lc++";
-				PRODUCT_BUNDLE_IDENTIFIER = "$(TL_FLUTTER_BUNDLE).share";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(TL_FLUTTER_BUNDLE_ID).share";
 				PRODUCT_NAME = ShareExtension;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -906,7 +906,7 @@
 				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/../../tl_core/ios/TlCore.xcframework/ios-arm64";
 				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/../../tl_core/ios/TlCore.xcframework/ios-arm64-simulator";
 				OTHER_LDFLAGS = "-ltl_core -lc++";
-				PRODUCT_BUNDLE_IDENTIFIER = "$(TL_FLUTTER_BUNDLE).share";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(TL_FLUTTER_BUNDLE_ID).share";
 				PRODUCT_NAME = ShareExtension;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;

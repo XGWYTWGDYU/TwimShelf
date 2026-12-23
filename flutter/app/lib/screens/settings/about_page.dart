@@ -7,7 +7,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:tl_core/tl_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../app/identity.g.dart';
+import '../../app/identity.dart';
 import '../../app/prefs.dart';
 import '../../l10n/l10n.dart';
 import '../settings_page.dart';

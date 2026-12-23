@@ -24,7 +24,7 @@ esac
 P=release
 FLAG=--release
 rustup target list --installed | grep -qx "$T" || rustup target add "$T"
-# build.dir of config.yaml (Xcode passes TL_CACHE_DIR from BuildLocation.xcconfig)
+# build/cache (Xcode passes TL_CACHE_DIR from BuildLocation.xcconfig)
 CACHE="${TL_CACHE_DIR:-$(python3 "$SRCROOT/scripts/apply.py" where cache)}"
 env -i HOME="$HOME" PATH="$RUST_BIN:/usr/bin:/bin" ${RUSTUP_HOME:+RUSTUP_HOME="$RUSTUP_HOME"} ${CARGO_HOME:+CARGO_HOME="$CARGO_HOME"} SDKROOT="$(xcrun --sdk $S --show-sdk-path)" DEVELOPER_DIR="$DEVELOPER_DIR" CARGO_TARGET_DIR="$CACHE/cargo" cargo build $FLAG --target $T
 cp "$CACHE/cargo/$T/$P/libtl_core.a" "$BUILT_PRODUCTS_DIR/libtl_core.a"

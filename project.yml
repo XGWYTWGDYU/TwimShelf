@@ -8,7 +8,7 @@ packages:
   # swift-transformers)
   TLLocalAI: { path: core/engines/mlx }
 # The Xcode project is made from this file (scripts/apply.py runs XcodeGen; it is not in git).
-# bundle ids, team, app groups, share extensions: from config.yaml (scripts/apply.py)
+# bundle ids, team, app groups, share extensions: Apple/Identity.xcconfig, and Local.xcconfig over it
 configFiles:
   Debug: Apple/Identity.xcconfig
   Release: Apple/Identity.xcconfig
@@ -55,7 +55,7 @@ targets:
         buildPhase: resources
       - Apple/ShareExtension/ShareCollector.swift
       - Apple/ShareExtension/ShareSheet.swift
-    # the share extension is always built; config.yaml decides whether it is signed and embedded
+    # the share extension is always built; TL_SHARE decides whether it is signed and embedded
     dependencies: [{ target: TwimShelf-iOSShare, embed: true, codeSign: true }]
     settings:
       base:
@@ -173,7 +173,7 @@ targets:
         DEVELOPMENT_TEAM: $(TL_TEAM)
         PRODUCT_BUNDLE_IDENTIFIER: $(TL_BUNDLE_ID).ios.share
         PRODUCT_NAME: TwimShelfShare
-        CODE_SIGNING_ALLOWED: $(TL_SHARE_SIGNING_IOS)
+        CODE_SIGNING_ALLOWED: $(TL_SHARE_IOS)
         CODE_SIGN_ENTITLEMENTS: Apple/ShareExtension/iOS/Share.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
@@ -212,7 +212,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(TL_BUNDLE_ID).mac.share
         PRODUCT_NAME: TwimShelfShare
-        CODE_SIGNING_ALLOWED: $(TL_SHARE_SIGNING_MAC)
+        CODE_SIGNING_ALLOWED: $(TL_SHARE_MAC)
         ARCHS: arm64
         CODE_SIGN_ENTITLEMENTS: Apple/ShareExtension/macOS/Share.entitlements
         TL_URL_SCHEME: twimshelf
@@ -269,7 +269,7 @@ schemes:
   TwimShelf-iOS:
     build:
       targets: { TwimShelf-iOS: all, TwimShelf-iOSUITests: [test] }
-      # config.yaml first (names, ids): Xcode reads the generated settings after this
+      # the build folders, and this project again when this file or the list of sources changed
       preActions:
         - script: python3 "$SRCROOT/scripts/apply.py" native
           settingsTarget: TwimShelf-iOS
@@ -277,7 +277,7 @@ schemes:
   TwimShelf-macOS:
     build:
       targets: { TwimShelf-macOS: all }
-      # config.yaml first (names, ids): Xcode reads the generated settings after this
+      # the build folders, and this project again when this file or the list of sources changed
       preActions:
         - script: python3 "$SRCROOT/scripts/apply.py" native
           settingsTarget: TwimShelf-macOS
