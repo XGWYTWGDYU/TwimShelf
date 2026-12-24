@@ -128,13 +128,40 @@ public sealed partial class ImportRecordsSettings : SettingsSubpage
         };
     }
 
+    // the records on screen: read in the background (each is a file, and a sleeping hard disk takes
+    // seconds), and drawn again only when they changed, so a click is never on a card just replaced
+    List<(string File, DateTime Date, string Source, long Issues)>? _list;
+    int _reading;
+
+    public override void Closed() => _reading++;
+
     public override void Build()
     {
-        Clear();
-        List<(string File, DateTime Date, string Source, long Issues)> list;
-        try { list = TlCore.ImportReports(); }
+        if (_list == null) { Clear(); ShowLoading(this); }
+        _ = Read();
+    }
+
+    /// Said in the page's place while its file is read, if that is not at once.
+    internal static void ShowLoading(SettingsSubpage page)
+    {
+        var ring = page.Add(new ProgressRing { IsActive = true, Width = 24, Height = 24, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(2, 12, 0, 0) });
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ring, L("hub.loading"));
+    }
+
+    async Task Read()
+    {
+        var reading = ++_reading;
+        try
+        {
+            var list = await TlCore.Run(TlCore.ImportReports);
+            if (reading != _reading || (_list != null && _list.SequenceEqual(list))) return;
+            Show(_list = list);
+        }
         catch (Exception e)
         {
+            if (reading != _reading) return;
+            _list = null;
+            Clear();
             Add(new InfoBar
             {
                 Severity = InfoBarSeverity.Error,
@@ -147,8 +174,12 @@ public sealed partial class ImportRecordsSettings : SettingsSubpage
             var retry = new Button { Content = L("models.retry") };
             retry.Click += (_, _) => Build();
             Add(retry);
-            return;
         }
+    }
+
+    void Show(List<(string File, DateTime Date, string Source, long Issues)> list)
+    {
+        Clear();
         if (list.Count == 0)
         {
             Card(L("import.history.none"), L("import.history.footer"), "\uE8F1");
@@ -172,15 +203,7 @@ public sealed partial class ImportRecordsSettings : SettingsSubpage
                 IsClickEnabled = true,
                 ActionIcon = new FontIcon { Glyph = "\uE974" },
             };
-            c.Click += async (_, _) =>
-            {
-                try
-                {
-                    var rep = await TlCore.Run(() => TlCore.ImportReport(file));
-                    Host?.Push(new ImportReportSettings(file, rep, date));
-                }
-                catch (Exception e) { Dialogs.Toast(W, e.Message); }
-            };
+            c.OnClick(() => Host?.Push(new ImportReportSettings(file, date)));
             Add(c);
         }
         Footer(L("import.history.footer"));
@@ -205,9 +228,43 @@ public sealed partial class ImportRecordsSettings : SettingsSubpage
 }
 
 /// 导入详情: what did not import normally, by kind; the problem files can be exported unchanged.
-public sealed partial class ImportReportSettings(string file, ImportReport report, DateTime? date = null) : SettingsSubpage
+public sealed partial class ImportReportSettings(string file, DateTime? date = null) : SettingsSubpage
 {
     public override string Title => L("import.details");
+
+    // (a record never changes: read once, in the background, after the page has opened)
+    ImportReport? _report;
+    bool _reading, _closed;
+
+    public override void Closed() => _closed = true;
+
+    public override void Build()
+    {
+        if (_report != null) { Show(_report); return; }
+        if (!_reading) _ = Read();
+    }
+
+    async Task Read()
+    {
+        _reading = true;
+        Clear();
+        ImportRecordsSettings.ShowLoading(this);
+        try
+        {
+            var report = await TlCore.Run(() => TlCore.ImportReport(file));
+            if (!_closed) Show(_report = report);
+        }
+        catch (Exception e)
+        {
+            if (_closed) return;
+            Clear();
+            Add(new InfoBar { Severity = InfoBarSeverity.Error, IsOpen = true, IsClosable = false, Title = L("import.history.loadError"), Message = e.Message, Margin = new Thickness(0, 0, 0, 8) });
+            var retry = new Button { Content = L("models.retry") };
+            retry.Click += (_, _) => Build();
+            Add(retry);
+        }
+        finally { _reading = false; }
+    }
 
     static string Category(string c) => ImportSummary.Category(c);
 
@@ -239,7 +296,7 @@ public sealed partial class ImportReportSettings(string file, ImportReport repor
         };
     }
 
-    public override void Build()
+    void Show(ImportReport report)
     {
         Clear();
         var readCount = report.Entries > 0 ? report.Entries : report.NewMedia + report.Issues.Count;
@@ -385,7 +442,33 @@ public sealed partial class ImportDuplicatesSettings(string file) : SettingsSubp
     readonly CancellationTokenSource _alive = new();
     public override void Closed() => _alive.Cancel();
 
-    public override void Build()
+    bool _reading, _opening;
+
+    public override void Build() { if (!_reading) _ = Read(); }
+
+    async Task Read()
+    {
+        _reading = true;
+        Clear();
+        ImportRecordsSettings.ShowLoading(this);
+        try
+        {
+            var list = await TlCore.Run(() => TlCore.ImportDuplicates(file));
+            if (!_alive.IsCancellationRequested) Show(list);
+        }
+        catch (Exception e)
+        {
+            if (_alive.IsCancellationRequested) return;
+            Clear();
+            Add(new InfoBar { Severity = InfoBarSeverity.Error, IsOpen = true, IsClosable = false, Title = L("import.history.loadError"), Message = e.Message, Margin = new Thickness(0, 0, 0, 8) });
+            var retry = new Button { Content = L("models.retry") };
+            retry.Click += (_, _) => Build();
+            Add(retry);
+        }
+        finally { _reading = false; }
+    }
+
+    void Show(List<ImportDuplicate> list)
     {
         Clear();
         Add(new InfoBar
@@ -396,24 +479,6 @@ public sealed partial class ImportDuplicatesSettings(string file) : SettingsSubp
             Message = L("import.dups.footer"),
             Margin = new Thickness(0, 0, 0, 8),
         });
-        List<ImportDuplicate> list;
-        try { list = TlCore.ImportDuplicates(file); }
-        catch (Exception e)
-        {
-            Add(new InfoBar
-            {
-                Severity = InfoBarSeverity.Error,
-                IsOpen = true,
-                IsClosable = false,
-                Title = L("import.history.loadError"),
-                Message = e.Message,
-                Margin = new Thickness(0, 0, 0, 8),
-            });
-            var retry = new Button { Content = L("models.retry") };
-            retry.Click += (_, _) => Build();
-            Add(retry);
-            return;
-        }
         var grid = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 152, ItemHeight = 196, Margin = new Thickness(0, 4, 0, 0) };
         for (var i = 0; i < list.Count; i++) grid.Children.Add(Tile(list[i], i));
         Add(grid);
@@ -473,7 +538,7 @@ public sealed partial class ImportDuplicatesSettings(string file) : SettingsSubp
         var button = new Button { Content = stack, Padding = new Thickness(0), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, "dup-" + index);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, fileName);
-        button.Click += (_, _) => Open(item.MediaId);
+        button.Click += (_, _) => _ = Open(item.MediaId);
         return button;
     }
 
@@ -489,16 +554,20 @@ public sealed partial class ImportDuplicatesSettings(string file) : SettingsSubp
 
     /// That media alone in the viewer. Read again first: it may have been favorited or deleted in
     /// the viewer since the tiles were made.
-    void Open(string mediaId)
+    async Task Open(string mediaId)
     {
-        if (Viewer.IsOpen) return;
+        if (_opening || Viewer.IsOpen) return;
+        _opening = true;
         try
         {
-            if (TlCore.ImportDuplicates(file).FirstOrDefault(d => d.MediaId == mediaId)?.Item is { } item)
+            var list = await TlCore.Run(() => TlCore.ImportDuplicates(file));
+            if (_alive.IsCancellationRequested || Viewer.IsOpen) return;
+            if (list.FirstOrDefault(d => d.MediaId == mediaId)?.Item is { } item)
                 Viewer.Open([item], 0, new ViewerOpenOptions { Instant = true });
             else Build();
         }
         catch (Exception e) { Dialogs.Toast(W, e.Message); }
+        finally { _opening = false; }
     }
 }
 

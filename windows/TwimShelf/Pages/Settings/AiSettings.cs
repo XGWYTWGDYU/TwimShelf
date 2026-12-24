@@ -121,12 +121,12 @@ public sealed partial class AiSettings : SettingsSubpage
             ex.Items.Add(PromptCard(model.Id));
             Remember(ex, model.Id);
             var del = new SettingsCard { Header = L("models.external.delete"), HeaderIcon = Icon(""), IsClickEnabled = true };
-            del.Click += async (_, _) =>
+            del.OnClick(async () =>
             {
                 if (!await Dialogs.Confirm(W, L("mac.models.external.delete.title", model.Title), L("mac.models.external.delete.message"), L("common.delete"), destructive: true)) return;
                 await Ai.Models.Remove(model.Id);
                 if (Ai.Models.ActiveTaggerId == model.Id) await Ai.Models.SetActiveTagger(null);
-            };
+            });
             ex.Items.Add(del);
             Add(ex);
         }
@@ -156,7 +156,7 @@ public sealed partial class AiSettings : SettingsSubpage
     SettingsCard NavCard(string header, string glyph, Func<SettingsSubpage> page)
     {
         var c = new SettingsCard { Header = header, HeaderIcon = Icon(glyph), IsClickEnabled = true, ActionIcon = new FontIcon { Glyph = "" } };
-        c.Click += (_, _) => Host?.Push(page());
+        c.OnClick(() => Host?.Push(page()));
         return c;
     }
 
@@ -175,12 +175,12 @@ public sealed partial class AiSettings : SettingsSubpage
             if (m.Vision) ex.Items.Add(PromptCard(m.Id));
             Remember(ex, m.Id);
             var del = new SettingsCard { Header = L("common.delete"), HeaderIcon = Icon(""), IsClickEnabled = true };
-            del.Click += async (_, _) =>
+            del.OnClick(async () =>
             {
                 if (!await Dialogs.Confirm(W, L("models.delete.title", title), L("models.delete.message"), L("common.delete"), destructive: true)) return;
                 await Local.Delete(m.Id);
                 if (m.Id == Ai.Models.ActiveTaggerId) await Ai.Models.SetActiveTagger(null);
-            };
+            });
             ex.Items.Add(del);
             Add(ex);
         }
@@ -217,7 +217,7 @@ public sealed partial class AiSettings : SettingsSubpage
         foreach (var (peer, model) in _offers ?? [])
         {
             var pull = new SettingsCard { Header = Local.Title(model), Description = $"{peer.Name} · {Size(model.Bytes)}", HeaderIcon = Icon("\uE896"), IsClickEnabled = true };
-            pull.Click += async (_, _) => await Pull(peer, model);
+            pull.OnClick(async () => await Pull(peer, model));
             Add(pull);
         }
         Footer(L("models.appleOnly.footer"));

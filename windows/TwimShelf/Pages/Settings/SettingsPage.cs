@@ -67,11 +67,11 @@ public abstract partial class SettingsSubpage : UserControl
         var c = Card(header, description, glyph);
         c.IsClickEnabled = true;
         c.ActionIcon = new FontIcon { Glyph = "" };
-        c.Click += (_, _) =>
+        c.OnClick(() =>
         {
             try { Host?.Push(page()); }
             catch (Exception e) { Services.Diagnostics.Log("settings page: " + e); Dialogs.Toast(W, e.Message); }
-        };
+        });
         if (id != null) Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(c, id);
         return c;
     }
@@ -81,7 +81,7 @@ public abstract partial class SettingsSubpage : UserControl
     {
         var c = Card(header, description, glyph);
         c.IsClickEnabled = true;
-        c.Click += (_, _) => click();
+        c.OnClick(click);
         if (danger) c.Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"];
         return c;
     }

@@ -192,7 +192,7 @@ public sealed partial class AboutSettings(LibraryModel library) : SettingsSubpag
         var c = Card(header);
         c.IsClickEnabled = true;
         c.ActionIcon = new FontIcon { Glyph = "\uE974" };
-        c.Click += (_, _) => click();
+        c.OnClick(click);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(c, id);
     }
 
@@ -294,7 +294,7 @@ public static class DataHomeSettings
         open.Click += (_, _) => { try { System.Diagnostics.Process.Start("explorer.exe", $"\"{DataHome.Path}\""); } catch { } };
         page.Add(new SettingsCard { Header = DataHome.Path, HeaderIcon = new FontIcon { Glyph = "" }, Content = open });
         var move = new SettingsCard { Header = L("datahome.move"), HeaderIcon = new FontIcon { Glyph = "" }, IsClickEnabled = true };
-        move.Click += async (_, _) => await Move(library);
+        move.OnClick(async () => await Move(library));
         page.Add(move);
         page.Add(new TextBlock { Text = L("datahome.footer"), TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"], Margin = new Thickness(2, 4, 0, 4) });
     }
