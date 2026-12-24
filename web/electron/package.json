@@ -3,7 +3,7 @@
   "productName": "TwimShelf",
   "appId": "org.twimshelf.desktop.a394128ded6644",
   "private": true,
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "TwimShelf desktop app",
   "main": "main.cjs",
   "scripts": {

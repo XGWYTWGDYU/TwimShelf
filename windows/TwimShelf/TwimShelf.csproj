@@ -28,7 +28,7 @@
     <ApplicationIcon Condition="Exists('Assets\AppIcon.ico')">Assets\AppIcon.ico</ApplicationIcon>
     <!-- The Windows app's own version: raise it here to release it (windows-v<version>; the other
          front ends have their own). The setup, the uninstall entry and 检查更新 use it. -->
-    <Version>2.2.0</Version>
+    <Version>2.2.1</Version>
     <Product>TwimShelf</Product>
     <Company>TwimShelf</Company>
     <Copyright>TwimShelf contributors</Copyright>

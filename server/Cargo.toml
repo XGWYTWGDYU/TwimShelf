@@ -3,7 +3,7 @@ name = "tl-server"
 # The server's own version, also the Docker image's (ghcr.io/<owner>/twimshelf:<version>) and what
 # its web page reports: raise it to release them (server-v<version>; Cargo.lock follows, see
 # scripts/apply.py versions).
-version = "2.2.0"
+version = "2.2.1"
 edition = "2021"
 description = "TwimShelf for a server (NAS, homelab): the core and the web app over HTTP"
 
