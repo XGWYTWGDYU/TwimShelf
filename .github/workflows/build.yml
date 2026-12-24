@@ -123,11 +123,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Use the newest Xcode on this machine
+      # (a release candidate is on the machines before its Metal toolchain, which the apps need)
+      - name: Use the newest Xcode on this machine that has its Metal toolchain
         run: |
-          xcode=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
-          [ -n "$xcode" ] || xcode=/Applications/Xcode.app
-          sudo xcode-select -s "$xcode/Contents/Developer"
+          found=
+          for xcode in $(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | sort -rV); do
+            if DEVELOPER_DIR="$xcode/Contents/Developer" xcrun --no-cache metal --version; then found=$xcode; break; fi
+            echo "$xcode: no Metal toolchain"
+          done
+          [ -n "$found" ] || { echo "::error::no Xcode with a Metal toolchain"; exit 1; }
+          sudo xcode-select -s "$found/Contents/Developer"
           xcodebuild -version
       - uses: actions/cache@v4
         with:
