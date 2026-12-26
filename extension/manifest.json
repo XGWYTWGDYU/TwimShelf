@@ -3,7 +3,7 @@
   "name": "__MSG_extName__",
   "short_name": "TwimShelf",
   "description": "__MSG_extDescription__",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "default_locale": "en",
   "homepage_url": "https://github.com/XGWYTWGDYU/TwimShelf",
   "minimum_chrome_version": "116",
@@ -25,7 +25,7 @@
     "service_worker": "background.js",
     "type": "module"
   },
-  "permissions": ["storage", "alarms"],
+  "permissions": ["storage", "alarms", "scripting"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "content_scripts": [
     {
