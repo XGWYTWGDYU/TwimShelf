@@ -16,7 +16,7 @@
 //!
 //! Requests (JSON in, JSON out; all but `hello` and `pair` need `Authorization: Bearer <token>`):
 //! `GET /ext/hello`, `POST /ext/pair {code, name}`, `POST /ext/download {url}`,
-//! `POST /ext/status {urls}`, `POST /ext/unbind`, `POST /ext/open-settings`.
+//! `POST /ext/status {urls, look?}`, `POST /ext/unbind`, `POST /ext/open-settings`.
 use crate::download::{self, DownloadRequest, Route};
 use crate::library::Library;
 use crate::net::client;
@@ -603,8 +603,10 @@ pub fn handle(lib: Option<Arc<Library>>, r: &Request) -> Reply {
                     let status = download::status();
                     let tasks: Vec<Value> = urls.iter().map(|u| task(&lib, u, &status.active)).collect();
                     // links still waiting with the queue not running (the app was quit meanwhile):
-                    // it goes on, as the user asked for them
-                    if !status.running && tasks.iter().any(|t| t["state"] == "queued") {
+                    // it goes on, as the user asked for them (not with `look`: the extension only
+                    // wants to know which posts of a page are here already)
+                    let look = body.get("look").and_then(Value::as_bool).unwrap_or(false);
+                    if !look && !status.running && tasks.iter().any(|t| t["state"] == "queued") {
                         let _ = download::start(lib.clone(), request(vec![]));
                     }
                     Reply { status: 200, body: json!({ "tasks": tasks }) }
@@ -836,6 +838,11 @@ mod tests {
         assert_eq!(tasks[0]["error"], "gone");
         assert_eq!(tasks[1]["state"], "unknown");
         assert_eq!(tasks[2]["state"], "done");
+        // only looking leaves a waiting link waiting
+        lib.db().enqueue_job_with("https://x.com/d/status/4", None).unwrap();
+        let st = call("POST", "/ext/status", Some(&token), None, json!({"urls": ["https://x.com/d/status/4"], "look": true}));
+        assert_eq!(st.body["tasks"][0]["state"], "queued");
+        assert!(!download::status().running);
         let listed = clients(&lib);
         assert_eq!(listed["clients"][0]["name"], "Chrome");
         assert!(listed["clients"][0].get("token").is_none());

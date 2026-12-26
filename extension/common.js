@@ -22,16 +22,26 @@ export async function load() {
   const s = await chrome.storage.local.get({ devices: [], tasks: {}, defaultDevice: "" });
   return s;
 }
-export async function saveDevices(devices) { await chrome.storage.local.set({ devices }); }
 export async function setDefault(id) { await chrome.storage.local.set({ defaultDevice: id || "" }); }
+
+/// One read-modify-write at a time, in the worker and the popup together.
+const exclusive = (name, run) => navigator.locks.request(`twimshelf.${name}`, run);
+
+/// Changes the devices (`change` may return a new list).
+export function updateDevices(change) {
+  return exclusive("devices", async () => {
+    const { devices } = await chrome.storage.local.get({ devices: [] });
+    const next = change(devices) || devices;
+    await chrome.storage.local.set({ devices: next });
+    return next;
+  });
+}
 
 /// Tasks are keyed by device and post: `${deviceId}|${url}`.
 export const taskKey = (deviceId, url) => `${deviceId}|${url}`;
 
-/// Changes tasks under one read-modify-write (the worker and the popup may both write).
-let chain = Promise.resolve();
 export function updateTasks(change) {
-  const run = chain.then(async () => {
+  return exclusive("tasks", async () => {
     const { tasks } = await chrome.storage.local.get({ tasks: {} });
     change(tasks);
     // the oldest finished ones go first when there are too many
@@ -43,8 +53,6 @@ export function updateTasks(change) {
     await chrome.storage.local.set({ tasks });
     return tasks;
   });
-  chain = run.catch(() => {});
-  return run;
 }
 
 // ------------------------------------------------------------------------------------------
@@ -96,22 +104,47 @@ async function request(base, method, path, { token, body, timeout = 6000 } = {})
   return { status: r.status, json };
 }
 
-/// A request to a bound device: its last good address first, then the others. The address that
-/// answered becomes the device's current one. `{status: 0}` when none answered.
+const addressesOf = (device) => [...new Set([device.current, ...(device.addresses || [])])].filter(Boolean);
+
+/// The address that answered becomes the device's current one.
+async function setCurrent(device, base) {
+  if (base === device.current && device.addresses?.includes(base)) return;
+  const change = (d) => { d.current = base; d.addresses = [...new Set([...(d.addresses || []), base])]; };
+  change(device);
+  await updateDevices((devices) => { const d = devices.find((x) => x.id === device.id); if (d) change(d); });
+}
+
+/// The device on this very computer, whatever its LAN address is now (a binding text only carries
+/// the LAN addresses of that moment: another network, or a new DHCP lease, and none of them
+/// answers any more). Asked without the token: only the device with the same id is given it.
+async function findLocal(device) {
+  const found = await Promise.all(LOCAL_PORTS.map(async (port) => {
+    const base = `http://127.0.0.1:${port}`;
+    return (await hello(base))?.id === device.id ? base : null;
+  }));
+  return found.find(Boolean) || null;
+}
+
+/// A request to a bound device: its last good address first, then the others, then this computer.
+/// `{status: 0}` when none answered.
 export async function call(device, method, path, body) {
-  const order = [device.current, ...device.addresses.filter((a) => a !== device.current)].filter(Boolean);
-  for (const base of order) {
+  const r = await callAt(device, addressesOf(device), method, path, body);
+  if (r.status !== 0) return r;
+  const local = await findLocal(device);
+  return local ? callAt(device, [local], method, path, body) : r;
+}
+
+async function callAt(device, bases, method, path, body) {
+  for (const base of bases) {
     try {
       const r = await request(base, method, path, { token: device.token, body });
       if (r.json?.app === undefined && r.status === 404 && path === "/ext/hello") continue; // something else lives there
       // a gateway or another program at an old address (no JSON answer of ours): the next address
       if ([404, 502, 503].includes(r.status) && Object.keys(r.json || {}).length === 0) continue;
-      if (base !== device.current) {
-        device.current = base;
-        const { devices } = await load();
-        const d = devices.find((x) => x.id === device.id);
-        if (d) { d.current = base; await saveDevices(devices); }
-      }
+      // another TwimShelf has this address now (an IP given to another computer, two apps that took
+      // each other's port), or something else altogether: not this device's word on the binding
+      if (r.status === 401 && (await hello(base))?.id !== device.id) continue;
+      await setCurrent(device, base);
       return r;
     } catch { /* unreachable there: the next address */ }
   }
@@ -126,8 +159,22 @@ export async function hello(base, token) {
   } catch { return null; }
 }
 
-/// TwimShelf apps and servers on this computer that are not bound yet.
-export async function discoverLocal(devices) {
+/// A bound device's hello, at whichever address answers (as [`call`] finds it), or null.
+export async function helloOf(device) {
+  for (const base of addressesOf(device)) {
+    const h = await hello(base, device.token);
+    if (h && h.id === device.id) return h;
+  }
+  const local = await findLocal(device);
+  if (!local) return null;
+  const h = await hello(local, device.token);
+  if (h) await setCurrent(device, local);
+  return h;
+}
+
+/// TwimShelf apps and servers on this computer that are not bound yet (all of them without
+/// `devices`).
+export async function discoverLocal(devices = []) {
   const found = await Promise.all(LOCAL_PORTS.map(async (port) => {
     const base = `http://127.0.0.1:${port}`;
     const h = await hello(base);
@@ -152,9 +199,15 @@ export async function bind(addresses, code, fallbackName = "") {
         id: r.json.id, name: r.json.name || fallbackName || base, platform: r.json.platform || "", flavor: r.json.flavor || "",
         token: r.json.token, addresses: [...new Set([base, ...addresses.map(baseOf).filter(Boolean)])], current: base, added: Date.now(),
       };
-      const { devices } = await load();
-      const rest = devices.filter((d) => d.id !== device.id);
-      await saveDevices([...rest, device]);
+      let old = null;
+      await updateDevices((devices) => {
+        old = devices.find((d) => d.id === device.id) || null;
+        return [...devices.filter((d) => d.id !== device.id), device];
+      });
+      // the binding this one replaces is withdrawn, or the app would list this browser once more
+      // for every time it was bound
+      if (old?.token && old.token !== device.token) await revokeLater(old);
+      await revokePending(device);
       return { device };
     }
     // the device answered: its answer is final (a code is used up after a few wrong tries)
@@ -175,8 +228,8 @@ export async function bindAny(input, address = "") {
   const code = text.replace(/\s+/g, "");
   if (!/^\d{6}$/.test(code)) return { error: text ? "bad_text" : "nothing" };
   if (address.trim()) return bind([address], code);
-  const { devices } = await load();
-  const found = await discoverLocal(devices);
+  // (a bound one too: it may be bound anew)
+  const found = await discoverLocal();
   if (!found.length) return { error: "no_local" };
   // the most telling answer wins: a wrong code (it was this device) over "no code shown here"
   const rank = { wrong_code: 3, expired: 2, no_code: 1 };
@@ -199,12 +252,42 @@ export function kindOf(d) {
   return os;
 }
 
+// Bindings given up here that the device has not been told about: {id, token, addresses, current,
+// since, tried}. It is told when it can be reached again.
+const REVOKE_EVERY_MS = 5 * 60 * 1000;
+const REVOKE_FOR_MS = 30 * 24 * 3600 * 1000;
+
+const updateRevoked = (change) => exclusive("revoked", async () => {
+  const { revoked } = await chrome.storage.local.get({ revoked: [] });
+  await chrome.storage.local.set({ revoked: change(revoked).slice(-50) });
+});
+const revokeLater = ({ id, token, addresses, current }) =>
+  updateRevoked((list) => [...list.filter((x) => x.token !== token), { id, token, addresses, current, since: Date.now(), tried: 0 }]);
+
+/// Tells devices about the bindings given up here: those of `device` (at its addresses), or all
+/// that are due.
+export async function revokePending(device = null) {
+  const { revoked } = await chrome.storage.local.get({ revoked: [] });
+  for (const x of revoked) {
+    const now = Date.now();
+    if (device ? x.id !== device.id : now - x.tried < REVOKE_EVERY_MS) continue;
+    const at = device ? { ...x, current: device.current, addresses: device.addresses } : x;
+    const r = await call(at, "POST", "/ext/unbind", {});
+    // (401: it does not know the binding any more, which is as good)
+    const over = r.status === 200 || r.status === 401 || now - x.since > REVOKE_FOR_MS;
+    await updateRevoked((list) => over ? list.filter((y) => y.token !== x.token) : list.map((y) => (y.token === x.token ? { ...y, tried: now } : y)));
+  }
+}
+
+/// Gives up a binding here at once, then tells the device (which may take a while, or wait until it
+/// is back: it may well be bound anew meanwhile).
 export async function unbind(device) {
-  await call(device, "POST", "/ext/unbind", {}).catch(() => {});
-  const { devices, defaultDevice } = await load();
-  await saveDevices(devices.filter((d) => d.id !== device.id));
+  await revokeLater(device);
+  const { defaultDevice } = await load();
+  await updateDevices((devices) => devices.filter((d) => d.token !== device.token));
   if (defaultDevice === device.id) await setDefault("");
   await updateTasks((tasks) => { for (const k of Object.keys(tasks)) if (tasks[k].deviceId === device.id && ACTIVE.has(tasks[k].state)) { tasks[k].state = "failed"; tasks[k].error = t("errorUnbound"); } });
+  await revokePending(device);
 }
 
 /// "@user · 1234…" for a post's link.

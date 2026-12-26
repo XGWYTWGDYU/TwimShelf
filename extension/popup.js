@@ -1,6 +1,6 @@
 // The popup (also opened as a tab when a button on X needs a device first): binding, the bound
 // devices, and the recent downloads.
-import { ACTIVE, bindAny, discoverLocal, hello, kindOf, load, setDefault, shortPost, t, updateTasks } from "./common.js";
+import { ACTIVE, bindAny, discoverLocal, helloOf, kindOf, load, setDefault, shortPost, t, updateTasks } from "./common.js";
 
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
@@ -135,13 +135,11 @@ function deviceRow(d, usableCount) {
   li.append(tile, info, remove);
   if (d.unbound) dot.classList.add("bad");
   else (async () => {
-    for (const base of [d.current, ...d.addresses.filter((a) => a !== d.current)]) {
-      const h = await hello(base, d.token);
-      if (h) {
-        dot.classList.add(h.bound ? "on" : "bad");
-        sub.textContent = `${kindOf({ ...d, ...h })} · ${h.bound ? t("deviceOnline") : t("deviceUnbound")}`;
-        return;
-      }
+    const h = await helloOf(d);
+    if (h) {
+      dot.classList.add(h.bound ? "on" : "bad");
+      sub.textContent = `${kindOf({ ...d, ...h })} · ${h.bound ? t("deviceOnline") : t("deviceUnbound")}`;
+      return;
     }
     dot.classList.add("off");
     sub.textContent = `${kindOf(d)} · ${t("deviceOffline")}`;
@@ -192,18 +190,13 @@ async function probeManagedUpdate(usable, defaultDevice, seq) {
     : usable;
   for (const d of ordered) {
     if (d.platform === "server") continue;
-    for (const base of [d.current, ...(d.addresses || []).filter((a) => a !== d.current)].filter(Boolean)) {
-      const h = await hello(base, d.token);
-      if (seq !== updateProbeSeq) return;
-      if (h) {
-        if (h.bound && h.managed === true) {
-          managedUpdateDevice = d;
-          const go = $("updateBox").querySelector(".update-go");
-          if (go) go.textContent = t("updateInApp");
-          return;
-        }
-        break;
-      }
+    const h = await helloOf(d);
+    if (seq !== updateProbeSeq) return;
+    if (h?.bound && h.managed === true) {
+      managedUpdateDevice = d;
+      const go = $("updateBox").querySelector(".update-go");
+      if (go) go.textContent = t("updateInApp");
+      return;
     }
   }
 }

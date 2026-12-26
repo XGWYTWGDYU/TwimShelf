@@ -11,6 +11,13 @@
   const MARK = "tlDone";
   /// The latest task of each post (by its canonical link), from storage.
   let byUrl = new Map();
+  /// Posts a device has downloaded that are no task here (any more): url → device name.
+  const known = new Map();
+  /// Posts still to be asked about, and those that were.
+  const wanted = new Set(), asked = new Set();
+  /// Those a device that was not there could not answer: asked about again a minute later.
+  const unanswered = new Set();
+  let asking = null, later = null, ready = false;
 
   const ICONS = {
     idle: '<path d="M12 3.5a1 1 0 0 1 1 1v9.09l3.3-3.3a1 1 0 1 1 1.4 1.42l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.42l3.3 3.3V4.5a1 1 0 0 1 1-1zM4.5 17a1 1 0 0 1 1 1v1h13v-1a1 1 0 1 1 2 0v2a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-2a1 1 0 0 1 1-1z"/>',
@@ -40,7 +47,8 @@
   }
 
   function paint(button) {
-    const task = byUrl.get(button.dataset.url);
+    const at = known.get(button.dataset.url);
+    const task = byUrl.get(button.dataset.url) || (at === undefined ? undefined : { state: "done", deviceName: at });
     const state = task?.state || "idle";
     button.dataset.state = state;
     const icon = state === "sending" || state === "queued" || state === "downloading" ? spinner
@@ -77,7 +85,32 @@
     const last = items[items.length - 1];
     if (last) bar.insertBefore(wrap, last); else bar.appendChild(wrap);
     paint(button);
+    want(url);
   }
+
+  /// Has a device this post already? Asked for all the new posts of a moment together.
+  function want(url) {
+    if (!ready || byUrl.has(url) || known.has(url) || asked.has(url)) return;
+    wanted.add(url);
+    asking ??= setTimeout(lookup, 400);
+  }
+
+  async function lookup() {
+    const urls = [...wanted].slice(0, 200);
+    for (const u of urls) { wanted.delete(u); asked.add(u); }
+    const r = alive() ? await ask({ type: "lookup", urls }) : null;
+    asking = null;
+    if (!r?.done) return;
+    for (const [url, device] of Object.entries(r.done)) known.set(url, device);
+    if (Object.keys(r.done).length) document.querySelectorAll(".tl-button").forEach(paint);
+    if (!r.answered) {
+      for (const u of urls) unanswered.add(u);
+      later ??= setTimeout(() => { later = null; for (const u of unanswered) asked.delete(u); unanswered.clear(); wantAll(); }, 60000);
+    }
+    if (wanted.size) asking = setTimeout(lookup, 400);
+  }
+
+  function wantAll() { if (alive()) for (const b of document.querySelectorAll(".tl-button")) want(b.dataset.url); }
 
   function scan(root = document) {
     // signed in, posts are article[data-testid="tweet"]; signed out, plain articles
@@ -181,12 +214,30 @@
       const cur = latest.get(x.url);
       if (!cur || x.updated > cur.updated) latest.set(x.url, x);
     }
+    // a finished one cleared from the popup's list is still downloaded
+    for (const [url, x] of byUrl) if (!latest.has(url)) { asked.delete(url); if (x.state === "done") known.set(url, x.deviceName); }
     byUrl = latest;
     document.querySelectorAll(".tl-button").forEach(paint);
+    wantAll();
   }
 
-  chrome.storage.local.get({ tasks: {} }).then(({ tasks }) => refreshTasks(tasks));
-  chrome.storage.onChanged.addListener((changes, area) => { if (area === "local" && changes.tasks) refreshTasks(changes.tasks.newValue); });
+  chrome.storage.local.get({ tasks: {} }).then(({ tasks }) => { ready = true; refreshTasks(tasks); });
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local") return;
+    if (changes.tasks) refreshTasks(changes.tasks.newValue);
+    // another device was bound, or one unbound: what they have is asked anew
+    const ids = (list) => (list || []).filter((d) => !d.unbound).map((d) => d.id).join();
+    if (changes.devices && ids(changes.devices.newValue) !== ids(changes.devices.oldValue)) {
+      asked.clear();
+      known.clear();
+      document.querySelectorAll(".tl-button").forEach(paint);
+      wantAll();
+    }
+  });
+
+  // the buttons of a copy of this script from before an update: they no longer do anything
+  document.querySelectorAll(".tl-wrap, .tl-pop").forEach((e) => e.remove());
+  for (const a of document.querySelectorAll("article")) delete a.dataset[MARK];
 
   // X builds its pages as one goes: new posts are found as they appear
   let queued = false;
