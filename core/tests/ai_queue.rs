@@ -1,4 +1,4 @@
-//! The AI queue on real stores (`tagmodel` is its specification): a media this device cannot
+//! The AI queue on real stores: a media this device cannot
 //! analyse is skipped for the run, then for good after `MAX_AI_ATTEMPTS`, a crash during an
 //! attempt counts, nothing of it is synced, and another device's analysis still arrives.
 use tl_core::model::{MediaKind, PostMeta};
@@ -15,11 +15,13 @@ fn replica() -> Store {
 fn mid(m: u8) -> String { format!("{m:064}") }
 fn pending(s: &Store, since: i64) -> Vec<String> { s.media_needing_ai_for("qwen", since, 10).unwrap().into_iter().map(|m| m.media_id).collect() }
 
-/// Bridge the finite proof state to the real SQL selector, including the last media index
-/// and every reachable combination of retry budgets and current-run failure marks.
+/// The SQL that picks the next media, against its rule (the first one not analysed, not given up on
+/// here and not failed during this run), for every combination of those on three media.
 #[test]
-fn finite_queue_model_matches_sql_for_all_reachable_states() {
-    use tl_core::tagmodel::{head, Queue, N};
+fn the_next_media_follows_the_rule_in_every_state() {
+    const N: usize = 3;
+    let next = |done: u8, fail: [u8; N], run_failed: u8| (0..N).find(|&m|
+        done & (1 << m) == 0 && fail[m] < MAX_AI_ATTEMPTS as u8 && run_failed & (1 << m) == 0);
     let s = replica();
     for done in 0u8..(1 << N) {
         s.conn().execute("DELETE FROM ai_done", []).unwrap();
@@ -32,18 +34,18 @@ fn finite_queue_model_matches_sql_for_all_reachable_states() {
             for f1 in 0..=MAX_AI_ATTEMPTS as u8 {
                 for f2 in 0..=MAX_AI_ATTEMPTS as u8 {
                     for run_failed in 0u8..(1 << N) {
-                        let q = Queue { fail: [f0, f1, f2], run_failed };
-                        if (0..N).any(|m| q.fail[m] == 0 && run_failed & (1 << m) != 0) { continue; }
+                        let fail = [f0, f1, f2];
+                        if (0..N).any(|m| fail[m] == 0 && run_failed & (1 << m) != 0) { continue; }
                         s.conn().execute("DELETE FROM ai_fail", []).unwrap();
                         for m in 0..N {
-                            if q.fail[m] > 0 {
+                            if fail[m] > 0 {
                                 let at = if run_failed & (1 << m) != 0 { 200 } else { 100 };
                                 s.conn().execute("INSERT INTO ai_fail VALUES(?1,'qwen',?2,'error',?3)",
-                                    rusqlite::params![mid(m as u8), q.fail[m], at]).unwrap();
+                                    rusqlite::params![mid(m as u8), fail[m], at]).unwrap();
                             }
                         }
-                        assert_eq!(pending(&s, 150).first().cloned(), head(done, &q).map(|m| mid(m as u8)),
-                            "done={done}, queue={q:?}");
+                        assert_eq!(pending(&s, 150).first().cloned(), next(done, fail, run_failed).map(|m| mid(m as u8)),
+                            "done={done}, fail={fail:?}, run_failed={run_failed}");
                     }
                 }
             }

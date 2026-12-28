@@ -30,7 +30,6 @@ pub mod import;
 /// Finding the account's devices on the local network; `sync` is what it finds them for.
 pub mod discovery;
 /// Specification of tagging and sync, checked by tests and Kani proofs.
-pub mod tagmodel;
 pub mod ai;
 /// What the core reports about its own work; the module below listens.
 pub mod record;

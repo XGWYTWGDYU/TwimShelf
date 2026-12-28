@@ -1,6 +1,6 @@
 # Pure-rule verification
 
-This crate imports `crdt.rs`, `rules.rs`, `tagmodel.rs` and `offload.rs` directly from the production
+This crate imports `crdt.rs`, `rules.rs` and `offload.rs` directly from the production
 source tree. It avoids compiling SQLite, image codecs, networking and the FFI just
 to verify pure rules. It does **not** verify those omitted modules or the SQL implementation.
 
