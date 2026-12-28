@@ -13,6 +13,7 @@ import '../platform/files.dart';
 import '../platform/os.dart';
 import '../platform/pip.dart';
 import '../platform/video.dart';
+import '../widgets/menus.dart';
 
 /// One video of the viewer, backed by the same [VideoSession] as its feed card:
 ///  * double tap: play / pause · single tap: the controls (they hide after 3 s of playing)
@@ -402,12 +403,12 @@ class VideoPageState extends State<VideoPage> {
     if (box == null) return;
     final pos = box.localToGlobal(Offset.zero);
     const rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
-    final chosen = await showMenu<double>(
+    final chosen = await showAppMenu<double>(
       context: buttonContext,
       position: RelativeRect.fromLTRB(pos.dx, pos.dy - 260, pos.dx + box.size.width, pos.dy),
       items: [
         for (final r in rates)
-          CheckedPopupMenuItem<double>(
+          MenuEntry<double>.checked(
             value: r,
             checked: (r - _rate).abs() < 0.01,
             child: Text(_formatRate(r)),

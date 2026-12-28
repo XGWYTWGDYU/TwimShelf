@@ -9,6 +9,7 @@ import '../../l10n/l10n.dart';
 import '../../services/downloads.dart';
 import '../../widgets/text_menu.dart';
 import '../settings_page.dart';
+import '../../widgets/menus.dart';
 
 /// What each failure reason is called and what can be done about it (the core gives a code).
 extension FailedLinkText on FailedLink {
@@ -157,6 +158,7 @@ class _FailedDownloadsPageState extends State<FailedDownloadsPage> {
                           const SizedBox(width: 8),
                           Expanded(child: Text(f.title, style: text.titleSmall)),
                           PopupMenuButton<String>(
+                            clipBehavior: Clip.antiAlias,
                             tooltip: L('grid.more'),
                             onSelected: (v) async {
                               switch (v) {
@@ -170,10 +172,10 @@ class _FailedDownloadsPageState extends State<FailedDownloadsPage> {
                               }
                             },
                             itemBuilder: (_) => [
-                              if (f.url.startsWith('http')) PopupMenuItem(value: 'open', child: Text(L('download.failed.openPost'))),
-                              PopupMenuItem(value: 'copy', child: Text(L('download.failed.copyLink'))),
+                              if (f.url.startsWith('http')) MenuEntry(value: 'open', child: Text(L('download.failed.openPost'))),
+                              MenuEntry(value: 'copy', child: Text(L('download.failed.copyLink'))),
                               const PopupMenuDivider(),
-                              PopupMenuItem(value: 'remove', child: Text(L('download.failed.remove'), style: TextStyle(color: scheme.error))),
+                              MenuEntry(value: 'remove', child: Text(L('download.failed.remove'), style: TextStyle(color: scheme.error))),
                             ],
                           ),
                         ]),

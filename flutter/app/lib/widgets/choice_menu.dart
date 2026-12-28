@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../actions/media_actions.dart' show menuAnimation;
+import 'menus.dart';
 
 /// A choice among a few, in place of Flutter's dropdown (its panel grows empty and its items fade
 /// in one by one, with a scrollbar always showing): a pill with the current value, and the same
@@ -18,14 +18,13 @@ class ChoiceMenu<T> extends StatelessWidget {
     final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
     final from = box.localToGlobal(Offset.zero, ancestor: overlay);
     final scheme = Theme.of(context).colorScheme;
-    final chosen = await showMenu<(T,)>(
+    final chosen = await showAppMenu<(T,)>(
       context: context,
-      popUpAnimationStyle: menuAnimation,
       constraints: label == null ? null : BoxConstraints(minWidth: box.size.width, maxWidth: box.size.width),
       position: RelativeRect.fromRect(Rect.fromLTWH(from.dx, from.dy + box.size.height + 4, box.size.width, 0), Offset.zero & overlay.size),
       items: [
         for (final (v, title) in items)
-          PopupMenuItem(
+          MenuEntry(
             value: (v,),
             child: Row(children: [
               Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis)),

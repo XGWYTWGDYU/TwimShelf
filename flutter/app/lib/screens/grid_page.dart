@@ -16,6 +16,7 @@ import '../l10n/l10n.dart';
 import 'viewer_page.dart';
 import '../app/jobs.dart';
 import '../widgets/media_image.dart';
+import '../widgets/menus.dart';
 
 /// A place's media on the zoomable grid (图片, 视频, a folder, 回收站…): tap opens the viewer
 /// over the same list.
@@ -37,7 +38,7 @@ class _GridPageState extends State<GridPage> {
   Widget _moreMenu(List<FeedItem> items) {
     final folder = widget.place.folder;
     final inBin = widget.place == Place.trash;
-    PopupMenuEntry<VoidCallback> e(IconData icon, String label, VoidCallback action, {bool danger = false, String? key}) => PopupMenuItem(
+    PopupMenuEntry<VoidCallback> e(IconData icon, String label, VoidCallback action, {bool danger = false, String? key}) => MenuEntry(
           key: key == null ? null : ValueKey(key),
           value: action,
           child: Row(children: [
@@ -47,6 +48,7 @@ class _GridPageState extends State<GridPage> {
           ]),
         );
     return PopupMenuButton<VoidCallback>(
+      clipBehavior: Clip.antiAlias,
       key: const ValueKey('gridMore'),
       icon: const Icon(Icons.more_horiz),
       popUpAnimationStyle: menuAnimation,

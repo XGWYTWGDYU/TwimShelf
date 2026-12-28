@@ -27,6 +27,7 @@ import '../app/feed_order.dart';
 import '../widgets/media_image.dart';
 import '../widgets/text_menu.dart';
 import '../platform/os.dart';
+import '../widgets/menus.dart';
 
 /// 浏览, laid out as X's home: two tabs at the top, 随机排序 and 按时间排序, each a page of cards
 /// of its own ([FeedCards]). Swiping sideways goes from one to the other and the tab's line
@@ -1006,12 +1007,11 @@ class _FavoriteChip extends StatelessWidget {
   Future<void> _showMenu(BuildContext context, Offset position) async {
     final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
     final error = Theme.of(context).colorScheme.error;
-    final chosen = await showMenu<bool>(
+    final chosen = await showAppMenu<bool>(
       context: context,
       position: RelativeRect.fromRect(overlay.globalToLocal(position) & const Size(1, 1), Offset.zero & overlay.size),
-      popUpAnimationStyle: menuAnimation,
       items: [
-        PopupMenuItem<bool>(
+        MenuEntry<bool>(
           value: true,
           child: Row(children: [
             Icon(Icons.star_border, size: 20, color: error),

@@ -8,6 +8,7 @@ import '../l10n/l10n.dart';
 import '../services/offload_support.dart';
 import 'tag_picker.dart';
 import '../widgets/text_menu.dart';
+import '../widgets/menus.dart';
 
 /// Menus open quickly and whole (the default fades the items in one by one).
 const menuAnimation = AnimationStyle(duration: Duration(milliseconds: 120), reverseDuration: Duration(milliseconds: 80));
@@ -30,7 +31,7 @@ Future<void> showMediaMenu(
   final loose = item.post_id.startsWith('loose:');
   final folder = place?.folder;
   final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
-  PopupMenuItem<VoidCallback> entry(IconData icon, String label, VoidCallback action, {String? key, bool danger = false}) => PopupMenuItem(
+  MenuEntry<VoidCallback> entry(IconData icon, String label, VoidCallback action, {String? key, bool danger = false}) => MenuEntry(
         key: key == null ? null : ValueKey(key),
         value: action,
         child: Row(children: [
@@ -39,14 +40,13 @@ Future<void> showMediaMenu(
           Flexible(child: Text(label, style: danger ? TextStyle(color: Theme.of(context).colorScheme.error) : null)),
         ]),
       );
-  final chosen = await showMenu<VoidCallback>(
+  final chosen = await showAppMenu<VoidCallback>(
     context: context,
     position: RelativeRect.fromRect(overlay.globalToLocal(position) & const Size(1, 1), Offset.zero & overlay.size),
-    popUpAnimationStyle: menuAnimation,
     items: [
       // how long it has left in the bin, as the other apps say it (not something to tap)
       if (inBin && _daysLeft(item) != null) ...[
-        PopupMenuItem<VoidCallback>(enabled: false, child: Row(children: [const Icon(Icons.schedule, size: 20), const SizedBox(width: 12), Text(_daysLeft(item)!)])),
+        MenuEntry<VoidCallback>(enabled: false, child: Row(children: [const Icon(Icons.schedule, size: 20), const SizedBox(width: 12), Text(_daysLeft(item)!)])),
         const PopupMenuDivider(),
       ],
       if (onSelect != null) entry(selected ? Icons.radio_button_unchecked : Icons.check_circle_outline, selected ? L('common.deselect') : L('common.select'), onSelect),

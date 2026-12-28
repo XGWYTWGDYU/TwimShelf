@@ -3,9 +3,9 @@ import 'package:tl_core/tl_core.dart';
 
 import '../app/library.dart';
 import '../l10n/l10n.dart';
-import 'media_actions.dart' show menuAnimation;
 import 'search_export.dart' show exportToFile;
 import '../widgets/text_menu.dart';
+import '../widgets/menus.dart';
 
 /// 重命名文件夹: a name another folder has merges the two, after asking (as native).
 Future<void> renameFolder(BuildContext context, LibraryModel library, String name, {VoidCallback? onDone}) async {
@@ -76,7 +76,7 @@ Future<void> deleteFolder(BuildContext context, LibraryModel library, String nam
 
 /// What a long press or a right click on a folder offers, as the native apps'.
 Future<void> showFolderMenu(BuildContext context, LibraryModel library, String name, Offset at, {VoidCallback? onRenamed, VoidCallback? onDeleted}) async {
-  PopupMenuItem<VoidCallback> e(IconData icon, String label, VoidCallback action, {bool danger = false, String? key}) => PopupMenuItem(
+  MenuEntry<VoidCallback> e(IconData icon, String label, VoidCallback action, {bool danger = false, String? key}) => MenuEntry(
         key: key == null ? null : ValueKey(key),
         value: action,
         child: Row(children: [
@@ -86,9 +86,8 @@ Future<void> showFolderMenu(BuildContext context, LibraryModel library, String n
         ]),
       );
   final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
-  final chosen = await showMenu<VoidCallback>(
+  final chosen = await showAppMenu<VoidCallback>(
     context: context,
-    popUpAnimationStyle: menuAnimation,
     position: RelativeRect.fromRect(at & Size.zero, Offset.zero & overlay.size),
     items: [
       e(Icons.view_agenda_outlined, L('grid.revealMedia'), () => library.showInBrowse(FeedFilter(folder: name)), key: 'folderMenu-reveal'),

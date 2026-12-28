@@ -10,6 +10,7 @@ import '../../app/shell.dart' show ShellLayout;
 import '../../actions/media_actions.dart' show menuAnimation;
 import '../../l10n/l10n.dart';
 import '../../widgets/text_menu.dart';
+import '../../widgets/menus.dart';
 
 /// 标签: every tag with how many media carry it (yours and the AI's); rename or merge one, put
 /// its media into a folder, delete it; delete all AI tags.
@@ -154,16 +155,15 @@ class _TagsPageState extends State<TagsPage> {
   Future<void> _openCardMenu(TagCount t, Offset position) async {
     final theme = Theme.of(context);
     final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
-    final action = await showMenu<void Function()>(
+    final action = await showAppMenu<void Function()>(
       context: context,
-      popUpAnimationStyle: menuAnimation,
       position: RelativeRect.fromRect(Rect.fromLTWH(position.dx, position.dy, 0, 0), Offset.zero & overlay.size),
       items: [
-        PopupMenuItem(value: () => _showOnHome(t.label), child: Text(L('tags.onlyOnHome'))),
-        PopupMenuItem(value: () => _toFolder(t), child: Text(L('common.addToFolder'))),
+        MenuEntry(value: () => _showOnHome(t.label), child: Text(L('tags.onlyOnHome'))),
+        MenuEntry(value: () => _toFolder(t), child: Text(L('common.addToFolder'))),
         const PopupMenuDivider(),
-        PopupMenuItem(value: () => _rename(t), child: Text(L('tags.renameOrMerge'))),
-        PopupMenuItem(value: () => _delete(t), child: Text(L('tags.deleteEllipsis'), style: TextStyle(color: theme.colorScheme.error))),
+        MenuEntry(value: () => _rename(t), child: Text(L('tags.renameOrMerge'))),
+        MenuEntry(value: () => _delete(t), child: Text(L('tags.deleteEllipsis'), style: TextStyle(color: theme.colorScheme.error))),
       ],
     );
     action?.call();
@@ -287,12 +287,13 @@ class _TagsPageState extends State<TagsPage> {
                                 ),
                                 const SizedBox(width: 10),
                                 PopupMenuButton<int>(
+                                  clipBehavior: Clip.antiAlias,
                                   key: const ValueKey('tagSort'),
                                   tooltip: L('tags.sort'),
                                   popUpAnimationStyle: menuAnimation,
                                   onSelected: (v) => setState(() => Prefs.instance.tagSort = v),
                                   itemBuilder: (_) => [
-                                    for (var o = 0; o < 4; o++) CheckedPopupMenuItem(value: o, checked: o == order, child: Text(_orderTitle(o))),
+                                    for (var o = 0; o < 4; o++) MenuEntry.checked(value: o, checked: o == order, child: Text(_orderTitle(o))),
                                   ],
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -311,7 +312,7 @@ class _TagsPageState extends State<TagsPage> {
                                   icon: const Icon(Icons.more_horiz),
                                   onSelected: (f) => f(),
                                   itemBuilder: (_) => [
-                                    PopupMenuItem(value: _deleteAI, child: Text(L('tags.deleteAIEllipsis'), style: TextStyle(color: cs.error))),
+                                    MenuEntry(value: _deleteAI, child: Text(L('tags.deleteAIEllipsis'), style: TextStyle(color: cs.error))),
                                   ],
                                 ),
                               ],
@@ -387,20 +388,21 @@ class _TagsPageState extends State<TagsPage> {
         title: Text(L('common.tags')),
         actions: [
           PopupMenuButton<int>(
+            clipBehavior: Clip.antiAlias,
             key: const ValueKey('tagSort'),
             icon: const Icon(Icons.sort),
             tooltip: L('tags.sort'),
             popUpAnimationStyle: menuAnimation,
             onSelected: (v) => setState(() => Prefs.instance.tagSort = v),
             itemBuilder: (_) => [
-              for (var o = 0; o < 4; o++) CheckedPopupMenuItem(value: o, checked: o == order, child: Text(_orderTitle(o))),
+              for (var o = 0; o < 4; o++) MenuEntry.checked(value: o, checked: o == order, child: Text(_orderTitle(o))),
             ],
           ),
           PopupMenuButton<void Function()>(
             popUpAnimationStyle: menuAnimation,
             onSelected: (f) => f(),
             itemBuilder: (_) => [
-              PopupMenuItem(value: _deleteAI, child: Text(L('tags.deleteAIEllipsis'), style: TextStyle(color: cs.error))),
+              MenuEntry(value: _deleteAI, child: Text(L('tags.deleteAIEllipsis'), style: TextStyle(color: cs.error))),
             ],
           ),
         ],

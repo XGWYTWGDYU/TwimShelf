@@ -13,6 +13,7 @@ import 'l10n/app_locale.dart';
 import 'l10n/l10n.dart';
 import 'services/diagnostics.dart';
 import 'platform/os.dart';
+import 'widgets/menus.dart';
 
 /// Android's share page, on its own see-through window over the app that shared.
 @pragma('vm:entry-point')
@@ -64,14 +65,9 @@ ThemeData appTheme(Brightness b, {ColorScheme? system}) {
         actionBackgroundColor: scheme.inversePrimary.withValues(alpha: 0.16),
         shape: const StadiumBorder(),
       ),
-      // Material 3 Expressive's shape scale: rounder menus (16), cards (20), sheets and
+      // Material 3 Expressive's shape scale: rounder menus (20), cards (20), sheets and
       // dialogs (28); menus open quickly and all at once
-      popupMenuTheme: PopupMenuThemeData(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        menuPadding: const EdgeInsets.all(6),
-        color: scheme.surfaceContainer,
-        elevation: 3,
-      ),
+      popupMenuTheme: menuThemeOf(scheme),
       // dropdowns' menus too
       dropdownMenuTheme: DropdownMenuThemeData(menuStyle: MenuStyle(shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))))),
       menuTheme: MenuThemeData(style: MenuStyle(shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))))),

@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../l10n/l10n.dart';
 import '../platform/apple_platform.dart';
 import '../platform/os.dart';
+import '../widgets/menus.dart';
 
 const _channel = MethodChannel('org.twimshelf/share_inbox');
 
@@ -32,10 +33,10 @@ Future<void> shareMedia(BuildContext context, String path, {Rect? anchor}) async
 Future<_Choice?> _menu(BuildContext context, List<_Choice> choices, Rect? anchor) {
   final screen = MediaQuery.sizeOf(context);
   final at = anchor ?? Rect.fromCenter(center: screen.center(Offset.zero), width: 1, height: 1);
-  return showMenu<_Choice>(
+  return showAppMenu<_Choice>(
     context: context,
     position: RelativeRect.fromLTRB(at.left, at.top - 112, screen.width - at.right, screen.height - at.top),
-    items: [for (final o in choices) PopupMenuItem(key: o.key, value: o, child: Row(children: [Icon(o.icon, size: 20), const SizedBox(width: 12), Text(o.title)]))],
+    items: [for (final o in choices) MenuEntry(key: o.key, value: o, child: Row(children: [Icon(o.icon, size: 20), const SizedBox(width: 12), Text(o.title)]))],
   );
 }
 

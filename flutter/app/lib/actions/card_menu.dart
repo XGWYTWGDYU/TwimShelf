@@ -8,6 +8,7 @@ import '../l10n/l10n.dart';
 import 'media_actions.dart';
 import 'tag_picker.dart';
 import '../widgets/text_menu.dart';
+import '../widgets/menus.dart';
 
 /// What 浏览 does for the card menu's filter and search entries.
 class CardMenuHost {
@@ -36,7 +37,7 @@ Future<void> _show(BuildContext context, Offset position, List<List<_E>> groups)
   for (final g in groups.where((g) => g.isNotEmpty)) {
     if (items.isNotEmpty) items.add(const PopupMenuDivider(height: 9));
     for (final e in g) {
-      items.add(PopupMenuItem<_E>(
+      items.add(MenuEntry<_E>(
         key: e.key == null ? null : ValueKey(e.key),
         value: e,
         height: 44,
@@ -49,10 +50,9 @@ Future<void> _show(BuildContext context, Offset position, List<List<_E>> groups)
       ));
     }
   }
-  final chosen = await showMenu<_E>(
+  final chosen = await showAppMenu<_E>(
     context: context,
     position: RelativeRect.fromRect(overlay.globalToLocal(position) & const Size(1, 1), Offset.zero & overlay.size),
-    popUpAnimationStyle: menuAnimation,
     items: items,
   );
   if (chosen == null || !context.mounted) return;
