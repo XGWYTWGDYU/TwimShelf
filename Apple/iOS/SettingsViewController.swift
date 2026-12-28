@@ -173,9 +173,9 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
                     self?.openSub(L("applock.section")) { self?.privacySections() ?? [] } },
             ]),
             Section(id: "smart", header: L("settings.section.smart"), rows: [
-                .navigation(L("common.aiModels"), detail: ModelStore.shared.activeTaggerId.map { ModelStore.shared.displayName($0) } ?? L("common.notInstalled"), icon: aiIcon) { [weak self] in
+                .navigation(L("common.aiModels"), detail: nil, icon: aiIcon) { [weak self] in
                     self?.navigationController?.pushViewController(ModelsViewController(), animated: true) },
-                .navigation(L("common.lanSync"), detail: SyncService.shared.summary, icon: .init("arrow.triangle.2.circlepath", .systemTeal)) { [weak self] in
+                .navigation(L("common.lanSync"), detail: nil, icon: .init("arrow.triangle.2.circlepath", .systemTeal)) { [weak self] in
                     self?.navigationController?.pushViewController(SyncViewController(), animated: true) },
             ]),
         ]

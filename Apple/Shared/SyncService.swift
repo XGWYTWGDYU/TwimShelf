@@ -140,13 +140,6 @@ final class SyncService: NSObject, NetServiceDelegate {
     var accountKey: String? { Keychain.get("sync.key") }
     var hasAccount: Bool { accountKey != nil }
 
-    var summary: String {
-        if localNetworkDenied { return L("sync.state.denied") }
-        guard hasAccount else { return L("sync.state.off") }
-        let online = reachablePeers.count
-        return online == 0 ? L("sync.state.on") : L("mac.sync.online", online)
-    }
-
     var stateText: String {
         guard hasAccount else { return L("sync.state.notJoined") }
         if localNetworkDenied { return L("sync.state.denied") }
