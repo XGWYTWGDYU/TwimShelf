@@ -5,7 +5,7 @@
 //!   fetch.rs   the two operations (blocking: called on worker threads, several at once)
 //!   http.rs    requests and the cookies; ops.rs the GraphQL operation ids (read from x.com's
 //!              scripts, cached); parse.rs the answers; error.rs X's errors as messages;
-//!              date.rs, urlx.rs X's dates and links; tests.rs + ../../tests/data/ offline tests
+//!              date.rs, urlx.rs X's dates and links; tests.rs + ../../../tests/data/ offline tests
 //!
 //! Messages are `protected.*` in core/messages.json; nothing here ever logs the cookies.
 #![forbid(unsafe_code)]
@@ -20,7 +20,7 @@ mod urlx;
 #[cfg(test)]
 mod tests;
 
-use crate::net::{RemoteMedia, RemotePost};
+use crate::download::public::{RemoteMedia, RemotePost};
 
 /// The user's X session, as entered in Settings (never logged, never sent anywhere but x.com).
 #[derive(Clone, PartialEq, Eq)]

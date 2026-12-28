@@ -431,7 +431,7 @@ mod tests {
     use super::*;
 
     fn cookies() -> Cookies {
-        Cookies::new(&crate::protected::Credentials {
+        Cookies::new(&crate::download::protected::Credentials {
             auth_token: "auth-secret-value".into(),
             ct0: "csrf-secret-value".into(),
         })

@@ -6,10 +6,10 @@
 //! learned author mappings without platform-specific keychain encryption.
 //!
 //! There is no default or primary cookie: all accounts are equal.
-use crate::download::{fail, FailReason, Route};
+use super::protected::{self, Credentials, ProtectedError};
+use super::public::{self, RemotePost};
+use super::{fail, link, FailReason, Route};
 use crate::library::Library;
-use crate::net::{self, RemotePost};
-use crate::protected::{Credentials, ProtectedError};
 use anyhow::bail;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
@@ -82,7 +82,7 @@ pub fn author_key(raw: &str) -> Option<String> {
 }
 
 pub fn author_key_from_url(url: &str) -> Option<String> {
-    net::parse_status_url(url).and_then(|(user, _)| author_key(&user))
+    link::parse_status_url(url).and_then(|(user, _)| author_key(&user))
 }
 
 /// Lists all saved cookie accounts, sorted deterministically by `(created_at, id)`.
@@ -210,8 +210,8 @@ pub async fn fetch_post(lib: Option<&Library>, url: &str, route: Route) -> anyho
         url,
         route,
         now_ms,
-        |u| async move { net::fetch_fx(&u).await },
-        |u, creds| async move { crate::protected::fetch_post(&u, &creds).await },
+        |u| async move { public::fetch_fx(&u).await },
+        |u, creds| async move { protected::fetch_post(&u, &creds).await },
     )
     .await
 }
@@ -342,7 +342,7 @@ where
         Ok(post) if !post.media.is_empty() => Ok(post),
         first => {
             // FxTwitter said the post is private: the cookies decide whether anyone here can see it
-            let fx_private = matches!(&first, Err(e) if crate::download::FailReason::of(e) == FailReason::Private);
+            let fx_private = matches!(&first, Err(e) if FailReason::of(e) == FailReason::Private);
             if accounts.is_empty() {
                 first?;
                 return Err(fail(FailReason::MaybePrivate, tr!("download.noMediaMaybeLocked")));
@@ -362,7 +362,7 @@ mod tests {
     use super::*;
     use anyhow::anyhow;
     use crate::model::{MediaKind, PostMeta};
-    use crate::net::RemoteMedia;
+    use super::super::public::RemoteMedia;
     use std::sync::{Arc, Mutex};
 
     fn temp_lib(name: &str) -> (std::path::PathBuf, Library) {

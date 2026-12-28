@@ -123,7 +123,7 @@ fn fetch_with(
 fn parses_saved_photo_and_video_response() {
     let transport = MockTransport::with_body(
         200,
-        include_str!("../../tests/data/tweet_detail_photo_video.json"),
+        include_str!("../../../tests/data/tweet_detail_photo_video.json"),
     );
     let post = fetch_with(ID, &transport, &OpsTable::builtin()).unwrap();
 
@@ -169,7 +169,7 @@ fn parses_saved_photo_and_video_response() {
 fn parses_long_text_and_public_media_has_no_cookie_header() {
     let transport = MockTransport::with_body(
         200,
-        include_str!("../../tests/data/tweet_result_long_text.json"),
+        include_str!("../../../tests/data/tweet_result_long_text.json"),
     );
     let post = fetch_with(LONG_ID, &transport, &OpsTable::builtin()).unwrap();
 
@@ -192,7 +192,7 @@ fn parses_long_text_and_public_media_has_no_cookie_header() {
 fn tombstone_is_not_found() {
     let transport = MockTransport::with_body(
         200,
-        include_str!("../../tests/data/tweet_detail_tombstone.json"),
+        include_str!("../../../tests/data/tweet_detail_tombstone.json"),
     );
     let error = fetch_with(ID, &transport, &OpsTable::builtin()).unwrap_err();
     assert!(matches!(error, ProtectedError::NotFound(_)), "{error:?}");
@@ -385,10 +385,10 @@ fn no_media_is_its_own_error() {
 fn rotates_a_stale_query_id_and_retries_once() {
     let transport = MockTransport::new(vec![
         reply(404, ""),
-        reply(200, include_str!("../../tests/data/community_table.json")),
+        reply(200, include_str!("../../../tests/data/community_table.json")),
         reply(
             200,
-            include_str!("../../tests/data/tweet_detail_photo_video.json"),
+            include_str!("../../../tests/data/tweet_detail_photo_video.json"),
         ),
     ]);
     let post = fetch_with(ID, &transport, &OpsTable::builtin()).unwrap();
@@ -416,7 +416,7 @@ fn retries_a_rejected_long_get_as_post() {
         reply(414, ""),
         reply(
             200,
-            include_str!("../../tests/data/tweet_detail_photo_video.json"),
+            include_str!("../../../tests/data/tweet_detail_photo_video.json"),
         ),
     ]);
     let post = fetch_with(ID, &transport, &OpsTable::builtin()).unwrap();
@@ -441,7 +441,7 @@ fn falls_back_to_tweet_result_by_rest_id() {
         reply(200, r#"{"data":{}}"#),
         reply(
             200,
-            include_str!("../../tests/data/tweet_result_long_text.json"),
+            include_str!("../../../tests/data/tweet_result_long_text.json"),
         ),
     ]);
     let post = fetch_with(LONG_ID, &transport, &OpsTable::builtin()).unwrap();
@@ -456,7 +456,7 @@ fn check_credentials_returns_the_account() {
     let transport = MockTransport::new(vec![
         reply(404, ""),
         reply(404, ""),
-        reply(200, include_str!("../../tests/data/verify_credentials.json")),
+        reply(200, include_str!("../../../tests/data/verify_credentials.json")),
     ]);
     let account = check_credentials_with(&cookies(), &transport, &OpsTable::builtin(), deadline()).unwrap();
     assert_eq!(account.screen_name, "test_user");
@@ -491,7 +491,7 @@ fn check_credentials_falls_back_to_settings() {
             403,
             r#"{"errors":[{"code":32,"message":"Could not authenticate you."}]}"#,
         ),
-        reply(200, include_str!("../../tests/data/settings.json")),
+        reply(200, include_str!("../../../tests/data/settings.json")),
     ]);
     let account = check_credentials_with(&cookies(), &transport, &OpsTable::builtin(), deadline()).unwrap();
     assert_eq!(account.screen_name, "test_user");
@@ -512,7 +512,7 @@ fn check_credentials_goes_on_after_a_network_failure() {
         }
     }
     let transport = OneLost(
-        MockTransport::new(vec![reply(404, ""), reply(404, ""), reply(200, include_str!("../../tests/data/settings.json"))]),
+        MockTransport::new(vec![reply(404, ""), reply(404, ""), reply(200, include_str!("../../../tests/data/settings.json"))]),
         AtomicUsize::new(0),
     );
     let account = check_credentials_with(&cookies(), &transport, &OpsTable::builtin(), deadline()).unwrap();
@@ -669,7 +669,7 @@ fn public_api_rejects_bad_input_without_network() {
 fn sixteen_threads_fetch_at_once() {
     let transport = Arc::new(FixedTransport::new(
         200,
-        include_str!("../../tests/data/tweet_detail_photo_video.json"),
+        include_str!("../../../tests/data/tweet_detail_photo_video.json"),
     ));
     let table = Arc::new(OpsTable::builtin());
 

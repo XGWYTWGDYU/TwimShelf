@@ -1,8 +1,16 @@
-//! Resumable download queue with user-set concurrency and launch interval.
+//! Downloading posts from their links: the resumable queue, with user-set concurrency and launch
+//! interval. Where a post comes from is `cookies` (the route), `public` and `protected`.
+pub mod cookies;
+pub mod link;
+pub mod protected;
+pub mod public;
+mod reason;
+
+pub use reason::{fail, FailReason, Failure};
+
 use crate::library::Library;
 use crate::model::MediaKind;
-use crate::net::{self, RemotePost};
-use crate::protected::Credentials;
+use crate::net;
 use crate::runtime::runtime;
 use anyhow::{anyhow, bail};
 use futures_util::{FutureExt, StreamExt};
@@ -12,6 +20,7 @@ use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use public::RemotePost;
 use tokio::io::AsyncWriteExt;
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Default)]
@@ -57,85 +66,6 @@ static CANCEL: AtomicBool = AtomicBool::new(false);
 const MAX_MEDIA_BYTES: u64 = 8 << 30;
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// Why a link failed, kept with the job for the failure list: each app words every reason itself,
-/// with what the person can do (for a private post: add the cookie of an account that can see it).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FailReason {
-    /// The post is from a protected account, and no cookie set here can see it.
-    Private,
-    /// The post came back without media and no cookie is set: perhaps a protected account.
-    MaybePrivate,
-    /// The cookie route was chosen and no account cookie is set.
-    NeedsCookie,
-    /// X turned the account cookie down (expired or signed out).
-    CookieRejected,
-    /// The post was deleted, or does not exist.
-    Gone,
-    /// The post has no picture or video.
-    NoMedia,
-    RateLimited,
-    Network,
-    /// Not a post's link.
-    BadLink,
-    Other,
-}
-
-impl FailReason {
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::Private => "private", Self::MaybePrivate => "maybe_private", Self::NeedsCookie => "needs_cookie",
-            Self::CookieRejected => "cookie_rejected", Self::Gone => "gone", Self::NoMedia => "no_media",
-            Self::RateLimited => "rate_limited", Self::Network => "network", Self::BadLink => "bad_link", Self::Other => "other",
-        }
-    }
-    pub fn from_code(c: &str) -> Option<Self> {
-        [Self::Private, Self::MaybePrivate, Self::NeedsCookie, Self::CookieRejected, Self::Gone, Self::NoMedia,
-         Self::RateLimited, Self::Network, Self::BadLink, Self::Other].into_iter().find(|r| r.code() == c)
-    }
-
-    /// The reason of a failed link: the first tagged error in the chain, else what the error is.
-    pub fn of(e: &anyhow::Error) -> Self {
-        for c in e.chain() {
-            if let Some(f) = c.downcast_ref::<Failure>() { return f.0; }
-            if let Some(p) = c.downcast_ref::<crate::protected::ProtectedError>() { return Self::of_protected(p, false); }
-            if let Some(r) = c.downcast_ref::<reqwest::Error>() {
-                return match r.status() {
-                    Some(s) if s.as_u16() == 429 => Self::RateLimited,
-                    Some(_) => Self::Other,
-                    None => Self::Network,
-                };
-            }
-        }
-        Self::Other
-    }
-
-    /// The reason of the protected-account route's error; `fx_private` when FxTwitter said the
-    /// post is private (then "not found" means no account here can see it).
-    pub fn of_protected(e: &crate::protected::ProtectedError, fx_private: bool) -> Self {
-        use crate::protected::ProtectedError as P;
-        match e {
-            P::Unauthorized(_) => Self::CookieRejected,
-            P::NotFound(_) => if fx_private { Self::Private } else { Self::Gone },
-            P::RateLimited { .. } => Self::RateLimited,
-            P::NoMedia => Self::NoMedia,
-            P::Network(_) => Self::Network,
-            P::Other(_) => if fx_private { Self::Private } else { Self::Other },
-        }
-    }
-}
-
-/// An error with its reason; it reads as its message.
-#[derive(Debug)]
-pub struct Failure(pub FailReason, pub String);
-impl std::fmt::Display for Failure {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(&self.1) }
-}
-impl std::error::Error for Failure {}
-
-/// `bail!` with a reason.
-pub fn fail(reason: FailReason, message: impl Into<String>) -> anyhow::Error { anyhow::Error::new(Failure(reason, message.into())) }
-
 /// A failed link in the queue (`failures`), newest first.
 #[derive(Debug, Clone, Serialize)]
 pub struct FailedLink {
@@ -146,8 +76,6 @@ pub struct FailedLink {
     pub at: i64,
 }
 
-/// Legacy no-op: cookies now live in the synced library store (`crate::cookies`).
-pub fn set_cookies(_c: Option<Credentials>) {}
 pub fn status() -> DownloadStatus { STATUS.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default() }
 pub fn cancel() { CANCEL.store(true, Ordering::SeqCst); update(|s| s.outcome = "cancelled".into()); }
 pub fn stop(lib: &Library, pause: bool) -> anyhow::Result<usize> {
@@ -246,7 +174,7 @@ fn start_impl(lib: Arc<Library>, req: DownloadRequest, resume_paused: bool) -> a
         if resume_paused { db.resume_jobs()?; }
         // one row per post: the same post shared with other query strings (?s=…, ?a=…, ?t=…, share
         // tokens) is one link, and those tokens are not kept
-        for u in &req.urls { db.enqueue_job_with(&crate::extension::canonical_post(u).unwrap_or_else(|| u.trim().to_string()), Some(&opts_json))?; }
+        for u in &req.urls { db.enqueue_job_with(&link::canonical_post(u).unwrap_or_else(|| u.trim().to_string()), Some(&opts_json))?; }
         tx.commit()?;
         db.pending_jobs()?
     };
@@ -347,7 +275,7 @@ async fn process_with(lib: &Library, cookie_lib: Option<&Library>, url: &str, o:
     let (route, revive, folder) = (o.route, o.revive, o.folder.as_deref());
     // a wipe meanwhile: nothing fetched for the old library may be written into the new one
     let epoch = lib.epoch();
-    let (_, id) = net::parse_status_url(url).ok_or_else(|| fail(FailReason::BadLink, tr!("download.badLink")))?;
+    let (_, id) = link::parse_status_url(url).ok_or_else(|| fail(FailReason::BadLink, tr!("download.badLink")))?;
     let known = {
         let db = lib.db_at(epoch)?;
         let total = db.post_media_count(&id)?;
@@ -403,7 +331,7 @@ async fn process_with(lib: &Library, cookie_lib: Option<&Library>, url: &str, o:
 /// Fetches a post's metadata and media list by the chosen route using the library's synced
 /// multi-account cookies and per-author routing cache (`crate::cookies`).
 async fn fetch_post(cookie_lib: Option<&Library>, url: &str, route: Route) -> anyhow::Result<RemotePost> {
-    crate::cookies::fetch_post(cookie_lib, url, route).await
+    cookies::fetch_post(cookie_lib, url, route).await
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -420,7 +348,7 @@ pub enum Repair {
 
 /// The status link of a post, from its stored link or its numeric id.
 pub fn post_link(meta: &crate::model::PostMeta) -> Option<String> {
-    if let Some(u) = meta.url.as_deref().filter(|u| net::parse_status_url(u).is_some()) { return Some(u.to_string()); }
+    if let Some(u) = meta.url.as_deref().filter(|u| link::parse_status_url(u).is_some()) { return Some(u.to_string()); }
     (!meta.id.is_empty() && meta.id.chars().all(|c| c.is_ascii_digit())).then(|| format!("https://x.com/i/status/{}", meta.id))
 }
 
@@ -566,8 +494,8 @@ mod chatgpt_regressions {
         {
             let db = lib.db();
             // the same post with share tokens is one link, stored without them
-            db.enqueue_job_with(&crate::extension::canonical_post("https://x.com/vidjag/status/2128005824970908107?a=91EHOA3h_KPzZwUgEJc&s=20").unwrap(), None).unwrap();
-            db.enqueue_job_with(&crate::extension::canonical_post("https://twitter.com/vidjag/status/2128005824970908107?s=46&t=abc").unwrap(), None).unwrap();
+            db.enqueue_job_with(&link::canonical_post("https://x.com/vidjag/status/2128005824970908107?a=91EHOA3h_KPzZwUgEJc&s=20").unwrap(), None).unwrap();
+            db.enqueue_job_with(&link::canonical_post("https://twitter.com/vidjag/status/2128005824970908107?s=46&t=abc").unwrap(), None).unwrap();
             db.enqueue_job_with("https://x.com/b/status/2", None).unwrap();
             db.enqueue_job_with("https://x.com/c/status/3", None).unwrap();
             let jobs = db.pending_jobs_epoch().unwrap();
@@ -596,9 +524,9 @@ mod chatgpt_regressions {
 
     #[test]
     fn reasons_of_errors() {
-        use crate::protected::ProtectedError as P;
-        assert_eq!(FailReason::of(&net::parse_fx(&serde_json::json!({"code": 401, "message": "PRIVATE_TWEET"})).unwrap_err()), FailReason::Private);
-        assert_eq!(FailReason::of(&net::parse_fx(&serde_json::json!({"code": 404, "message": "NOT_FOUND"})).unwrap_err()), FailReason::Gone);
+        use protected::ProtectedError as P;
+        assert_eq!(FailReason::of(&public::parse_fx(&serde_json::json!({"code": 401, "message": "PRIVATE_TWEET"})).unwrap_err()), FailReason::Private);
+        assert_eq!(FailReason::of(&public::parse_fx(&serde_json::json!({"code": 404, "message": "NOT_FOUND"})).unwrap_err()), FailReason::Gone);
         assert_eq!(FailReason::of(&anyhow!(P::RateLimited { retry_after_secs: None })), FailReason::RateLimited);
         assert_eq!(FailReason::of(&fail(FailReason::NoMedia, "x").context("more")), FailReason::NoMedia);
         assert_eq!(FailReason::of(&anyhow!("something")), FailReason::Other);

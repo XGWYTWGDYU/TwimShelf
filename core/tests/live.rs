@@ -28,15 +28,15 @@ fn downloads_public_post_via_fxtwitter() {
 /// trying the network.
 #[test]
 fn protected_posts_reject_bad_links_offline() {
-    let c = tl_core::protected::Credentials { auth_token: "a".into(), ct0: "b".into() };
+    let c = tl_core::download::protected::Credentials { auth_token: "a".into(), ct0: "b".into() };
     assert_eq!(format!("{c:?}"), "Credentials { .. }", "secrets never printed");
     let rt = tl_core::runtime::runtime();
-    let e = rt.block_on(tl_core::protected::fetch_post("not a status link", &c)).unwrap_err();
-    assert!(matches!(e, tl_core::protected::ProtectedError::Other(_)), "{e:?}");
-    let p = tl_core::protected::ProtectedPost { id: "9".into(), author_name: Some("N".into()), screen_name: Some("n".into()), text: Some("t".into()),
+    let e = rt.block_on(tl_core::download::protected::fetch_post("not a status link", &c)).unwrap_err();
+    assert!(matches!(e, tl_core::download::protected::ProtectedError::Other(_)), "{e:?}");
+    let p = tl_core::download::protected::ProtectedPost { id: "9".into(), author_name: Some("N".into()), screen_name: Some("n".into()), text: Some("t".into()),
         created_at: None, url: Some("https://x.com/n/status/9".into()),
-        media: vec![tl_core::protected::ProtectedMedia { kind: tl_core::protected::MediaKind::Video, url: "https://video.twimg.com/x.mp4".into(), headers: vec![("Referer".into(), "https://x.com/".into())] }] };
-    let r = tl_core::protected::to_remote(p);
+        media: vec![tl_core::download::protected::ProtectedMedia { kind: tl_core::download::protected::MediaKind::Video, url: "https://video.twimg.com/x.mp4".into(), headers: vec![("Referer".into(), "https://x.com/".into())] }] };
+    let r = tl_core::download::protected::to_remote(p);
     assert_eq!((r.meta.id.as_str(), r.media[0].kind.clone(), r.media[0].headers.len()), ("9", tl_core::model::MediaKind::Video, 1));
 }
 

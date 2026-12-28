@@ -1,4 +1,4 @@
-//! Parses the bookmark-export JSON array into downloadable post URLs.
+//! Links to posts: the forms people paste, the bookmark-export JSON, and what is asked for them.
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -38,6 +38,39 @@ pub fn to_fx_api(url: &str) -> Option<String> {
     Some(format!("https://api.fxtwitter.com/{user}/status/{id}"))
 }
 
+/// Parses `https://(x|twitter|fxtwitter…).com/<user>/status/<id>` into (user, id).
+pub fn parse_status_url(url: &str) -> Option<(String, String)> {
+    let api = to_fx_api(url)?;
+    let rest = api.strip_prefix("https://api.fxtwitter.com/")?;
+    let (user, id) = rest.split_once("/status/")?;
+    Some((user.to_string(), id.to_string()))
+}
+
+/// `https://x.com/<user>/status/<id>` from any form of a post's link (x.com, twitter.com,
+/// mobile., fxtwitter…, /i/web/status/…), as the apps store it; None for anything else.
+pub fn canonical_post(url: &str) -> Option<String> {
+    let url = url.trim();
+    // (the scheme in any case: HTTPS://x.com/… too)
+    let scheme_len = ["https://", "http://"].iter().find(|p| url.get(..p.len()).is_some_and(|h| h.eq_ignore_ascii_case(p))).map_or(0, |p| p.len());
+    let rest = &url[scheme_len..];
+    let (host, path) = rest.split_once('/')?;
+    let host = host.to_ascii_lowercase();
+    let host = ["www.", "mobile.", "m."].iter().fold(host.as_str(), |h, p| h.strip_prefix(p).unwrap_or(h)).to_string();
+    if !["twitter.com", "x.com", "fxtwitter.com", "fixupx.com", "vxtwitter.com", "fixvx.com"].contains(&host.as_str()) { return None; }
+    let path = path.split(['?', '#']).next().unwrap_or("");
+    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    let (user, raw) = match parts.as_slice() {
+        ["i", "web", "status", id, ..] => ("i", *id),
+        ["i", "status", id, ..] => ("i", *id),
+        [user, s, id, ..] if s.eq_ignore_ascii_case("status") || s.eq_ignore_ascii_case("statuses") => (*user, *id),
+        _ => return None,
+    };
+    if user.is_empty() || !user.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') { return None; }
+    let id: String = raw.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if id.is_empty() || id.len() > 20 { return None; }
+    Some(format!("https://x.com/{user}/status/{id}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -62,5 +95,17 @@ mod tests {
     fn fx_rewrite() {
         assert_eq!(to_fx_api("https://x.com/a/status/123?s=20").unwrap(), "https://api.fxtwitter.com/a/status/123");
         assert!(to_fx_api("https://example.com/a/status/1").is_none());
+    }
+
+    #[test]
+    fn post_links_in_any_form_become_one() {
+        for u in ["https://x.com/a_b/status/123", "https://twitter.com/a_b/status/123?s=20", "http://mobile.twitter.com/a_b/statuses/123/photo/1",
+                  "https://fxtwitter.com/a_b/status/123#m", "x.com/a_b/status/123"] {
+            assert_eq!(canonical_post(u).as_deref(), Some("https://x.com/a_b/status/123"), "{u}");
+        }
+        assert_eq!(canonical_post("https://x.com/i/web/status/9").as_deref(), Some("https://x.com/i/status/9"));
+        for u in ["https://x.com/home", "https://evil.com/a/status/1", "https://x.com/a b/status/1", "https://x.com/a/status/x"] {
+            assert_eq!(canonical_post(u), None, "{u}");
+        }
     }
 }

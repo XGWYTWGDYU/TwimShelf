@@ -5,7 +5,7 @@ pub fn of(e: &anyhow::Error) -> String {
     for c in e.chain() {
         if let Some(f) = c.downcast_ref::<crate::download::Failure>() { return format!("DOWNLOAD_{}", f.0.code().to_uppercase()); }
         if let Some(a) = c.downcast_ref::<crate::ai::error::AiError>() { return format!("AI_{}", screaming(&format!("{:?}", a.kind))); }
-        if c.is::<crate::protected::ProtectedError>() { return format!("DOWNLOAD_{}", crate::download::FailReason::of(e).code().to_uppercase()); }
+        if c.is::<crate::download::protected::ProtectedError>() { return format!("DOWNLOAD_{}", crate::download::FailReason::of(e).code().to_uppercase()); }
         if let Some(d) = c.downcast_ref::<rusqlite::Error>() {
             use rusqlite::ErrorCode as C;
             return match d.sqlite_error_code() {

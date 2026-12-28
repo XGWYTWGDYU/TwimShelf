@@ -89,7 +89,7 @@ pub extern "C" fn tl_set_setting(key: *const c_char, value: *const c_char) -> *m
 /// Returns the FxTwitter API URL for a status link, or NULL.
 #[no_mangle]
 pub extern "C" fn tl_fx_api_url(url: *const c_char) -> *mut c_char { guard_ptr(|| {
-    crate::bookmarks::to_fx_api(&s(url)).map_or(std::ptr::null_mut(), out)
+    crate::download::link::to_fx_api(&s(url)).map_or(std::ptr::null_mut(), out)
 }) }
 
 /// Opens (or creates) the library at `dir`. Returns true on success.
@@ -181,7 +181,7 @@ pub extern "C" fn tl_export_media(args_json: *const c_char) -> *mut c_char {
 /// Extracts the post links from a bookmark-export JSON file.
 #[no_mangle]
 pub extern "C" fn tl_parse_bookmarks(path: *const c_char) -> *mut c_char {
-    with(|_| Ok(crate::bookmarks::parse_urls(&std::fs::read_to_string(s(path))?)?))
+    with(|_| Ok(crate::download::link::parse_urls(&std::fs::read_to_string(s(path))?)?))
 }
 
 #[no_mangle]
@@ -230,22 +230,22 @@ pub extern "C" fn tl_set_cookies(_auth_token: *const c_char, _ct0: *const c_char
 /// Lists all synced X account cookies as a JSON array of `CookieAccount`.
 #[no_mangle]
 pub extern "C" fn tl_cookies_list() -> *mut c_char {
-    with(|l| crate::cookies::list(&l))
+    with(|l| crate::download::cookies::list(&l))
 }
 
 /// Adds or updates one synced X account cookie (`CookieSaveInput` JSON); returns the saved `CookieAccount`.
 #[no_mangle]
 pub extern "C" fn tl_cookie_save(account_json: *const c_char) -> *mut c_char {
     with(|l| {
-        let input: crate::cookies::CookieSaveInput = serde_json::from_str(&s(account_json))?;
-        crate::cookies::save(&l, input)
+        let input: crate::download::cookies::CookieSaveInput = serde_json::from_str(&s(account_json))?;
+        crate::download::cookies::save(&l, input)
     })
 }
 
 /// Deletes one synced X account cookie by id (syncs a tombstone to peers).
 #[no_mangle]
 pub extern "C" fn tl_cookie_delete(id: *const c_char) -> *mut c_char {
-    with(|l| crate::cookies::delete(&l, &s(id)))
+    with(|l| crate::download::cookies::delete(&l, &s(id)))
 }
 
 /// origin: 1 = user, 2 = AI. Adding a user tag to an AI tag endorses it.
@@ -966,8 +966,8 @@ pub extern "C" fn tl_tag_to_folder(json: *const c_char) -> *mut c_char {
 /// Checks the stored cookies (Settings → 检查 Cookie): {"screen_name", "name"?} or {"error"}.
 #[no_mangle]
 pub extern "C" fn tl_check_cookies(auth_token: *const c_char, ct0: *const c_char) -> *mut c_char { guard_ptr(|| {
-    let c = crate::protected::Credentials { auth_token: s(auth_token), ct0: s(ct0) };
-    let v = match crate::protected::check(&c) {
+    let c = crate::download::protected::Credentials { auth_token: s(auth_token), ct0: s(ct0) };
+    let v = match crate::download::protected::check(&c) {
         Ok(a) => serde_json::json!({ "screen_name": a.screen_name, "name": a.name }),
         Err(e) => serde_json::json!({ "error": e.to_string() }),
     };
