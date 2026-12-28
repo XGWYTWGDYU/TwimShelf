@@ -299,8 +299,17 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
     private func open(_ vc: MediaGridViewController) {
         vc.onShowInBrowse = onShowInBrowse
         vc.onRevealPost = onRevealPost
-        navigationController?.pushViewController(vc, animated: true)
+        guard !opening else { return }
+        opening = true
+        vc.prepare { [weak self] in
+            guard let self else { return }
+            self.opening = false
+            guard self.viewIfLoaded?.window != nil else { return }
+            self.navigationController?.pushViewController(vc, animated: true)
+        }
     }
+    /// A grid is being read and opens in a moment.
+    private var opening = false
 
     func collectionView(_ cv: UICollectionView, contextMenuConfigurationForItemsAt ips: [IndexPath], point: CGPoint) -> UIContextMenuConfiguration? {
         guard let ip = ips.first, case .folder(let f)? = dataSource.itemIdentifier(for: ip) else { return nil }

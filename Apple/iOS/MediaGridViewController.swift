@@ -96,6 +96,7 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        grid.settledIn = true
         grid.forceRedraw()
     }
 
@@ -104,30 +105,54 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
         if grid.selecting { setSelecting(false) }
     }
 
+    private typealias Contents = (items: [FeedItem], trashedAt: [String: Date])
+
+    private func read() async -> Contents {
+        let req = FeedRequest(sort: LibraryPrefs.gridSort, filter: filter)
+        let bin = self.bin
+        return await Task.detached(priority: .userInitiated) { () -> Contents in
+            guard bin else { return ((try? Core.feed(req)) ?? [], [:]) }
+            let t = Core.trashList()
+            return (t.map(\.asFeedItem), Dictionary(t.map { ($0.mediaId, $0.trashedAt) }, uniquingKeysWith: { a, _ in a }))
+        }.value
+    }
+
+    /// Read before the page was opened, for its first sight.
+    private var ready: Contents?
+
+    /// Reads what the page shows, then calls `open`: a page that opens first and reads after comes
+    /// in blank. A slow library does not hold it up for long.
+    func prepare(then open: @escaping () -> Void) {
+        var opened = false
+        let go = { if !opened { opened = true; open() } }
+        Task { [weak self] in
+            let contents = await self?.read()
+            if !opened { self?.ready = contents }
+            go()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: go)
+    }
+
     private func reload() {
         generation += 1
         let gen = generation
-        let req = FeedRequest(sort: LibraryPrefs.gridSort, filter: filter)
-        let bin = self.bin
+        if let contents = ready {
+            ready = nil
+            show(contents)
+            return
+        }
         reloadWork.submit { [weak self] isCurrent in
             guard let self, isCurrent() else { return }
-            let result = await Task.detached(priority: .userInitiated) { () -> ([FeedItem], [String: Date]) in
-                var dates: [String: Date] = [:]
-                let items: [FeedItem]
-                if bin {
-                    let t = Core.trashList()
-                    for i in t { dates[i.mediaId] = i.trashedAt }
-                    items = t.map(\.asFeedItem)
-                } else {
-                    items = (try? Core.feed(req)) ?? []
-                }
-                return (items, dates)
-            }.value
+            let contents = await self.read()
             guard isCurrent(), gen == self.generation else { return }
-            self.items = result.0
-            self.trashedAt = result.1
-            self.rebuild()
+            self.show(contents)
         }
+    }
+
+    private func show(_ contents: Contents) {
+        items = contents.items
+        trashedAt = contents.trashedAt
+        rebuild()
     }
 
     private func rebuild() {

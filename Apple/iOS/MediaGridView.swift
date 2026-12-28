@@ -181,14 +181,27 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
             if let t = pendingTiles { pendingTiles = nil; s.setTiles(t) }
             applyRestToScroll()
             updateThumbnailSizes()
+            drawWithLayout()
         } else if let s = scene {
             let c = s.engine.cfg
             if c.width != cfg.width || c.height != cfg.height || c.insetTop != cfg.insetTop || c.insetBottom != cfg.insetBottom || c.scale != cfg.scale || c.columns != cfg.columns {
                 s.setConfig(cfg)
                 if c.width != cfg.width || c.scale != cfg.scale { updateThumbnailSizes() }
+                if !settledIn { drawWithLayout() }
             }
         }
     }
+
+    /// While its page comes in, the grid is drawn in the same transaction as the layout: drawn a
+    /// frame later, the page came in white.
+    private func drawWithLayout() {
+        guard window != nil, !tiles.isEmpty else { return }
+        metalView.presentsWithTransaction = true
+        forceRedraw()
+        metalView.presentsWithTransaction = false
+    }
+    /// The page is there (its insets no longer move).
+    var settledIn = false
 
     override func safeAreaInsetsDidChange() {
         super.safeAreaInsetsDidChange()

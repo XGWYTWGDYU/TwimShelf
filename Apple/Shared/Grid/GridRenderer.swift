@@ -197,7 +197,12 @@ final class GridRenderer {
         enc.endEncoding()
         let sem = inflight
         cmd.addCompletedHandler { _ in sem.signal() }
-        if let drawable {
+        if let drawable, view.presentsWithTransaction {
+            // together with the views' own change: the picture is there when they are
+            cmd.commit()
+            cmd.waitUntilScheduled()
+            drawable.present()
+        } else if let drawable {
             cmd.present(drawable)
             cmd.commit()
         } else {
