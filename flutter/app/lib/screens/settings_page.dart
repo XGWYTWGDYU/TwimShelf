@@ -50,7 +50,7 @@ class _SettingsPageState extends State<SettingsPage> {
         'flutter': true,
         'version': await Updates.current(),
         'exported_at': DateTime.now().toUtc().toIso8601String(),
-        'prefs': {'headphones_only': Prefs.instance.headphonesOnly, 'auto_tag': library.aiModels.autoTag, 'has_tagger': library.aiModels.activeTaggerId != null},
+        'prefs': {'auto_tag': library.aiModels.autoTag, 'has_tagger': library.aiModels.activeTaggerId != null},
       };
 
   /// 导出诊断信息: errors and numbers only (no pictures, text, tag names or cookies), shown
@@ -294,7 +294,6 @@ class _PrivacyPage extends StatelessWidget {
     return ListenableBuilder(
       listenable: Prefs.instance,
       builder: (context, _) {
-        final prefs = Prefs.instance;
         return Scaffold(
           appBar: AppBar(title: Text(L('applock.section'))),
           body: ListView(
@@ -303,15 +302,6 @@ class _PrivacyPage extends StatelessWidget {
               if (AppLock.offered)
                 _Section(title: L('settings.section.lock'), children: [
                   AppLockSwitch(lock: AppLock.instance, icon: const SettingsIcon(Icons.lock)),
-                ]),
-              if (OS.isIOS)
-                _Section(title: L('settings.section.sound'), children: [
-                  SwitchListTile(
-                    secondary: const SettingsIcon(Icons.headphones),
-                    title: Text(L('settings.headphonesOnly')),
-                    value: prefs.headphonesOnly,
-                    onChanged: withHaptic((v) => prefs.headphonesOnly = v),
-                  ),
                 ]),
             ],
           ),

@@ -673,32 +673,6 @@ class VideoPageState extends State<VideoPage> {
             ),
           ),
         ),
-        // 没有连接耳机，已静音 · 开启声音
-        if (v != null && !_inPip)
-          ValueListenableBuilder<bool>(
-            valueListenable: v.needsSpeakerConsent,
-            builder: (context, ask, _) => !ask
-                ? const SizedBox.shrink()
-                : Align(
-                    alignment: Alignment.topCenter,
-                    child: fadeWithRoute(
-                      SafeArea(
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: Card(
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
-                              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                Text(L('audio.prompt')),
-                                TextButton(key: const ValueKey('soundOn'), onPressed: () => v.allowSpeakerForCurrentVideo(), child: Text(L('audio.turnOn'))),
-                              ]),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-          ),
         if (_hudIcon != null && !_inPip)
           Positioned(
             top: pad.top + 40,

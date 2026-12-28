@@ -2782,35 +2782,6 @@
         }
       }
     },
-    "audio.prompt" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No headphones connected — muted"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "イヤホンが接続されていないためミュート"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有连接耳机，已静音"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "沒有連接耳機，已靜音"
-          }
-        }
-      }
-    },
     "audio.turnOn" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -30673,35 +30644,6 @@
         }
       }
     },
-    "settings.headphonesOnly" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sound Only with Headphones"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "イヤホン接続時のみ音を出す"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仅用耳机播放声音"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "僅用耳機播放聲音"
-          }
-        }
-      }
-    },
     "settings.import.footer" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31812,35 +31754,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "智慧與同步"
-          }
-        }
-      }
-    },
-    "settings.section.sound" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sound"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サウンド"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "声音"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "聲音"
           }
         }
       }

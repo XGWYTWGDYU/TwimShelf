@@ -213,9 +213,6 @@ enum Diagnostics {
                 "auto_tag": ModelStore.shared.autoTag, "has_tagger": ModelStore.shared.activeTaggerId != nil,
             ],
         ]
-        #if os(iOS)
-        if var prefs = info["prefs"] as? [String: Any] { prefs["headphones_only"] = AudioPolicy.headphonesOnly; info["prefs"] = prefs }
-        #endif
         info["memory_gb"] = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
         info["low_power"] = ProcessInfo.processInfo.isLowPowerModeEnabled
         let data = try JSONSerialization.data(withJSONObject: info, options: [.prettyPrinted, .sortedKeys])

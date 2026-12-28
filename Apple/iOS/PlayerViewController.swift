@@ -208,7 +208,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         item.preferredForwardBufferDuration = 2
         player.replaceCurrentItem(with: item)
         observeEnd()
-        applyAudioPolicy()
+        soundOn()
         guard isViewLoaded else { return }
         if playbackVisible {
             resumePlayback()
@@ -307,8 +307,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
                 DispatchQueue.main.async { if finished { self?.initialSeekTime = nil } }
             }
         }
-        applyAudioPolicy()
-        audioObserver = NotificationCenter.default.addObserver(forName: AudioPolicy.changed, object: nil, queue: .main) { [weak self] _ in self?.applyAudioPolicy() }
+        soundOn()
         // a page of the viewer starts when it is the page on screen (the next one is made early)
         if embedding == nil { player.playImmediately(atRate: 1) }
         scheduleHide()
@@ -699,67 +698,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: w)
     }
 
-    private var audioObserver: NSObjectProtocol?
-
-    /// Headphones-only: mute unless headphones are the current output.
-    /// The user chose to hear this video through the speaker (reset when headphones go away).
-    private var allowSpeaker = false
-    private var hadHeadphones = AudioPolicy.headphonesConnected
-    private weak var soundPrompt: UIView?
-
-    private func applyAudioPolicy() {
-        let now = AudioPolicy.headphonesConnected
-        if hadHeadphones && !now { allowSpeaker = false }   // unplugged: ask again
-        hadHeadphones = now
-        let mute = AudioPolicy.shouldMute(allowSpeaker: allowSpeaker)
-        player.isMuted = mute
+    /// A video that comes here from its muted card, or is turned to again, has its sound.
+    private func soundOn() {
+        player.isMuted = false
         updateMuteButton()
-        if !mute { soundPrompt?.removeFromSuperview(); return }
-        guard canShowControls, soundPrompt == nil else { return }
-        let url = url
-        Task { [weak self] in
-            guard await AudioPolicy.hasAudio(url) else { return }
-            await MainActor.run { self?.showSoundPrompt() }
-        }
-    }
-
-    /// "没有连接耳机，已静音 · 开启声音": the user may hear this video through the speaker.
-    private func showSoundPrompt() {
-        guard canShowControls, soundPrompt == nil, player.isMuted else { return }
-        let label = UILabel()
-        label.text = AudioPolicy.promptText
-        label.font = .systemFont(ofSize: 14, weight: .semibold)
-        label.textColor = .white
-        let on = UIButton(type: .system)
-        on.setTitle(L("audio.turnOn"), for: .normal)
-        on.titleLabel?.font = .systemFont(ofSize: 14, weight: .bold)
-        on.tintColor = .systemYellow
-        on.accessibilityIdentifier = "soundOn"
-        let box = UIStackView(arrangedSubviews: [UIImageView(image: UIImage(systemName: "speaker.slash.fill")), label, on])
-        (box.arrangedSubviews[0] as? UIImageView)?.tintColor = .white
-        box.spacing = 10
-        box.alignment = .center
-        box.isLayoutMarginsRelativeArrangement = true
-        box.layoutMargins = UIEdgeInsets(top: 8, left: 14, bottom: 8, right: 14)
-        box.backgroundColor = UIColor.black.withAlphaComponent(0.7)
-        box.layer.cornerRadius = 18
-        box.accessibilityIdentifier = "audioBanner"
-        on.addAction(UIAction { [weak self, weak box] _ in
-            self?.allowSpeaker = true
-            self?.player.isMuted = false
-            UIView.animate(withDuration: 0.2, delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: 0, animations: { box?.alpha = 0 }) { _ in box?.removeFromSuperview() }
-        }, for: .touchUpInside)
-        box.translatesAutoresizingMaskIntoConstraints = false
-        stage.addSubview(box)
-        NSLayoutConstraint.activate([box.centerXAnchor.constraint(equalTo: stage.centerXAnchor),
-                                     box.topAnchor.constraint(equalTo: safe.topAnchor, constant: 60)])
-        soundPrompt = box
-        box.alpha = 0
-        UIView.animate(withDuration: 0.25, delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: 0) { box.alpha = 1 }
-        // it steps aside after a while; the video stays muted
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak box] in
-            UIView.animate(withDuration: 0.4, delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: 0, animations: { box?.alpha = 0 }) { _ in box?.removeFromSuperview() }
-        }
     }
 
     override func viewDidLayoutSubviews() {
@@ -780,7 +722,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
     deinit {
         if playerLayer.superlayer !== stage.layer { playerLayer.removeFromSuperlayer() }
         if let t = timeObserver { player.removeTimeObserver(t); timeObserver = nil }
-        if let a = audioObserver { NotificationCenter.default.removeObserver(a); audioObserver = nil }
         if let e = endObserver { NotificationCenter.default.removeObserver(e); endObserver = nil }
         volumeObservation = nil
         hideTimer?.invalidate()
@@ -796,7 +737,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
     }
 
     @objc private func toggleMute() {
-        allowSpeaker = player.isMuted
         player.isMuted.toggle()
         updateMuteButton()
     }
@@ -1291,7 +1231,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
 
     func showPageControls() {
         setControls(visible: true)
-        applyAudioPolicy()
+        soundOn()
     }
 
     func revealControlsForTransition() {

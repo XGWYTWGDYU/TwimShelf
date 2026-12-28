@@ -7,27 +7,11 @@ import 'package:image/image.dart' as image;
 import 'package:tl_core/tl_core.dart';
 import 'package:twimshelf/platform/video.dart';
 
-class FakeRoutes implements HeadphoneRoutes {
-  bool connected = false;
-  final events = StreamController<bool>.broadcast();
-  @override
-  Stream<bool> get changes => events.stream;
-  @override
-  Future<bool> current() async => connected;
-  void update(bool value) {
-    connected = value;
-    events.add(value);
-  }
-
-  @override
-  Future<void> dispose() => events.close();
-}
-
 class FakeVideo implements VideoEngine {
   final positions = StreamController<Duration>.broadcast(),
       durations = StreamController<Duration>.broadcast();
   final calls = <String>[];
-  bool audio = true, looping = false, audioEnabled = false;
+  bool looping = false, audioEnabled = false;
   double volumeNow = 0;
   @override
   Stream<Duration> get position => positions.stream;
@@ -82,8 +66,6 @@ class FakeVideo implements VideoEngine {
   }
 
   @override
-  Future<bool> hasAudio() async => audio;
-  @override
   Future<Uint8List?> screenshot() async => null;
   @override
   Future<void> dispose() async {
@@ -104,54 +86,25 @@ void main() {
   tearDown(() async {
     await root.delete(recursive: true);
   });
+  test('a video opens silent and then has its sound, muted until someone turns it on', () async {
+    final engine = FakeVideo(), player = VideoPlayback(engine: engine);
+    await player.open(source.path);
+    expect(engine.calls.first, startsWith('volume:0'));
+    expect(player.muted.value, isFalse);
+    expect(engine.volumeNow, 100);
+    await player.returnToCard();
+    expect(player.muted.value, isTrue);
+    expect(engine.volumeNow, 0);
+    await player.enterViewer();
+    expect(engine.volumeNow, 100);
+    await player.dispose();
+  });
   test(
-    'headphones policy reads core key, starts muted, and consent is per-video',
+    'manual mute and playback controls',
     () async {
-      final engine = FakeVideo(), routes = FakeRoutes();
-      final player = VideoPlayback(
-        engine: engine,
-        routes: routes,
-        headphonesPolicy: true,
-        readSetting: (key) {
-          expect(key, 'audio.headphonesOnly');
-          return 'true';
-        },
-      );
-      await player.open(source.path);
-      expect(engine.calls.first, startsWith('volume:0'));
-      expect(player.muted.value, isTrue);
-      expect(player.needsSpeakerConsent.value, isTrue);
-      await player.allowSpeakerForCurrentVideo();
-      expect(engine.volumeNow, 100);
-      expect(player.needsSpeakerConsent.value, isFalse);
-      routes.update(true);
-      await Future<void>.delayed(Duration.zero);
-      routes.update(false);
-      await Future<void>.delayed(Duration.zero);
-      expect(engine.volumeNow, 0);
-      expect(player.needsSpeakerConsent.value, isTrue);
-      await player.allowSpeakerForCurrentVideo();
-      await player.open(source.path);
-      expect(player.muted.value, isTrue);
-      await player.dispose();
-    },
-  );
-  test(
-    'manual mute, silent files, settings refresh and playback controls',
-    () async {
-      final engine = FakeVideo()..audio = false;
-      final routes = FakeRoutes();
-      var setting = 'true';
-      final player = VideoPlayback(
-        engine: engine,
-        routes: routes,
-        headphonesPolicy: true,
-        readSetting: (_) => setting,
-      );
+      final engine = FakeVideo();
+      final player = VideoPlayback(engine: engine);
       await player.open(source.path, autoplay: false);
-      expect(player.needsSpeakerConsent.value, isFalse);
-      setting = 'false';
-      await player.refreshAudioPolicy();
       expect(player.muted.value, isFalse);
       await player.setMuted(true);
       await player.play();
@@ -168,12 +121,6 @@ void main() {
       await expectLater(player.play(), throwsStateError);
     },
   );
-  test('unknown settings fail closed', () {
-    expect(headphonesOnlySetting(null), isFalse);
-    expect(headphonesOnlySetting('0'), isFalse);
-    expect(headphonesOnlySetting('true'), isTrue);
-    expect(headphonesOnlySetting('unexpected'), isTrue);
-  });
   FeedItem item({String id = 'video-1', MediaKind kind = MediaKind.video}) =>
       FeedItem(
         media_id: id,

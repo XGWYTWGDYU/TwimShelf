@@ -32,7 +32,6 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         HitchMonitor.shared.startIfRequested()
         #endif
         Session.applyStoredCookies()
-        AudioPolicy.observe()
         // GitHub builds: a newer release, at most once a day
         UpdateCheck.run { r in
             // the app's own window, not the lock in front of it: this is still there after unlocking

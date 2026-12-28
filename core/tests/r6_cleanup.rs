@@ -91,7 +91,7 @@ fn packed_100k_round_trip_and_ui_audit() {
     println!("AUDIT tl_set_cookies {:.3} ms ok", start.elapsed().as_secs_f64()*1000.);
     measure!(tl_epoch); measure!(tl_stats); measure!(tl_folder_overview);
     measure!(tl_all_tags); measure!(tl_media_tags, text("m000000_0").as_ptr());
-    measure!(tl_setting, text("audio.headphonesOnly").as_ptr());
+    measure!(tl_setting, text("ai.prompt").as_ptr());
     measure!(tl_post_scope, text("synthetic-000000").as_ptr());
     measure!(tl_bin_snapshot); measure!(tl_import_reports);
     measure!(tl_integrity_summary); measure!(tl_ai_counts); measure!(tl_ai_failures);

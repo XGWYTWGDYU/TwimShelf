@@ -12,17 +12,13 @@ import 'package:tl_core/tl_core.dart';
 import 'package:tl_native/tl_native.dart';
 
 import '../l10n/l10n.dart';
-import 'audio_routes.dart';
 import 'system_random.dart';
-import '../app/prefs.dart';
-import 'os.dart';
 import 'files.dart';
 import 'pip.dart';
 
 export 'package:media_kit_video/media_kit_video.dart'
     show Video, VideoController, NoVideoControls;
 
-export 'audio_routes.dart' show HeadphoneRoutes;
 
 typedef VideoSurface = Video;
 
@@ -43,7 +39,6 @@ abstract interface class VideoEngine {
   /// Playback speed (1 normal; the player's long press holds 2.5).
   Future<void> rate(double rate);
   Future<void> loop(bool enabled);
-  Future<bool> hasAudio();
   Future<Uint8List?> screenshot();
   /// Unloads the media and keeps the player for the next one: much cheaper than [dispose], which
   /// waits for the player's own thread to end (half a second and more, on the calling thread).
@@ -122,26 +117,12 @@ class MediaKitVideoEngine implements VideoEngine {
   Future<void> loop(bool enabled) =>
       player.setPlaylistMode(enabled ? PlaylistMode.single : PlaylistMode.none);
   @override
-  Future<bool> hasAudio() async =>
-      player.state.tracks.audio.any((t) => t.id != 'auto' && t.id != 'no');
-  @override
   Future<Uint8List?> screenshot() => player.screenshot(format: 'image/png');
   @override
   Future<void> stop() => player.stop();
 
   @override
   Future<void> dispose() => player.dispose();
-}
-
-bool headphonesOnlySetting(String? value) {
-  if (value == null) return false;
-  return !const {
-    'false',
-    '0',
-    'off',
-    'no',
-    '',
-  }.contains(value.trim().toLowerCase());
 }
 
 /// Backwards-compatible facade over [VideoSession] for callers that query or seed resume state.
@@ -661,39 +642,10 @@ class VideoSessionView extends StatelessWidget {
 /// Widget-free playback/policy controller. Use the re-exported VideoSurface
 /// with surfaceController and NoVideoControls; the owner supplies localized UI.
 class VideoPlayback {
-  VideoPlayback({
-    VideoEngine? engine,
-    HeadphoneRoutes? routes,
-    String? Function(String)? readSetting,
-    bool? headphonesPolicy,
-  }) : _policy = headphonesPolicy ?? OS.isIOS,
-       _engine = engine ?? MediaKitVideoEngine(),
-       _routes = routes ?? SystemHeadphoneRoutes(),
-       _readSetting = readSetting ?? ((_) => Prefs.instance.headphonesOnly ? '1' : '0') {
-    _routeSubscription = _routes.changes.listen((connected) {
-      if (_headphones && !connected) _allowSpeaker = false;
-      _headphones = connected;
-      // A disconnection mutes first, before any setting/database work.
-      if (!connected && _headphonesOnly) {
-        unawaited(_engine.volume(0).catchError((Object _) {}));
-      }
-      unawaited(_applyAudio().catchError((Object _) {}));
-    });
-  }
-  /// "Sound only through headphones" applies here: on iPhone and iPad only (elsewhere a value
-  /// set earlier, or synced from another device, must not keep videos muted).
-  final bool _policy;
+  VideoPlayback({VideoEngine? engine}) : _engine = engine ?? MediaKitVideoEngine();
   final VideoEngine _engine;
-  final HeadphoneRoutes _routes;
-  final String? Function(String) _readSetting;
-  late final StreamSubscription<bool> _routeSubscription;
   final muted = ValueNotifier<bool>(true);
-  final needsSpeakerConsent = ValueNotifier<bool>(false);
   bool _manualMute = false,
-      _allowSpeaker = false,
-      _headphones = false,
-      _headphonesOnly = false,
-      _hasAudio = true,
       _closed = false,
       _opening = false;
   int _generation = 0;
@@ -720,16 +672,10 @@ class VideoPlayback {
     }
     final generation = ++_generation;
     _opening = true;
-    _allowSpeaker = false;
-    _hasAudio = true;
-    needsSpeakerConsent.value = false;
     await _engine.volume(0);
     muted.value = true;
     try {
       await _engine.open(path);
-      if (generation != _generation || _closed) return;
-      _hasAudio = await _engine.hasAudio();
-      _headphones = await _routes.current();
       if (generation != _generation || _closed) return;
       _opening = false;
       await _applyAudio();
@@ -741,14 +687,11 @@ class VideoPlayback {
     }
   }
 
-  /// Transitions an already-open playback into the full-screen viewer: applies the viewer's
-  /// audio/headphones policy without reopening or seeking the file.
+  /// Transitions an already-open playback into the full-screen viewer: with its
+  /// sound, without reopening or seeking the file.
   Future<void> enterViewer() async {
     if (_closed) return;
     _manualMute = false;
-    _allowSpeaker = false;
-    _hasAudio = await _engine.hasAudio();
-    _headphones = await _routes.current();
     await _applyAudio();
     if (!_closed) await _engine.play();
   }
@@ -758,8 +701,6 @@ class VideoPlayback {
   Future<void> returnToCard() async {
     if (_closed) return;
     _manualMute = true;
-    _allowSpeaker = false;
-    needsSpeakerConsent.value = false;
     muted.value = true;
     await _engine.volume(0);
     await _engine.setAudioEnabled(false);
@@ -771,34 +712,13 @@ class VideoPlayback {
   Future<void> _applyAudio() {
     final next = _audioTail.then((_) async {
       if (_closed) return;
-      try {
-        _headphonesOnly = _policy && headphonesOnlySetting(_readSetting('audio.headphonesOnly'));
-      } catch (_) {
-        _headphonesOnly = _policy;
-      }
-      final blocked = _headphonesOnly && !_headphones && !_allowSpeaker;
-      final shouldMute = _opening || _manualMute || blocked;
-      needsSpeakerConsent.value =
-          !_opening && _hasAudio && blocked && !_manualMute;
+      final shouldMute = _opening || _manualMute;
       muted.value = shouldMute;
       await _engine.setAudioEnabled(!shouldMute);
       await _engine.volume(shouldMute ? 0 : 100);
     });
     _audioTail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return next;
-  }
-
-  /// Call after an audio setting changes. A speaker override lasts one video.
-  Future<void> refreshAudioPolicy() async {
-    _check();
-    _headphones = await _routes.current();
-    await _applyAudio();
-  }
-
-  Future<void> allowSpeakerForCurrentVideo([bool allow = true]) async {
-    _check();
-    _allowSpeaker = allow;
-    await _applyAudio();
   }
 
   Future<void> setMuted(bool value) async {
@@ -809,7 +729,7 @@ class VideoPlayback {
 
   Future<void> play() async {
     _check();
-    await refreshAudioPolicy();
+    await _applyAudio();
     await _engine.play();
   }
 
@@ -830,7 +750,7 @@ class VideoPlayback {
     await _engine.rate(rate);
   }
 
-  /// The player's own volume (0–100), within the audio policy (muting wins).
+  /// The player's own volume (0–100), while it is not muted.
   Future<void> setVolume(double percent) async {
     _check();
     if (!muted.value) await _engine.volume(percent.clamp(0, 100));
@@ -848,7 +768,6 @@ class VideoPlayback {
     _generation++;
     _opening = false;
     muted.value = true;
-    needsSpeakerConsent.value = false;
     return _released = () async {
       await _engine.pause();
       if (onBeforeStop != null) {
@@ -868,12 +787,9 @@ class VideoPlayback {
     if (_closed) return;
     _closed = true;
     _generation++;
-    await _routeSubscription.cancel();
-    await _routes.dispose();
     await _audioTail;
     await _engine.dispose();
     muted.dispose();
-    needsSpeakerConsent.dispose();
   }
 }
 

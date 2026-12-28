@@ -140,9 +140,6 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
                     }
                 },
             ]),
-            Section(id: "sound", header: L("settings.section.sound"), rows: [
-                .toggle(L("settings.headphonesOnly"), AudioPolicy.headphonesOnly, icon: .init("headphones", .systemPink), id: "t:headphones") { on in AudioPolicy.headphonesOnly = on },
-            ]),
         ]
     }
 
