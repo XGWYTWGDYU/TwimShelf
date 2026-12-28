@@ -29414,35 +29414,6 @@
         }
       }
     },
-    "settings.autoLandscape" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Landscape Videos Turn the Screen"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "横長の動画は自動で横向きに"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "横屏视频自动横屏"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "橫向影片自動橫屏"
-          }
-        }
-      }
-    },
     "settings.backup.button" : {
       "extractionState" : "manual",
       "localizations" : {

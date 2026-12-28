@@ -1020,7 +1020,6 @@
   "search.token.folderPending": "フォルダ…",
   "secrets.unavailable": "このデバイスのセキュアストレージは使用できません。",
   "settings.about": "情報",
-  "settings.autoLandscape": "横長の動画は自動で横向きに",
   "settings.backup.button": "ライブラリ全体をバックアップ…",
   "settings.backup.comingBack": "%lld 件のオリジナルをまだほかのデバイスから取り戻しています。すべて戻ったらバックアップできます。",
   "settings.backup.done": "バックアップ完了",

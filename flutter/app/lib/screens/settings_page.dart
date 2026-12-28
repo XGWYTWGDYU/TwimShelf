@@ -245,12 +245,6 @@ class _DisplayPage extends StatelessWidget {
                   value: prefs.playerGesturesOff,
                   onChanged: withHaptic((v) => prefs.playerGesturesOff = v),
                 ),
-                SwitchListTile(
-                  secondary: const SettingsIcon(Icons.screen_rotation),
-                  title: Text(L('settings.autoLandscape')),
-                  value: prefs.autoLandscape,
-                  onChanged: withHaptic((v) => prefs.autoLandscape = v),
-                ),
               ]),
               if (Prefs.largeScreen(context))
                 _Section(title: L('cards.section'), children: [

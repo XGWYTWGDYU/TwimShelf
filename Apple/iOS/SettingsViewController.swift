@@ -119,7 +119,6 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
         [
             Section(id: "view", header: L("settings.section.viewing"), rows: [
                 .toggle(L("settings.noGestures"), LibraryPrefs.playerGesturesOff, icon: .init("hand.raised.slash.fill", .systemIndigo), id: "t:playerGestures") { on in LibraryPrefs.playerGesturesOff = on },
-                .toggle(L("settings.autoLandscape"), LibraryPrefs.autoLandscape, icon: .init("rectangle.landscape.rotate", .systemOrange), id: "t:landscape") { on in LibraryPrefs.autoLandscape = on },
             ]),
             cardsSection(),
             mascotSection(),

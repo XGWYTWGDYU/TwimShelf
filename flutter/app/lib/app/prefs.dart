@@ -80,10 +80,6 @@ class Prefs extends ChangeNotifier {
   bool get playerGesturesOff => _bool('player.noGestures', false);
   set playerGesturesOff(bool v) => _set('player.noGestures', v);
 
-  /// 横屏视频自动横屏 (phones and tablets).
-  bool get autoLandscape => _bool('player.autoLandscape', false);
-  set autoLandscape(bool v) => _set('player.autoLandscape', v);
-
   /// How many cards a row of 浏览 holds on a large screen, per orientation: 0 fewer, 1 medium,
   /// 2 more (the native apps' keys). The exact count follows the width.
   int get densityPortrait => _p.getInt('feed.density.portrait') ?? 1;

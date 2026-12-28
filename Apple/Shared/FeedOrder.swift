@@ -163,11 +163,6 @@ enum LibraryPrefs {
         set { UserDefaults.standard.set(newValue, forKey: "player.noGestures") }
     }
 
-    static var autoLandscape: Bool {
-        get { UserDefaults.standard.bool(forKey: "player.autoLandscape") }
-        set { UserDefaults.standard.set(newValue, forKey: "player.autoLandscape") }
-    }
-
     static let keepChoices: [(days: Int, title: String)] = [(7, L("trash.keep.7")), (30, L("trash.keep.30")), (90, L("trash.keep.90")), (365, L("trash.keep.365")), (0, L("trash.neverShort"))]
     static func keepTitle(_ d: Int) -> String { keepChoices.first { $0.days == d }?.title ?? L("trash.keep.days", d) }
 }

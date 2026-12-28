@@ -1029,7 +1029,6 @@
   "search.token.folderPending": "文件夹…",
   "secrets.unavailable": "这台设备的安全存储不可用。",
   "settings.about": "关于",
-  "settings.autoLandscape": "横屏视频自动横屏",
   "settings.backup.button": "备份整个资料库…",
   "settings.backup.comingBack": "还有 %lld 项原图正在从其他设备拉回，全部拉回后才能备份。",
   "settings.backup.done": "备份完成",

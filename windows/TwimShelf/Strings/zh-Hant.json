@@ -1029,7 +1029,6 @@
   "search.token.folderPending": "資料夾…",
   "secrets.unavailable": "這台裝置的安全儲存無法使用。",
   "settings.about": "關於",
-  "settings.autoLandscape": "橫向影片自動橫屏",
   "settings.backup.button": "備份整個資料庫…",
   "settings.backup.comingBack": "還有 %lld 項原圖正在從其他裝置拉回，全部拉回後才能備份。",
   "settings.backup.done": "備份完成",

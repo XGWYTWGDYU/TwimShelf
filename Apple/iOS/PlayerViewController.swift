@@ -213,7 +213,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         if playbackVisible {
             resumePlayback()
             updatePlayButton()
-            autoLandscapeIfWanted()
         }
     }
 
@@ -404,24 +403,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         refreshCaption()
     }
 
-    /// "自动横屏播放横屏视频": a video wider than tall, opened on a portrait screen, is turned.
-    private func autoLandscapeIfWanted() {
-        guard LibraryPrefs.autoLandscape, quarterTurns == 0, view.bounds.height > view.bounds.width else { return }
-        let asset = AVURLAsset(url: url)
-        Task { [weak self] in
-            guard let track = try? await asset.loadTracks(withMediaType: .video).first,
-                  let (size, t) = try? await track.load(.naturalSize, .preferredTransform) else { return }
-            let s = size.applying(t)
-            guard abs(s.width) > abs(s.height) else { return }
-            await MainActor.run {
-                guard let self, self.playbackVisible, self.quarterTurns == 0, self.view.bounds.height > self.view.bounds.width else { return }
-                self.setQuarterTurns(Self.turnTowardsHolding(screenLandscape: false, scene: self.view.window?.windowScene), animated: true)
-            }
-        }
-    }
-
-    private var autoTurnChecked = false
-
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         playbackVisible = true
@@ -431,7 +412,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
             showPageControls()
             e.shown()
         }
-        if !autoTurnChecked, !isPending { autoTurnChecked = true; autoLandscapeIfWanted() }
     }
 
     override func viewWillDisappear(_ animated: Bool) {

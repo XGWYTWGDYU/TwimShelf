@@ -257,7 +257,6 @@ class VideoPageState extends State<VideoPage> {
     await _setPlaying(true);
     _startStallWatch();
     _scheduleHide();
-    _autoLandscape();
   }
 
   void _deactivate() {
@@ -337,17 +336,6 @@ class VideoPageState extends State<VideoPage> {
     }
     _subs.clear();
     _boundPlayback = null;
-  }
-
-  /// 横屏视频自动横屏: a video wider than tall, opened on a portrait screen, is turned.
-  void _autoLandscape() {
-    if (!Prefs.instance.autoLandscape || _turns != 0 || !widget.active) return;
-    final size = MediaQuery.sizeOf(context);
-    if (size.width >= size.height) return;
-    // the video's own size is known once its first frame is decoded
-    final c = _video?.surfaceController;
-    final w = c?.player.state.width ?? 0, h = c?.player.state.height ?? 0;
-    if (w > h && h > 0) _setTurned(true);
   }
 
   /// Portrait ⇄ landscape for the video alone: whatever the screen is, the page turns a quarter
