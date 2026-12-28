@@ -7,14 +7,13 @@ import { createFolder } from './folderActions';
 import { closeSettings, folderRoute, go, route } from './router';
 import { showWelcomeModal } from '../components/WelcomeModal';
 
-export type Command = 'newFolder' | 'zoomIn' | 'zoomOut' | 'select' | 'groupByPost' | 'reshuffle' | 'fullScreen'
+export type Command = 'newFolder' | 'zoomIn' | 'zoomOut' | 'select' | 'reshuffle' | 'fullScreen'
   | 'goBrowse' | 'goFolders' | 'goPhotos' | 'goVideos' | 'settings' | 'welcome';
 
 export interface MenuState {
   onBrowse: boolean;
   onGrid: boolean;
   selecting: boolean;
-  grouped: boolean;
   byAdded: boolean;
   searching: boolean;
 }
@@ -23,7 +22,6 @@ const menuState: MenuState = {
   onBrowse: true,
   onGrid: false,
   selecting: false,
-  grouped: true,
   byAdded: false,
   searching: false,
 };
@@ -118,7 +116,6 @@ export function installAppMenu(): () => void {
         item('zoomIn', L('grid.zoomIn'), 'CmdOrCtrl+Plus', { enabled: menuState.onGrid }),
         item('zoomOut', L('grid.zoomOut'), 'CmdOrCtrl+-', { enabled: menuState.onGrid }),
         'separator',
-        item('groupByPost', L('feed.groupByPost'), undefined, { enabled: menuState.onBrowse, checked: menuState.grouped }),
         item('reshuffle', L('feed.reshuffle'), 'CmdOrCtrl+R', { enabled: menuState.onBrowse && !menuState.byAdded && !menuState.searching }),
         'separator',
         item('fullScreen', L('menu.fullScreen'), mac ? 'Ctrl+Cmd+F' : 'F11'),

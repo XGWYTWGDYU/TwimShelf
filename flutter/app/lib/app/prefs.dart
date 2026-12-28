@@ -76,10 +76,6 @@ class Prefs extends ChangeNotifier {
   bool get aboutExtras => _bool('about.extras', false);
   set aboutExtras(bool v) => _set('about.extras', v);
 
-  /// 按帖子分组 in 浏览.
-  bool get feedGrouped => _bool('feed.grouped', true);
-  set feedGrouped(bool v) => _set('feed.grouped', v);
-
   /// 视频禁用手势: no seek / volume / brightness drags (a sideways swipe turns the page).
   bool get playerGesturesOff => _bool('player.noGestures', false);
   set playerGesturesOff(bool v) => _set('player.noGestures', v);

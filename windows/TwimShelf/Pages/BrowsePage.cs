@@ -1,8 +1,8 @@
-// 浏览: the library as cards — one per post (or one per media when not grouped) — in columns whose
+// 浏览: the library as cards — one per post — in columns whose
 // cards are as tall as their content, in a random order that 重新随机 deals again. Its search field
 // and buttons float in a bar over the top of the cards (they scroll on beneath it; reading on down
 // draws it into the top right corner, scrolling back up spreads it out again): 按添加时间排序,
-// 按帖子分组, 下载帖子 and 重新随机 with nothing searched; 导出搜索结果 while searching. Every filter of
+// 下载帖子 and 重新随机 with nothing searched; 导出搜索结果 while searching. Every filter of
 // 浏览 is a search.
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -34,7 +34,6 @@ public sealed partial class BrowsePage : UserControl, IShellPage
     TokenQuery _query = new();
     List<FeedItem> _items = [];
     List<List<FeedItem>>? _cards;
-    bool _grouped = Prefs.Instance.FeedGrouped;
     int _revision = -1, _generation, _density;
     FeedItem? _pendingReveal;
     bool _clearedForReveal, _sizesWatched;
@@ -224,12 +223,6 @@ public sealed partial class BrowsePage : UserControl, IShellPage
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(sort, "sortByAdded");
         sort.Click += (_, _) => { Prefs.Instance.FeedByAdded = sort.IsChecked == true; BuildButtons(); _ = Load(scrollTop: true); };
         _buttons.Children.Add(sort);
-        var group = new ToggleButton { IsChecked = _grouped, Content = new FontIcon { Glyph = "", FontSize = 14 }, Width = 36, Height = 34, Padding = new Thickness(0), CornerRadius = new CornerRadius(17) };
-        ToolTipService.SetToolTip(group, L("feed.groupByPost"));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(group, L("feed.groupByPost"));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(group, "groupByPost");
-        group.Click += (_, _) => { _grouped = group.IsChecked == true; Prefs.Instance.FeedGrouped = _grouped; _ = Load(); };
-        _buttons.Children.Add(group);
         _downloadButton = B("", L("common.downloadPosts"), QuickDownload, id: "quickDownload");
         _buttons.Children.Add(_downloadButton);
         if (!Prefs.Instance.FeedByAdded) _buttons.Children.Add(B("", L("feed.reshuffle"), Shuffle, id: "reshuffle"));
@@ -287,7 +280,7 @@ public sealed partial class BrowsePage : UserControl, IShellPage
     {
         var q = _query;
         List<FeedItem> items;
-        try { items = q.IsContradictory ? [] : await _library.Feed(q.Request(Prefs.Instance.FeedByAdded, _grouped)); }
+        try { items = q.IsContradictory ? [] : await _library.Feed(q.Request(Prefs.Instance.FeedByAdded, true)); }
         catch (Exception e) { Dialogs.Toast(MainWindow.Current!, e.Message); return; }
         await SearchExport.Run(items, q.Terms);
     }
@@ -301,7 +294,7 @@ public sealed partial class BrowsePage : UserControl, IShellPage
         try
         {
             // a contradiction (视频 -视频) finds nothing without asking the core
-            items = q.IsContradictory ? [] : await _library.Feed(q.Request(Prefs.Instance.FeedByAdded, _grouped));
+            items = q.IsContradictory ? [] : await _library.Feed(q.Request(Prefs.Instance.FeedByAdded, true));
         }
         catch (Exception e) { Diagnostics.Error("feed", e); items = []; }
         if (gen != _generation) return;
@@ -312,7 +305,6 @@ public sealed partial class BrowsePage : UserControl, IShellPage
         _loading.Visibility = Visibility.Collapsed;
         _empty.Text = _query.Keys.Count == 0 ? L("feed.empty.library.app") : L("feed.empty.noMatch");
         _empty.Visibility = _cards.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        _masonry.Grouped = _grouped;
         _masonry.Marks = _query.Marks;
         UpdateColumns();
         _masonry.SetCards(_cards, keepOffset: !newOrder && !scrollTop && gen > 1);
@@ -332,11 +324,8 @@ public sealed partial class BrowsePage : UserControl, IShellPage
         await Load();
     }
 
-    List<List<FeedItem>> Group(List<FeedItem> items)
-    {
-        if (!_grouped) return [.. items.Select(i => new List<FeedItem> { i })];
-        return Prefs.Instance.FeedByAdded ? FeedOrder.PostsInPlace(items) : _order.Posts(items);
-    }
+    List<List<FeedItem>> Group(List<FeedItem> items) =>
+        Prefs.Instance.FeedByAdded ? FeedOrder.PostsInPlace(items) : _order.Posts(items);
 
     /// The post asked for (在浏览中查看帖子) goes first, marked for a moment, and the list goes to the top.
     void RevealNow()

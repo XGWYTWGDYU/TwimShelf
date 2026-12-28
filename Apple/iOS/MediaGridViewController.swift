@@ -2,7 +2,7 @@ import UIKit
 import SwiftUI
 
 /// The media of one folder or collection as a square grid, like an album in Photos.
-///  * With "按帖子分组" on, a post is one tile (its first media) with a count badge.
+///  * A post is one tile (its first media) with a count badge.
 ///  * Pinch to zoom between 10 / 5 / 3 / 1 columns exactly as Photos does (see `MediaGridView`).
 ///    The "…" menu also has 放大 / 缩小.
 ///  * The recycle bin is the same grid over the binned media (`bin`): 还原 and 永久删除 instead of
@@ -26,7 +26,6 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
     private var observers: [NSObjectProtocol] = []
     private let reloadWork = LatestWork()
     private var generation = 0
-    private var grouped: Bool { LibraryPrefs.feedGrouped }
 
     init(title: String, filter: FeedFilter, folder: String? = nil, bin: Bool = false) {
         self.filter = filter
@@ -132,17 +131,13 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
     }
 
     private func rebuild() {
-        if grouped {
-            var order: [String] = []
-            var byPost: [String: [FeedItem]] = [:]
-            for it in items {
-                if byPost[it.postId] == nil { order.append(it.postId) }
-                byPost[it.postId, default: []].append(it)
-            }
-            entries = order.map { byPost[$0]!.sorted { $0.ordinal < $1.ordinal } }
-        } else {
-            entries = items.map { [$0] }
+        var order: [String] = []
+        var byPost: [String: [FeedItem]] = [:]
+        for it in items {
+            if byPost[it.postId] == nil { order.append(it.postId) }
+            byPost[it.postId, default: []].append(it)
         }
+        entries = order.map { byPost[$0]!.sorted { $0.ordinal < $1.ordinal } }
         emptyLabel.isHidden = !entries.isEmpty
         let videos = items.filter { $0.kind == .video }.count
         let photos = items.count - videos
@@ -171,7 +166,7 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
         guard i < entries.count, let first = entries[i].first else { return }
         pendingGridOpen = nil
         // swipe through every media of the grid, photos and videos alike, starting here
-        let all = grouped ? entries.flatMap { $0 } : items
+        let all = entries.flatMap { $0 }
         let vc = PhotoViewController(items: all, index: all.firstIndex(of: first) ?? 0)
         vc.setGridTransition(
             source: { [weak self] item, space, scrollToVisible in
@@ -423,7 +418,7 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
 
     // MARK: Selection
 
-    /// Selected tiles, as whole entries (a post in grouped mode).
+    /// Selected tiles, as whole posts.
     private var selectedMedia: [FeedItem] {
         entries.filter { grid.selected.contains($0.first?.mediaId ?? "") }.flatMap { $0 }
     }

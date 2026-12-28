@@ -489,13 +489,6 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
     var onClearSearch: (() -> Void)?
     /// A media to show once the next result is on screen (`reveal`).
     private var pendingReveal: FeedItem?
-    var grouped = UserDefaults.standard.object(forKey: "grouped") as? Bool ?? true {
-        didSet {
-            UserDefaults.standard.set(grouped, forKey: "grouped"); rebuildEntries(); masonry.invalidateHeights(); collection.reloadData(); updateInline()
-            // a search finds whole posts only as post cards
-            if !terms.isEmpty || !currentFilter.isEmpty { reload(keepPosition: true) }
-        }
-    }
     /// Random order from the system RNG; ranks survive reloads until the next reshuffle.
     private var order = FeedOrder()
     /// "Only this author" / "only this tag" filters set from the right-click menus.
@@ -654,7 +647,7 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
     private let cardHeights = CardHeightCache()
     private let masonry = MacFeedMasonryLayout()
 
-    private func entryKey(_ e: [FeedItem]) -> String { (grouped ? e.first?.postId : e.first?.mediaId) ?? "" }
+    private func entryKey(_ e: [FeedItem]) -> String { e.first?.postId ?? "" }
 
     /// After a change in the library, updates the grid without reloading it: removed cards fade
     /// out, changed cards update in place (no flash, no lost position). False when
@@ -778,7 +771,7 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         let f = currentFilter
         let activeFilter = f
         let fields = query.searchFields
-        let req = FeedRequest(terms: terms, scope: query.scope, newestFirst: LibraryPrefs.feedByAdded, fields: fields, filter: activeFilter, wholePosts: grouped)
+        let req = FeedRequest(terms: terms, scope: query.scope, newestFirst: LibraryPrefs.feedByAdded, fields: fields, filter: activeFilter, wholePosts: true)
         // a search that asks for something and its opposite finds nothing, without asking the core
         let contradictory = query.isContradictory
         reloadWork.submit { [weak self] isCurrent in
@@ -857,7 +850,6 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
     }
 
     private func rebuildEntries() {
-        guard grouped else { entries = allItems.map { [$0] }; return }
         entries = LibraryPrefs.feedByAdded ? FeedOrder.postsInPlace(allItems) : order.posts(allItems)
     }
 
@@ -895,7 +887,7 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
 
     func collectionView(_ cv: NSCollectionView, viewForSupplementaryElementOfKind kind: NSCollectionView.SupplementaryElementKind, at ip: IndexPath) -> NSView {
         let v = cv.makeSupplementaryView(ofKind: kind, withIdentifier: MacFeedEnd.id, for: ip) as! MacFeedEnd
-        v.configure(count: entries.count, grouped: grouped)
+        v.configure(count: entries.count)
         return v
     }
 
@@ -1962,8 +1954,8 @@ final class MacFeedEnd: NSView, NSCollectionViewElement {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(count: Int, grouped: Bool) {
-        label.stringValue = "✓  " + L(grouped ? "feed.end.posts" : "feed.end.media", count)
+    func configure(count: Int) {
+        label.stringValue = "✓  " + L("feed.end.posts", count)
     }
 }
 

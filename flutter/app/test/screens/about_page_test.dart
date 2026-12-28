@@ -87,13 +87,6 @@ void main() {
     prefs.aboutExtras = false;
   });
 
-  test('按帖子分组 is remembered', () async {
-    Prefs.instance.feedGrouped = false;
-    await Prefs.load();
-    expect(Prefs.instance.feedGrouped, isFalse);
-    Prefs.instance.feedGrouped = true;
-  });
-
   test('every colour offered has its name in the catalog, and sets differ', () {
     for (final name in seedColors.keys) {
       expect(L('appearance.color.$name'), isNot('appearance.color.$name'));

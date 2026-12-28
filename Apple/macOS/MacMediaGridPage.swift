@@ -30,7 +30,6 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
     private var isActive = true
     private var needsReload = false
     private var countsLine = ""
-    private var grouped: Bool { UserDefaults.standard.object(forKey: "grouped") as? Bool ?? true }
 
     init(title: String, filter: FeedFilter, folder: String? = nil, bin: Bool = false) {
         self.title = title
@@ -111,17 +110,13 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
     }
 
     private func rebuild() {
-        if grouped {
-            var order: [String] = []
-            var byPost: [String: [FeedItem]] = [:]
-            for it in items {
-                if byPost[it.postId] == nil { order.append(it.postId) }
-                byPost[it.postId, default: []].append(it)
-            }
-            entries = order.map { byPost[$0]!.sorted { $0.ordinal < $1.ordinal } }
-        } else {
-            entries = items.map { [$0] }
+        var order: [String] = []
+        var byPost: [String: [FeedItem]] = [:]
+        for it in items {
+            if byPost[it.postId] == nil { order.append(it.postId) }
+            byPost[it.postId, default: []].append(it)
         }
+        entries = order.map { byPost[$0]!.sorted { $0.ordinal < $1.ordinal } }
         emptyLabel.isHidden = !entries.isEmpty
         let videos = items.filter { $0.kind == .video }.count
         let photos = items.count - videos
@@ -144,7 +139,7 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
     func mediaGrid(_ g: MacMediaGridView, didOpen i: Int) {
         guard i < entries.count, let first = entries[i].first else { return }
         // ← → goes through every media of the grid, starting here
-        onOpenMedia?(first, grouped ? entries.flatMap { $0 } : items)
+        onOpenMedia?(first, entries.flatMap { $0 })
     }
 
     func mediaGridDelete(_ g: MacMediaGridView) { if bin { purgeSelected() } else { trashSelected() } }

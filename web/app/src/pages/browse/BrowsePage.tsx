@@ -1,9 +1,9 @@
 // 浏览: the library as a masonry of post cards (MacFeedViewController), filtered by the toolbar's
 // search. Random order that stays until 重新随机 (or newest first with 按添加时间排序); one card per
-// post, or per media with 按帖子分组 off. The title and the totals on the left of the toolbar, the
+// post. The title and the totals on the left of the toolbar, the
 // search capsule and its round buttons on the right; the cards scroll under the toolbar.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, Clock, Layers, Share, Shuffle } from 'lucide-react';
+import { ArrowDown, Clock, Share, Shuffle } from 'lucide-react';
 import { L, KEYWORDS, keywordWord, TokenQuery, quoteSearchWord, type FeedItem, type FeedQuery } from '@twimshelf/core';
 import { Spinner } from '../../components/ui';
 import { Toolbar } from '../../components/Toolbar';
@@ -36,13 +36,13 @@ function setPref(k: string, v: string): void { try { localStorage.setItem(k, v);
 function newSeed(): number { return Math.floor(Math.random() * 2 ** 31); }
 
 /** What to ask the core: the search's words (and the old sidebar filters a link may carry). */
-export function queryFor(r: BrowseRoute, order: { newest: boolean; seed: number | null }, wholePosts: boolean): FeedQuery | null {
+export function queryFor(r: BrowseRoute, order: { newest: boolean; seed: number | null }): FeedQuery | null {
   const q = TokenQuery.parse(r.q ?? '');
   if (q.isContradictory) return null;
   return q.request({
     newestFirst: order.newest,
     seed: order.seed,
-    wholePosts: wholePosts && !r.kind && !q.kind,
+    wholePosts: !r.kind && !q.kind,
     over: {
       kind: r.kind ?? null,
       folder: r.folder ?? null,
@@ -59,10 +59,9 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
   const density = useStore(cardDensity);
   const [byAdded, setByAdded] = useState(() => pref('feed.byAdded') === '1');
   const [seed, setSeed] = useState(() => { const v = Number(pref('feed.seed')); return v > 0 ? v : newSeed(); });
-  const [grouped, setGrouped] = useState(() => pref('grouped') !== '0');
   useEffect(() => setPref('feed.seed', String(seed)), [seed]);
-  const query = useMemo(() => queryFor(route, { newest: byAdded, seed: byAdded ? null : seed }, grouped),
-    [route.q, route.kind, route.folder, route.view, byAdded, seed, grouped]);
+  const query = useMemo(() => queryFor(route, { newest: byAdded, seed: byAdded ? null : seed }),
+    [route.q, route.kind, route.folder, route.view, byAdded, seed]);
   const feed = useAsync(async () => {
     try { return query ? await core.feed(query) : []; } finally { loadFirstCounts(); }
   }, [query, version]);
@@ -77,10 +76,7 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
       origins: filter?.origins ?? { both: [1, 2, 3], mine: [1, 3], ai: [2, 3], common: [3] }[scope ?? 'both'],
     };
   }, [query]);
-  const posts = useMemo<Post[]>(() => {
-    const items = feed.data ?? [];
-    return grouped ? groupPosts(items) : items.map((m) => ({ id: m.media_id, media: [m] }));
-  }, [feed.data, grouped]);
+  const posts = useMemo<Post[]>(() => groupPosts(feed.data ?? []), [feed.data]);
   const items = useMemo(() => posts.flatMap((p) => p.media), [posts]);
   const masonry = useRef<MasonryHandle>(null);
   const browse = useRef<HTMLDivElement>(null);
@@ -93,9 +89,8 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
     setSeed(newSeed());
     masonry.current?.scrollToTop();
   }, [searching]);
-  useEffect(() => setMenuState({ onBrowse: active, searching, grouped, byAdded }), [active, searching, grouped, byAdded]);
+  useEffect(() => setMenuState({ onBrowse: active, searching, byAdded }), [active, searching, byAdded]);
   useEffect(() => onCommand('reshuffle', () => { if (active && !searching && !byAdded) reshuffle(); }), [active, searching, byAdded, reshuffle]);
-  useEffect(() => onCommand('groupByPost', () => setGrouped((g) => { setPref('grouped', g ? '0' : '1'); return !g; })), []);
 
   // a card's media opens the viewer; ← → go through every media of the feed
   const openPost = useCallback((p: Post, media: number) => {
@@ -166,7 +161,7 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
   const [flash, setFlash] = useState<{ id: string; page: number } | null>(null);
   useEffect(() => {
     if (!reveal || !active || !feed.data) return;
-    const key = grouped ? reveal.item.post_id : reveal.item.media_id;
+    const key = reveal.item.post_id;
     const i = posts.findIndex((p) => p.id === key);
     if (i < 0) {
       if (route.q) { search(''); return; }
@@ -179,7 +174,7 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
     setFlash({ id: key, page });
     masonry.current?.scrollToIndex(i);
     window.setTimeout(() => setFlash(null), 1600);
-  }, [reveal, active, feed.data, posts, grouped, route.q, search]);
+  }, [reveal, active, feed.data, posts, route.q, search]);
 
   const [quick, setQuick] = useState<HTMLElement | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
@@ -196,8 +191,6 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
       {!searching && <>
         <button className={`round-btn glass${byAdded ? ' on' : ''}`} aria-label={L('feed.sortByAdded')} title={L('feed.sortByAdded')}
           onClick={() => { const v = !byAdded; setByAdded(v); setPref('feed.byAdded', v ? '1' : '0'); masonry.current?.scrollToTop(); }}><Clock size={16} strokeWidth={1.9} /></button>
-        <button className={`round-btn glass${grouped ? ' on' : ''}`} aria-label={L('feed.groupByPost')} title={L('feed.groupByPost')}
-          onClick={() => { const v = !grouped; setGrouped(v); setPref('grouped', v ? '1' : '0'); }}><Layers size={16} strokeWidth={1.9} /></button>
         {/* download and shuffle share one capsule, as on the Mac */}
         <div className="round-pair glass">
           <button className={`round-btn${quick ? ' on' : ''}`} aria-label={L('search.download')} title={L('search.download')} aria-expanded={!!quick}
@@ -220,7 +213,7 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
   );
 
   const end = posts.length > 0 && (
-    <div className="feed-end"><span>{grouped ? L('feed.end.posts', posts.length) : L('feed.end.media', posts.length)}</span></div>
+    <div className="feed-end"><span>{L('feed.end.posts', posts.length)}</span></div>
   );
 
   return (

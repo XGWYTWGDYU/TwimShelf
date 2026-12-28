@@ -38,7 +38,6 @@ public sealed partial class GridPage : UserControl, IShellPage
     string _counts = "";
     FeedSort? _loadedSort;
     bool Bin => _place == Place.Trash;
-    bool Grouped => Prefs.Instance.FeedGrouped;
 
     public event Action? ChromeChanged;
     public string Title => _place.Title;
@@ -140,7 +139,7 @@ public sealed partial class GridPage : UserControl, IShellPage
 
     void Rebuild()
     {
-        _entries = Grouped ? [.. FeedOrder.PostsInPlace(_items).Select(p => new GridEntry(p))] : [.. _items.Select(i => new GridEntry([i]))];
+        _entries = [.. FeedOrder.PostsInPlace(_items).Select(p => new GridEntry(p))];
         _empty.Visibility = _entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         var videos = _items.Count(i => i.IsVideo);
         var photos = _items.Count - videos;
@@ -160,7 +159,7 @@ public sealed partial class GridPage : UserControl, IShellPage
         if (Selecting || index < 0 || index >= _entries.Count) return;
         var e = _entries[index];
         // ← → goes through every media of the grid, starting here
-        var all = Grouped ? _entries.SelectMany(x => x.Items).ToList() : _items;
+        var all = _entries.SelectMany(x => x.Items).ToList();
         var root = MainWindow.Current?.ViewerHost as UIElement;
 
         string? CoverIdFor(string mediaId) =>

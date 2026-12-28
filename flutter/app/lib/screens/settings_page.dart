@@ -240,13 +240,6 @@ class _DisplayPage extends StatelessWidget {
             children: [
               _Section(title: L('settings.section.viewing'), children: [
                 SwitchListTile(
-                  key: const ValueKey('settings-group-by-post'),
-                  secondary: const SettingsIcon(Icons.layers_outlined),
-                  title: Text(L('feed.groupByPost')),
-                  value: prefs.feedGrouped,
-                  onChanged: withHaptic((v) => prefs.feedGrouped = v),
-                ),
-                SwitchListTile(
                   secondary: const SettingsIcon(Icons.do_not_touch),
                   title: Text(L('settings.noGestures')),
                   value: prefs.playerGesturesOff,

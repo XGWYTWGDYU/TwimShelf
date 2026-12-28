@@ -26,7 +26,6 @@ import './grid.css';
 
 function readPref(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } }
 function writePref(k: string, v: string): void { try { localStorage.setItem(k, v); } catch { /* private window */ } }
-export const grouped = () => readPref('grouped') !== '0';
 
 /** 排序方式 of the grids (not the bin): 默认 (the library's order), 添加时间 or 发布时间, newest or
  *  oldest first; one choice for every grid, under the native apps' keys. */
@@ -110,7 +109,6 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
 
   const items = useMemo(() => data.data?.items ?? [], [data.data]);
   const entries = useMemo<FeedItem[][]>(() => {
-    if (!grouped()) return items.map((m) => [m]);
     const order: string[] = [];
     const by = new Map<string, FeedItem[]>();
     for (const m of items) {
@@ -375,7 +373,7 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
     <div className="grid-page">
       <ZoomGrid ref={grid} active={active} tiles={tiles} footer={countsLine} selecting={selecting} selected={selected} initialLevel={level} insetTop={52}
         onOpen={(i) => {
-          const list = grouped() ? entries.flat() : items;
+          const list = entries.flat();
           const first = entries[i]?.[0];
           if (!first) return;
           openViewer(list, Math.max(0, list.indexOf(first)), {

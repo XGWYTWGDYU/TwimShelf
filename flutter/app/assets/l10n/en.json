@@ -419,17 +419,12 @@
   "feed.empty.library.app": "The library is empty\nDownload posts with ↓ beside the search field, or import them in Settings → Import & Backup",
   "feed.empty.library.mac": "The library is empty — import or download posts with “Manage” on the right of the toolbar",
   "feed.empty.noMatch": "No matching media",
-  "feed.end.media": {
-    "one": "%lld item in all — that's the end",
-    "other": "%lld items in all — that's the end"
-  },
   "feed.end.posts": {
     "one": "%lld post in all — that's the end",
     "other": "%lld posts in all — that's the end"
   },
   "feed.exportDiagnostics": "Export Diagnostics",
   "feed.goToSettings": "Settings",
-  "feed.groupByPost": "Group by Post",
   "feed.groupOff": "Off",
   "feed.groupOn": "On",
   "feed.lastRunAbnormal": "The last run didn't end normally; the cause was recorded",

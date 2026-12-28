@@ -32,7 +32,6 @@ public sealed partial class MasonryView : UserControl
     public CardMenuHost? Host { get; set; }
     public SearchMarks Marks { get; set; } = SearchMarks.None;
     public string? Highlight { get; set; }
-    public bool Grouped { get; set; } = true;
 
     // places (index → offset, extent, column) of the first cards; the rest are not placed yet
     readonly List<double> _offset = [], _extent = [];
@@ -107,7 +106,7 @@ public sealed partial class MasonryView : UserControl
                 }
         foreach (var c in kept.Values) Recycle(c);
         if (!keepOffset) Scroll.ChangeView(null, 0, null, true);
-        _footerText.Text = L(Grouped ? "feed.end.posts" : "feed.end.media", cards.Count);
+        _footerText.Text = L("feed.end.posts", cards.Count);
         Layout();
     }
 

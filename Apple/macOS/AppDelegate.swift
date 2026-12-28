@@ -1082,9 +1082,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
                 }
             }),
             ("SR1-search-row-off", {
-                self.main.setPanel(open: false, animated: false); self.root.go(.browse); self.feed.setByAdded(false)
-                self.feed.grouped = false; self.refreshChrome() }),
-            ("SR2-search-row-on", { self.feed.setByAdded(true); self.feed.grouped = true; self.refreshChrome() }),
+                self.main.setPanel(open: false, animated: false); self.root.go(.browse); self.feed.setByAdded(false); self.refreshChrome() }),
+            ("SR2-search-row-on", { self.feed.setByAdded(true); self.refreshChrome() }),
             ("SR3-storage", { self.main.setPanel(open: true, animated: false); self.main.panel.push(MacSettingsPages.storage(), title: L("storage.title")); NSApp.activate(ignoringOtherApps: true) }),
             // clearing, on a test home only: nothing of this runs where the real caches are
             ("SR4-clear", {
@@ -1311,7 +1310,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
     private enum ID {
         static let search = NSToolbarItem.Identifier("search")
         static let sortByAdded = NSToolbarItem.Identifier("sortByAdded")
-        static let groupByPost = NSToolbarItem.Identifier("groupByPost")
         static let quickDownload = NSToolbarItem.Identifier("quickDownload")
         static let reshuffle = NSToolbarItem.Identifier("reshuffle")
         static let searchExport = NSToolbarItem.Identifier("searchExport")
@@ -1617,21 +1615,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         for it in items {
             switch it.itemIdentifier {
             case ID.sortByAdded: styleToggleItem(it, symbol: "clock", label: L("feed.sortByAdded"), on: LibraryPrefs.feedByAdded)
-            case ID.groupByPost: styleToggleItem(it, symbol: "rectangle.stack", label: L("feed.groupByPost"), on: feed.grouped)
             default: break
             }
         }
     }
 
     /// 浏览's items, in their fixed order.
-    private static let browseItems: [NSToolbarItem.Identifier] = [ID.search, ID.searchExport, ID.sortByAdded, ID.groupByPost, ID.quickDownload, ID.reshuffle]
+    private static let browseItems: [NSToolbarItem.Identifier] = [ID.search, ID.searchExport, ID.sortByAdded, ID.quickDownload, ID.reshuffle]
 
     private func desiredToolbarIdentifiers(_ mode: ToolbarMode) -> [NSToolbarItem.Identifier] {
         guard mode == .browse else { return [.sidebarTrackingSeparator] }
         // while a search is typed: 搜索 beside the field (what Return does)
         // (the same two items while typing and after: the toolbar never moves under the typing)
         let shown = tokenSearch.isActive ? [ID.search, ID.searchExport]
-            : [ID.search, ID.sortByAdded, ID.groupByPost, ID.quickDownload] + (LibraryPrefs.feedByAdded ? [] : [ID.reshuffle])
+            : [ID.search, ID.sortByAdded, ID.quickDownload] + (LibraryPrefs.feedByAdded ? [] : [ID.reshuffle])
         return [.sidebarTrackingSeparator, .flexibleSpace] + shown
     }
 
@@ -1667,11 +1664,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             item.isBordered = true
             styleToggleItem(item, symbol: "clock", label: L("feed.sortByAdded"), on: LibraryPrefs.feedByAdded)
             return item
-        case ID.groupByPost:
-            let item = button("rectangle.stack", L("feed.groupByPost"), #selector(toggleGrouped))
-            item.isBordered = true
-            styleToggleItem(item, symbol: "rectangle.stack", label: L("feed.groupByPost"), on: feed.grouped)
-            return item
         case ID.quickDownload:
             let item = button("arrow.down", L("search.download"), #selector(quickDownloadToolbarTapped(_:)))
             item.isBordered = true
@@ -1699,7 +1691,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         ps.onSubmit(field.stringValue)
     }
 
-    @objc private func toggleGrouped() { tokenSearch.closeList(); feed.grouped.toggle(); refreshChrome() }
     @objc private func reshuffle() { feed.reshuffle() }
     @objc private func quickDownloadToolbarTapped(_ sender: Any?) { tokenSearch.closeList(); showQuickDownload(from: sender as? NSToolbarItem ?? toolbarItem(ID.quickDownload)) }
     @objc private func searchExportToolbarTapped(_ sender: Any?) { tokenSearch.closeList(); showSearchExport(from: sender as? NSToolbarItem ?? toolbarItem(ID.searchExport)) }
@@ -1750,7 +1741,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         view.addItem(withTitle: L("grid.zoomIn"), action: #selector(zoomInMenu), keyEquivalent: "+")
         view.addItem(withTitle: L("grid.zoomOut"), action: #selector(zoomOutMenu), keyEquivalent: "-")
         view.addItem(.separator())
-        view.addItem(withTitle: L("feed.groupByPost"), action: #selector(toggleGrouped), keyEquivalent: "")
         view.addItem(withTitle: L("feed.reshuffle"), action: #selector(reshuffle), keyEquivalent: "r")
         view.addItem(.separator())
         view.addItem(withTitle: L("menu.fullScreen"), action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f").keyEquivalentModifierMask = [.command, .control]
@@ -1781,7 +1771,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         switch item.action {
         case #selector(zoomInMenu): return page?.canZoomIn ?? false
         case #selector(zoomOutMenu): return page?.canZoomOut ?? false
-        case #selector(toggleGrouped): item.state = feed.grouped ? .on : .off; return true
         case #selector(reshuffle): return root.content.place == .browse && !LibraryPrefs.feedByAdded
         default: return true
         }

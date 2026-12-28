@@ -27,18 +27,6 @@ final class FeedUITests: XCTestCase {
         return field
     }
 
-    private func setGrouped(_ on: Bool) {
-        let settingsTab = app.tabBars.buttons["设置"].firstMatch
-        if settingsTab.exists { settingsTab.tap() } else { el("manage").tap() }
-        let sw = app.switches["按帖子分组"].firstMatch
-        for _ in 0..<4 where !sw.exists { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(sw.waitForExistence(timeout: 5))
-        let isOn = (sw.value as? String) == "1"
-        if isOn != on { sw.tap() }
-        let browseTab = app.tabBars.buttons["浏览"].firstMatch
-        if browseTab.exists { browseTab.tap() }
-    }
-
     private func snap(_ name: String) {
         let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
     }
@@ -116,8 +104,6 @@ final class FeedUITests: XCTestCase {
 
         XCTAssertTrue(el("quickDownload").exists)
         XCTAssertTrue(el("homeTabRandom").exists && el("homeTabByTime").exists, "浏览's two tabs")
-        setGrouped(false)
-        setGrouped(true)
     }
 
     func testSearchPostTextAndAuthor() {
@@ -308,7 +294,6 @@ final class FeedUITests: XCTestCase {
     }
 
     func testPlayerGestures() throws {
-        setGrouped(false)
         // Find the sample's video post by its text (the feed is random and mostly photos).
         toggleSearchScope("in-text")
         let search = searchField()
@@ -316,7 +301,8 @@ final class FeedUITests: XCTestCase {
         search.typeText("城市夜景合集\n")
         let video = el("media-video")
         _ = video.waitForExistence(timeout: 5)
-        for _ in 0..<3 where !(video.exists && video.isHittable) { app.swipeUp(velocity: .slow) }
+        // (the video may be a later page of its post's card)
+        for _ in 0..<6 where !(video.exists && video.isHittable) { el("media-photo").swipeLeft() }
         XCTAssertTrue(video.isHittable, "no video in feed")
         video.tap()
         let player = el("player")
@@ -705,7 +691,6 @@ final class FeedUITests: XCTestCase {
     }
 
     func testPhotoViewerPagesThroughThePostAndShares() throws {
-        setGrouped(true)
         let counter = app.staticTexts.matching(NSPredicate(format: "label MATCHES '1/[2-9]'")).firstMatch
         for _ in 0..<8 where !(counter.exists && counter.isHittable) { app.swipeUp(velocity: .slow) }
         guard counter.exists else { throw XCTSkip("no multi-media post visible in the sample") }

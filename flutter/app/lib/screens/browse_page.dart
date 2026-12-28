@@ -318,7 +318,6 @@ class FeedCardsState extends State<FeedCards> with AutomaticKeepAliveClientMixin
   List<FeedItem> _items = const [];
   /// Random order from the system's generator; ranks survive reloads until the next reshuffle.
   final _order = FeedOrder();
-  bool _grouped = Prefs.instance.feedGrouped;
   /// The page each card was left on: a card that scrolled away comes back on it.
   final _cardPages = <String, int>{};
   int _revision = -1;
@@ -403,17 +402,10 @@ class FeedCardsState extends State<FeedCards> with AutomaticKeepAliveClientMixin
   bool _lastByAdded = Prefs.instance.feedByAdded;
   void _prefsChanged() {
     final density = _densityKey;
-    final grouped = Prefs.instance.feedGrouped;
     var changed = false;
     if (density != _density) {
       _density = density;
       changed = true;
-    }
-    if (grouped != _grouped) {
-      _grouped = grouped;
-      _cards = _group(_items);
-      changed = true;
-      unawaited(_load());
     }
     // the search page follows the order 浏览 was left in
     if (widget.newestFirst == null && Prefs.instance.feedByAdded != _lastByAdded) {
@@ -432,7 +424,7 @@ class FeedCardsState extends State<FeedCards> with AutomaticKeepAliveClientMixin
     final gen = ++_generation;
     final byAdded = _byAdded;
     // a contradiction (视频 -视频) finds nothing, as in the native apps, without asking the core
-    final items = _query.isContradictory ? const <FeedItem>[] : await widget.library.feed(_query.request(newestFirst: byAdded, wholePosts: _grouped));
+    final items = _query.isContradictory ? const <FeedItem>[] : await widget.library.feed(_query.request(newestFirst: byAdded, wholePosts: true));
     if (!mounted || gen != _generation) return;
     setState(() {
       _items = byAdded ? items : _order.apply(items);
@@ -462,7 +454,6 @@ class FeedCardsState extends State<FeedCards> with AutomaticKeepAliveClientMixin
   }
 
   List<List<FeedItem>> _group(List<FeedItem> items) {
-    if (!_grouped) return [for (final i in items) [i]];
     return _byAdded ? FeedOrder.postsInPlace(items) : _order.posts(items);
   }
 
@@ -515,7 +506,7 @@ class FeedCardsState extends State<FeedCards> with AutomaticKeepAliveClientMixin
         const SizedBox(width: 12),
         Icon(Icons.check_circle_outline, size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
         const SizedBox(width: 6),
-        Text(L(_grouped ? 'feed.end.posts' : 'feed.end.media', [cards.length]),
+        Text(L('feed.end.posts', [cards.length]),
             style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
         const SizedBox(width: 12),
         const Expanded(child: Divider()),

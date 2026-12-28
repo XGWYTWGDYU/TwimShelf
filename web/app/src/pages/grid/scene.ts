@@ -7,9 +7,9 @@ import { clampf, GridConfig, posmod, ZoomEngine, type RestState, type Tile } fro
 
 export interface ZoomGridTile {
   item: FeedItem;
-  /** Media in the post (grouped); a badge shows it when more than one. */
+  /** Media in the post; a badge shows it when more than one. */
   count: number;
-  /** Whether this tile (or any media in its grouped post) is favorited. */
+  /** Whether this tile (or any media in its post) is favorited. */
   favorited?: boolean;
 }
 

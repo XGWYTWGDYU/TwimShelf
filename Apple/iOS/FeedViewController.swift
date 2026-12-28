@@ -69,8 +69,6 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     /// The search of the field's capsules (words, conditions, minus-words).
     var query = TokenQuery() { didSet { collectionView?.visibleCells.forEach { ($0 as? FeedCell)?.highlight = query.marks } } }
     var terms: [String] { query.terms }
-    /// Settings → 搜索 → 语义模糊搜索.
-    private var grouped: Bool { LibraryPrefs.feedGrouped }
     /// Random order from the system RNG; ranks survive reloads until the next reshuffle.
     private var order = FeedOrder()
     /// "Only this author" / "only this tag" filters set from the long-press menus.
@@ -846,7 +844,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         reloadGeneration += 1
         let gen = reloadGeneration
         let fields = query.searchFields
-        let req = FeedRequest(terms: terms, scope: query.scope, newestFirst: byAdded, fields: fields, filter: currentFilter, wholePosts: grouped)
+        let req = FeedRequest(terms: terms, scope: query.scope, newestFirst: byAdded, fields: fields, filter: currentFilter, wholePosts: true)
         // a search that asks for something and its opposite finds nothing, without asking the core
         // the search tab's page shows cards only for a search (the suggestions before it)
         let contradictory = query.isContradictory || (role == .search && nothingAsked)
@@ -940,7 +938,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         DispatchQueue.main.async { self.updateInlinePlayback() }
     }
 
-    private func entryKey(_ e: [FeedItem]) -> String { (grouped ? e.first?.postId : e.first?.mediaId) ?? "" }
+    private func entryKey(_ e: [FeedItem]) -> String { e.first?.postId ?? "" }
 
     /// After a change in the library (a delete, new tags, an AI result, a sync), updates the
     /// grid without reloading it: removed cards fade out, changed cards update in
@@ -981,9 +979,8 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         return true
     }
 
-    /// Single mode: one entry per media. Grouped: one entry per post, media in original order.
+    /// One entry per post, media in original order.
     private func rebuildEntries() {
-        guard grouped else { entries = allItems.map { [$0] }; return }
         entries = byAdded ? FeedOrder.postsInPlace(allItems) : order.posts(allItems)
     }
 
@@ -1007,7 +1004,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
                 shown += have
             }
             if Set(shown).count != shown.count { out.append("twice on screen: \(shown.count) vs \(Set(shown).count)") }
-            let line = "grouped=\(self.grouped) byAdded=\(self.byAdded) cells=\(shown.count) " + (out.isEmpty ? "ok" : out.joined(separator: "; ")) + "\n"
+            let line = "byAdded=\(self.byAdded) cells=\(shown.count) " + (out.isEmpty ? "ok" : out.joined(separator: "; ")) + "\n"
             if let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(Data(line.utf8)); h.closeFile() }
             else { try? line.write(toFile: path, atomically: false, encoding: .utf8) }
         }
@@ -1115,7 +1112,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
 
     func collectionView(_ cv: UICollectionView, viewForSupplementaryElementOfKind kind: String, at ip: IndexPath) -> UICollectionReusableView {
         let v = cv.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: FeedEndView.kind, for: ip) as! FeedEndView
-        v.configure(count: entries.count, grouped: grouped)
+        v.configure(count: entries.count)
         return v
     }
 
@@ -1264,7 +1261,6 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         let lent = item.kind == .video ? cell.currentPageView.flatMap { inline.lend(for: $0, item: item) } : nil
         let giveBack: (AVPlayer) -> Void = { [weak self] p in self?.inline.giveBack(p) }
         // every media of the list, photos and videos alike, so swiping goes on into the next post
-        // (found by the media itself: with posts not grouped, a post's media are separate entries)
         let all = entries.flatMap { $0 }
         let start = all.firstIndex { $0.mediaId == item.mediaId }
         let vc = PhotoViewController(items: start == nil ? cell.items : all, index: start ?? index,
@@ -1765,9 +1761,9 @@ final class FeedEndView: UICollectionReusableView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(count: Int, grouped: Bool) {
+    func configure(count: Int) {
         let a = NSMutableAttributedString(attachment: NSTextAttachment(image: UIImage(systemName: "checkmark.circle")!.withTintColor(.secondaryLabel)))
-        a.append(NSAttributedString(string: "  " + L(grouped ? "feed.end.posts" : "feed.end.media", count)))
+        a.append(NSAttributedString(string: "  " + L("feed.end.posts", count)))
         label.attributedText = a
         accessibilityLabel = label.text
     }
