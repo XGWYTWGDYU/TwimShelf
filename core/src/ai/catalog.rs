@@ -45,7 +45,7 @@ pub fn for_format(format: &str) -> Vec<CatalogModel> { ALL.iter().filter(|m| m.f
 
 /// The folder a catalog model installs into (models.rs names them the same way).
 pub fn folder(m: &CatalogModel) -> String {
-    match m.weights { None => crate::models::slug(m.repo), Some(w) => format!("{}--{}", crate::models::slug(m.repo), w.trim_end_matches(".gguf")) }
+    match m.weights { None => super::models::slug(m.repo), Some(w) => format!("{}--{}", super::models::slug(m.repo), w.trim_end_matches(".gguf")) }
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:test/test.dart';
 import 'package:tl_core/tl_core.dart';
 
-/// The names core/src/hub.rs serializes.
+/// The names core/src/ai/hub.rs serializes.
 void main() {
   test('a page of results', () {
     final p = HubPage.fromJson(jsonDecode(r'''{"device": {"memory_bytes": 16000000000, "free_bytes": null, "mobile": false},

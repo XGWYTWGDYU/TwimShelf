@@ -307,11 +307,11 @@ async fn cancellation_interrupts_a_stalled_model_handshake() {
     let mut hello = vec![0; size as usize];
     connection.read_exact(&mut hello).await.unwrap();
     // the peer now says nothing at all; the user leaves the account
-    tl_core::models::cancel();
+    tl_core::ai::models::cancel();
     n.reset();
     tokio::time::sleep(Duration::from_millis(300)).await;
     let stuck = !worker.is_finished();
-    let running = tl_core::models::status().unwrap().running;
+    let running = tl_core::ai::models::status().unwrap().running;
     drop(connection);
     let _ = worker.await;
     assert!(!stuck && !running, "cancel or leaving the account ends the wait without peer traffic");

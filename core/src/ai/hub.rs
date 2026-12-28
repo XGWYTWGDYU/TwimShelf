@@ -8,7 +8,7 @@
 //! list are estimates from the parameter count; a repo's detail has the real ones.
 use std::sync::OnceLock;
 use crate::runtime::runtime;
-use crate::models::{slug, Source};
+use super::models::{slug, Source};
 use crate::net::read_limited;
 use anyhow::{bail, Context};
 use serde::{Deserialize, Serialize};
@@ -19,7 +19,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// The API (Hugging Face, or the mirror in HF_ENDPOINT: `models::hf_endpoint`).
-fn api() -> String { format!("{}/api/models", crate::models::hf_endpoint()) }
+fn api() -> String { format!("{}/api/models", super::models::hf_endpoint()) }
 /// One page of results: enough to choose from, small over a metered connection.
 const PAGE: u32 = 30;
 const MAX_ANSWER: usize = 16 << 20;
@@ -305,7 +305,7 @@ fn ask(address: &str, request: Option<&Value>) -> anyhow::Result<(Value, Option<
     if let Some(a) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|c| c.get(&key)).filter(|a| a.at.elapsed() < CACHE_FOR) {
         return Ok((a.body.clone(), a.next.clone()));
     }
-    let src = if address.starts_with(crate::modelscope::BASE) { Source::ModelScope } else { Source::HuggingFace };
+    let src = if address.starts_with(super::modelscope::BASE) { Source::ModelScope } else { Source::HuggingFace };
     let rq = match request { Some(r) => src.client().put(address).json(r), None => src.client().get(address) };
     let (body, next) = runtime().block_on(async {
         let resp = tokio::time::timeout(Duration::from_secs(30), rq.send()).await.map_err(|_| anyhow::anyhow!(tr!("hub.err.network")))?.context(tr!("hub.err.network"))?;
@@ -449,7 +449,7 @@ fn offer(format: &str, repo: &HubRepo, tree: &[TreeEntry], vision: Option<bool>,
         return (variants, skipped, problem);
     }
     if vision != Some(true) { return (vec![], skipped, Some(tr!("hub.hidden.noVision"))); }
-    let files: Vec<&TreeEntry> = tree.iter().filter(top).filter(|e| crate::models::is_wanted_file(&e.path)).collect();
+    let files: Vec<&TreeEntry> = tree.iter().filter(top).filter(|e| super::models::is_wanted_file(&e.path)).collect();
     if !files.iter().any(|e| e.path.ends_with(".safetensors")) { return (vec![], skipped, Some(tr!("models.noWeights"))); }
     let bytes = files.iter().fold(0u64, |a, e| a.saturating_add(e.size));
     let name = repo.repo.to_ascii_lowercase();
@@ -472,7 +472,7 @@ pub fn detail(models_dir: &Path, format: &str, repo: &str) -> anyhow::Result<Hub
         return Ok(HubDetail { page_url: src.page_url(repo), repo: info, revision, variants: vec![], skipped: vec![], problem: Some(reason) });
     }
     let (tree, _) = get_json(&src.files_url(repo, &revision))?;
-    let tree = if src == Source::ModelScope { crate::modelscope::tree(&tree).context(tr!("hub.err.answer"))? } else { tree };
+    let tree = if src == Source::ModelScope { super::modelscope::tree(&tree).context(tr!("hub.err.answer"))? } else { tree };
     let tree: Vec<TreeEntry> = serde_json::from_value(tree).context(tr!("hub.err.answer"))?;
     let vision = if format == "mlx" {
         let (config, _) = get_json(&src.file_url(repo, &revision, "config.json"))?;
@@ -487,18 +487,18 @@ pub fn detail(models_dir: &Path, format: &str, repo: &str) -> anyhow::Result<Hub
 /// A repo's answer from ModelScope, in Hugging Face's shape, with its files (and, MLX, its
 /// config.json: its search answers do not say the architecture).
 fn ms_repo(format: &str, repo: &str) -> anyhow::Result<Value> {
-    let (info, _) = get_json(&crate::modelscope::info_url(repo))?;
-    let (files, _) = get_json(&crate::modelscope::files_url(repo, "main"))?;
-    let config = if format == "mlx" { get_json(&crate::modelscope::file_url(repo, "main", "config.json")).ok().map(|c| c.0) } else { None };
-    crate::modelscope::model(format, &info, &files, config).context(tr!("hub.err.notFound"))
+    let (info, _) = get_json(&super::modelscope::info_url(repo))?;
+    let (files, _) = get_json(&super::modelscope::files_url(repo, "main"))?;
+    let config = if format == "mlx" { get_json(&super::modelscope::file_url(repo, "main", "config.json")).ok().map(|c| c.0) } else { None };
+    super::modelscope::model(format, &info, &files, config).context(tr!("hub.err.notFound"))
 }
 
 /// The next page of a ModelScope search, as it goes to the app and comes back: `modelscope:<page>:<text>`.
 const MS_NEXT: &str = "modelscope:";
 
 fn ms_find(format: &str, text: &str, page: u32, size: u32) -> anyhow::Result<(Vec<Value>, bool)> {
-    let (v, _) = ask(&crate::modelscope::search_url(), Some(&crate::modelscope::search_body(format, text, page, size)))?;
-    crate::modelscope::search_results(format, &v, page, size).context(tr!("hub.err.answer"))
+    let (v, _) = ask(&super::modelscope::search_url(), Some(&super::modelscope::search_body(format, text, page, size)))?;
+    super::modelscope::search_results(format, &v, page, size).context(tr!("hub.err.answer"))
 }
 
 /// A search of ModelScope, as `search` is of Hugging Face.
@@ -567,14 +567,14 @@ pub struct InstallRequest {
 pub fn install(models_dir: &Path, r: InstallRequest) -> anyhow::Result<()> {
     if !valid_repo(&r.repo) { bail!(tr!("models.badName")); }
     if r.revision.as_deref().map_or(false, |v| !valid_revision(v)) { bail!(tr!("models.badName")); }
-    let have = r.folder.as_deref().filter(|f| crate::models::checked_id(f).is_ok()).map_or(0, |f| crate::storage::size_of(&models_dir.join(f)).0);
+    let have = r.folder.as_deref().filter(|f| super::models::checked_id(f).is_ok()).map_or(0, |f| crate::storage::size_of(&models_dir.join(f)).0);
     let needed = r.bytes.saturating_sub(have).saturating_add(SPARE_BYTES);
     if let Some(free) = crate::storage::free_space(models_dir) {
         if r.bytes > 0 && free < needed { bail!(tr!("hub.err.noSpace", need = gb(needed), free = gb(free))); }
     }
     match (r.format.as_str(), r.weights) {
-        ("gguf", Some(w)) => crate::models::start_download_gguf(r.repo, r.revision, w, r.projector, models_dir.to_path_buf()),
-        ("mlx", None) => crate::models::start_download(r.repo, r.revision, models_dir.to_path_buf()),
+        ("gguf", Some(w)) => super::models::start_download_gguf(r.repo, r.revision, w, r.projector, models_dir.to_path_buf()),
+        ("mlx", None) => super::models::start_download(r.repo, r.revision, models_dir.to_path_buf()),
         _ => bail!(tr!("models.badName")),
     }
 }

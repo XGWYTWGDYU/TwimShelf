@@ -812,7 +812,7 @@ class CatalogEntry {
       );
 }
 
-/// This device as the model store sees it (core/src/hub.rs).
+/// This device as the model store sees it (core/src/ai/hub.rs).
 class HubDevice {
   const HubDevice({this.memory_bytes, this.free_bytes, this.mobile = false, this.gpu, this.no_gpu = false});
   /// The GPU's memory (Android), or all of it on Apple devices, whose GPU shares it.

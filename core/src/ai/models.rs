@@ -163,14 +163,14 @@ impl Source {
     }
     pub fn client(self) -> reqwest::Client { if self == Source::HuggingFace { hf_client() } else { client() } }
     pub fn files_url(self, repo: &str, revision: &str) -> String {
-        match self { Source::HuggingFace => format!("{}/api/models/{repo}/tree/{revision}", hf_endpoint()), Source::ModelScope => crate::modelscope::files_url(repo, revision) }
+        match self { Source::HuggingFace => format!("{}/api/models/{repo}/tree/{revision}", hf_endpoint()), Source::ModelScope => super::modelscope::files_url(repo, revision) }
     }
     pub fn file_url(self, repo: &str, revision: &str, file: &str) -> String {
-        match self { Source::HuggingFace => format!("{}/{repo}/resolve/{revision}/{file}", hf_endpoint()), Source::ModelScope => crate::modelscope::file_url(repo, revision, file) }
+        match self { Source::HuggingFace => format!("{}/{repo}/resolve/{revision}/{file}", hf_endpoint()), Source::ModelScope => super::modelscope::file_url(repo, revision, file) }
     }
     /// The repo's page on the site, for people to read.
     pub fn page_url(self, repo: &str) -> String {
-        match self { Source::HuggingFace => format!("https://huggingface.co/{repo}"), Source::ModelScope => crate::modelscope::page_url(repo) }
+        match self { Source::HuggingFace => format!("https://huggingface.co/{repo}"), Source::ModelScope => super::modelscope::page_url(repo) }
     }
 }
 
@@ -190,7 +190,7 @@ pub fn local_format() -> &'static str { if cfg!(target_vendor = "apple") { "mlx"
 async fn tree_of(src: Source, repo: &str, revision: &str) -> anyhow::Result<Vec<TreeEntry>> {
     or_cancel(async {
         let v: serde_json::Value = src.client().get(src.files_url(repo, revision)).send().await?.error_for_status()?.json().await.context(tr!("models.listFailed"))?;
-        let v = if src == Source::ModelScope { crate::modelscope::tree(&v)? } else { v };
+        let v = if src == Source::ModelScope { super::modelscope::tree(&v)? } else { v };
         Ok::<_, anyhow::Error>(serde_json::from_value(v).context(tr!("models.listFailed"))?)
     }).await?
 }
@@ -473,11 +473,22 @@ pub fn interrupted(models_dir: &Path) -> Vec<Interrupted> {
 /// The embedding models earlier versions offered for search by meaning (since removed).
 const RETIRED_EMBEDDERS: &[&str] = &["mlx-community/Qwen3-Embedding-0.6B-4bit-DWQ"];
 
+/// Clears what interrupted imports and pulls left in the models folder, and the retired models.
+/// Called when the folder comes into use; not while an operation runs, whose folder is one of them.
+pub fn tidy(models_dir: &Path) {
+    if status().is_some_and(|s| s.running) { return; }
+    for e in fs::read_dir(models_dir).into_iter().flatten().flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if n.starts_with(".import-") || n.starts_with(".pull-") { let _ = fs::remove_dir_all(e.path()); }
+    }
+    prune_embedders(models_dir);
+}
+
 /// Removes the embedding models earlier versions downloaded for search by meaning (and their
 /// interrupted downloads). Only those: a models folder may be one the person chose and share with
 /// other tools, and a model they imported is theirs, so nothing else is ever deleted (models
 /// without a vision part are simply not listed, see `installed`).
-pub fn prune_embedders(models_dir: &Path) {
+fn prune_embedders(models_dir: &Path) {
     for repo in RETIRED_EMBEDDERS {
         let p = models_dir.join(slug(repo));
         if p.is_dir() { let _ = fs::remove_dir_all(&p); }
@@ -632,7 +643,9 @@ mod tests {
         let partial = d.join(slug(RETIRED_EMBEDDERS[0]) + "-partial");
         fs::create_dir_all(&partial).unwrap();
         fs::write(partial.join(MARKER), "other/repo").unwrap();
-        prune_embedders(&d);
+        fs::create_dir_all(d.join(".import-0123")).unwrap();
+        tidy(&d);
+        assert!(!d.join(".import-0123").exists());
         assert!(!retired.exists());
         assert!(mine.exists() && tagger.exists() && partial.exists());
         let _ = fs::remove_dir_all(&d);

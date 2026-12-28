@@ -237,7 +237,7 @@ async fn silence_limited<T>(f: impl std::future::Future<Output = anyhow::Result<
 /// between chunks, as a peer that stops answering would otherwise hold the cancel back for as
 /// long as it likes), and gives up after `MODEL_SILENCE`.
 async fn model_wait<T>(f: impl std::future::Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
-    let cancelled = async { while !crate::models::external_cancelled() { tokio::time::sleep(Duration::from_millis(100)).await; } };
+    let cancelled = async { while !crate::ai::models::external_cancelled() { tokio::time::sleep(Duration::from_millis(100)).await; } };
     tokio::select! {
         biased;
         _ = cancelled => bail!(tr!("common.cancelled")),
@@ -324,7 +324,7 @@ enum Msg {
     FetchBlob { id: String, ext: String },
     // ---- on-demand model sharing (mode "models") ----
     ListModels,
-    Models { list: Vec<crate::models::ModelInfo> },
+    Models { list: Vec<crate::ai::models::ModelInfo> },
     FetchModel { id: String },
     ModelFile { name: String, size: u64 },
     ModelEnd,
@@ -604,13 +604,13 @@ impl SyncNode {
         match ch.recv().await? {
             // every model here: the asking device keeps those of its own format (MLX on the Apple
             // devices, GGUF elsewhere)
-            Msg::ListModels => ch.send(&Msg::Models { list: crate::models::installed(&dir) }).await,
+            Msg::ListModels => ch.send(&Msg::Models { list: crate::ai::models::installed(&dir) }).await,
             Msg::FetchModel { id } => {
-                let Ok(id) = crate::models::checked_id(&id).map(str::to_string) else { return ch.send(&Msg::ModelError { message: tr!("models.badName").into() }).await };
+                let Ok(id) = crate::ai::models::checked_id(&id).map(str::to_string) else { return ch.send(&Msg::ModelError { message: tr!("models.badName").into() }).await };
                 let mdir = dir.join(&id);
-                if crate::models::validate_dir(&mdir).is_err() { return ch.send(&Msg::ModelError { message: tr!("sync.noSuchModel").into() }).await; }
+                if crate::ai::models::validate_dir(&mdir).is_err() { return ch.send(&Msg::ModelError { message: tr!("sync.noSuchModel").into() }).await; }
                 let mut names: Vec<String> = std::fs::read_dir(&mdir)?.filter_map(|e| e.ok()).filter(|e| e.path().is_file())
-                    .map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| crate::models::is_wanted_file(n)).collect();
+                    .map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| crate::ai::models::is_wanted_file(n)).collect();
                 names.sort();
                 for n in names {
                     let mut f = tokio::fs::File::open(mdir.join(&n)).await?;
@@ -632,11 +632,11 @@ impl SyncNode {
     }
 
     /// Models installed on a peer (asks only; transfers nothing).
-    pub async fn peer_models(&self, host: &str, port: u16) -> anyhow::Result<Vec<crate::models::ModelInfo>> {
+    pub async fn peer_models(&self, host: &str, port: u16) -> anyhow::Result<Vec<crate::ai::models::ModelInfo>> {
         let mut ch = self.connect_auth(host, port, "models").await?;
         silence_limited(ch.send(&Msg::ListModels)).await?;
         match silence_limited(ch.recv()).await? {
-            Msg::Models { list } => Ok(list.into_iter().filter(|m| m.format == crate::models::local_format()).collect()),
+            Msg::Models { list } => Ok(list.into_iter().filter(|m| m.format == crate::ai::models::local_format()).collect()),
             _ => bail!("protocol: models"),
         }
     }
@@ -644,21 +644,21 @@ impl SyncNode {
     /// Copies one model folder from a peer, validates it, then installs it. Progress is reported
     /// through the model-download status.
     pub async fn pull_model(&self, host: &str, port: u16, id: &str, label: &str, total: u64) -> anyhow::Result<()> {
-        let operation = crate::models::begin_external(label, total)?;
+        let operation = crate::ai::models::begin_external(label, total)?;
         self.pull_model_claimed(host, port, id, operation).await
     }
 
-    pub(crate) async fn pull_model_claimed(&self, host: &str, port: u16, id: &str, operation: crate::models::ModelOperation) -> anyhow::Result<()> {
+    pub(crate) async fn pull_model_claimed(&self, host: &str, port: u16, id: &str, operation: crate::ai::models::ModelOperation) -> anyhow::Result<()> {
         let r = self.pull_model_inner(host, port, id).await;
         operation.finish(&r);
         r
     }
 
     async fn pull_model_inner(&self, host: &str, port: u16, id: &str) -> anyhow::Result<()> {
-        let id = crate::models::checked_id(id)?.to_string();
+        let id = crate::ai::models::checked_id(id)?.to_string();
         let dir = self.lib.models_dir();
         std::fs::create_dir_all(&dir)?;
-        let staging = dir.join(crate::models::staging_name(&format!("pull-{id}")));
+        let staging = dir.join(crate::ai::models::staging_name(&format!("pull-{id}")));
         let _ = std::fs::remove_dir_all(&staging);
         std::fs::create_dir_all(&staging)?;
         let r: anyhow::Result<()> = async {
@@ -668,17 +668,17 @@ impl SyncNode {
             loop {
                 match model_wait(ch.recv()).await? {
                     Msg::ModelFile { name, size } => {
-                        if name.contains(['/', '\\', ':']) || name.contains("..") || !crate::models::is_wanted_file(&name) { bail!(tr!("sync.badFileName", name = name)); }
+                        if name.contains(['/', '\\', ':']) || name.contains("..") || !crate::ai::models::is_wanted_file(&name) { bail!(tr!("sync.badFileName", name = name)); }
                         let mut f = tokio::fs::File::create(staging.join(&name)).await?;
                         let mut left = size;
                         while left > 0 {
-                            if crate::models::external_cancelled() { bail!(tr!("common.cancelled")); }
+                            if crate::ai::models::external_cancelled() { bail!(tr!("common.cancelled")); }
                             let c = model_wait(ch.recv_raw()).await?;
                             if c.is_empty() || c.len() as u64 > left { bail!("protocol: invalid model chunk"); }
                             f.write_all(&c).await?;
                             left -= c.len() as u64;
                             done += c.len() as u64;
-                            crate::models::external_progress(done, &name);
+                            crate::ai::models::external_progress(done, &name);
                         }
                         f.sync_all().await?;
                     }
@@ -690,9 +690,9 @@ impl SyncNode {
             let _account = self.account.lock().unwrap();
             ch.check()?;
             let _db = self.lib.db_at(ch.epoch)?;
-            crate::models::validate_dir(&staging)?;
+            crate::ai::models::validate_dir(&staging)?;
             let dst = dir.join(&id);
-            crate::models::replace_dir(&staging, &dst)?;
+            crate::ai::models::replace_dir(&staging, &dst)?;
             Ok(())
         }.await;
         if r.is_err() { let _ = std::fs::remove_dir_all(&staging); }
@@ -1643,13 +1643,13 @@ mod pairing_tests {
         let acct = Account::generate();
         let pa = a.start(Some(acct.clone()), "A".into()).await.unwrap();
         b.start(Some(acct), "B".into()).await.unwrap();
-        assert!(crate::models::installed(&b.lib.models_dir()).is_empty(), "nothing is pushed automatically");
+        assert!(crate::ai::models::installed(&b.lib.models_dir()).is_empty(), "nothing is pushed automatically");
         b.sync_with("127.0.0.1", pa).await.unwrap();
-        assert!(crate::models::installed(&b.lib.models_dir()).is_empty(), "library sync does not move models");
+        assert!(crate::ai::models::installed(&b.lib.models_dir()).is_empty(), "library sync does not move models");
         let list = b.peer_models("127.0.0.1", pa).await.unwrap();
         assert_eq!(list.len(), 1);
         b.pull_model("127.0.0.1", pa, &list[0].id, "tiny", list[0].bytes).await.unwrap();
-        let got = crate::models::installed(&b.lib.models_dir());
+        let got = crate::ai::models::installed(&b.lib.models_dir());
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].id, "org--tiny");
         assert!(b.pull_model("127.0.0.1", pa, "../etc", "x", 0).await.is_err(), "path traversal refused");

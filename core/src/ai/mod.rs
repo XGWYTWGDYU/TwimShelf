@@ -2,10 +2,18 @@
 //! what is known about it, the core prepares the picture, asks the model (on this device's GPU, or a
 //! service) and reads the tags out of its reply. What the app keeps: when to tag what, and taking a
 //! frame from a video (its own player does that).
+//!
+//! The models themselves are here too: `models` (installed, downloaded, imported), `hub` and
+//! `modelscope` (finding them), `catalog` (the recommended ones). The library only knows the folder
+//! they are in.
+pub mod catalog;
 pub mod devices;
 pub mod engine;
 pub mod error;
 pub mod external;
+pub mod hub;
+pub mod models;
+pub mod modelscope;
 pub mod picture;
 pub mod prompt;
 pub mod reply;
@@ -86,7 +94,7 @@ pub fn tag(models_dir: &Path, setting: impl Fn(&str) -> Option<String>, req: &Ta
             Ok(Tagged { tags: reply::parse_tags(&text)?, device: None, ms: start.elapsed().as_millis() as u64 })
         }
         ModelRef::Local { id } => {
-            let info = crate::models::installed(models_dir).into_iter().find(|m| &m.id == id && m.vision)
+            let info = models::installed(models_dir).into_iter().find(|m| &m.id == id && m.vision)
                 .ok_or_else(|| AiError::new(Kind::NoModel))?;
             let picture = Picture::write(&jpeg)?;
             let dir = PathBuf::from(&info.path);
@@ -142,7 +150,7 @@ fn local_gguf(models_dir: &Path, model: &engine::Gguf, bytes: u64, image: &Path,
         };
     }
     // more than one GPU and no choice among them yet: this job, on each
-    let need = crate::hub::need(bytes);
+    let need = hub::need(bytes);
     let mut trials = Vec::new();
     let mut best: Option<(u64, String, Vec<String>)> = None;
     let mut first_error = None;

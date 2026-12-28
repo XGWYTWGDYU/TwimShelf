@@ -45,7 +45,7 @@ fn protected_posts_reject_bad_links_offline() {
 #[test]
 #[ignore]
 fn model_store_reads_the_real_api() {
-    use tl_core::hub;
+    use tl_core::ai::hub;
     let dir = std::env::temp_dir();
     for (format, known, arch_out) in [("gguf", "ggml-org/Qwen2.5-VL-3B-Instruct-GGUF", "bert"), ("mlx", "EZCon/Huihui-Qwen3-VL-4B-Instruct-abliterated-4bit-mlx", "bert")] {
         let p = hub::search(&dir, format, "", false, None).unwrap();
@@ -75,7 +75,7 @@ fn model_store_reads_the_real_api() {
 #[test]
 #[ignore]
 fn model_store_installs_a_pinned_revision() {
-    use tl_core::{hub, models};
+    use tl_core::ai::{hub, models};
     let dir = std::env::temp_dir().join(format!("tl-hub-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let info: serde_json::Value = reqwest::blocking::get("https://huggingface.co/api/models/hf-internal-testing/tiny-random-bert?expand[]=sha").unwrap().json().unwrap();
@@ -98,7 +98,7 @@ fn model_store_installs_a_pinned_revision() {
 #[test]
 #[ignore]
 fn modelscope_store_and_download() {
-    use tl_core::{hub, models};
+    use tl_core::ai::{hub, models};
     let dir = std::env::temp_dir().join(format!("tl-ms-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     models::Source::ModelScope.set(&dir).unwrap();

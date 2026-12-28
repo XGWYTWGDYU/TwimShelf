@@ -326,7 +326,6 @@ impl Library {
         // Leftovers from interrupted downloads/syncs/imports: nothing is mid-write at startup.
         let _ = fs::remove_dir_all(dir.join("tmp"));
         let models = dir.join("models");
-        crate::models::prune_embedders(&models);
         let lib = Library { dir, store: Mutex::new(store), models: Mutex::new(models), epoch: Default::default(), importing: Default::default() };
         // Replay ready records before settling deletes or sweeping files they may still reference.
         let applied = lib.db().retry_pending_ops(|id, ext| lib.dir.join(crate::oplog::blob_rel(id, ext)).exists());
@@ -768,21 +767,11 @@ impl Library {
         Ok(serde_json::json!({ "folders": folders, "photos": photos, "videos": videos }))
     }
 
+    /// Where the AI models are (`ai::models`): the library counts the folder's size and removes
+    /// it with everything else when asked, and knows nothing of what is in it.
     pub fn models_dir(&self) -> PathBuf { self.models.lock().unwrap().clone() }
     pub fn set_models_dir(&self, p: PathBuf) -> anyhow::Result<()> {
         fs::create_dir_all(&p)?;
-        // Remove staging folders of interrupted model imports/pulls and stray partial files
-        // (only while no model operation is running: those folders are then in use).
-        let busy = crate::models::status().map_or(false, |s| s.running);
-        if let Ok(rd) = fs::read_dir(&p).map_err(|_| ()).and_then(|r| if busy { Err(()) } else { Ok(r) }) {
-            for e in rd.filter_map(|e| e.ok()) {
-                let n = e.file_name().to_string_lossy().into_owned();
-                if n.starts_with(".import-") || n.starts_with(".pull-") { let _ = fs::remove_dir_all(e.path()); }
-            }
-        }
-        if !busy {
-            crate::models::prune_embedders(&p);
-        }
         *self.models.lock().unwrap() = p;
         Ok(())
     }
