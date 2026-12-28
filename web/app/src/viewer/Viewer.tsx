@@ -580,18 +580,20 @@ function Dots({ count, current, onSelect }: { count: number; current: number; on
 }
 
 /** The post beside the media (opened from 浏览), as X on the web and the Mac: the author, all of
- *  the text (selectable), the link, then its tags; a post with no text may show only its tags. */
+ *  the text (selectable), the link; its tags stand at the bottom, with half the panel at most. */
 function PostPanel({ item }: { item: FeedItem }) {
   return (
     <aside className="viewer-panel selectable" onMouseDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
-      {(item.author_name || item.screen_name) && (
-        <div className="viewer-panel-author">
-          {item.author_name && <div className="viewer-panel-name">{item.author_name}</div>}
-          {item.screen_name && <div className="viewer-panel-handle">@{item.screen_name}</div>}
-        </div>
-      )}
-      {item.text && <div className="viewer-panel-text">{item.text}</div>}
-      {item.url && <a className="viewer-panel-link" href={item.url} target="_blank" rel="noreferrer">{item.url}</a>}
+      <div className="viewer-panel-post">
+        {(item.author_name || item.screen_name) && (
+          <div className="viewer-panel-author">
+            {item.author_name && <div className="viewer-panel-name">{item.author_name}</div>}
+            {item.screen_name && <div className="viewer-panel-handle">@{item.screen_name}</div>}
+          </div>
+        )}
+        {item.text && <div className="viewer-panel-text">{item.text}</div>}
+        {item.url && <a className="viewer-panel-link" href={item.url} target="_blank" rel="noreferrer">{item.url}</a>}
+      </div>
       {item.tags.length > 0 && (
         // a line between the post and its tags (none when the tags are all there is)
         <div className={`viewer-panel-tags${item.author_name || item.screen_name || item.text || item.url ? ' ruled' : ''}`}>

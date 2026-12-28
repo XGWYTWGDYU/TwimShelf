@@ -1445,48 +1445,9 @@ struct MacPostPanel: View {
         ZStack(alignment: .topLeading) {
             Color.clear
             if let item {
-                ScrollView {
-                    // the sizes of X's post on the web (a 15 pt name and handle, 17 pt text)
-                    VStack(alignment: .leading, spacing: 14) {
-                        if item.authorName != nil || item.screenName != nil {
-                            VStack(alignment: .leading, spacing: 2) {
-                                if let name = item.authorName { Text(name).font(.system(size: 16, weight: .bold)) }
-                                if let sn = item.screenName { Text("@" + sn).font(.system(size: 15)).foregroundStyle(.secondary) }
-                            }
-                        }
-                        if let text = item.text, !text.isEmpty {
-                            Text(PostCaptionView.linked(text))
-                                .font(.system(size: 17))
-                                .lineSpacing(4)
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        if let s = item.url, let url = URL(string: s) {
-                            Link(destination: url) {
-                                Text(s).font(.system(size: 15)).lineLimit(1).truncationMode(.middle)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .help(s)
-                        }
-                        if !item.tags.isEmpty {
-                            // a line between the post and its tags (none when the tags are all there is)
-                            if item.authorName != nil || item.screenName != nil || !(item.text ?? "").isEmpty || item.url != nil { Divider() }
-                            PanelTagFlow(spacing: 8) {
-                                ForEach(item.tags, id: \.label) { t in
-                                    HStack(spacing: 6) {
-                                        Circle().fill(Color(nsColor: NSColor.tagColor(t))).frame(width: 7, height: 7)
-                                        Text(t.label).font(.system(size: 14, weight: .medium))
-                                    }
-                                    .padding(.horizontal, 9)
-                                    .frame(height: 28)
-                                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.05)))
-                                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
-                                }
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(20)
+                PanelSplit {
+                    ScrollView { post(item) }
+                    if !item.tags.isEmpty { ScrollView { tags(item) }.scrollBounceBehavior(.basedOnSize) }
                 }
                 // from the very top (the viewer's title bar has nothing on this side)
                 .ignoresSafeArea(edges: .top)
@@ -1494,6 +1455,69 @@ struct MacPostPanel: View {
             }
         }
         .overlay(alignment: .leading) { Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1).ignoresSafeArea() }
+    }
+
+    private func post(_ item: FeedItem) -> some View {
+        // the sizes of X's post on the web (a 15 pt name and handle, 17 pt text)
+        VStack(alignment: .leading, spacing: 14) {
+            if item.authorName != nil || item.screenName != nil {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let name = item.authorName { Text(name).font(.system(size: 16, weight: .bold)) }
+                    if let sn = item.screenName { Text("@" + sn).font(.system(size: 15)).foregroundStyle(.secondary) }
+                }
+            }
+            if let text = item.text, !text.isEmpty {
+                Text(PostCaptionView.linked(text))
+                    .font(.system(size: 17))
+                    .lineSpacing(4)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let s = item.url, let url = URL(string: s) {
+                Link(destination: url) {
+                    Text(s).font(.system(size: 15)).lineLimit(1).truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .help(s)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(20)
+    }
+
+    private func tags(_ item: FeedItem) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            // a line between the post and its tags (none when the tags are all there is)
+            if item.authorName != nil || item.screenName != nil || !(item.text ?? "").isEmpty || item.url != nil { Divider() }
+            PanelTagFlow(spacing: 8) {
+                ForEach(item.tags, id: \.label) { t in
+                    HStack(spacing: 6) {
+                        Circle().fill(Color(nsColor: NSColor.tagColor(t))).frame(width: 7, height: 7)
+                        Text(t.label).font(.system(size: 14, weight: .medium))
+                    }
+                    .padding(.horizontal, 9)
+                    .frame(height: 28)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.05)))
+                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(EdgeInsets(top: 0, leading: 20, bottom: 20, trailing: 20))
+    }
+}
+
+/// The post fills the panel and scrolls; its tags stand at the bottom, with half the panel at most.
+private struct PanelSplit: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var top = bounds.height
+        if subviews.count > 1 {
+            let tags = min(subviews[1].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height, bounds.height / 2)
+            top -= tags
+            subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + top), proposal: ProposedViewSize(width: bounds.width, height: tags))
+        }
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: top))
     }
 }
 

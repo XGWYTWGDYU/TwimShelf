@@ -1225,7 +1225,7 @@ public sealed partial class Viewer : UserControl
     bool AppDark => MainWindow.Current?.Content is FrameworkElement root ? root.ActualTheme == ElementTheme.Dark : true;
 
     /// The post beside the media, as X on the web: the author, all of the text (selectable), the
-    /// link, then its tags (a post with no text may show only its tags).
+    /// link; its tags stand at the bottom, with half the panel at most.
     FrameworkElement PostPanel(FeedItem item)
     {
         var dark = AppDark;
@@ -1250,6 +1250,11 @@ public sealed partial class Viewer : UserControl
             var link = new HyperlinkButton { Content = item.Url, NavigateUri = uri, Padding = new Thickness(0), FontSize = 15 };
             stack.Children.Add(link);
         }
+        ScrollViewer Scroll(UIElement content) => new() { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var page = new Grid();
+        page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        page.Children.Add(Scroll(stack));
         if (item.Tags is { Count: > 0 } tags)
         {
             var wrap = new WrapRow { Spacing = 8 };
@@ -1263,10 +1268,15 @@ public sealed partial class Viewer : UserControl
                 wrap.Children.Add(box);
             }
             // a line between the post and its tags (none when the tags are all there is)
-            if (stack.Children.Count > 0) stack.Children.Add(new Border { Height = 1, Background = _panel.BorderBrush });
-            stack.Children.Add(wrap);
+            var foot = new StackPanel { Spacing = 14, Padding = new Thickness(20, 0, 20, 20) };
+            if (stack.Children.Count > 0) foot.Children.Add(new Border { Height = 1, Background = _panel.BorderBrush });
+            foot.Children.Add(wrap);
+            var bottom = Scroll(foot);
+            Grid.SetRow(bottom, 1);
+            page.Children.Add(bottom);
+            page.SizeChanged += (_, e) => bottom.MaxHeight = e.NewSize.Height / 2;
         }
-        return new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        return page;
     }
 
     void SetUnderlayCovered(bool covered)
