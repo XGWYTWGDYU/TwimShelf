@@ -1,0 +1,28 @@
+// The Flutter iOS app's id, signing and share extension: the public values. This computer's own go
+// into Local.xcconfig at the root of the repository (not in git; BUILDING.md「本机设置」), which
+// overrides them. Without that file the app builds as it does on GitHub.
+TL_FLUTTER_BUNDLE_ID = org.twimshelf.flutter.a426e3d2bf2bc7
+TL_TEAM =
+// The share extension, YES or NO. It hands files over through an App Group, which needs a paid
+// team (TL_TEAM).
+TL_SHARE = NO
+TL_SHARE_IOS = $(TL_SHARE)
+
+#include? "../../../../Local.xcconfig"
+// where builds go: build/cache (made by scripts/apply.py)
+#include? "BuildLocation.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = $(TL_FLUTTER_BUNDLE_ID)
+DEVELOPMENT_TEAM = $(TL_TEAM)
+// What follows from the switch: each setting takes its _YES or its _NO value. Without the share
+// extension the app has no entitlements, so that any Apple account can sign it; the extension is
+// still built, but neither signed nor embedded.
+TL_APP_GROUP_YES = group.$(TL_FLUTTER_BUNDLE_ID)
+TL_APP_GROUP_NO =
+TL_APP_GROUP = $(TL_APP_GROUP_$(TL_SHARE_IOS))
+TL_ENTITLEMENTS_YES = Runner/Runner.entitlements
+TL_ENTITLEMENTS_NO =
+TL_ENTITLEMENTS = $(TL_ENTITLEMENTS_$(TL_SHARE_IOS))
+TL_SHARE_EXCLUDE_YES =
+TL_SHARE_EXCLUDE_NO = ShareExtension.appex
+EXCLUDED_SOURCE_FILE_NAMES = $(TL_SHARE_EXCLUDE_$(TL_SHARE_IOS))

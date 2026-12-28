@@ -1,0 +1,16 @@
+{
+  "name": "twimshelf-desktop",
+  "productName": "TwimShelf",
+  "appId": "org.twimshelf.desktop.a394128ded6644",
+  "private": true,
+  "version": "2.3.0",
+  "description": "TwimShelf desktop app",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.3.3",
+    "electron-builder": "26.18.0"
+  }
+}

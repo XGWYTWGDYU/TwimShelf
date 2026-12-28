@@ -1,0 +1,181 @@
+import { useRef } from 'react';
+import { L, type OffloadPolicy, type OffloadRunResult, type OffloadStatus, type OffloadSwitchResult, type SyncStatus } from '@twimshelf/core';
+import { AlertTriangle, CloudDownload, HardDrive, Laptop, Server, SlidersHorizontal } from 'lucide-react';
+import { Toggle } from '../../components/ui';
+import { Select } from '../../components/libraryControls';
+import { alertMessage } from '../../components/pickers';
+import { toast } from '../../components/toast';
+import { core } from '../../lib/core';
+import { useAsync, useInterval, useStore } from '../../lib/hooks';
+import { libraryChanged, libraryVersion } from '../../lib/library';
+import { ensureVideoPosters, fewFullWarning, LOW_DISK_PRESETS, refusalMessage, roleText, TARGET_PRESETS } from '../../lib/offload';
+import { size } from './serverFiles';
+import { Banner, Card, CardRow, RowDivider, SectionGroup, SettingsScreen } from './settingsControls';
+
+export default function OptimizeStoragePage() {
+  const version = useStore(libraryVersion);
+  const running = useRef(false);
+
+  const live = useAsync(async () => {
+    const [status, sync] = await Promise.all([
+      core.read<OffloadStatus>(core.b.tl_offload_status()).catch(() => null),
+      core.read<SyncStatus>(core.b.tl_sync_status()).catch(() => null),
+    ]);
+    return { status, sync };
+  }, [version]);
+
+  // the counts change without a notification (a pass after a sync): read them every few seconds
+  useInterval(live.reload, 5000);
+
+  const status = live.data?.status ?? null;
+  const sync = live.data?.sync ?? null;
+  const isOn = status?.offloading === true;
+
+  /** After switching on or changing the policy: a pass in the background (there is no button for
+   *  one; passes also run on their own after syncing). */
+  const runPolicy = async () => {
+    if (running.current) return;
+    running.current = true;
+    try {
+      // videos first get their posters (without one a video is never removed)
+      await ensureVideoPosters();
+      await core.read<OffloadRunResult>(core.b.tl_offload_run());
+      libraryChanged();
+      live.reload();
+    } catch {
+      // (the next pass after a sync tries again)
+    } finally {
+      running.current = false;
+    }
+  };
+
+  const switchRole = async (on: boolean) => {
+    try {
+      const res = await core.read<OffloadSwitchResult>(core.b.tl_offload_switch(on));
+      const refusal = refusalMessage(res);
+      if (refusal) {
+        await alertMessage(refusal.title, refusal.message);
+        live.reload();
+        return;
+      }
+      if (res.switched) {
+        libraryChanged();
+        live.reload();
+        if (on) void runPolicy();
+      }
+    } catch (e) {
+      toast(String(e));
+    }
+  };
+
+  const setPolicy = async (policy: OffloadPolicy) => {
+    try {
+      await core.read(core.b.tl_offload_set_policy(JSON.stringify(policy)));
+      live.reload();
+      void runPolicy();
+    } catch (e) {
+      toast(String(e));
+    }
+  };
+
+  const isTarget = status?.policy.mode === 'target';
+  const currentBytes = status?.policy.mode === 'target' ? status.policy.bytes : TARGET_PRESETS[2];
+  const peers = sync?.peers ?? [];
+
+  // the server keeps every original (the other devices rely on it): no switch, only what it is
+  if (status?.server) {
+    return (
+      <SettingsScreen title={L('offload.title')} parent="sync">
+        <SectionGroup footer={L('offload.devices.footer')}>
+          <Card spacing={12}>
+            <CardRow icon={<Server size={15} strokeWidth={2} />} color="green" title={L('offload.server.note')} />
+          </Card>
+        </SectionGroup>
+      </SettingsScreen>
+    );
+  }
+
+  return (
+    <SettingsScreen title={L('offload.title')} parent="sync">
+      <SectionGroup footer={L('offload.footer')}>
+        <Card spacing={12}>
+          <CardRow
+            icon={<CloudDownload size={15} strokeWidth={2} />}
+            color="blue"
+            title={L('offload.toggle')}
+            trailing={<Toggle label={L('offload.toggle')} checked={isOn} onChange={(v) => void switchRole(v)} />}
+          />
+        </Card>
+        {fewFullWarning(status) && <Banner text={fewFullWarning(status)} icon={<AlertTriangle size={15} strokeWidth={2} />} color="orange" />}
+      </SectionGroup>
+
+      {status && isOn && (
+        <SectionGroup title={L('offload.section.policy')}>
+          <Card spacing={12}>
+            <CardRow
+              icon={<SlidersHorizontal size={15} strokeWidth={2} />}
+              color="indigo"
+              title={L('offload.policy.mode')}
+              trailing={
+                <Select
+                  label={L('offload.policy.mode')}
+                  value={isTarget ? 'target' : 'low_disk'}
+                  options={[
+                    { value: 'low_disk', label: L('offload.policy.lowDisk') },
+                    { value: 'target', label: L('offload.policy.target') },
+                  ]}
+                  onChange={(v) => void setPolicy(
+                    v === 'target'
+                      ? { mode: 'target', bytes: TARGET_PRESETS[2] }
+                      : { mode: 'low_disk', min_free: LOW_DISK_PRESETS[1] },
+                  )}
+                />
+              }
+            />
+            {/* the limit belongs to 原图总量上限 only: free space on the device needs no number */}
+            {isTarget && (
+              <>
+                <RowDivider inset={42} />
+                <CardRow
+                  icon={<HardDrive size={15} strokeWidth={2} />}
+                  color="orange"
+                  title={L('offload.policy.maxBytes')}
+                  trailing={
+                    <Select
+                      label={L('offload.policy.maxBytes')}
+                      value={String(TARGET_PRESETS.includes(currentBytes) ? currentBytes : TARGET_PRESETS[2])}
+                      options={TARGET_PRESETS.map((b) => ({ value: String(b), label: size(b) }))}
+                      onChange={(v) => void setPolicy({ mode: 'target', bytes: Number(v) })}
+                    />
+                  }
+                />
+              </>
+            )}
+          </Card>
+        </SectionGroup>
+      )}
+
+      <SectionGroup title={L('offload.section.devices')} footer={L('offload.devices.footer')}>
+        <Card spacing={12}>
+          <CardRow
+            icon={<Laptop size={15} strokeWidth={2} />}
+            color={isOn ? 'blue' : 'green'}
+            title={sync?.device_name ? L('offload.thisDeviceNamed', sync.device_name) : L('offload.thisDevice')}
+            trailing={<span style={{ color: 'var(--fg-2)', fontSize: 'var(--text-sm)' }}>{isOn ? L('offload.role.offloading') : L('offload.role.full')}</span>}
+          />
+          {peers.map((p) => (
+            <div key={p.device}>
+              <RowDivider inset={42} />
+              <CardRow
+                icon={p.server ? <Server size={15} strokeWidth={2} /> : <Laptop size={15} strokeWidth={2} />}
+                color={p.server || p.keeps_originals ? 'green' : 'gray'}
+                title={p.name}
+                trailing={<span style={{ color: 'var(--fg-2)', fontSize: 'var(--text-sm)' }}>{roleText(p)}</span>}
+              />
+            </div>
+          ))}
+        </Card>
+      </SectionGroup>
+    </SettingsScreen>
+  );
+}

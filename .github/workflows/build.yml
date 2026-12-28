@@ -1,0 +1,488 @@
+# Builds every app of every platform on GitHub's machines.
+#
+#   Pull request            build and test, keep the packages as workflow artifacts
+#   Push to main            the same; and each front end whose own version has no release yet
+#                           (tag <product>-v<version>) is released, with its own packages
+#   Run workflow (by hand)  the same as a push
+#
+# Each front end has its own version, in its own manifest, and is released on its own:
+#   apple      project.yml (MARKETING_VERSION, CURRENT_PROJECT_VERSION)  the native macOS and iOS apps
+#   flutter    flutter/app/pubspec.yaml (version: <version>+<build>)      Android and the Flutter iOS app
+#   windows    windows/TwimShelf/TwimShelf.csproj (<Version>)              the native Windows app
+#   desktop    web/electron/package.json                                    the Linux desktop app (Electron)
+#   server     server/Cargo.toml                                            the Docker image (server + web app)
+#   extension  extension/manifest.json                                      the browser extension
+# So releasing one is: raise its version there, push to main. A version that a release from before
+# (v<version>, when one release carried all of them) already has is not released again. The apps'
+# update checks look only at their own releases.
+#
+# The Linux server (Docker) is built for amd64 and arm64 on every run; with a server release it is
+# also published as ghcr.io/<owner>/twimshelf:<version> and :latest, <version> being the server's
+# (a new package on GitHub starts private: make it public once in the package's settings).
+#
+# Optional repository secrets, for an Android package that can update itself across releases.
+# Without them each build is signed with that machine's throwaway debug key:
+#   ANDROID_KEYSTORE_BASE64   the release keystore, base64
+#   ANDROID_KEYSTORE_PASSWORD
+#   ANDROID_KEY_ALIAS
+#   ANDROID_KEY_PASSWORD
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # the packages look for updates in this repository (检查更新)
+  TL_UPDATE_REPO: ${{ github.repository }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      releases: ${{ steps.plan.outputs.releases }}
+      server-version: ${{ steps.plan.outputs.server-version }}
+      server-release: ${{ steps.plan.outputs.server-release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        run: |
+          # the front ends whose version has no release yet: a matrix for the release job
+          # (artifacts: the build jobs' artifacts its packages are in)
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, subprocess, sys
+          artifacts = {
+              'apple': ['native-macos', 'native-ios'],
+              'flutter': ['flutter-ios', 'flutter-android'],
+              'windows': ['windows-x64'],
+              'desktop': ['electron-linux-amd64', 'electron-linux-arm64'],
+              'server': [],
+              'extension': [],
+          }
+          publish = os.environ['GITHUB_EVENT_NAME'] != 'pull_request' and os.environ['GITHUB_REF'] == 'refs/heads/main'
+          def released(*tags):
+              return any(subprocess.run(['git', 'ls-remote', '--exit-code', '--tags', 'origin', f'refs/tags/{t}'],
+                                        stdout=subprocess.DEVNULL).returncode == 0 for t in tags)
+          releases, summary = [], []
+          for product, names in artifacts.items():
+              version = subprocess.check_output([sys.executable, 'scripts/apply.py', 'version', product], text=True).strip()
+              release = publish and not released(f'{product}-v{version}', f'v{version}')
+              summary.append(f'| {product} | {version} | {"yes" if release else "no"} |')
+              if release:
+                  releases.append({'product': product, 'version': version, 'artifacts': ' '.join(names)})
+              if product == 'server':
+                  print(f'server-version={version}')
+                  print(f'server-release={"true" if release else "false"}')
+          print('releases=' + json.dumps(releases))
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
+              f.write('| Front end | Version | Release |\n|---|---|---|\n' + '\n'.join(summary) + '\n')
+          PY
+
+  test-core:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install   # the one in rust-toolchain.toml
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-test-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-test-${{ runner.os }}-
+      - name: Rust tests
+        run: cargo test -p tl-core --locked --features heif
+      - name: Project checks
+        run: |
+          python3 scripts/checks/icons.py
+          python3 scripts/apply.py versions --check
+          python3 scripts/catalog.py check
+          python3 scripts/windows_bindings.py --check
+          python3 scripts/gen_web_bindings.py --check
+
+  apple:
+    runs-on: xcode-27
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [native-macos, native-ios, flutter-ios]
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install   # the one in rust-toolchain.toml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # (a release candidate is on the machines before its Metal toolchain, which the apps need)
+      - name: Use the newest Xcode on this machine that has its Metal toolchain
+        run: |
+          found=
+          for xcode in $(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | sort -rV); do
+            if DEVELOPER_DIR="$xcode/Contents/Developer" xcrun --no-cache metal --version; then found=$xcode; break; fi
+            echo "$xcode: no Metal toolchain"
+          done
+          [ -n "$found" ] || { echo "::error::no Xcode with a Metal toolchain"; exit 1; }
+          sudo xcode-select -s "$found/Contents/Developer"
+          xcodebuild -version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            build/cache/pub
+          key: deps-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'flutter/app/pubspec.lock') }}
+          restore-keys: deps-${{ matrix.target }}-
+      - name: Build
+        run: ./build.sh --yes ${{ matrix.target }}
+      - name: Licenses of everything in the packages
+        if: matrix.target == 'flutter-ios'
+        run: python3 scripts/third_party_notices.py build/notices/THIRD-PARTY-NOTICES.txt
+      # (every front end's release carries them)
+      - if: matrix.target == 'flutter-ios'
+        uses: actions/upload-artifact@v4
+        with:
+          name: notices
+          path: build/notices/THIRD-PARTY-NOTICES.txt
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: build/apps/*
+          if-no-files-found: error
+          retention-days: 30
+
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install   # the one in rust-toolchain.toml
+      - name: Make room (the NDK and the native builds take many gigabytes)
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            build/cache/pub
+          key: deps-android-${{ hashFiles('Cargo.lock', 'flutter/app/pubspec.lock') }}
+          restore-keys: deps-android-
+      - name: Release key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -z "$KEYSTORE" ]]; then
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: this APK is signed with a throwaway debug key and cannot update an earlier one in place"
+            exit 0
+          fi
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/release.jks" "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > flutter/app/android/key.properties
+      - name: Build
+        run: ./build.sh --yes flutter-android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flutter-android
+          path: build/apps/*
+          if-no-files-found: error
+          retention-days: 30
+
+  electron-linux:
+    # the Linux desktop app: the React front end (web/) in Electron, amd64 and arm64
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            cuda: x86_64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            cuda: sbsa
+    runs-on: ${{ matrix.runner }}
+    env:
+      TL_REQUIRE_CUDA: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install   # the one in rust-toolchain.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            build/cache/npm
+            build/cache/electron
+          key: deps-electron-linux-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'web/package-lock.json') }}
+          restore-keys: deps-electron-linux-${{ matrix.arch }}-
+      # the on-device AI's GPU backends: Vulkan (AMD, Intel) and CUDA (NVIDIA, NVIDIA's own repository)
+      - name: Vulkan headers and shader compiler, CUDA toolkit
+        run: |
+          curl -fsSLo /tmp/cuda-keyring.deb https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/${{ matrix.cuda }}/cuda-keyring_1.1-1_all.deb
+          sudo dpkg -i /tmp/cuda-keyring.deb
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends glslc libvulkan-dev spirv-headers cuda-nvcc-12-9 cuda-cudart-dev-12-9 libcublas-dev-12-9
+          echo /usr/local/cuda-12.9/bin >> "$GITHUB_PATH"
+      - name: Build
+        run: ./build.sh --yes electron-linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: electron-linux-${{ matrix.arch }}
+          path: build/apps/*
+          if-no-files-found: error
+          retention-days: 30
+
+  windows:
+    # x64 only in CI (build.ps1 builds for the architecture it runs on)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - run: git config --system core.longpaths true
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install   # the one in rust-toolchain.toml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json   # the pinned .NET SDK
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.nuget/packages
+          key: deps-windows-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'windows/TwimShelf/TwimShelf.csproj') }}
+          restore-keys: deps-windows-${{ matrix.arch }}-
+      - name: Vulkan SDK (GPU support for on-device AI; none on ARM64, which has no on-device AI)
+        if: matrix.arch == 'x64'
+        run: |
+          Invoke-WebRequest https://sdk.lunarg.com/sdk/download/latest/windows/vulkan_sdk.exe -OutFile "$env:RUNNER_TEMP\vulkan_sdk.exe"
+          Start-Process "$env:RUNNER_TEMP\vulkan_sdk.exe" -Wait -ArgumentList '--root','C:\VulkanSDK','--accept-licenses','--default-answer','--confirm-command','install'
+          "VULKAN_SDK=C:\VulkanSDK" >> $env:GITHUB_ENV
+          "C:\VulkanSDK\Bin" >> $env:GITHUB_PATH
+      # NVIDIA's CUDA (x64; no CUDA for Windows on ARM): its runtime and cuBLAS go into the app
+      - name: CUDA toolkit
+        if: matrix.arch == 'x64'
+        uses: Jimver/cuda-toolkit@v0.2.36
+        with:
+          cuda: '12.9.1'
+          method: network
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "visual_studio_integration"]'
+      - name: Build
+        env:
+          TL_REQUIRE_CUDA: ${{ matrix.arch == 'x64' && '1' || '' }}
+        run: powershell -ExecutionPolicy Bypass -File build.ps1 -Yes windows
+      - name: Smoke test (install, first start, install again, uninstall)
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem build/apps/TwimShelf-*-windows-${{ matrix.arch }}-setup.exe | Select-Object -First 1).FullName
+          $dir = "$env:LOCALAPPDATA\Programs\TwimShelf"
+          $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TwimShelf'
+          function Install {
+            $p = Start-Process $setup -ArgumentList '--quiet' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { Get-Content "$env:TEMP\twimshelf-setup-error.txt" -ErrorAction SilentlyContinue; throw "setup failed ($($p.ExitCode))" }
+            if (-not (Test-Path "$dir\TwimShelf.exe") -or -not (Test-Path "$dir\install-manifest.json")) { throw 'the program is not installed' }
+            if (-not (Get-ItemProperty $entry -ErrorAction SilentlyContinue)) { throw 'no entry in Settings > Apps' }
+          }
+          Install
+          # the first start, on a throwaway library: the window shows and the app keeps running
+          $lib = "$env:RUNNER_TEMP\smoke\Library"
+          New-Item -ItemType Directory -Force $lib | Out-Null
+          $env:TL_LIBRARY_DIR = $lib; $env:TL_SYNC_OFF = '1'
+          $app = Start-Process "$dir\TwimShelf.exe" -PassThru
+          Start-Sleep 25
+          $log = Get-Content "$lib\logs\windows.log" -ErrorAction SilentlyContinue
+          $log
+          if ($app.HasExited) { throw "the app ended ($($app.ExitCode))" }
+          if (-not ($log -match 'main window shown')) { throw 'the window did not show' }
+          Stop-Process -Id $app.Id -Force; Start-Sleep 2
+          # over itself (an update of the same version), then away again
+          Install
+          New-Item -ItemType File -Force "$dir\not-ours.txt" | Out-Null
+          $p = Start-Process "$dir\TwimShelf.exe" -ArgumentList '--uninstall', '--quiet' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "uninstall failed ($($p.ExitCode))" }
+          for ($i = 0; $i -lt 60 -and (Test-Path "$dir\TwimShelf.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$dir\TwimShelf.exe") { throw 'the program is still there' }
+          if (Get-ItemProperty $entry -ErrorAction SilentlyContinue) { throw 'the entry in Settings > Apps is still there' }
+          # files it did not install stay
+          if (-not (Test-Path "$dir\not-ours.txt")) { throw 'the uninstaller removed a file it did not install' }
+          'smoke test passed'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}
+          path: build/apps/*
+          if-no-files-found: error
+          retention-days: 30
+
+  docker:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.plan.outputs.server-version }}
+      RELEASE: ${{ needs.plan.outputs.server-release }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - if: env.RELEASE == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          output=--load
+          [[ "$RELEASE" == true ]] && output=--push
+          rust=$(sed -nE 's/^channel *= *"([^"]+)".*/\1/p' rust-toolchain.toml)
+          node=$(tr -d ' \n' < .node-version)
+          docker buildx build -f docker/Dockerfile --build-arg VERSION="$VERSION" \
+            --build-arg RUST_VERSION="$rust" --build-arg NODE_VERSION="$node" --build-arg TL_UPDATE_REPO="$TL_UPDATE_REPO" \
+            --cache-from "type=gha,scope=docker-${{ matrix.arch }}" \
+            --cache-to "type=gha,mode=max,scope=docker-${{ matrix.arch }}" \
+            -t "$image:$VERSION-${{ matrix.arch }}" $output .
+          echo "Docker image $image:$VERSION-${{ matrix.arch }} ($output)" >> "$GITHUB_STEP_SUMMARY"
+
+  docker-publish:
+    needs: [plan, docker]
+    if: needs.plan.outputs.server-release == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write
+    env:
+      VERSION: ${{ needs.plan.outputs.server-version }}
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: One image for both architectures
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker buildx imagetools create -t "$image:$VERSION" -t "$image:latest" "$image:$VERSION-amd64" "$image:$VERSION-arm64"
+          echo "Published $image:$VERSION and :latest" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    # one release per front end whose version is new (the plan), tagged <product>-v<version>, with
+    # only its own packages. It waits for every build, then each front end checks that its own
+    # packages were made (a front end whose build failed is not released; the others are). The
+    # server's waits for its image to be published: a release without it would leave it unmade.
+    needs: [plan, test-core, apple, android, electron-linux, windows, docker-publish]
+    if: >-
+      always() && needs.plan.result == 'success' && needs.test-core.result == 'success' &&
+      needs.plan.outputs.releases != '[]' && needs.plan.outputs.releases != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.releases) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      PRODUCT: ${{ matrix.product }}
+      VERSION: ${{ matrix.version }}
+      ARTIFACTS: ${{ matrix.artifacts }}
+      DOCKER_PUBLISHED: ${{ needs.docker-publish.result }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: This front end's packages
+        run: |
+          mkdir packages
+          for a in $ARTIFACTS; do
+            [[ -d "artifacts/$a" ]] || { echo "::error::$a was not built: $PRODUCT $VERSION is not released"; exit 1; }
+            cp artifacts/"$a"/* packages/
+          done
+          if [[ $PRODUCT == server && $DOCKER_PUBLISHED != success ]]; then
+            echo "::error::the image was not published: server $VERSION is not released"; exit 1
+          fi
+          # the licenses of everything in the apps
+          [[ $PRODUCT == extension || ! -f artifacts/notices/THIRD-PARTY-NOTICES.txt ]] || cp artifacts/notices/THIRD-PARTY-NOTICES.txt packages/
+      - name: Package browser extension
+        if: matrix.product == 'extension'
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, zipfile
+          # the apps find the newest extension by this name, in any release
+          version = json.loads(pathlib.Path("extension/manifest.json").read_text())["version"]
+          out = pathlib.Path("packages") / f"TwimShelf-extension-{version}.zip"
+          src = pathlib.Path("extension")
+          with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+              for p in sorted(src.rglob("*")):
+                  if not p.is_file():
+                      continue
+                  rel = p.relative_to(src)
+                  if rel.name in (".DS_Store", "README.md"):
+                      continue
+                  zf.write(p, rel.as_posix())
+          print(f"Packaged {out} ({out.stat().st_size} bytes)")
+          PY
+      - name: Build info and checksums
+        working-directory: packages
+        run: |
+          python3 ../scripts/build_info.py "$PRODUCT" "$GITHUB_SHA" > BUILD-INFO.json
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS.txt"
+          mv "$RUNNER_TEMP/SHA256SUMS.txt" SHA256SUMS.txt
+          ls -la
+      - name: Publish
+        run: |
+          case $PRODUCT in
+            apple) title="TwimShelf for macOS and iOS $VERSION" ;;
+            flutter) title="TwimShelf for Android (Flutter) $VERSION" ;;
+            windows) title="TwimShelf for Windows $VERSION" ;;
+            desktop) title="TwimShelf for Linux $VERSION" ;;
+            server) title="TwimShelf Server (Docker) $VERSION" ;;
+            extension) title="TwimShelf browser extension $VERSION" ;;
+          esac
+          # GitHub's "latest" release is the extension's: the extension looks for its updates there,
+          # and so do the apps from before each front end had its own releases (they find the
+          # extension there, and take no other front end's release for their own)
+          latest=false; [[ $PRODUCT == extension ]] && latest=true
+          gh release create "$PRODUCT-v$VERSION" packages/* --target "$GITHUB_SHA" --title "$title" --notes "" --latest=$latest

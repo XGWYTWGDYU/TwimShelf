@@ -1,0 +1,286 @@
+name: TwimShelf
+options:
+  bundleIdPrefix: org.twimshelf
+  # English is the fallback for languages the app does not have; the catalogs hold zh-Hans, zh-Hant, ja too
+  developmentLanguage: en
+packages:
+  # the MLX engine, shared with the Flutter app's Apple runner (it brings mlx-swift-lm and
+  # swift-transformers)
+  TLLocalAI: { path: core/engines/mlx }
+# The Xcode project is made from this file (scripts/apply.py runs XcodeGen; it is not in git).
+# bundle ids, team, app groups, share extensions: Apple/Identity.xcconfig, and Local.xcconfig over it
+configFiles:
+  Debug: Apple/Identity.xcconfig
+  Release: Apple/Identity.xcconfig
+settings:
+  base:
+    # The native apps' own version (iOS, iPadOS, macOS and their share extensions): raise it to
+    # release them (apple-v<version>; the other front ends have their own). The build number goes
+    # up with every release.
+    MARKETING_VERSION: 2.3.0
+    CURRENT_PROJECT_VERSION: 23
+    SWIFT_VERSION: "5.0"
+    SWIFT_OBJC_BRIDGING_HEADER: core/include/tl_core.h
+    OTHER_LDFLAGS: -ltl_core
+    LIBRARY_SEARCH_PATHS: $(BUILT_PRODUCTS_DIR)
+    CODE_SIGN_IDENTITY: "-"
+    PRODUCT_NAME: TwimShelf
+    # GitHub builds pass TL_UPDATE_REPO=owner/name (检查更新); empty everywhere else = no update check
+    TL_UPDATE_REPO: ""
+    SWIFT_STRICT_CONCURRENCY: minimal
+targetTemplates:
+  # Apple native icon: Apple/Resources/AppIcon.icon (Icon Composer bundle: Light, Dark, Tinted)
+  Icon:
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  App:
+    templates: [Icon]
+    dependencies:
+      - { package: TLLocalAI }
+    preBuildScripts: [{ name: Build Rust core, script: "\"$SRCROOT/scripts/build_core.sh\"", basedOnDependencyAnalysis: false }]
+targets:
+  TwimShelf-iOS:
+    templates: [App]
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - Apple/Shared
+      - Apple/iOS
+      - path: Apple/Resources
+        excludes: [AppIcon.icon]
+      - path: Apple/Resources/AppIcon.icon
+        type: file
+        buildPhase: resources
+      - Apple/ShareExtension/ShareCollector.swift
+      - Apple/ShareExtension/ShareSheet.swift
+    # the share extension is always built; TL_SHARE decides whether it is signed and embedded
+    dependencies: [{ target: TwimShelf-iOSShare, embed: true, codeSign: true }]
+    settings:
+      base:
+        EXCLUDED_SOURCE_FILE_NAMES: $(TL_SHARE_EXCLUDE_IOS)
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "Apple Development"
+        DEVELOPMENT_TEAM: $(TL_TEAM)
+        PRODUCT_BUNDLE_IDENTIFIER: $(TL_BUNDLE_ID).ios
+        CODE_SIGN_ENTITLEMENTS: $(TL_IOS_ENTITLEMENTS)   # none without the share extension
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: YES
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+    info:
+      path: Apple/iOS/Info.plist
+      properties: &plist
+        CFBundleDisplayName: TwimShelf
+        TLAppGroup: $(TL_APP_GROUP_IOS)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        TLUpdateRepository: $(TL_UPDATE_REPO)
+        UILaunchScreen: { UIColorName: "" }
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        "UISupportedInterfaceOrientations~ipad": [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSLocalNetworkUsageDescription: Used to find your other devices on the local network and sync the library with them directly.
+        NSFaceIDUsageDescription: Used to unlock the app when the app lock is on.
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: downloadPosts
+            UIApplicationShortcutItemTitle: Download Posts
+            UIApplicationShortcutItemIconSymbolName: arrow.down.circle
+        NSBonjourServices: [_twlib._tcp]
+        UIBackgroundModes: [audio]
+        CADisableMinimumFrameDurationOnPhone: true   # 120 Hz grid zoom on ProMotion phones
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: false
+        # the backup's own type, for the file pickers; no app opens it (a double-click in Finder or
+        # Files must never import a backup again), and it is not offered as a ZIP to unpack either
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: org.twimshelf.tlpack
+            UTTypeDescription: TwimShelf Export
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification: { public.filename-extension: [tlpack] }
+  TwimShelf-macOS:
+    templates: [App]
+    type: application
+    platform: macOS
+    deploymentTarget: "27.0"
+    sources:
+      - Apple/Shared
+      - Apple/macOS
+      - path: Apple/Resources
+        excludes: [AppIcon.icon]
+      - path: Apple/Resources/AppIcon.icon
+        type: file
+        buildPhase: resources
+      - Apple/ShareExtension/ShareCollector.swift
+      - Apple/ShareExtension/ShareSheet.swift
+    dependencies: [{ target: TwimShelf-macOSShare, embed: true, codeSign: true }]
+    settings:
+      configs:
+        # debug builds are a separate app: own settings, keychain items and window frames,
+        # so test runs never read or change the installed app's
+        Debug: { PRODUCT_BUNDLE_IDENTIFIER: $(TL_BUNDLE_ID).mac.debug, TL_URL_SCHEME: twimshelf-debug }
+      base:
+        EXCLUDED_SOURCE_FILE_NAMES: $(TL_SHARE_EXCLUDE_MAC)
+        PRODUCT_BUNDLE_IDENTIFIER: $(TL_BUNDLE_ID).mac
+        ARCHS: arm64
+        CODE_SIGN_ENTITLEMENTS: $(TL_MAC_ENTITLEMENTS)   # none without the share extension
+        TL_URL_SCHEME: twimshelf
+        CODE_SIGN_STYLE: $(TL_MAC_SIGN_STYLE)
+        CODE_SIGN_IDENTITY: $(TL_MAC_SIGN_IDENTITY)
+        DEVELOPMENT_TEAM: $(TL_TEAM)
+    info:
+      path: Apple/macOS/Info.plist
+      properties:
+        CFBundleDisplayName: TwimShelf
+        TLAppGroup: $(TL_APP_GROUP_MAC)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        TLUpdateRepository: $(TL_UPDATE_REPO)
+        LSApplicationCategoryType: public.app-category.photography
+        CFBundleURLTypes:
+          - CFBundleURLName: $(TL_BUNDLE_ID).share
+            CFBundleURLSchemes: [$(TL_URL_SCHEME)]
+        NSPrincipalClass: NSApplication
+        NSLocalNetworkUsageDescription: Used to find your other devices on the local network and sync the library with them directly.
+        NSBonjourServices: [_twlib._tcp, _twlib-debug._tcp]   # the debug build advertises its own type
+        # the backup's own type, for the file pickers; no app opens it (a double-click in Finder or
+        # Files must never import a backup again), and it is not offered as a ZIP to unpack either
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: org.twimshelf.tlpack
+            UTTypeDescription: TwimShelf Export
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification: { public.filename-extension: [tlpack] }
+  TwimShelf-iOSShare:
+    templates: [Icon]
+    type: app-extension
+    platform: iOS
+    preBuildScripts: [{ name: Build Rust core, script: "\"$SRCROOT/scripts/build_core.sh\"", basedOnDependencyAnalysis: false }]
+    deploymentTarget: "18.0"
+    sources:
+      - Apple/ShareExtension/ShareCollector.swift
+      - Apple/ShareExtension/ShareSheet.swift
+      - Apple/ShareExtension/InfoPlist.xcstrings
+      - Apple/ShareExtension/iOS
+      - Apple/Shared/L10n.swift
+      - Apple/Resources/Localizable.xcstrings
+      - path: Apple/Resources/AppIcon.icon   # the icon in the share menu
+        type: file
+        buildPhase: resources
+    settings:
+      base:
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "Apple Development"
+        DEVELOPMENT_TEAM: $(TL_TEAM)
+        PRODUCT_BUNDLE_IDENTIFIER: $(TL_BUNDLE_ID).ios.share
+        PRODUCT_NAME: TwimShelfShare
+        CODE_SIGNING_ALLOWED: $(TL_SHARE_IOS)
+        CODE_SIGN_ENTITLEMENTS: Apple/ShareExtension/iOS/Share.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+    info:
+      path: Apple/ShareExtension/iOS/Info.plist
+      properties:
+        CFBundleDisplayName: Import to TwimShelf
+        TLAppName: TwimShelf
+        TLAppGroup: $(TL_APP_GROUP_IOS)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule: 'SUBQUERY (extensionItems, $extensionItem, SUBQUERY ($extensionItem.attachments, $attachment, ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.image" || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.movie" || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.folder" || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url" || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text").@count > 0).@count > 0'
+  TwimShelf-macOSShare:
+    templates: [Icon]
+    type: app-extension
+    platform: macOS
+    preBuildScripts: [{ name: Build Rust core, script: "\"$SRCROOT/scripts/build_core.sh\"", basedOnDependencyAnalysis: false }]
+    deploymentTarget: "27.0"
+    sources:
+      - Apple/ShareExtension/ShareCollector.swift
+      - Apple/ShareExtension/ShareSheet.swift
+      - Apple/ShareExtension/InfoPlist.xcstrings
+      - Apple/ShareExtension/macOS
+      - Apple/Shared/L10n.swift
+      - Apple/Resources/Localizable.xcstrings
+      - path: Apple/Resources/AppIcon.icon   # the icon in the share menu
+        type: file
+        buildPhase: resources
+    settings:
+      configs:
+        Debug: { PRODUCT_BUNDLE_IDENTIFIER: $(TL_BUNDLE_ID).mac.debug.share, TL_URL_SCHEME: twimshelf-debug }
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(TL_BUNDLE_ID).mac.share
+        PRODUCT_NAME: TwimShelfShare
+        CODE_SIGNING_ALLOWED: $(TL_SHARE_MAC)
+        ARCHS: arm64
+        CODE_SIGN_ENTITLEMENTS: Apple/ShareExtension/macOS/Share.entitlements
+        TL_URL_SCHEME: twimshelf
+        CODE_SIGN_STYLE: $(TL_MAC_SIGN_STYLE)
+        CODE_SIGN_IDENTITY: $(TL_MAC_SIGN_IDENTITY)
+        DEVELOPMENT_TEAM: $(TL_TEAM)
+        ENABLE_APP_SANDBOX: YES
+    info:
+      path: Apple/ShareExtension/macOS/Info.plist
+      properties:
+        CFBundleDisplayName: Import to TwimShelf
+        TLAppName: TwimShelf
+        TLAppGroup: $(TL_APP_GROUP_MAC)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        TLAppURLScheme: $(TL_URL_SCHEME)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule: 'SUBQUERY (extensionItems, $extensionItem, SUBQUERY ($extensionItem.attachments, $attachment, ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.image" || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.movie" || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.folder" || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url" || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text").@count > 0).@count > 0'
+  TwimShelf-iOSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources: [Apple/iOSUITests]
+    dependencies: [{ target: TwimShelf-iOS }]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: TwimShelf-iOS
+        PRODUCT_NAME: TwimShelfUITests
+        PRODUCT_BUNDLE_IDENTIFIER: $(TL_BUNDLE_ID).uitests
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+  # The grid zoom against Photos: 9 recorded pinches replayed frame by frame, and synthetic
+  # gestures (research/MetalGridZoom/Tests). Run after any change to ZoomEngine / GridConfig.
+  GridTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "27.0"
+    sources:
+      - path: Apple/GridTests
+        excludes: [Fixtures]
+      - Apple/Shared/Grid/GridConfig.swift
+      - Apple/Shared/Grid/ZoomEngine.swift
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(TL_BUNDLE_ID).gridtests
+        SWIFT_OPTIMIZATION_LEVEL: -O
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+schemes:
+  TwimShelf-iOS:
+    build:
+      targets: { TwimShelf-iOS: all, TwimShelf-iOSUITests: [test] }
+      # the build folders, and this project again when this file or the list of sources changed
+      preActions:
+        - script: python3 "$SRCROOT/scripts/apply.py" native
+          settingsTarget: TwimShelf-iOS
+    test: { targets: [TwimShelf-iOSUITests] }
+  TwimShelf-macOS:
+    build:
+      targets: { TwimShelf-macOS: all }
+      # the build folders, and this project again when this file or the list of sources changed
+      preActions:
+        - script: python3 "$SRCROOT/scripts/apply.py" native
+          settingsTarget: TwimShelf-macOS
+  GridTests:
+    build: { targets: { GridTests: [test] } }
+    test: { targets: [GridTests] }

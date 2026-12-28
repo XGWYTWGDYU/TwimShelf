@@ -1,0 +1,14 @@
+**/target
+**/build
+**/.dart_tool
+**/node_modules
+.git
+Apple
+TwimShelf.xcodeproj
+flutter/app/android
+flutter/app/ios
+windows
+**/*.xcresult
+**/.DS_Store
+1
+core/engines/mlx
