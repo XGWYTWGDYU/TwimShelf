@@ -66,8 +66,8 @@ npm run build          # app/dist, what the server serves (TL_WEB)
 A server for development, on a test library (never your real one):
 
 ```bash
-CARGO_TARGET_DIR=/tmp/tl-target cargo build -p tl-server
-TL_DATA=/path/to/test-data TL_WEB=web/app/dist TL_PASSWORD=dev TL_PORT=8080 /tmp/tl-target/debug/twimshelf-server
+cargo build -p tl-server
+TL_DATA=/path/to/test-data TL_WEB=web/app/dist TL_PASSWORD=dev TL_PORT=8080 build/cache/cargo-target/debug/twimshelf-server
 ```
 
 ## Where things are, and their native reference

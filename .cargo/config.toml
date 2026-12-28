@@ -1,0 +1,5 @@
+# Everything cargo makes goes where every other build output goes (build/cache; `build` may be a
+# link to another disk), not into a target folder beside the sources. build.sh, build.ps1 and Xcode
+# set their own folder there.
+[build]
+target-dir = "build/cache/cargo-target"

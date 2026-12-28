@@ -150,7 +150,7 @@ cd web && npm ci && npm run build
 服务器（Rust 产物放进构建目录）：
 
 ```bash
-CARGO_TARGET_DIR="$(python3 scripts/apply.py where cache)/cargo" cargo build -p tl-server --release
+cargo build -p tl-server --release
 ```
 
 ```bash
@@ -267,7 +267,7 @@ Rust 的版本固定在 `rust-toolchain.toml`，Flutter 的版本固定在 `.fvm
 ln -s /其他磁盘上的文件夹 build
 ```
 
-目标文件夹要先建好；那个磁盘没有连接时，构建会直接报错停下。直接用 `cargo` 构建服务器时请设置 `CARGO_TARGET_DIR`（见上文），Docker 的构建缓存不在这里。CocoaPods 的 `Pods` 是个例外，它必须留在工程目录里（同样被 Git 忽略）。
+目标文件夹要先建好；那个磁盘没有连接时，构建会直接报错停下。直接运行 `cargo`（构建、测试）时，产物也在这里（`.cargo/config.toml` 指定 `build/cache/cargo-target`）。Docker 的构建缓存不在这里。CocoaPods 的 `Pods` 是个例外，它必须留在工程目录里（同样被 Git 忽略）。
 
 ## 开启苹果平台的分享扩展
 
