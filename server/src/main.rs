@@ -328,7 +328,7 @@ fn paths_allowed(cfg: &Config, name: &str, args: &[Value]) -> bool {
     let in_dir = |dir, path, allow_root| data_subpath(cfg, dir, Path::new(path), allow_root).is_some();
     let output = |path| in_dir("exports", path, false);
     match name {
-        "tl_import_legacy_dir" | "tl_import_legacy_zip" | "tl_import_loose_zip" | "tl_import_pack" | "tl_import_pack_sealed" | "tl_pack_lock" | "tl_parse_bookmarks"
+        "tl_import_legacy_dir" | "tl_import_loose_zip" | "tl_import_pack" | "tl_import_pack_sealed" | "tl_pack_lock" | "tl_parse_bookmarks"
         | "tl_model_import" | "tl_import_report" | "tl_import_duplicates" => read(0),
         "tl_db_snapshot" | "tl_export_backup" | "tl_export_backup_sealed" | "tl_export_diagnostics" => output(text(0)),
         "tl_update_download" => in_dir("exports", text(1), true),

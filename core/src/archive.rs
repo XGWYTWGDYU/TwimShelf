@@ -1,4 +1,4 @@
-//! Zip-based interchange: legacy zip import and the `.tlpack` export format.
+//! Zip-based interchange: the `.tlpack` format, written and read.
 //!
 //! `.tlpack` = zip { manifest.json, media/<sha256>.<ext> }. Media entries are stored uncompressed
 //! (photos/MP4 are already compressed) so export is I/O-bound and import can verify hashes.
@@ -196,10 +196,6 @@ pub fn safe_relative(name: &str) -> Option<PathBuf> {
     let v = crate::rules::safe_relative_bytes(name.as_bytes())?;
     String::from_utf8(v).ok().map(PathBuf::from)
 }
-
-/// Imports a zip of legacy post folders (see `import`): entries stream straight into the blob
-/// store, every entry is accounted for in the report.
-pub fn import_legacy_zip(lib: &Library, zip_path: &Path) -> anyhow::Result<ImportReport> { crate::import::import_zip(lib, zip_path, None) }
 
 fn now() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
 
@@ -716,7 +712,7 @@ mod tests {
     }
 
     #[test]
-    fn zip_with_wrapper_and_gbk() {
+    fn zip_entry_names_in_gbk() {
         let d = tmpdir("zip");
         let zp = d.join("in.zip");
         {
@@ -729,12 +725,13 @@ mod tests {
             z.finish().unwrap();
         }
         let lib = Library::open(d.join("lib")).unwrap();
-        let r = import_legacy_zip(&lib, &zp).unwrap();
-        assert_eq!((r.posts, r.media), (2, 2));
+        let r = crate::import::import_loose_zip(&lib, &zp, None).unwrap();
+        assert_eq!((r.new_media, r.sidecars, r.system_files), (2, 0, 1), "what else a ZIP holds is listed, not read");
+        assert!(r.issues.iter().any(|i| i.category == "unsupported" && i.path.ends_with("推文内容.txt")));
         assert_eq!(entry_name(&encoding_rs::GBK.encode("帖子").0), "帖子");
     }
 
-    /// The zip importer streams entries (no extracted copy), reads GBK sidecars, ignores hidden
+    /// The zip importer streams entries (no extracted copy), ignores hidden
     /// and __MACOSX entries, and never brings back media from the recycle bin or deleted ones.
     #[test]
     fn zip_import_streams_and_respects_the_bin() {
@@ -747,28 +744,27 @@ mod tests {
             z.start_file("包/帖子A/1.jpg", o).unwrap(); z.write_all(&crate::testutil::jpg(b"one")).unwrap();
             z.start_file("包/帖子A/2.mp4", o).unwrap(); z.write_all(b"\0\0\0\x18ftypisomTWO").unwrap();
             z.start_file("包/帖子A/.DS_Store", o).unwrap(); z.write_all(b"x").unwrap();
-            z.start_file("包/帖子A/推文内容.txt", o).unwrap(); z.write_all(&encoding_rs::GBK.encode("推文 ID: 77\n【推文完整正文】\n中文正文").0).unwrap();
             z.start_file("包/.hidden/3.jpg", o).unwrap(); z.write_all(&crate::testutil::jpg(b"no")).unwrap();
             z.start_file("__MACOSX/包/._1.jpg", o).unwrap(); z.write_all(&crate::testutil::jpg(b"junk")).unwrap();
             z.finish().unwrap();
         }
         let lib = Library::open(d.join("lib")).unwrap();
-        let r = import_legacy_zip(&lib, &zp).unwrap();
-        assert_eq!((r.posts, r.media, r.deleted), (1, 2, 0));
+        let import = || crate::import::import_loose_zip(&lib, &zp, None).unwrap();
+        let r = import();
+        assert_eq!((r.posts, r.media, r.deleted), (2, 2, 0));
         let tmp_left = fs::read_dir(lib.dir.join("tmp")).map_or(0, |rd| rd.count());
         assert_eq!(tmp_left, 0, "nothing extracted or left behind");
         let req = FeedRequest { whole_posts: false, newest_first: false, sort: Default::default(), terms: vec![], scope: SearchScope::Both, seed: None, fields: Default::default(), filter: Default::default() };
-        let items = lib.feed(&req).unwrap();
-        assert!(items.iter().all(|i| i.post_id == "77" && i.text.as_deref() == Some("中文正文")));
+        assert_eq!(lib.feed(&req).unwrap().len(), 2);
         let one = hex::encode(Sha256::digest(crate::testutil::jpg(b"one")));
         lib.trash_apply(&[one.clone()], TrashAction::Trash).unwrap();
-        let r = import_legacy_zip(&lib, &zp).unwrap();
+        let r = import();
         assert_eq!((r.media, r.deleted), (1, 1), "binned media stay in the bin");
         assert_eq!(lib.feed(&req).unwrap().len(), 1);
         lib.trash_apply(&[one.clone()], TrashAction::Purge).unwrap();
         let blob = lib.dir.join(crate::oplog::blob_rel(&one, "jpg"));
         assert!(!blob.exists());
-        let r = import_legacy_zip(&lib, &zp).unwrap();
+        let r = import();
         assert_eq!(r.deleted, 1);
         assert!(!blob.exists(), "a deleted file is not left behind by a re-import");
         // retention: nothing expires early; a month later it does
@@ -990,18 +986,22 @@ mod tests {
             z.finish().unwrap();
             zp
         };
-        // the same file twice inside one post, and in two posts of one archive
-        let r = crate::import::import_zip(&lib, &zip_of("self.zip", &[("根/甲/1.jpg", &a), ("根/甲/2.jpg", &a), ("根/乙/1.jpg", &a), ("根/乙/2.jpg", &b)]), None).unwrap();
+        let dir_of = |name: &str, files: &[(&str, &Vec<u8>)]| {
+            for (n, bytes) in files { let f = d.join(name).join(n); fs::create_dir_all(f.parent().unwrap()).unwrap(); fs::write(f, bytes).unwrap(); }
+            d.join(name)
+        };
+        // the same file twice inside one post, and in two posts of one import
+        let r = crate::import::import_dir(&lib, &dir_of("self", &[("根/甲/1.jpg", &a), ("根/甲/2.jpg", &a), ("根/乙/1.jpg", &a), ("根/乙/2.jpg", &b)]), None).unwrap();
         assert_eq!(r.new_media, 2);
         assert_eq!(live(&lib), 2);
         assert_eq!(r.new_media + r.duplicate_media, r.media, "every file counted once");
         assert!(r.duplicate_media >= 2 && r.issues.iter().filter(|i| i.category == "duplicate").count() == r.duplicate_media, "each repeat listed");
         // all of it again: nothing new, nothing lost
-        let r = crate::import::import_zip(&lib, &zip_of("again.zip", &[("根/甲/1.jpg", &a), ("根/甲/2.jpg", &a), ("根/乙/1.jpg", &a), ("根/乙/2.jpg", &b)]), None).unwrap();
+        let r = crate::import::import_dir(&lib, &dir_of("again", &[("根/甲/1.jpg", &a), ("根/甲/2.jpg", &a), ("根/乙/1.jpg", &a), ("根/乙/2.jpg", &b)]), None).unwrap();
         assert_eq!(r.new_media, 0);
         assert_eq!(live(&lib), 2);
         // partly new, under another extension too
-        let r = crate::import::import_zip(&lib, &zip_of("part.zip", &[("根/丙/1.jpeg", &a), ("根/丙/2.jpg", &c)]), None).unwrap();
+        let r = crate::import::import_dir(&lib, &dir_of("part", &[("根/丙/1.jpeg", &a), ("根/丙/2.jpg", &c)]), None).unwrap();
         assert_eq!(r.new_media, 1);
         assert_eq!(live(&lib), 3);
         // loose: repeats inside the zip, and of what the library has
@@ -1022,12 +1022,12 @@ mod tests {
         assert_eq!(r.new_media, 0);
         assert_eq!(live(&lib), 3);
         let other = Library::open(d.join("other")).unwrap();
-        crate::import::import_zip(&other, &zip_of("o.zip", &[("根/甲/1.jpg", &a), ("根/新/1.jpg", &crate::testutil::jpg(b"own"))]), None).unwrap();
+        crate::import::import_dir(&other, &dir_of("o", &[("根/甲/1.jpg", &a), ("根/新/1.jpg", &crate::testutil::jpg(b"own"))]), None).unwrap();
         let r = import_pack(&other, &out).unwrap();
         assert!(r.new_media >= 2, "{}", r.new_media);
         assert_eq!(live(&other), 4, "theirs, ours, the repeat once");
         // an import with a folder takes in the repeats too
-        let r = crate::import::import_zip(&lib, &zip_of("f.zip", &[("根/甲/1.jpg", &a)]), Some("夹")).unwrap();
+        let r = crate::import::import_dir(&lib, &dir_of("f", &[("根/甲/1.jpg", &a)]), Some("夹")).unwrap();
         assert_eq!(r.new_media, 0);
         assert!(r.folder_added >= 1);
     }

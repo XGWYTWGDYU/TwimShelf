@@ -29,10 +29,6 @@ class CoreBindings {
   late final tl_import_legacy_dir = library.lookupFunction<
       Pointer<Utf8> Function(Pointer<Utf8>),
       Pointer<Utf8> Function(Pointer<Utf8>)>('tl_import_legacy_dir');
-  late final tl_import_legacy_zip = library.lookupFunction<
-      Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>),
-      Pointer<Utf8> Function(
-          Pointer<Utf8>, Pointer<Utf8>)>('tl_import_legacy_zip');
   late final tl_import_pack = library.lookupFunction<
       Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>),
       Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)>('tl_import_pack');

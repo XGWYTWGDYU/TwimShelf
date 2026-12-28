@@ -28,7 +28,7 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
     private var downloadCard: ActivityCardView?
     private var observers: [NSObjectProtocol] = []
 
-    private enum PickerKind { case bookmarks, legacyZip, looseZip, pack, backupFolder }
+    private enum PickerKind { case bookmarks, looseZip, pack, backupFolder }
 
     /// Download route (index into `DownloadRoute.allCases`), shared by links and batches.
     private var routeIndex: Int {
@@ -299,8 +299,7 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
 
     private func transferSections() -> [Section] {
         [
-            Section(id: "legacy", header: L("common.import"), footer: L("settings.import.footer"), rows: [
-                .button(L("settings.import.legacy"), icon: .init("archivebox.fill", .systemBrown)) { [weak self] in self?.pick(.legacyZip) },
+            Section(id: "import", header: L("common.import"), footer: L("settings.import.footer"), rows: [
                 .button(L("settings.import.loose"), icon: .init("square.dashed", .systemIndigo)) { [weak self] in self?.pick(.looseZip) },
                 .button(L("settings.import.pack"), icon: .init("shippingbox.fill", .systemBlue)) { [weak self] in self?.pick(.pack) },
                 .navigation(L("common.importRecords"), detail: nil, icon: .init("list.bullet.rectangle", .systemGray)) { [weak self] in
@@ -623,7 +622,7 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
         pickerKind = kind
         let types: [UTType] = switch kind {
         case .bookmarks: [.json]
-        case .legacyZip, .looseZip: [.zip]
+        case .looseZip: [.zip]
         case .pack: [.tlpack, .zip]
         case .backupFolder: [.folder]
         }
@@ -641,15 +640,9 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
             catch { alert(L("settings.json.unreadable"), error.localizedDescription) }
             // the links are read: the picker's copy is not needed any more
             if Self.isInsideTemporary(url) { try? FileManager.default.removeItem(at: url) }
-        case .legacyZip:
-            chooseTargetFolder(title: L("common.importToFolder"), suggested: url.deletingPathExtension().lastPathComponent) { [weak self] folder in self?.importZip(url, folder: folder) }
         case .looseZip:
             chooseTargetFolder(title: L("common.importToFolder"), suggested: url.deletingPathExtension().lastPathComponent) { [weak self] folder in
-                self?.runBusy(L("common.importing"), { try Core.importLooseZip(url, folder: folder) }) { r in
-                    self?.releasePickedCopy(url, r)
-                    self?.showImportResult(r)
-                    NotificationCenter.default.post(name: .libraryChanged, object: nil)
-                }
+                self?.importZip(url, folder: folder)
             }
         case .pack:
             unlockBackup(url, done: { [weak self] password in
@@ -709,7 +702,7 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
     }
 
     private func importZip(_ url: URL, folder: String?) {
-            runBusy(L("common.importing"), { try Core.importLegacyZip(url, folder: folder) }) { [weak self] r in
+            runBusy(L("common.importing"), { try Core.importLooseZip(url, folder: folder) }) { [weak self] r in
                 self?.releasePickedCopy(url, r)
                 self?.showImportResult(r)
                 NotificationCenter.default.post(name: .libraryChanged, object: nil)

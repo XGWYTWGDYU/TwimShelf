@@ -191,7 +191,6 @@ class TransferPage extends StatelessWidget {
         appBar: AppBar(title: Text(L('common.importAndBackup'))),
         body: ListView(padding: EdgeInsets.only(bottom: 32 + MediaQuery.paddingOf(context).bottom), children: [
           SettingsSection(title: L('common.import'), footer: L('settings.import.footer'), children: [
-            ListTile(leading: const Icon(Icons.archive_outlined), title: Text(L('settings.import.legacy')), onTap: () => _import(context, _zip, (p, f, _) => Core.importLegacyZipAsync(p, f))),
             ListTile(leading: const Icon(Icons.crop_free), title: Text(L('settings.import.loose')), onTap: () => _import(context, _zip, (p, f, _) => Core.importLooseZipAsync(p, f))),
             ListTile(leading: const Icon(Icons.inventory_2_outlined), title: Text(L('settings.import.pack')), onTap: () => _import(context, _pack, Core.importPackAsync)),
             ListTile(

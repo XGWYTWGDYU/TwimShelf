@@ -17857,64 +17857,6 @@
         }
       }
     },
-    "mac.import.legacy" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Legacy ZIP"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "旧形式 ZIP"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "旧版 ZIP"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "舊版 ZIP"
-          }
-        }
-      }
-    },
-    "mac.import.legacy.detail" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "An archive where each subfolder is a post named after its text."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "各サブフォルダが 1 つの投稿で、フォルダ名が投稿本文になっている圧縮ファイルです。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每个子文件夹为一个帖子，文件夹名字为贴文内容的压缩包。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每個子資料夾為一則貼文，資料夾名稱為貼文內容的壓縮檔。"
-          }
-        }
-      }
-    },
     "mac.import.loose" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -30650,54 +30592,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A Legacy ZIP is an archive where each subfolder is a post named after its text. A Loose Media ZIP is an archive containing only photos and videos."
+            "value" : "A Loose Media ZIP is an archive containing only photos and videos."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "旧形式 ZIP は各サブフォルダが 1 つの投稿で、フォルダ名が投稿本文になっている圧縮ファイルです。単体メディア ZIP は写真と動画のみを含む圧縮ファイルです。"
+            "value" : "単体メディア ZIP は写真と動画のみを含む圧縮ファイルです。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "旧版 ZIP 是每个子文件夹为一个帖子，文件夹名字为贴文内容的压缩包。散装媒体 ZIP 是只有图片和视频的压缩包。"
+            "value" : "散装媒体 ZIP 是只有图片和视频的压缩包。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "舊版 ZIP 是每個子資料夾為一則貼文，資料夾名稱為貼文內容的壓縮檔。散裝媒體 ZIP 是只有圖片和影片的壓縮檔。"
-          }
-        }
-      }
-    },
-    "settings.import.legacy" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import Legacy ZIP…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "旧形式 ZIP を読み込む…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "导入旧版 ZIP…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "匯入舊版 ZIP…"
+            "value" : "散裝媒體 ZIP 是只有圖片和影片的壓縮檔。"
           }
         }
       }

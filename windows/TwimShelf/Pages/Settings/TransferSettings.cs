@@ -20,7 +20,6 @@ public sealed partial class TransferSettings(LibraryModel library) : SettingsSub
     {
         Clear();
         Header(L("common.import"));
-        Action(L("settings.import.legacy"), L("mac.import.legacy.detail"), "", () => _ = Import(".zip", (p, f, _) => TlCore.ImportLegacyZip(p, f)));
         Action(L("settings.import.loose"), L("mac.import.loose.detail"), "", () => _ = Import(".zip", (p, f, _) => TlCore.ImportLooseZip(p, f)));
         Action(L("settings.import.pack"), L("mac.import.pack.detail"), "", () => _ = Import(".tlpack", (p, f, w) => TlCore.ImportPack(p, f, w)));
         Nav(L("common.importRecords"), null, "", () => new ImportRecordsSettings(), "importRecords");

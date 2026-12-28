@@ -140,11 +140,6 @@ pub extern "C" fn tl_import_legacy_dir(dir: *const c_char) -> *mut c_char {
     work("import", "folder", |l| l.import_legacy_dir(Path::new(&s(dir))))
 }
 
-#[no_mangle]
-pub extern "C" fn tl_import_legacy_zip(path: *const c_char, folder: *const c_char) -> *mut c_char {
-    work("import", "zip", |l| { let f = s(folder); crate::import::import_zip(l, Path::new(&s(path)), (!f.is_empty()).then_some(f.as_str())) })
-}
-
 /// Imports a ZIP of loose media (no structure; every file becomes its own loose-media post).
 #[no_mangle]
 pub extern "C" fn tl_import_loose_zip(path: *const c_char, folder: *const c_char) -> *mut c_char {

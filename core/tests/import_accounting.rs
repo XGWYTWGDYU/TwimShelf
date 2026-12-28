@@ -1,6 +1,6 @@
 //! Import accounting: whatever the archive contains, every entry ends up in exactly one bucket,
 //! the library's totals follow from the report, nothing that is not real media is stored, and
-//! ZIP and folder imports of the same tree agree. Problem files export unchanged.
+//! ZIP and folder imports of the same loose media agree. Problem files export unchanged.
 use proptest::prelude::*;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -83,7 +83,7 @@ proptest! {
             z.finish().unwrap();
         }
         let lz = Library::open(d.join("libz")).unwrap();
-        let rz = tl_core::archive::import_legacy_zip(&lz, &zp).unwrap();
+        let rz = tl_core::import::import_loose_zip(&lz, &zp, None).unwrap();
         check(&lz, &rz)?;
         // the same tree as a folder (unsafe paths cannot exist on disk, leave them out)
         let src = d.join("src");
@@ -96,8 +96,16 @@ proptest! {
         let ld = Library::open(d.join("libd")).unwrap();
         let rd = ld.import_legacy_dir(&src).unwrap();
         check(&ld, &rd)?;
+        prop_assert!(rd.new_media <= rz.new_media, "a post folder's own files only: never more than the ZIP's");
         let unsafe_n = rz.issues.iter().filter(|i| i.category == "unsafe_path").count();
-        prop_assert_eq!((rz.new_media, rz.duplicate_media, rz.posts, rz.issues.len() - unsafe_n), (rd.new_media, rd.duplicate_media, rd.posts, rd.issues.len()),
+        // (with no post's text in it, a folder is loose media as the ZIP is)
+        let texts: Vec<_> = files.keys().filter(|p| p.ends_with("推文内容.txt") && !p.starts_with("../")).collect();
+        for t in &texts { let _ = std::fs::remove_file(src.join(t)); }
+        let ll = Library::open(d.join("libl")).unwrap();
+        let rl = tl_core::import::import_loose_dir(&ll, &src, None, false).unwrap();
+        check(&ll, &rl)?;
+        let listed = rz.issues.iter().filter(|i| i.category == "unsupported" && i.path.ends_with("推文内容.txt")).count();
+        prop_assert_eq!((rz.new_media, rz.duplicate_media, rz.posts, rz.issues.len() - unsafe_n - listed), (rl.new_media, rl.duplicate_media, rl.posts, rl.issues.len()),
             "zip and folder imports agree");
         // problem files export unchanged
         let out = d.join("issues.zip");

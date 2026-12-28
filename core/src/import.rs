@@ -1,4 +1,4 @@
-//! Legacy import (ZIP or folder) with full accounting: every entry of the source ends up in
+//! Import of loose media (ZIP or folder) and of post folders, with full accounting: every entry of the source ends up in
 //! exactly one bucket — a new media, a duplicate, a sidecar, a system file, or an issue with its
 //! path and reason. Nothing is dropped silently. The report is saved next to the library's logs
 //! and the problem files can be exported unchanged.
@@ -158,7 +158,7 @@ pub fn begin_in<'a>(lib: &'a Library, kind: &str) -> anyhow::Result<ImportGuard<
     lib.importing.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     Ok(ImportGuard { _lock: g, lib })
 }
-/// An import (legacy ZIP, folder, .tlpack, loose files) is storing and recording files into `lib`
+/// An import (folder, .tlpack, loose files) is storing and recording files into `lib`
 /// now. Optimize storage removes no original meanwhile: an import stores a file, then records it,
 /// and a file already here that was removed in between would be recorded as present.
 pub(crate) fn busy(lib: &Library) -> bool { lib.importing.load(std::sync::atomic::Ordering::SeqCst) > 0 }
@@ -253,7 +253,6 @@ pub fn plan(entries: &[(String, bool, usize)]) -> Plan {
 // ---------- sources ----------
 
 trait Source {
-    fn kind(&self) -> &'static str;
     fn path(&self) -> String;
     fn entries(&mut self) -> anyhow::Result<Vec<(String, bool, usize)>>;
     fn read_bytes(&mut self, key: usize, cap: u64) -> anyhow::Result<Vec<u8>>;
@@ -262,7 +261,6 @@ trait Source {
 
 struct ZipSource { path: PathBuf, z: zip::ZipArchive<BufReader<File>> }
 impl Source for ZipSource {
-    fn kind(&self) -> &'static str { "legacy_zip" }
     fn path(&self) -> String { self.path.to_string_lossy().into_owned() }
     fn entries(&mut self) -> anyhow::Result<Vec<(String, bool, usize)>> {
         let mut v = vec![];
@@ -281,7 +279,6 @@ impl Source for ZipSource {
 
 struct DirSource { root: PathBuf, files: Vec<PathBuf>, consumed: Option<Vec<(usize, String)>> }
 impl Source for DirSource {
-    fn kind(&self) -> &'static str { "folder" }
     fn path(&self) -> String { self.root.to_string_lossy().into_owned() }
     fn entries(&mut self) -> anyhow::Result<Vec<(String, bool, usize)>> {
         fn walk(root: &Path, d: &Path, files: &mut Vec<PathBuf>, out: &mut Vec<(String, bool, usize)>) -> anyhow::Result<()> {
@@ -353,7 +350,6 @@ mod consume_tests {
     fn cancelling_the_last_zip_entry_saves_an_incomplete_report() {
         struct CancelledEntry;
         impl Source for CancelledEntry {
-            fn kind(&self) -> &'static str { "loose_zip" }
             fn path(&self) -> String { "test.zip".into() }
             fn entries(&mut self) -> anyhow::Result<Vec<(String, bool, usize)>> {
                 Ok(vec![("last.jpg".into(), false, 0)])
@@ -369,7 +365,7 @@ mod consume_tests {
         let root = std::env::temp_dir().join(format!("tl-import-cancel-{:016x}", rand::random::<u64>()));
         let lib = Library::open(&root).unwrap();
         let _guard = begin_in(&lib, "loose_zip").unwrap();
-        let report = run_loose(&lib, &mut CancelledEntry, None, None).unwrap();
+        let report = run_loose(&lib, &mut CancelledEntry, None, None, false).unwrap();
         assert!(report.incomplete.is_some());
         assert!(report.issues.is_empty());
         let saved = load_report(Path::new(report.report_file.as_deref().unwrap())).unwrap();
@@ -474,7 +470,7 @@ mod consume_tests {
 
         let _import = begin_in(&lib, "loose_share").unwrap();
         let mut src = DirSource { root: share, files: vec![], consumed: Some(vec![]) };
-        assert_eq!(run_loose(&lib, &mut src, None, None).unwrap().new_media, 2);
+        assert_eq!(run_loose(&lib, &mut src, None, None, false).unwrap().new_media, 2);
         assert_eq!(progress().files_done, 2);
         assert_eq!(progress().folders_done, 2);
         let after = crate::testutil::jpg(b"after");
@@ -496,11 +492,6 @@ fn regular_file(p: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn import_zip(lib: &Library, path: &Path, folder: Option<&str>) -> anyhow::Result<ImportReport> {
-    let z = zip::ZipArchive::new(BufReader::new(File::open(path)?))?;
-    run(lib, &mut ZipSource { path: path.to_path_buf(), z }, folder)
-}
-
 /// Prefix of the post that holds one loose media (a file imported without any post around it).
 pub const LOOSE_PREFIX: &str = "loose:";
 
@@ -512,7 +503,7 @@ pub fn import_loose_zip(lib: &Library, path: &Path, folder: Option<&str>) -> any
     let mut src = ZipSource { path: path.to_path_buf(), z };
     let _g = begin_in(lib, "loose_zip")?;
     lib.diag_import_start("loose_zip");
-    finish_files(run_loose(lib, &mut src, folder, None))
+    finish_files(run_loose(lib, &mut src, folder, None, false))
 }
 
 /// Imports a folder of loose media (the share extensions' inbox: one folder per share). With
@@ -605,7 +596,7 @@ fn loose_dir(lib: &Library, dir: &Path, folder: Option<&str>, consume: bool, kee
     let mut src = DirSource { root: dir.to_path_buf(), files: vec![], consumed: consume.then(Vec::new) };
     let _g = begin_in(lib, "loose_share")?;
     lib.diag_import_start("loose_share");
-    let result = run_loose(lib, &mut src, folder, share_time(dir));
+    let result = run_loose(lib, &mut src, folder, share_time(dir), true);
     // what was shared from another app is 从相册导入; what was dropped on a window is only loose
     // (also what came in before a cancel: `finish_files` then reports the cancel)
     if album { if let Ok(rep) = &result { lib.mark_album(rep)?; } }
@@ -681,7 +672,8 @@ pub fn delete_reports(lib: &Library, reports: &[PathBuf], owned: &[PathBuf]) -> 
     Ok(out)
 }
 
-fn run_loose(lib: &Library, src: &mut dyn Source, folder: Option<&str>, shared_at: Option<u64>) -> anyhow::Result<ImportReport> {
+/// `posts`: a folder with a post's text in it is that post (a shared folder); in a ZIP all is loose.
+fn run_loose(lib: &Library, src: &mut dyn Source, folder: Option<&str>, shared_at: Option<u64>, posts: bool) -> anyhow::Result<ImportReport> {
     let entries = src.entries()?;
     let mut rep = ImportReport { source: src.path(), shared_at, ..Default::default() };
     rep.entries = entries.iter().filter(|e| !e.1).count();
@@ -697,7 +689,7 @@ fn run_loose(lib: &Library, src: &mut dyn Source, folder: Option<&str>, shared_a
     }).collect();
     // a folder that holds a 推文内容.txt directly is a post (as in an old-format import): its
     // text, author and link stay with its media; everything else is loose media
-    let post_dirs: std::collections::BTreeSet<String> = files.iter()
+    let post_dirs: std::collections::BTreeSet<String> = files.iter().filter(|_| posts)
         .filter_map(|(p, _)| p.rsplit_once('/').map_or((p.as_str() == SIDECAR_NAME).then_some(""), |(d, f)| (f == SIDECAR_NAME).then_some(d)))
         .map(str::to_string).collect();
     let mut posts: BTreeMap<String, Vec<(String, usize, String)>> = BTreeMap::new();
@@ -757,8 +749,8 @@ pub fn import_dir(lib: &Library, root: &Path, folder: Option<&str>) -> anyhow::R
 pub struct Stored { pub sha: String, pub rel: String, pub kind: MediaKind, pub src: String }
 
 fn run(lib: &Library, src: &mut dyn Source, folder: Option<&str>) -> anyhow::Result<ImportReport> {
-    let _g = begin_in(lib, src.kind())?;
-    lib.diag_import_start(src.kind());
+    let _g = begin_in(lib, "folder")?;
+    lib.diag_import_start("folder");
     finish_files(run_inner(lib, src, folder))
 }
 

@@ -1,7 +1,7 @@
 import { Fragment, useRef, useState } from 'react';
 import { L, type ExportProgress, type ExportReport, type ImportProgress, type ImportReport, type OffloadStatus } from '@twimshelf/core';
 import {
-  Archive, Check, FileClock,
+  Check, FileClock,
   Package, SquareDashed, TriangleAlert,
 } from 'lucide-react';
 import { Button, Dialog, TextField } from '../../components/ui';
@@ -21,14 +21,6 @@ import {
 } from './settingsControls';
 
 const importers = {
-  legacy: {
-    accept: '.zip',
-    titleKey: 'mac.import.legacy',
-    detailKey: 'mac.import.legacy.detail',
-    color: 'brown' as const,
-    icon: Archive,
-    run: (path: string, folder: string) => core.b.tl_import_legacy_zip(path, folder),
-  },
   loose: {
     accept: '.zip',
     titleKey: 'mac.import.loose',
@@ -57,7 +49,7 @@ export default function TransferPage() {
   const [name, setName] = useState('');
   const [phase, setPhase] = useState<'upload' | 'import' | 'backup'>();
   const [detail, setDetail] = useState<{ file: string; report: ImportReport; date?: number }>();
-  const pendingKind = useRef<ImportKind>('legacy');
+  const pendingKind = useRef<ImportKind>('loose');
   const fileInput = useRef<HTMLInputElement>(null);
   const task = useTask();
   const offload = useAsync(() => core.read<OffloadStatus>(core.b.tl_offload_status()).catch(() => null), [version]);

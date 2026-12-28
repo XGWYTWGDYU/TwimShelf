@@ -11,7 +11,6 @@ char *tl_thumbnail_items(void);
 char *tl_feed(const char *request_json);
 char *tl_feed_packed(const char *request_json);
 char *tl_import_legacy_dir(const char *dir);
-char *tl_import_legacy_zip(const char *path, const char *folder);
 char *tl_import_pack(const char *path, const char *folder);
 char *tl_import_pack_sealed(const char *path, const char *folder, const char *password);
 char *tl_pack_lock(const char *path, const char *password);

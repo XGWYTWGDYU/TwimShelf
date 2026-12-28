@@ -548,10 +548,6 @@ struct TransferPageView: View {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading(L("common.import"), note: L("mac.import.footer"))
                 Card(spacing: 12) {
-                    NavRow(symbol: "archivebox", color: .brown, title: L("mac.import.legacy"), detail: L("mac.import.legacy.detail")) {
-                        importFile([.zip]) { try Core.importLegacyZip($0, folder: $1) }
-                    }
-                    RowDivider(inset: 38)
                     NavRow(symbol: "square.dashed", color: .indigo, title: L("mac.import.loose"), detail: L("mac.import.loose.detail")) {
                         importFile([.zip]) { try Core.importLooseZip($0, folder: $1) }
                     }

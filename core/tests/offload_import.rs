@@ -5,7 +5,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tl_core::archive::{export_backup, export_media, import_pack, ExportOptions};
-use tl_core::import::{import_loose_dir, import_zip};
+use tl_core::import::{import_dir, import_loose_dir};
 use tl_core::library::Library;
 use tl_core::model::{MediaKind, PostMeta};
 use tl_core::offload::{DeviceKind, Residency, Role};
@@ -86,23 +86,18 @@ fn a_pack_with_an_offloaded_original_brings_it_back_and_a_backup_is_refused_unti
 }
 
 #[test]
-fn a_legacy_zip_and_loose_files_with_an_offloaded_original_bring_it_back() {
+fn post_folders_and_loose_files_with_an_offloaded_original_bring_it_back() {
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let bytes = jpeg(11);
     let (dir, work) = (temp("zip"), temp("zip-work"));
     let (lib, x) = offloading_with(&dir, &bytes);
 
-    // a legacy export ZIP: <post folder>/<media>, with the post's data beside it
-    let zip_path = work.join("legacy.zip");
-    {
-        let mut w = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
-        let o = zip::write::SimpleFileOptions::default();
-        w.start_file("p/1.jpg", o).unwrap();
-        std::io::Write::write_all(&mut w, &bytes).unwrap();
-        w.finish().unwrap();
-    }
-    let _ = import_zip(&lib, &zip_path, None).unwrap();
-    assert_eq!(lib.db().residency(&x).unwrap(), Some(Residency::Present), "the legacy ZIP brought the original back");
+    // a folder of posts: <post folder>/<media>
+    let posts = work.join("posts");
+    std::fs::create_dir_all(posts.join("p")).unwrap();
+    std::fs::write(posts.join("p/1.jpg"), &bytes).unwrap();
+    let _ = import_dir(&lib, &posts, None).unwrap();
+    assert_eq!(lib.db().residency(&x).unwrap(), Some(Residency::Present), "the post folder brought the original back");
     assert!(file_of(&lib, &x).is_file());
 
     // offloaded again, then the same file imported as a loose file
@@ -162,7 +157,7 @@ fn nothing_is_removed_while_an_import_runs() {
         db.record_copy(&y, "srv", epoch, db.trash_reg(&y).unwrap().inc, now).unwrap();
     }
     {
-        let _import = tl_core::import::begin_in(&lib, "legacy_zip").unwrap();
+        let _import = tl_core::import::begin_in(&lib, "folder").unwrap();
         assert!(!tl_core::offloader::offload_one(&lib, &y).unwrap(), "an import stores, then records: nothing goes meanwhile");
         tl_core::import::end();
     }

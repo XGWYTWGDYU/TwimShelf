@@ -556,7 +556,6 @@ enum Core {
         try callUnit(tl_untag(mediaId, label))
     }
 
-    static func importLegacyZip(_ url: URL, folder: String? = nil) throws -> ImportReport { try call(tl_import_legacy_zip(url.path, folder ?? ""), as: ImportReport.self) }
     /// A ZIP of loose media: every file becomes its own loose-media item.
     static func importLooseZip(_ url: URL, folder: String? = nil) throws -> ImportReport { try call(tl_import_loose_zip(url.path, folder ?? ""), as: ImportReport.self) }
     static func importPack(_ url: URL, folder: String? = nil, password: String = "") throws -> ImportReport { try call(tl_import_pack_sealed(url.path, folder ?? "", password), as: ImportReport.self) }

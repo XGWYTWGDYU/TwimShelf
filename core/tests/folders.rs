@@ -48,9 +48,7 @@ fn partial_overlap_merges_and_whole_post_goes_into_the_folder() {
     let second = d.join("second");
     post(&second, "帖子A", "100", &[("1.jpg", b"C"), ("2.jpg", b"D")]);
     post(&second, "帖子E", "200", &[("1.jpg", b"E")]);
-    let zp = d.join("in.zip");
-    zip_dir(&second, &zp);
-    let r = tl_core::import::import_zip(&lib, &zp, Some("导入批次")).unwrap();
+    let r = tl_core::import::import_dir(&lib, &second, Some("导入批次")).unwrap();
     assert_eq!(r.folder.as_deref(), Some("导入批次"));
     assert_eq!((r.new_media, r.duplicate_media, r.merged_posts), (1, 2, 1), "C, D are the library's own files; A merged");
     let mut inside: Vec<String> = lib.db().feed_filtered(&[], &[], tl_core::model::SearchScope::Both, Default::default(),
@@ -225,10 +223,10 @@ fn loose_media_import() {
     assert_eq!(lib.db().folders().unwrap(), vec![("散图".to_string(), 3)]);
 }
 
-/// A loose ZIP may hold post folders too (a 推文内容.txt beside the media): those become posts
-/// with their text, the rest loose media, and the sidecars are never reported as unsupported.
+/// A shared folder may hold post folders (a 推文内容.txt beside the media): those become posts
+/// with their text, the rest loose media. In a ZIP all media are loose, and the texts are listed.
 #[test]
-fn loose_zip_keeps_post_folders_as_posts() {
+fn post_folders_are_posts_in_a_share_and_loose_in_a_zip() {
     let d = tmp("loose-posts");
     let lib = Library::open(d.join("lib")).unwrap();
     let src = d.join("src");
@@ -238,7 +236,11 @@ fn loose_zip_keeps_post_folders_as_posts() {
     std::fs::write(src.join("loose/x.jpg"), jpg(b"loose")).unwrap();
     let zp = d.join("mixed.zip");
     zip_dir(&src, &zp);
-    let r = tl_core::import::import_loose_zip(&lib, &zp, None).unwrap();
+    let loose = Library::open(d.join("loose-lib")).unwrap();
+    let r = tl_core::import::import_loose_zip(&loose, &zp, None).unwrap();
+    assert_eq!((r.sidecars, r.new_media, r.issues.iter().filter(|i| i.category == "unsupported").count()), (0, 4, 2));
+    assert!(loose.db().media_row(&sha(&jpg(b"p0"))).unwrap().unwrap().0.starts_with("loose:"));
+    let r = tl_core::import::import_loose_dir(&lib, &src, None, false).unwrap();
     assert!(r.issues.iter().all(|i| i.category != "unsupported"), "{:?}", r.issues);
     assert_eq!((r.folders, r.sidecars, r.new_media), (2, 2, 4));
     let st = lib.db().stats().unwrap();

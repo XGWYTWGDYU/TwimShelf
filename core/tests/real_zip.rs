@@ -6,7 +6,7 @@ fn import_real_zip_counts_only() {
     let zip = std::env::var("TL_ZIP").unwrap();
     let dir = std::env::var("TL_LIB").unwrap();
     let lib = tl_core::library::Library::open(&dir).unwrap();
-    let r = tl_core::archive::import_legacy_zip(&lib, std::path::Path::new(&zip)).unwrap();
+    let r = tl_core::import::import_loose_zip(&lib, std::path::Path::new(&zip), None).unwrap();
     let mut cats = std::collections::BTreeMap::<String, usize>::new();
     for i in &r.issues { *cats.entry(i.category.clone()).or_default() += 1; }
     let st = lib.db().stats().unwrap();

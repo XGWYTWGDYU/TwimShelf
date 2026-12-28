@@ -331,7 +331,6 @@ public static unsafe class TlCore
     // ---- import, export ----------------------------------------------------------------------
 
     public static ImportReport ImportLegacyDirectory(string dir) => Ok(Native.tl_import_legacy_dir(dir), J.ImportReport);
-    public static ImportReport ImportLegacyZip(string path, string folder = "") => Ok(Native.tl_import_legacy_zip(path, folder), J.ImportReport);
     public static ImportReport ImportPack(string path, string folder = "", string password = "") => Ok(Native.tl_import_pack_sealed(path, folder, password), J.ImportReport);
     /// Whether a pack's password (if it has one) is this one ("" = none).
     public static bool PackOpens(string path, string password) => Ok(Native.tl_pack_lock(path, password)).GetProperty("opens").GetBoolean();
