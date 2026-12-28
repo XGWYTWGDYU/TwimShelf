@@ -528,7 +528,7 @@ pub extern "C" fn tl_db_snapshot(out_path: *const c_char) -> *mut c_char {
 pub extern "C" fn tl_repair(media_id: *const c_char) -> *mut c_char {
     with(|l| {
         let id = s(media_id);
-        download::runtime().block_on(async { tokio::time::timeout(std::time::Duration::from_secs(300), download::repair(&l, &id)).await })
+        crate::runtime::runtime().block_on(async { tokio::time::timeout(std::time::Duration::from_secs(300), download::repair(&l, &id)).await })
             .map_err(|_| anyhow::anyhow!(tr!("ffi.downloadTimeout")))?
     })
 }
@@ -715,13 +715,13 @@ pub extern "C" fn tl_sync_start(account_key_hex: *const c_char, device_name: *co
         let n = node()?;
         let k = s(account_key_hex);
         let acct = if k.is_empty() { None } else { Some(crate::sync::Account::from_key(key_from_hex(&k)?)) };
-        download::runtime().block_on(n.start(acct, s(device_name)))
+        crate::runtime::runtime().block_on(n.start(acct, s(device_name)))
     })
 }
 
 #[no_mangle]
 pub extern "C" fn tl_sync_restart_listener() -> *mut c_char {
-    with(|_| { let n = node()?; download::runtime().block_on(n.restart_listener()) })
+    with(|_| { let n = node()?; crate::runtime::runtime().block_on(n.restart_listener()) })
 }
 
 #[no_mangle]
@@ -735,7 +735,7 @@ pub extern "C" fn tl_sync_pair_cancel() { guard((), || { if let Ok(n) = node() {
 
 #[no_mangle]
 pub extern "C" fn tl_sync_join(host: *const c_char, port: u16, code: *const c_char) -> *mut c_char {
-    with(|_| { let n = node()?; let _g = download::runtime().enter(); n.join(s(host), port, s(code)); Ok(()) })
+    with(|_| { let n = node()?; let _g = crate::runtime::runtime().enter(); n.join(s(host), port, s(code)); Ok(()) })
 }
 
 /// Fire-and-forget sync with one peer; progress shows up in `tl_sync_status`.
@@ -744,7 +744,7 @@ pub extern "C" fn tl_sync_with(host: *const c_char, port: u16) -> *mut c_char {
     with(|_| {
         let n = node()?;
         let host = s(host);
-        download::runtime().spawn(async move { let _ = n.sync_with(&host, port).await; });
+        crate::runtime::runtime().spawn(async move { let _ = n.sync_with(&host, port).await; });
         Ok(())
     })
 }
@@ -755,7 +755,7 @@ pub extern "C" fn tl_sync_peer_models(host: *const c_char, port: u16) -> *mut c_
     with(|_| {
         let n = node()?;
         let host = s(host);
-        download::runtime().block_on(async { tokio::time::timeout(std::time::Duration::from_secs(10), n.peer_models(&host, port)).await })
+        crate::runtime::runtime().block_on(async { tokio::time::timeout(std::time::Duration::from_secs(10), n.peer_models(&host, port)).await })
             .map_err(|_| anyhow::anyhow!(tr!("sync.timeout")))?
     })
 }
@@ -768,7 +768,7 @@ pub extern "C" fn tl_sync_pull_model(host: *const c_char, port: u16, id: *const 
         let (host, id, label) = (s(host), s(id), s(label));
         crate::models::checked_id(&id)?;
         let operation = crate::models::begin_external(&label, total)?;
-        download::runtime().spawn(async move { let _ = n.pull_model_claimed(&host, port, &id, operation).await; });
+        crate::runtime::runtime().spawn(async move { let _ = n.pull_model_claimed(&host, port, &id, operation).await; });
         Ok(())
     })
 }
@@ -815,7 +815,7 @@ pub extern "C" fn tl_offload_run() -> *mut c_char { with(|l| crate::offload_poli
 /// `tl_media_ensure_status`. Nothing happens if it is already here.
 #[no_mangle]
 pub extern "C" fn tl_media_ensure(media_id: *const c_char) -> *mut c_char {
-    with(|_| { let n = node()?; let _g = download::runtime().enter(); n.ensure(&s(media_id)) })
+    with(|_| { let n = node()?; let _g = crate::runtime::runtime().enter(); n.ensure(&s(media_id)) })
 }
 
 /// `{"state": "running"|"done"|"unavailable"|"cancelled"|"failed", "size", "done", "error"?}`,
@@ -1287,7 +1287,7 @@ pub extern "C" fn tl_ai_service_models(service_json: *const c_char) -> *mut c_ch
     respond_ai(|| {
         let service: crate::ai::external::Service = serde_json::from_str(&s(service_json))?;
         let cancel = crate::ai::error::Cancel::default();
-        Ok(crate::download::runtime().block_on(crate::ai::external::models(&service, &cancel))?)
+        Ok(crate::runtime::runtime().block_on(crate::ai::external::models(&service, &cancel))?)
     })
 }
 

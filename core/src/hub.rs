@@ -7,7 +7,7 @@
 //! architecture and every file a tagger needs is there, not that the model was tried. Sizes in a
 //! list are estimates from the parameter count; a repo's detail has the real ones.
 use std::sync::OnceLock;
-use crate::download::runtime;
+use crate::runtime::runtime;
 use crate::models::{slug, Source};
 use crate::net::read_limited;
 use anyhow::{bail, Context};

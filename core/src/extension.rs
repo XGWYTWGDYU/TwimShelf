@@ -299,7 +299,7 @@ pub fn managed_install(lib: &Library, repo: &str) -> anyhow::Result<Value> {
     let part = parent.join(format!(".extension-dl-{:016x}.zip", rand::random::<u64>()));
     let _cleanup = crate::library::TempFile(part.clone());
 
-    download::runtime().block_on(async {
+    crate::runtime::runtime().block_on(async {
         let resp = client().get(&rel.asset_url).timeout(Duration::from_secs(60)).send().await?;
         if !resp.status().is_success() { bail!(tr!("update.http", code = resp.status().as_u16())) }
         anyhow::ensure!(resp.content_length().is_none_or(|n| n <= limit), tr!("update.sizeMismatch"));
@@ -657,7 +657,7 @@ pub fn serve(options: Options) -> anyhow::Result<Option<u16>> {
     let mut st = state().lock().unwrap();
     st.options = options;
     if !listen || st.port.is_some() { return Ok(st.port); }
-    let rt = download::runtime();
+    let rt = crate::runtime::runtime();
     let _enter = rt.enter();
     for port in FIRST_PORT..FIRST_PORT + PORTS {
         let Ok(std) = std::net::TcpListener::bind(("0.0.0.0", port)) else { continue };

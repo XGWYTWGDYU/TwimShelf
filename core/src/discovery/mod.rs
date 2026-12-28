@@ -15,19 +15,51 @@
 //!   kept; those on one of this device's own subnets come first, then the one that worked last,
 //!   and a round tries them in that order until one connects.
 //!
-//! Sessions themselves (protocol, crypto, merging) are `sync::SyncNode`'s.
+//! Sessions themselves (protocol, crypto, merging) are not known here: `Syncs` is all this module
+//! needs of them, and `sync::SyncNode` implements it.
 //!
 //! mDNS itself is a backend: the system's Bonjour on Apple platforms (`dnssd.rs`, the daemon the
 //! native apps use too), the `mdns-sd` responder elsewhere (`mdnssd.rs`).
-use crate::sync::SyncNode;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::future::Future;
 use std::net::Ipv4Addr;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+/// Discovery on Apple devices: the system's Bonjour.
+#[cfg(target_vendor = "apple")]
+mod dnssd;
+/// Discovery on Android, Windows and Linux: mDNS of its own.
+#[cfg(not(target_vendor = "apple"))]
+mod mdnssd;
+
+/// Whoever syncs with the devices found here.
+pub trait Syncs: Send + Sync {
+    fn state(&self) -> SyncState;
+    /// This device keeps every original (announced as its role).
+    fn keeps_originals(&self) -> bool;
+    /// One session with the device at this address; whether it succeeded (a failure is in
+    /// `SyncState::failed` from then on).
+    fn sync_with(self: Arc<Self>, host: String, port: u16) -> Pin<Box<dyn Future<Output = bool> + Send>>;
+}
+
+/// What deciding whom to sync with takes.
+pub struct SyncState {
+    pub device_id: String,
+    pub account_id: Option<String>,
+    /// The port it listens on; none while it does not.
+    pub port: Option<u16>,
+    /// The devices a session is running with.
+    pub in_session: Vec<String>,
+    /// When each device last synced (Unix seconds).
+    pub last_sync: HashMap<String, u64>,
+    /// `address:port` → why the last session with it failed.
+    pub failed: BTreeMap<String, String>,
+}
 
 /// What a backend reports: a service of the type resolved (again), or gone.
 pub(crate) enum Found {
@@ -50,9 +82,9 @@ pub(crate) trait Backend: Send + Sync {
 
 fn backend(service_type: &str) -> anyhow::Result<Box<dyn Backend>> {
     #[cfg(target_vendor = "apple")]
-    return Ok(Box::new(crate::dnssd::DnsSd::new(service_type)?));
+    return Ok(Box::new(dnssd::DnsSd::new(service_type)?));
     #[cfg(not(target_vendor = "apple"))]
-    return Ok(Box::new(crate::mdnssd::MdnsSd::new(service_type)?));
+    return Ok(Box::new(mdnssd::MdnsSd::new(service_type)?));
 }
 
 /// A device of the network seen through discovery.
@@ -93,7 +125,7 @@ pub struct DiscoveryStatus {
 }
 
 pub struct Discovery {
-    node: Arc<SyncNode>,
+    node: Arc<dyn Syncs>,
     mdns: Box<dyn Backend>,
     sink: Mutex<Sender<Found>>,
     device_name: String,
@@ -117,12 +149,12 @@ fn now_ms() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| 
 impl Discovery {
     /// Starts advertising and browsing; the node must already be started (its listener has a
     /// port). `service_type` without the domain, e.g. `_twlib._tcp`.
-    pub fn start(node: Arc<SyncNode>, service_type: &str, device_name: &str) -> anyhow::Result<Arc<Discovery>> {
+    pub fn start(node: Arc<dyn Syncs>, service_type: &str, device_name: &str) -> anyhow::Result<Arc<Discovery>> {
         Self::start_as(node, service_type, device_name, "")
     }
 
     /// As `start`, also saying what kind of device this is (see `Peer::kind`).
-    pub fn start_as(node: Arc<SyncNode>, service_type: &str, device_name: &str, device_kind: &str) -> anyhow::Result<Arc<Discovery>> {
+    pub fn start_as(node: Arc<dyn Syncs>, service_type: &str, device_name: &str, device_kind: &str) -> anyhow::Result<Arc<Discovery>> {
         let mdns = backend(service_type).map_err(|_| anyhow::anyhow!("sync.err.paused"))?;
         let (sink, found) = channel();
         let d = Arc::new(Discovery {
@@ -171,7 +203,7 @@ impl Discovery {
 
     /// Publishes this device (again: a new `rev` tells the others to look its port up anew).
     fn advertise(&self) -> anyhow::Result<()> {
-        let st = self.node.status();
+        let st = self.node.state();
         let port = st.port.ok_or_else(|| anyhow::anyhow!("sync listener not running"))?;
         let dev = st.device_id.clone();
         *self.published.lock().unwrap() = dev.clone();
@@ -200,7 +232,7 @@ impl Discovery {
         // this device's own publication (its listener's port); one with this id at another port
         // is either an old publication of its own (nothing answers there) or another install with
         // the same identity, which the session's Hello then tells apart (`sync_with`)
-        let st = self.node.status();
+        let st = self.node.state();
         if dev == st.device_id && st.port == Some(port) { return; }
         let rev = txt.get("rev").cloned().unwrap_or_default();
         let mut peers = self.peers.lock().unwrap();
@@ -283,7 +315,7 @@ impl Discovery {
             }
             self.drop_failed();
             // the identity was renewed (another install had the same one): published anew
-            if *self.published.lock().unwrap() != self.node.status().device_id { self.readvertise(); }
+            if *self.published.lock().unwrap() != self.node.state().device_id { self.readvertise(); }
             // a device that joined or left an account announces itself again under the same name:
             // a browse alone may never report it anew, so its old TXT (no account) would stay.
             // Look everyone up again every minute (one mDNS query), sooner while a device is seen
@@ -309,14 +341,14 @@ impl Discovery {
     /// session running already is left alone (a long first sync is not a pair that "has not
     /// synced for a minute").
     fn sync_all(self: &Arc<Self>, forced: bool) {
-        let st = self.node.status();
+        let st = self.node.state();
         let Some(mine) = st.account_id.clone() else { return };
         let now = now_ms() / 1000;
         let targets: Vec<(String, Vec<Ipv4Addr>, u16)> = self.peers.lock().unwrap().values()
             .filter(|p| p.account.as_deref() == Some(mine.as_str()))
             .filter(|p| !st.in_session.contains(&p.device))
             .filter(|p| {
-                let last = st.peers.iter().find(|x| x.device == p.device).map_or(0, |x| x.last_sync);
+                let last = st.last_sync.get(&p.device).copied().unwrap_or(0);
                 forced || st.device_id < p.device || now.saturating_sub(last) > 60
             })
             .filter(|p| p.host.is_some() && !p.addrs.is_empty())
@@ -324,13 +356,13 @@ impl Discovery {
             .collect();
         for (device, addrs, port) in targets {
             let me = self.clone();
-            crate::download::runtime().spawn(async move {
+            crate::runtime::runtime().spawn(async move {
                 // one address: as before (its failure is reported). Several: the first that
                 // accepts a connection is used, and remembered.
                 let host = if addrs.len() == 1 { addrs[0] } else {
                     match first_reachable(&addrs, port).await { Some(a) => a, None => addrs[0] }
                 };
-                if me.node.sync_with(&host.to_string(), port).await.is_ok() {
+                if me.node.clone().sync_with(host.to_string(), port).await {
                     me.reached_at(&device, host);
                 }
             });
@@ -351,7 +383,7 @@ impl Discovery {
 
     /// An address whose last attempt failed may be stale: forget it so the device is resolved again.
     fn drop_failed(self: &Arc<Self>) {
-        let st = self.node.status();
+        let st = self.node.state();
         let stale = new_failures(&mut self.handled_failures.lock().unwrap(), &st.failed);
         if stale.is_empty() { return; }
         let mut peers = self.peers.lock().unwrap();

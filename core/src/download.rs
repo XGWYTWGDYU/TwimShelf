@@ -3,6 +3,7 @@ use crate::library::Library;
 use crate::model::MediaKind;
 use crate::net::{self, RemotePost};
 use crate::protected::Credentials;
+use crate::runtime::runtime;
 use anyhow::{anyhow, bail};
 use futures_util::{FutureExt, StreamExt};
 use std::panic::AssertUnwindSafe;
@@ -10,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use tokio::io::AsyncWriteExt;
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Default)]
@@ -143,11 +144,6 @@ pub struct FailedLink {
     pub message: String,
     /// When it failed (Unix seconds).
     pub at: i64,
-}
-
-pub fn runtime() -> &'static tokio::runtime::Runtime {
-    static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
-    RT.get_or_init(|| tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().expect("tokio"))
 }
 
 /// Legacy no-op: cookies now live in the synced library store (`crate::cookies`).

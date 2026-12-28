@@ -21,7 +21,7 @@ fn two_devices_find_each_other_and_sync() {
     let b = Arc::new(Library::open(base.join("b")).unwrap());
     let account = Account::generate();
     let (na, nb) = (SyncNode::new(a.clone()), SyncNode::new(b.clone()));
-    let rt = tl_core::download::runtime();
+    let rt = tl_core::runtime::runtime();
     rt.block_on(na.start(Some(account.clone()), "Device A".into())).unwrap();
     rt.block_on(nb.start(Some(account.clone()), "Device B".into())).unwrap();
 

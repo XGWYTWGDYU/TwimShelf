@@ -82,7 +82,7 @@ pub fn tag(models_dir: &Path, setting: impl Fn(&str) -> Option<String>, req: &Ta
     let question = prompt.question(&req.existing, &req.vocabulary, req.post_text.as_deref());
     match &req.model {
         ModelRef::External(service) => {
-            let text = crate::download::runtime().block_on(external::describe(service, &prompt.system, &question, &jpeg, &job.cancel))?;
+            let text = crate::runtime::runtime().block_on(external::describe(service, &prompt.system, &question, &jpeg, &job.cancel))?;
             Ok(Tagged { tags: reply::parse_tags(&text)?, device: None, ms: start.elapsed().as_millis() as u64 })
         }
         ModelRef::Local { id } => {

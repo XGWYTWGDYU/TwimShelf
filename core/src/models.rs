@@ -7,7 +7,7 @@
 //! files (the weights, and for a vision model its projector) chosen from a Hugging Face repo, in
 //! a folder with a small `tl-model.json` naming them. Only the Apple apps export, import or pull
 //! models from other devices (MLX folders run on Apple silicon only).
-use crate::download::runtime;
+use crate::runtime::runtime;
 use crate::net::client;
 use anyhow::{bail, Context};
 use futures_util::StreamExt;

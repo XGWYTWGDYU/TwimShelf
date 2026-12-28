@@ -810,7 +810,7 @@ mod tests {
         let lib = Library::open(d.join("lib")).unwrap();
         lib.import_legacy_dir(&d.join("src")).unwrap();
         let id = hex::encode(Sha256::digest(crate::testutil::jpg(b"orig")));
-        let rt = crate::download::runtime();
+        let rt = crate::runtime::runtime();
         assert!(rt.block_on(crate::download::repair(&lib, &id)).is_err(), "intact file without a link: nothing to do");
         fs::write(lib.dir.join(crate::oplog::blob_rel(&id, "jpg")), b"damaged").unwrap();
         assert_eq!(rt.block_on(crate::download::repair(&lib, &id)).unwrap(), crate::download::Repair::FromPeers);

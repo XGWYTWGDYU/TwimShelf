@@ -4,7 +4,7 @@
 //! `v<version>` is from before that, when one release carried every front end. The front ends decide what "install" means there (iOS: the
 //! release page; elsewhere the downloaded installer is opened). Only GitHub's public API is
 //! contacted, without credentials, and only by a build that names its repository.
-use crate::download::runtime;
+use crate::runtime::runtime;
 use crate::net::client;
 use anyhow::bail;
 use futures_util::StreamExt;

@@ -113,6 +113,21 @@ pub struct SyncStatus {
     pub renewed_from: Option<String>,
 }
 
+/// The devices to sync with come from `discovery`, which knows sync only through this.
+impl crate::discovery::Syncs for SyncNode {
+    fn state(&self) -> crate::discovery::SyncState {
+        let st = self.status();
+        crate::discovery::SyncState {
+            last_sync: st.peers.into_iter().map(|p| (p.device, p.last_sync)).collect(),
+            device_id: st.device_id, account_id: st.account_id, port: st.port, in_session: st.in_session, failed: st.failed,
+        }
+    }
+    fn keeps_originals(&self) -> bool { SyncNode::keeps_originals(self) }
+    fn sync_with(self: Arc<Self>, host: String, port: u16) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send>> {
+        Box::pin(async move { SyncNode::sync_with(&self, &host, port).await.is_ok() })
+    }
+}
+
 pub struct SyncNode {
     lib: Arc<Library>,
     /// This running node (random): the same device id with another instance in a Hello is

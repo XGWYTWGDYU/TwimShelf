@@ -1,7 +1,7 @@
 //! The portable backend (Android, Windows, Linux): the `mdns-sd` responder, which joins the mDNS
 //! multicast group itself. Apple platforms use the system's Bonjour instead (`dnssd.rs`): there an
 //! app's own multicast sockets need a special entitlement (iOS) or compete with mDNSResponder.
-use crate::discovery::{Backend, Found};
+use super::{Backend, Found};
 use mdns_sd::{DaemonEvent, IfKind, ServiceDaemon, ServiceEvent, ServiceInfo};
 use std::collections::HashSet;
 use std::net::IpAddr;

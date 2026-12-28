@@ -18,6 +18,7 @@ pub mod storage;
 pub mod store;
 pub mod library;
 pub mod actions;
+pub mod runtime;
 pub mod net;
 pub mod cookies;
 pub mod download;
@@ -32,13 +33,8 @@ pub mod catalog;
 pub mod verify;
 pub mod media_size;
 pub mod import;
+/// Finding the account's devices on the local network; `sync` is what it finds them for.
 pub mod discovery;
-/// Discovery on Apple devices: the system's Bonjour.
-#[cfg(target_vendor = "apple")]
-mod dnssd;
-/// Discovery on Android, Windows and Linux: mDNS of its own.
-#[cfg(not(target_vendor = "apple"))]
-mod mdnssd;
 /// Specification of tagging and sync, checked by tests and Kani proofs.
 pub mod tagmodel;
 pub mod ai;

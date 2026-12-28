@@ -30,7 +30,7 @@ fn downloads_public_post_via_fxtwitter() {
 fn protected_posts_reject_bad_links_offline() {
     let c = tl_core::protected::Credentials { auth_token: "a".into(), ct0: "b".into() };
     assert_eq!(format!("{c:?}"), "Credentials { .. }", "secrets never printed");
-    let rt = tl_core::download::runtime();
+    let rt = tl_core::runtime::runtime();
     let e = rt.block_on(tl_core::protected::fetch_post("not a status link", &c)).unwrap_err();
     assert!(matches!(e, tl_core::protected::ProtectedError::Other(_)), "{e:?}");
     let p = tl_core::protected::ProtectedPost { id: "9".into(), author_name: Some("N".into()), screen_name: Some("n".into()), text: Some("t".into()),

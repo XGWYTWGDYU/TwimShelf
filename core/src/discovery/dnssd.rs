@@ -9,7 +9,7 @@
 //! interface is resolved (host, port, TXT) and its IPv4 addresses looked up on that interface,
 //! on a short-lived thread. A device seen on several interfaces is removed only when it is gone
 //! from all of them.
-use crate::discovery::{Backend, Found};
+use super::{Backend, Found};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::net::Ipv4Addr;
