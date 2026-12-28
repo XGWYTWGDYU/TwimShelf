@@ -95,7 +95,7 @@ final class ModelsViewController: FormViewController {
         var auto: [Row] = [
             .toggle(L("models.autoTag"), store.autoTag, icon: .init("wand.and.stars", .systemPurple)) { on in
                 store.autoTag = on
-                if on { AutoTagger.shared.startIfEnabled() }
+                if on { AutoTagger.shared.startIfEnabled(asked: true) }
             },
             .value(L("models.analysed"), "\(counts.done) / \(counts.total)", icon: .init("photo.stack.fill", .systemBlue)),
         ]
@@ -107,7 +107,7 @@ final class ModelsViewController: FormViewController {
                 let lines = failures.prefix(30).map { L("models.failure.line", $0.mediaId.prefix(12), $0.attempts, $0.reason) }
                 let a = UIAlertController(title: L("models.failures.title"), message: (lines + (failures.count > 30 ? [L("models.failures.more", failures.count - 30)] : [])).joined(separator: "\n")
                     + L("models.failures.footer"), preferredStyle: .alert)
-                a.addAction(UIAlertAction(title: L("models.retry"), style: .default) { _ in Core.aiFailuresClear(); AutoTagger.shared.startIfEnabled(); self?.build() })
+                a.addAction(UIAlertAction(title: L("models.retry"), style: .default) { _ in Core.aiFailuresClear(); AutoTagger.shared.startIfEnabled(asked: true); self?.build() })
                 a.addAction(UIAlertAction(title: L("common.ok"), style: .cancel))
                 self?.present(a, animated: true)
             })
@@ -274,7 +274,7 @@ final class ModelsViewController: FormViewController {
         c.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel))
         c.addAction(UIAlertAction(title: L("common.delete"), style: .destructive) { [weak self] _ in
             // stop using it, release it, then delete the files (gigabytes) off the main thread
-            AutoTagger.shared.stop()
+            AutoTagger.shared.interrupt()
             Task {
                 await AIEngine.shared.unloadAll()
                 await MainActor.run {

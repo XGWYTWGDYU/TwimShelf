@@ -506,10 +506,8 @@ public static unsafe class TlCore
     public static List<ModelInfo> InstalledModels() => Ok(Native.tl_models_installed(), J.ListModelInfo);
     public static void DeleteModel(string id) => Done(Native.tl_model_delete(id));
     public static List<MediaRef> AiPending(long limit) => Ok(Native.tl_ai_pending(limit), J.ListMediaRef);
-    public static List<MediaRef> AiPendingFor(string model, long since, long limit) => Ok(Native.tl_ai_pending_for(model, since, limit), J.ListMediaRef);
     public static List<AiFailure> AiFailures() => Ok(Native.tl_ai_failures(), J.ListAiFailure);
     public static long AiFailuresClear() => OkLong(Native.tl_ai_failures_clear());
-    public static List<MediaRef> MediaPage(string after, long limit) => Ok(Native.tl_media_page(after, limit), J.ListMediaRef);
     public static (long Done, long Total) AiCounts()
     {
         var c = Ok(Native.tl_ai_counts(), J.ListInt64);
@@ -520,12 +518,17 @@ public static unsafe class TlCore
         {
             ["media_id"] = mediaId, ["model"] = model, ["labels"] = Strings(labels), ["replace_old"] = replaceOld, ["epoch"] = atEpoch ?? Epoch(),
         })));
-    public static void AiAttempt(AiAttemptStep step, string mediaId, string model, string reason = "") =>
-        Done(Native.tl_ai_attempt(Json(new JsonObject
-        {
-            ["step"] = JsonNamingPolicy.SnakeCaseLower.ConvertName(step.ToString()), ["media_id"] = mediaId, ["model"] = model, ["reason"] = reason,
-            ["now"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-        })));
+    // ---- the tagging queue (core/src/tagging.rs)
+
+    /// A Start: {model, title, scope: new | media | all, media, replace_old, auto}. Reads the library.
+    public static TaggingStatus TaggingStart(JsonObject start) => Ok(Native.tl_tagging_start(Json(start)), J.TaggingStatus);
+    /// "stop" (automatic runs too, until asked for), "cancel", "end" (blocks until the run is over), "pause", "resume".
+    public static void TaggingControl(string step) => Done(Native.tl_tagging_control(step));
+    /// Once it is past `seen`, or after `waitMs` (blocks meanwhile). Whoever asks answers `Wants`.
+    public static TaggingStatus TaggingStatus(ulong seen, uint waitMs) => Ok(Native.tl_tagging_status(seen, waitMs, true), J.TaggingStatus);
+    /// The picture the status wants (copied; null: it cannot be read).
+    public static void TaggingFrame(string mediaId, string? picture) => Done(Native.tl_tagging_frame(mediaId, picture ?? ""));
+
     // ---- tagging with a vision model (core/src/ai): the core prepares the picture, asks the model
     // (this device's GPU, or a service) and reads the tags out of its reply
 

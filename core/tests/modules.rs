@@ -15,7 +15,8 @@ const USERS: &[(&str, &[&str])] = &[
     // the browser extension and the share sheet hand links over; diagnostics names their errors
     ("download", &["extension", "share", "diagnostics"]),
     // devices pass models on to each other; diagnostics names their errors
-    ("ai", &["sync", "diagnostics"]),
+    ("ai", &["sync", "diagnostics", "tagging"]),
+    ("tagging", &[]),
     ("diagnostics", &[]),
 ];
 

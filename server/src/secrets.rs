@@ -38,7 +38,7 @@ impl Secrets {
         Ok(values)
     }
 
-    fn update(&self, patch: BTreeMap<String, Option<String>>) -> anyhow::Result<()> {
+    pub fn update(&self, patch: BTreeMap<String, Option<String>>) -> anyhow::Result<()> {
         let _guard = self.lock.lock().map_err(|_| anyhow::anyhow!("secret store lock"))?;
         let mut records = self.records()?;
         let key_path = self.dir.join("secrets.key");
@@ -91,7 +91,7 @@ fn sync_dir(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     let dir = path.parent().ok_or_else(|| anyhow::anyhow!("secret store directory"))?;
     let temporary = dir.join(format!(".secrets-{:016x}.tmp", rand::random::<u64>()));
     let mut options = OpenOptions::new();

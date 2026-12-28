@@ -228,19 +228,10 @@ internal static unsafe partial class Native
     internal static partial nint tl_ai_pending(long @limit);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial nint tl_ai_pending_for(string? @model, long @since, long @limit);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial nint tl_ai_attempt(string? @json);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_ai_failures();
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_ai_failures_clear();
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial nint tl_media_page(string? @after, long @limit);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_setting(string? @key);
@@ -515,6 +506,18 @@ internal static unsafe partial class Native
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial void tl_ai_cancel(string? @job);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_tagging_start(string? @json);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_tagging_control(string? @step);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_tagging_status(ulong @seen, uint @wait_ms, [MarshalAs(UnmanagedType.U1)] bool @frames);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_tagging_frame(string? @media_id, string? @picture_path);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_ai_service_models(string? @service_json);

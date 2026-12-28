@@ -1,7 +1,7 @@
 //! Tagging a picture with a vision model, the same in every app: the app hands over the picture and
 //! what is known about it, the core prepares the picture, asks the model (on this device's GPU, or a
-//! service) and reads the tags out of its reply. What the app keeps: when to tag what, and taking a
-//! frame from a video (its own player does that).
+//! service) and reads the tags out of its reply. What it does not know: when to tag what, and taking a
+//! frame from a video (its own player does that). The queue is `tagging`, outside this module.
 //!
 //! The models themselves are here too: `models` (installed, downloaded, imported), `hub` and
 //! `modelscope` (finding them), `catalog` (the recommended ones). The library only knows the folder
@@ -83,6 +83,11 @@ impl ModelRef {
 /// The tags for one picture. `setting`: the shared settings (the model's prompt is there).
 pub fn tag(models_dir: &Path, setting: impl Fn(&str) -> Option<String>, req: &TagRequest) -> AiResult<Tagged> {
     let job = error::Job::start(&req.job);
+    tag_until(models_dir, setting, req, &job.cancel)
+}
+
+/// `tag`, called off by `cancel`.
+pub fn tag_until(models_dir: &Path, setting: impl Fn(&str) -> Option<String>, req: &TagRequest, cancel: &Cancel) -> AiResult<Tagged> {
     let start = Instant::now();
     let jpeg = if req.image.is_empty() { picture::grey() } else {
         picture::tagging_jpeg(Path::new(&req.image)).map_err(|e| AiError::detail(Kind::Unreadable, format!("{e:#}")))?
@@ -91,7 +96,7 @@ pub fn tag(models_dir: &Path, setting: impl Fn(&str) -> Option<String>, req: &Ta
     let question = prompt.question(&req.existing, &req.vocabulary, req.post_text.as_deref());
     match &req.model {
         ModelRef::External(service) => {
-            let text = crate::runtime::runtime().block_on(external::describe(service, &prompt.system, &question, &jpeg, &job.cancel))?;
+            let text = crate::runtime::runtime().block_on(external::describe(service, &prompt.system, &question, &jpeg, cancel))?;
             Ok(Tagged { tags: reply::parse_tags(&text)?, device: None, ms: start.elapsed().as_millis() as u64 })
         }
         ModelRef::Local { id } => {
@@ -104,7 +109,7 @@ pub fn tag(models_dir: &Path, setting: impl Fn(&str) -> Option<String>, req: &Ta
                     weights: dir.join(info.weights.as_deref().ok_or_else(|| AiError::new(Kind::NoModel))?),
                     projector: info.projector.as_deref().map(|p| dir.join(p)),
                 };
-                local_gguf(models_dir, &gguf, info.bytes, &picture.0, &prompt.system, &question, &job.cancel)?
+                local_gguf(models_dir, &gguf, info.bytes, &picture.0, &prompt.system, &question, cancel)?
             } else {
                 let text = engine::describe_mlx(&dir, &picture.0, &prompt.system, &question, LOCAL_MAX_TOKENS)?;
                 // MLX does not say why it stopped: the list itself must be whole and not loop

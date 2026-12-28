@@ -130,8 +130,8 @@ class AiPage extends StatelessWidget {
                           ),
                         ]),
                       ),
-                    if (error is ExternalFailure)
-                      ListTile(leading: Icon(Icons.error_outline, color: scheme.error), title: Text(error.message)),
+                    if (error != null)
+                      ListTile(leading: Icon(Icons.error_outline, color: scheme.error), title: Text(error)),
                     _FailuresTile(tagger: tagger),
                     if (active != null && !tagger.running)
                       ListTile(leading: const Icon(Icons.refresh), title: Text(L('models.retagAllEllipsis')), onTap: () => _retagAll(context, active)),

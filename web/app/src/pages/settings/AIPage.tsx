@@ -153,7 +153,7 @@ export default function AIPage() {
     );
     if (ok == null) return;
     await task.run(async () => {
-      if (m.id === selected) { stopTagging(); selectTagger(''); }
+      if (m.id === selected) { stopTagging(false); selectTagger(''); }
       await unloadLocalModels();
       await change(core.read(core.b.tl_model_delete(m.id)));
     });
@@ -539,7 +539,7 @@ function CudaCard({ info, download, onChange }: {
   async function remove() {
     if (await choose(L('cuda.delete.title'), L('cuda.delete.message'), [L('common.delete')], { destructive: true }) == null) return;
     await task.run(async () => {
-      stopTagging();
+      stopTagging(false);
       await core.read(core.b.tl_ai_cuda_remove());
       onChange();
     });

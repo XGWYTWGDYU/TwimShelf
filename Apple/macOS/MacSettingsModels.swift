@@ -183,7 +183,7 @@ final class ModelsModel: ObservableObject {
     func delete(_ m: Core.ModelInfo, _ window: NSWindow?) {
         macChoose(window, title: L("models.delete.title", ModelStore.shared.displayName(m.id)), message: L("models.delete.message"), options: [L("common.delete")]) { _ in
             // stop using it, release it, then delete the files (gigabytes) off the main thread
-            AutoTagger.shared.stop()
+            AutoTagger.shared.interrupt()
             Task {
                 await AIEngine.shared.unloadAll()
                 await MainActor.run {
@@ -282,7 +282,7 @@ struct ModelsPageView: View {
         let failures = Core.aiFailures()
         return section(L("models.tagging")) {
             ToggleRow(symbol: "wand.and.stars", title: L("models.autoTag"),
-                      isOn: Binding(get: { store.autoTag }, set: { store.autoTag = $0; if $0 { AutoTagger.shared.startIfEnabled() } }))
+                      isOn: Binding(get: { store.autoTag }, set: { store.autoTag = $0; if $0 { AutoTagger.shared.startIfEnabled(asked: true) } }))
             RowDivider(inset: 38)
             CardRow(symbol: "photo.stack", title: L("models.analysed")) { ValueText("\(c.done) / \(c.total)") }
             if let e = AutoTagger.shared.lastError {
@@ -297,7 +297,7 @@ struct ModelsPageView: View {
                     macChoose(env.window, title: L("models.failures.title"),
                               message: (lines + (failures.count > 30 ? [L("models.failures.more", failures.count - 30)] : [])).joined(separator: "\n") + L("models.failures.footer"),
                               options: [L("models.retry")]) { _ in
-                        Core.aiFailuresClear(); AutoTagger.shared.startIfEnabled(); NotificationCenter.default.post(name: AutoTagger.progressChanged, object: nil)
+                        Core.aiFailuresClear(); AutoTagger.shared.startIfEnabled(asked: true); NotificationCenter.default.post(name: AutoTagger.progressChanged, object: nil)
                     }
                 }
             }

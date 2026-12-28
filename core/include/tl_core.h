@@ -76,11 +76,8 @@ char *tl_model_delete(const char *id);
 char *tl_model_export_zip(const char *id, const char *out_path);
 char *tl_model_import(const char *path);
 char *tl_ai_pending(int64_t limit);
-char *tl_ai_pending_for(const char *model, int64_t since, int64_t limit);
-char *tl_ai_attempt(const char *json);
 char *tl_ai_failures(void);
 char *tl_ai_failures_clear(void);
-char *tl_media_page(const char *after, int64_t limit);
 char *tl_setting(const char *key);
 char *tl_set_setting(const char *key, const char *value);
 char *tl_ai_counts(void);
@@ -190,6 +187,13 @@ void tl_ai_set_mlx(tl_mlx_describe describe, tl_mlx_free free_text, uint64_t mem
 /// The tags for one picture (a TagRequest, see core/src/ai/mod.rs). Blocks: not on the main thread.
 char *tl_ai_tag(const char *request_json);
 void tl_ai_cancel(const char *job);
+/// The tagging queue (core/src/tagging.rs): start (a Start), control ("stop", "cancel", "end",
+/// "pause", "resume"), its status once it is past `seen` or after `wait_ms` (blocks meanwhile; `frames`: the
+/// caller answers `wants`), and the picture the status wants (empty: it cannot be read).
+char *tl_tagging_start(const char *json);
+char *tl_tagging_control(const char *step);
+char *tl_tagging_status(uint64_t seen, uint32_t wait_ms, bool frames);
+char *tl_tagging_frame(const char *media_id, const char *picture_path);
 char *tl_ai_service_models(const char *service_json);
 char *tl_ai_default_prompt(const char *lang);
 // what a search means: core/src/search.rs (`Question`); lang "" = the app's

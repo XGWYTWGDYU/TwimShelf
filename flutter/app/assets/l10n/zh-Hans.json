@@ -36,7 +36,6 @@
   "ai.activity.new": "AI 正在标记新媒体 · %@",
   "ai.activity.retag": "AI 重新标记 · %@",
   "ai.activity.retagAll": "AI 重新标记全部 · %@",
-  "ai.attemptFailed": "无法记录分析尝试：%@",
   "ai.err.analyze": "AI 无法分析媒体 %@…：%@",
   "ai.err.badReply": "模型的回答不是有效的标签",
   "ai.err.memory": "这台设备现在的可用内存不够运行这个模型（需要约 %@，可用 %@）。没有加载模型；同一账户里的其他设备会继续标记，结果会同步过来。",

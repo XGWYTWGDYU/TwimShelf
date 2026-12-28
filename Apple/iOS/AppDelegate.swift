@@ -49,7 +49,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         #endif
         // Under memory pressure: stop AI work and release the model (it restarts on the next library change).
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { AutoTagger.shared.stop() }
+            MainActor.assumeIsolated { AutoTagger.shared.interrupt() }
             Task { await AIEngine.shared.unloadAll() }
         }
         ModelStore.shared.configure()

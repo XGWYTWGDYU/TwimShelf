@@ -576,7 +576,7 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
     }
 
     private func performWipe(includeModels: Bool) {
-        AutoTagger.shared.stop()
+        AutoTagger.shared.interrupt()
         runBusy(L("settings.wipe.erasing"), {
             try Core.wipe(includeModels: includeModels)
             ShareInbox.wipe()

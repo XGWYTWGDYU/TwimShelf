@@ -36,7 +36,6 @@
   "ai.activity.new": "AI 正在標記新媒體 · %@",
   "ai.activity.retag": "AI 重新標記 · %@",
   "ai.activity.retagAll": "AI 重新標記全部 · %@",
-  "ai.attemptFailed": "無法記錄分析嘗試：%@",
   "ai.err.analyze": "AI 無法分析媒體 %@…：%@",
   "ai.err.badReply": "模型的回答不是有效的標籤",
   "ai.err.memory": "這台裝置現在的可用記憶體不夠執行這個模型（需要約 %@，可用 %@）。沒有載入模型；同一帳戶裡的其他裝置會繼續標記，結果會同步過來。",

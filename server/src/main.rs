@@ -22,6 +22,7 @@ mod auth;
 mod dispatch;
 mod gate;
 mod secrets;
+mod tagger;
 mod wire;
 
 use axum::body::Body;
@@ -31,7 +32,6 @@ use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use base64::Engine;
 use futures_util::TryStreamExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -49,8 +49,6 @@ pub struct Config {
     secrets: secrets::Secrets,
     /// Answer requests from the internet too (`TL_ALLOW_PUBLIC`); the local network only otherwise.
     public: bool,
-    /// The window that runs the web app's own background work (see `gate::lease`).
-    lease: std::sync::Mutex<Option<(String, std::time::Instant)>>,
     /// The desktop (Electron) app's server: its window carries this token as a cookie instead of
     /// signing in (`TL_DESKTOP_TOKEN`, made by the app at each start).
     desktop: Option<String>,
@@ -88,7 +86,6 @@ async fn main() -> anyhow::Result<()> {
         data,
         web: PathBuf::from(env("TL_WEB", "/app/web")),
         public,
-        lease: std::sync::Mutex::new(None),
         desktop: std::env::var("TL_DESKTOP_TOKEN").ok().filter(|t| t.len() >= 32),
     });
     let port: u16 = env("TL_PORT", "2778").parse()?;
@@ -120,14 +117,16 @@ async fn main() -> anyhow::Result<()> {
     wire::take(tl_core::ffi::tl_set_models_dir(c(&config.dir("models")).as_ptr()));
     // (the core runs its own async runtime: called from a plain thread)
     { let cfg = config.clone(); tokio::task::spawn_blocking(move || { apply_cookies(&cfg); start_sync(&cfg); gate::refresh_extension_options(&cfg); }).await?; }
+    tagger::watch(config.clone());
 
     let api = file_routes()
         .route("/api/info", get(info))
         .route("/api/scaled", get(scaled))
-        .route("/api/ai/tag", post(ai_tag).layer(DefaultBodyLimit::max(32 << 20)))
+        .route("/api/ai/tag", post(ai_tag))
         .route("/api/ai/unload", post(ai_unload))
         .route("/gfonts/{*path}", get(gfont))
-        .route("/api/lease", post(gate::lease))
+        .route("/api/ai/tagger", get(tagger::get).post(tagger::set))
+        .route("/api/ai/tagging", post(tagger::run))
         .route("/login", get(gate::login_page).post(gate::login).layer(DefaultBodyLimit::max(64 << 10)))
         .route("/logout", get(gate::logout))
         .route("/ext/{*rest}", axum::routing::any(gate::ext).layer(DefaultBodyLimit::max(1 << 20)))
@@ -218,8 +217,9 @@ async fn call(State(cfg): State<Shared>, UrlPath(name): UrlPath<String>, body: a
     // the library was opened at start-up: opening it again would replace it under running work
     if name == "tl_open" { return Json(json!({ "r": true })).into_response(); }
     // what the server itself sets (the AI engine's folder is loaded as code; the extension
-    // listener's options include the folder an extension update replaces): never a client's
-    if matches!(name.as_str(), "tl_ai_set_engine_dir" | "tl_ext_serve") { return (StatusCode::FORBIDDEN, "set by the server").into_response(); }
+    // listener's options include the folder an extension update replaces; tagging starts through
+    // `/api/ai/tagging`, which knows the services' keys): never a client's
+    if matches!(name.as_str(), "tl_ai_set_engine_dir" | "tl_ext_serve" | "tl_tagging_start") { return (StatusCode::FORBIDDEN, "set by the server").into_response(); }
     // the app-hosted extension is the desktop app's (it writes a folder of the app)
     if matches!(name.as_str(), "tl_ext_managed_check" | "tl_ext_managed_install") && cfg.desktop.is_none() { return (StatusCode::FORBIDDEN, "desktop app only").into_response(); }
     if !paths_allowed(&cfg, &name, &args) { return (StatusCode::FORBIDDEN, "outside the data folder").into_response(); }
@@ -336,6 +336,8 @@ fn paths_allowed(cfg: &Config, name: &str, args: &[Value]) -> bool {
         "tl_share_stage" => in_dir("uploads", text(0), false),
         // a poster the web front end made of a video and uploaded
         "tl_store_poster" => in_dir("uploads", text(1), false),
+        // a frame of a video, or a photo the core cannot decode, for the tagging queue (none: unreadable)
+        "tl_tagging_frame" => text(1).is_empty() || in_dir("uploads", text(1), false),
         "tl_share_pack" => in_dir("uploads", text(0), false) && (output(text(1)) || in_dir("uploads", text(1), false)),
         "tl_thumbnail" | "tl_thumbnails_warm" => in_dir("cache", text(2), true),
         // a video's frame the web front end took and uploaded, made into its grid thumbnail
@@ -605,43 +607,16 @@ async fn scaled(State(cfg): State<Shared>, Query(q): Query<ScaledQuery>) -> Resp
     }
 }
 
-/// A picture to tag: the core's request (`tl_ai_tag`), and a frame the page took from a video,
-/// which the core cannot read from the library itself.
-#[derive(Deserialize)]
-struct TagBody {
-    request: Value,
-    #[serde(default)]
-    frame_b64: Option<String>,
-}
-
-async fn ai_tag(State(cfg): State<Shared>, Json(body): Json<TagBody>) -> Response {
-    let cache = cfg.dir("cache");
-    let cfg = cfg.clone();
-    let res = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
-        struct Cleanup(Option<PathBuf>);
-        impl Drop for Cleanup { fn drop(&mut self) { if let Some(p) = &self.0 { let _ = std::fs::remove_file(p); } } }
-        let mut request = body.request;
-        let mut guard = Cleanup(None);
-        // a picture of the library (or one the page uploaded), never any file of the server
-        if body.frame_b64.is_none() && !core_path_allowed(&cfg, request["image"].as_str().unwrap_or("")) {
-            anyhow::bail!("outside the data folder");
-        }
-        if let Some(b64) = body.frame_b64 {
-            let bytes = base64::engine::general_purpose::STANDARD.decode(b64)?;
-            let tmp = cache.join(format!("ai-frame-{:016x}.jpg", rand::random::<u64>()));
-            std::fs::write(&tmp, &bytes)?;
-            request["image"] = Value::from(tmp.to_string_lossy().into_owned());
-            guard.0 = Some(tmp);
-        }
-        let json = c(Path::new(&request.to_string()));
-        // the core answers with JSON text: the page reads it as JSON (`ok`, `ai`, `error`)
-        let answer = wire::take(tl_core::ffi::tl_ai_tag(json.as_ptr()));
-        drop(guard);
-        Ok(core_json(answer))
-    }).await;
-    match res {
-        Ok(Ok(v)) => Json(v).into_response(),
-        Ok(Err(e)) => Json(json!({ "error": format!("{e:#}") })).into_response(),
+/// Trying a model (a plain grey picture): the core's request (`tl_ai_tag`) and its answer. The library
+/// is tagged by the queue (`tagger`).
+async fn ai_tag(State(cfg): State<Shared>, Json(request): Json<Value>) -> Response {
+    // a picture of the library (or one the page uploaded), never any file of the server
+    let image = request["image"].as_str().unwrap_or("");
+    if !image.is_empty() && !core_path_allowed(&cfg, image) { return Json(json!({ "error": "outside the data folder" })).into_response(); }
+    let json = c(Path::new(&request.to_string()));
+    // the core answers with JSON text: the page reads it as JSON (`ok`, `ai`, `error`)
+    match tokio::task::spawn_blocking(move || core_json(wire::take(tl_core::ffi::tl_ai_tag(json.as_ptr())))).await {
+        Ok(v) => Json(v).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
@@ -728,11 +703,11 @@ async fn gfont(State(cfg): State<Shared>, UrlPath(path): UrlPath<String>) -> Res
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn config(data: &Path) -> Config {
-        Config { auth: auth::Auth::new(data), secrets: secrets::Secrets::new(data.join("app")), data: data.to_path_buf(), web: PathBuf::new(), public: false, lease: std::sync::Mutex::new(None), desktop: Some("test-desktop-token".into()) }
+    pub(crate) fn config(data: &Path) -> Config {
+        Config { auth: auth::Auth::new(data), secrets: secrets::Secrets::new(data.join("app")), data: data.to_path_buf(), web: PathBuf::new(), public: false, desktop: Some("test-desktop-token".into()) }
     }
 
     fn data_dir() -> PathBuf {

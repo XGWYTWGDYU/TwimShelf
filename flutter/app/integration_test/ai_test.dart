@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -5,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:tl_core/tl_core.dart';
-import 'package:twimshelf/ai/auto_tagger.dart';
 import 'package:twimshelf/ai/external_models.dart';
 import 'package:twimshelf/app/library.dart';
 import 'package:twimshelf/app/prefs.dart';
@@ -52,6 +52,8 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('ai-name')), 'Fake');
     await tester.enterText(find.byKey(const ValueKey('ai-url')), 'http://127.0.0.1:${server.port}/v1');
     await tester.enterText(find.byKey(const ValueKey('ai-model')), 'fake-vision');
+    await tester.ensureVisible(find.byKey(const ValueKey('ai-test')));
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.byKey(const ValueKey('ai-test')));
     await until(tester, () => find.byKey(const ValueKey('ai-result')).evaluate().isNotEmpty);
     final result = tester.widget<SelectableText>(find.descendant(of: find.byKey(const ValueKey('ai-result')), matching: find.byType(SelectableText))).data!;
@@ -59,6 +61,8 @@ void main() {
     expect(result, contains('gray'));
     expect(paths.single, '/v1/chat/completions');
 
+    await tester.ensureVisible(find.byKey(const ValueKey('ai-save')));
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.byKey(const ValueKey('ai-save')));
     await until(tester, () => find.text('Fake').evaluate().isNotEmpty);
     expect(library.aiModels.all.single.title, 'Fake');
@@ -100,32 +104,35 @@ void main() {
     await library.aiModels.save(model);
     await library.aiModels.setActiveTagger(model.id);
     await tester.pumpWidget(MaterialApp(home: AiPage(models: library.aiModels, ai: library.ai, tagger: library.tagger)));
-    final media = await coreRunAsync(() => Core.mediaPage('', 100000));
-    expect(media.length, greaterThan(3));
+    final media = Core.aiCounts().total;
+    expect(media, greaterThan(3));
 
     // as on the phone: everything tagged automatically first, then re-tagged keeping those tags
-    library.tagger.start(TaggingJob(model: model.id));
-    for (var i = 0; i < 600 && (library.tagger.running || library.tagger.outcome == 'idle'); i++) {
+    unawaited(library.tagger.tagNew(model.id));
+    var over = false;
+    unawaited(library.tagger.settled.then((_) => over = true));
+    for (var i = 0; i < 600 && !over; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     // ignore: avoid_print
-    print('automatic: outcome ${library.tagger.outcome}, ${library.tagger.done}/${library.tagger.total}, asked $asked, error ${library.tagger.lastError?.message}');
+    print('automatic: outcome ${library.tagger.outcome}, ${library.tagger.done}/${library.tagger.total}, asked $asked, error ${library.tagger.lastError}');
     expect(library.tagger.outcome, 'succeeded');
     asked = 0;
     // a model that only says again what the pictures already carry
     again = true;
     library.tagger.retagAll(model: model.id);
-    await tester.pump();
-    for (var i = 0; i < 600 && library.tagger.running; i++) {
+    over = false;
+    unawaited(library.tagger.settled.then((_) => over = true));
+    for (var i = 0; i < 600 && !over; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     // ignore: avoid_print
-    print('re-tag: outcome ${library.tagger.outcome}, ${library.tagger.done}/${library.tagger.total}, asked $asked of ${media.length}, error ${library.tagger.lastError?.message}');
+    print('re-tag: outcome ${library.tagger.outcome}, ${library.tagger.done}/${library.tagger.total}, asked $asked of $media, error ${library.tagger.lastError}');
     // the synthetic seed has one damaged file on purpose: the run goes on past it and says so
     expect(asked, library.tagger.done);
-    expect(library.tagger.done, greaterThanOrEqualTo(media.length - 1));
-    expect(library.tagger.outcome, library.tagger.done == media.length ? 'succeeded' : 'partial');
-    if (library.tagger.done < media.length) expect(library.tagger.lastError?.kind, ExternalFailureKind.unreadable);
+    expect(library.tagger.done, greaterThanOrEqualTo(media - 1));
+    expect(library.tagger.outcome, library.tagger.done == media ? 'succeeded' : 'partial');
+    if (library.tagger.done < media) expect(library.tagger.lastError, isNotNull);
 
     for (final m in library.aiModels.all) {
       await library.aiModels.remove(m.id);

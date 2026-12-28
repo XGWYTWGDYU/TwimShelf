@@ -903,19 +903,6 @@ enum Core {
 
     /// Media that no model has analysed yet.
     static func aiPending(limit: Int) -> [MediaRef] { (try? call(tl_ai_pending(Int64(limit)), as: [MediaRef].self)) ?? [] }
-    /// The same for `model` on this device, leaving out media whose analysis failed here too
-    /// often, or once since `since` (unix seconds, the start of the current run; 0 = none).
-    static func aiPending(model: String, since: Int, limit: Int) -> [MediaRef] {
-        (try? call(tl_ai_pending_for(model, Int64(since), Int64(limit)), as: [MediaRef].self)) ?? []
-    }
-    /// Analysis attempts on this device (local only, never synced; see `AutoTagger`).
-    enum AiAttemptStep: String { case begin, failed, undo }
-    static func aiAttempt(_ step: AiAttemptStep, mediaId: String, model: String, reason: String = "") {
-        struct A: Encodable { let step: String; let mediaId: String; let model: String; let reason: String; let now: Int }
-        guard let d = try? encoder.encode(A(step: step.rawValue, mediaId: mediaId, model: model, reason: reason, now: Int(Date().timeIntervalSince1970))) else { return }
-        do { try callUnit(tl_ai_attempt(String(decoding: d, as: UTF8.self))) }
-        catch { AppLog.error("ai", L("ai.attemptFailed", error.localizedDescription)) }
-    }
     struct AiFailure: Decodable, Hashable { let mediaId: String; let model: String; let attempts: Int; let reason: String; let at: Int }
     /// Media this device gave up analysing (live, not analysed by any device), newest first.
     static func aiFailures() -> [AiFailure] { (try? call(tl_ai_failures(), as: [AiFailure].self)) ?? [] }
@@ -967,6 +954,26 @@ enum Core {
 
     static func aiCancel(_ job: String) { tl_ai_cancel(job) }
 
+    // the queue (core/src/tagging.rs): `AutoTagger` is its face here
+
+    struct TaggingStatus: Decodable {
+        struct Failure: Decodable { let message: String }
+        struct Want: Decodable { let mediaId: String; let path: String; let kind: String }
+        let version: UInt64; let running: Bool; let outcome: String; let title: String
+        let done: Int; let total: Int; let path: String?; let kind: String?
+        let error: Failure?; let wants: Want?; let written: UInt64
+    }
+    /// Reads the library: off the main thread.
+    static func taggingStart(_ start: [String: Any]) throws -> TaggingStatus {
+        let json = String(decoding: try JSONSerialization.data(withJSONObject: start), as: UTF8.self)
+        return try call(tl_tagging_start(json), as: TaggingStatus.self)
+    }
+    enum TaggingStep: String { case stop, cancel, pause, resume }
+    static func taggingControl(_ step: TaggingStep) { _ = try? call(tl_tagging_control(step.rawValue), as: TaggingStatus.self) }
+    /// Once it is past `seen`, or after `wait` milliseconds (blocks meanwhile). Whoever asks answers `wants`.
+    static func taggingStatus(seen: UInt64 = 0, wait: UInt32 = 0) -> TaggingStatus? { try? call(tl_tagging_status(seen, wait, true), as: TaggingStatus.self) }
+    static func taggingFrame(_ mediaId: String, _ picture: URL?) { try? callUnit(tl_tagging_frame(mediaId, picture?.path ?? "")) }
+
     /// The models a service offers.
     static func aiServiceModels(_ service: [String: Any]) throws -> [String] {
         let json = String(decoding: try JSONSerialization.data(withJSONObject: service), as: UTF8.self)
@@ -979,8 +986,6 @@ enum Core {
         _ = try? decodeOk(p, as: Optional<Int>.self)
     }
 
-    /// Live media after `after` (a media id; "" = from the start), in id order.
-    static func mediaPage(after: String, limit: Int) -> [MediaRef] { (try? call(tl_media_page(after, Int64(limit)), as: [MediaRef].self)) ?? [] }
     /// The default tagging prompt in a language (the core's core/prompts/<language>.txt).
     static func aiDefaultPrompt(_ lang: String) -> AIEngine.Prompt? { try? call(tl_ai_default_prompt(lang), as: AIEngine.Prompt.self) }
     static func aiCounts() -> (done: Int, total: Int) {

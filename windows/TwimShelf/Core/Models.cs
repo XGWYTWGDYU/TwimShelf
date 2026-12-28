@@ -31,9 +31,6 @@ public enum ActionKind { Trash, Restore, Purge, FolderAdd, FolderRemove, Tag, Fa
 [JsonConverter(typeof(SnakeEnum<RepairResult>))]
 public enum RepairResult { Replaced, ReplacedNew, FromPeers }
 
-[JsonConverter(typeof(SnakeEnum<AiAttemptStep>))]
-public enum AiAttemptStep { Begin, Failed, Undo }
-
 /// A tag on a media: origin 1 is the person's, 2 an AI model's (models: which).
 public sealed class TagView
 {
@@ -487,6 +484,26 @@ public sealed class MediaRef
     public string? Text { get; init; }
 }
 
+/// How far the tagging queue is (core/src/tagging.rs `Status`).
+public sealed class TaggingStatus
+{
+    public sealed class Failure { public string Message { get; init; } = ""; }
+    public ulong Version { get; init; }
+    public bool Running { get; init; }
+    public bool Paused { get; init; }
+    public string Outcome { get; init; } = "idle";
+    public string Title { get; init; } = "";
+    public long Done { get; init; }
+    public long Total { get; init; }
+    public string? Path { get; init; }
+    public string? Kind { get; init; }
+    public Failure? Error { get; init; }
+    /// A picture the queue asks the app for.
+    public MediaRef? Wants { get; init; }
+    /// Goes up when tags were written that the app does not show yet.
+    public ulong Written { get; init; }
+}
+
 public sealed class AiFailure
 {
     public string MediaId { get; init; } = "";
@@ -707,6 +724,7 @@ public sealed class MediaViewPath
 [JsonSerializable(typeof(Search.SearchReading))]
 [JsonSerializable(typeof(Search.SearchSplit))]
 [JsonSerializable(typeof(Search.SearchParts))]
+[JsonSerializable(typeof(TaggingStatus))]
 [JsonSerializable(typeof(FolderOverview))]
 [JsonSerializable(typeof(ImportReport))]
 [JsonSerializable(typeof(ImportProgress))]

@@ -45,7 +45,7 @@ public sealed partial class AiSettings : SettingsSubpage
     {
         var t = Ai.Tagger;
         var d = Local.Download;
-        var key = string.Join('|', Ai.Models.ActiveTaggerId, Ai.Models.AutoTag, t.Running, t.Paused, t.Done, t.Total, t.Title, t.LastError?.Text,
+        var key = string.Join('|', Ai.Models.ActiveTaggerId, Ai.Models.AutoTag, t.Running, t.Paused, t.Done, t.Total, t.Title, t.LastError,
             string.Join(',', Local.Installed.Select(m => m.Id)), Local.Supported, Local.Cuda, Local.CudaSize, d?.Running, d?.DoneBytes / 1_000_000, d?.Error, string.Join(',', Ai.Models.All.Select(m => m.Id + m.Title + m.Host)), _failures.Count);
         if (key == _key) return;
         Build();
@@ -69,7 +69,7 @@ public sealed partial class AiSettings : SettingsSubpage
     {
         var t = Ai.Tagger;
         var d = Local.Download;
-        _key = string.Join('|', Ai.Models.ActiveTaggerId, Ai.Models.AutoTag, t.Running, t.Paused, t.Done, t.Total, t.Title, t.LastError?.Text,
+        _key = string.Join('|', Ai.Models.ActiveTaggerId, Ai.Models.AutoTag, t.Running, t.Paused, t.Done, t.Total, t.Title, t.LastError,
             string.Join(',', Local.Installed.Select(m => m.Id)), Local.Supported, Local.Cuda, Local.CudaSize, d?.Running, d?.DoneBytes / 1_000_000, d?.Error, string.Join(',', Ai.Models.All.Select(m => m.Id + m.Title + m.Host)), _failures.Count);
         Clear();
         var taggers = Local.Installed.Where(m => m.Vision).Select(m => (m.Id, Local.Title(m))).Concat(Ai.Models.All.Select(m => (m.Id, m.Title))).ToList();
@@ -102,7 +102,7 @@ public sealed partial class AiSettings : SettingsSubpage
                 if (t.Total > 0) Add(new ProgressBar { Maximum = t.Total, Value = t.Done, Margin = new Thickness(2, 2, 2, 4) });
                 Footer(L("models.tagging.controls"));
             }
-            if (t.LastError is { } e) Add(new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Error, Message = e.Text });
+            if (t.LastError is { } e) Add(new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Error, Message = e });
             if (_failures.Count > 0)
             {
                 var c = Action(L("models.failures"), null, "", () => _ = ShowFailures());
@@ -319,7 +319,7 @@ public sealed partial class AiSettings : SettingsSubpage
         await LoadFailures();
         // another try runs now even with 自动标记 off (cleared, they are untagged again)
         if (Ai.Models.AutoTag) await Ai.Tagger.StartIfEnabled(asked: true);
-        else if (Ai.Models.ActiveTaggerId is { } id) Ai.Tagger.Start(new TaggingJob(id));
+        else if (Ai.Models.ActiveTaggerId is { } id) await Ai.Tagger.TagNew(id);
     }
 }
 

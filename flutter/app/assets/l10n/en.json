@@ -42,7 +42,6 @@
   "ai.activity.new": "AI is tagging new media · %@",
   "ai.activity.retag": "AI re-tagging · %@",
   "ai.activity.retagAll": "AI re-tagging everything · %@",
-  "ai.attemptFailed": "Couldn't record the analysis attempt: %@",
   "ai.err.analyze": "AI couldn't analyze the item %@…: %@",
   "ai.err.badReply": "The model's answer wasn't a list of tags",
   "ai.err.memory": "This device doesn't have enough free memory for this model right now (it needs about %@, %@ is free). The model wasn't loaded; other devices of the account keep tagging, and the results sync here.",

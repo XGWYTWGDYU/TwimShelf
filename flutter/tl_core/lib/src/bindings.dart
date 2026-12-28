@@ -201,20 +201,23 @@ class CoreBindings {
   late final tl_ai_pending = library.lookupFunction<
       Pointer<Utf8> Function(Int64),
       Pointer<Utf8> Function(int)>('tl_ai_pending');
-  late final tl_ai_pending_for = library.lookupFunction<
-      Pointer<Utf8> Function(Pointer<Utf8>, Int64, Int64),
-      Pointer<Utf8> Function(Pointer<Utf8>, int, int)>('tl_ai_pending_for');
-  late final tl_ai_attempt = library.lookupFunction<
+  late final tl_tagging_start = library.lookupFunction<
       Pointer<Utf8> Function(Pointer<Utf8>),
-      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_ai_attempt');
+      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_tagging_start');
+  late final tl_tagging_control = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_tagging_control');
+  late final tl_tagging_status = library.lookupFunction<
+      Pointer<Utf8> Function(Uint64, Uint32, Bool),
+      Pointer<Utf8> Function(int, int, bool)>('tl_tagging_status');
+  late final tl_tagging_frame = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)>('tl_tagging_frame');
   late final tl_ai_failures = library.lookupFunction<Pointer<Utf8> Function(),
       Pointer<Utf8> Function()>('tl_ai_failures');
   late final tl_ai_failures_clear = library.lookupFunction<
       Pointer<Utf8> Function(),
       Pointer<Utf8> Function()>('tl_ai_failures_clear');
-  late final tl_media_page = library.lookupFunction<
-      Pointer<Utf8> Function(Pointer<Utf8>, Int64),
-      Pointer<Utf8> Function(Pointer<Utf8>, int)>('tl_media_page');
   late final tl_setting = library.lookupFunction<
       Pointer<Utf8> Function(Pointer<Utf8>),
       Pointer<Utf8> Function(Pointer<Utf8>)>('tl_setting');

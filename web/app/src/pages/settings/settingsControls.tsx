@@ -431,7 +431,7 @@ export async function runWipeFlow(): Promise<boolean> {
   const server = await info();
   setAuto(false);
   selectTagger('');
-  stopTagging();
+  stopTagging(false);
   await core.b.tl_set_cookies('', '');
   await core.b.tl_discovery_stop();
   await core.b.tl_ext_pair_cancel();

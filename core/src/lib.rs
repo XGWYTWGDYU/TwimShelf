@@ -32,6 +32,8 @@ pub mod import;
 pub mod discovery;
 /// Specification of tagging and sync, checked by tests and Kani proofs.
 pub mod ai;
+/// The queue that tags the library with it.
+pub mod tagging;
 /// What the core reports about its own work; the module below listens.
 pub mod record;
 #[cfg(feature = "diagnostics")]

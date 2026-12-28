@@ -66,6 +66,25 @@ class Core {
   /// Calls off the tagging job named [job].
   static void aiCancel(String job) => _call((arena) => _bindings.tl_ai_cancel(_string(job, arena)));
 
+  // ---- the tagging queue (core/src/tagging.rs)
+
+  /// A `Start`: `{model, title, scope: new | media | all, media, replace_old, auto}`.
+  static TaggingStatus taggingStart(Map<String, Object?> start) => _call((arena) =>
+      TaggingStatus.fromJson(_read(_bindings.tl_tagging_start(_string(jsonEncode(start), arena))) as Map<String, dynamic>));
+
+  /// `stop` (automatic runs too, until asked for), `cancel`, `end` (blocks until the run is over),
+  /// `pause` or `resume`.
+  static void taggingControl(String step) =>
+      _call((arena) => _read(_bindings.tl_tagging_control(_string(step, arena))));
+
+  /// Once it is past [seen], or after [waitMs] (blocks meanwhile). Whoever asks answers `wants`.
+  static TaggingStatus taggingStatus(int seen, int waitMs) => _call((arena) =>
+      TaggingStatus.fromJson(_read(_bindings.tl_tagging_status(seen, waitMs, true)) as Map<String, dynamic>));
+
+  /// The picture the status wants (copied; none: it cannot be read).
+  static void taggingFrame(String media, String? picture) => _call((arena) =>
+      _read(_bindings.tl_tagging_frame(_string(media, arena), _string(picture ?? '', arena))));
+
   /// The models a service (`{url, model?, key?}`) offers.
   static List<String> aiServiceModels(Map<String, Object?> service) => _call((arena) =>
       (_readAi(_bindings.tl_ai_service_models(_string(jsonEncode(service), arena))) as List).cast<String>());
@@ -440,17 +459,6 @@ class Core {
             .map((v) => MediaRef.fromJson(v as Map<String, dynamic>))
             .toList();
       });
-  static List<MediaRef> aiPendingFor(String model, int since, int limit) =>
-      _call((arena) {
-        final value = _read(
-            _bindings.tl_ai_pending_for(_string(model, arena), since, limit));
-        return (value as List)
-            .map((v) => MediaRef.fromJson(v as Map<String, dynamic>))
-            .toList();
-      });
-  static void _aiAttempt(Map<String, dynamic> json) => _call((arena) {
-        _read(_bindings.tl_ai_attempt(_string(jsonEncode(json), arena)));
-      });
   static List<AiFailure> aiFailures() => _call((arena) {
         final value = _read(_bindings.tl_ai_failures());
         return (value as List)
@@ -460,13 +468,6 @@ class Core {
   static int aiFailuresClear() => _call((arena) {
         final value = _read(_bindings.tl_ai_failures_clear());
         return (value as num).toInt();
-      });
-  static List<MediaRef> mediaPage(String after, int limit) => _call((arena) {
-        final value =
-            _read(_bindings.tl_media_page(_string(after, arena), limit));
-        return (value as List)
-            .map((v) => MediaRef.fromJson(v as Map<String, dynamic>))
-            .toList();
       });
   static String? setting(String key) => _call((arena) {
         final value = _read(_bindings.tl_setting(_string(key, arena)));
@@ -804,18 +805,6 @@ class Core {
         'replace_old': replaceOld,
         'epoch': atEpoch ?? epoch()
       });
-  static void aiAttempt(AiAttemptStep step,
-          {required String mediaId,
-          required String model,
-          String reason = ''}) =>
-      _aiAttempt({
-        'step': step.wireValue,
-        'media_id': mediaId,
-        'model': model,
-        'reason': reason,
-        'now': DateTime.now().millisecondsSinceEpoch ~/ 1000
-      });
-
   static ExportReport exportMedia(List<String> ids, String outPath,
           {ExportOptions? options}) =>
       _rawExportMedia({

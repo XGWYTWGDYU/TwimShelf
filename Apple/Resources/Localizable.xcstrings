@@ -1100,35 +1100,6 @@
         }
       }
     },
-    "ai.attemptFailed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn't record the analysis attempt: %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "分析の試行を記録できません：%@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法记录分析尝试：%@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法記錄分析嘗試：%@"
-          }
-        }
-      }
-    },
     "ai.err.analyze" : {
       "extractionState" : "manual",
       "localizations" : {

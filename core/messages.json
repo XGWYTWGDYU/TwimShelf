@@ -17,17 +17,59 @@
   "zh-Hans": "模型的回答不是有效的标签",
   "zh-Hant": "模型的回答不是有效的標籤"
  },
+ "ai.badUrl": {
+  "en": "Invalid address",
+  "ja": "アドレスが無効です",
+  "zh-Hans": "地址无效",
+  "zh-Hant": "位址無效"
+ },
  "ai.crashed": {
   "en": "The app quit unexpectedly during the analysis",
   "ja": "分析中にアプリが予期せず終了しました",
   "zh-Hans": "分析时应用意外退出",
   "zh-Hant": "分析時 App 意外結束"
  },
+ "ai.empty": {
+  "en": "The service returned nothing",
+  "ja": "サービスから何も返りませんでした",
+  "zh-Hans": "服务没有返回内容",
+  "zh-Hant": "服務沒有回傳內容"
+ },
+ "ai.http": {
+  "en": "The service returned {status}",
+  "ja": "サービスが {status} を返しました",
+  "zh-Hans": "服务返回 {status}",
+  "zh-Hant": "服務回傳 {status}"
+ },
+ "ai.noGpu": {
+  "en": "This device has no GPU that can run on-device models",
+  "ja": "このデバイスにはオンデバイスモデルを実行できる GPU がありません",
+  "zh-Hans": "这台设备没有能运行本机模型的 GPU",
+  "zh-Hant": "這台裝置沒有能執行本機模型的 GPU"
+ },
+ "ai.noModel": {
+  "en": "The service has no models available; enter a model name",
+  "ja": "サービスに使えるモデルがありません。モデル名を入力してください",
+  "zh-Hans": "服务上没有可用的模型，请填写模型名称",
+  "zh-Hant": "服務上沒有可用的模型，請填寫模型名稱"
+ },
  "ai.noTags": {
   "en": "The model gave no tags",
   "ja": "モデルがタグを返しませんでした",
   "zh-Hans": "模型没有给出标签",
   "zh-Hant": "模型沒有給出標籤"
+ },
+ "ai.notDone": {
+  "en": "Didn't Finish",
+  "ja": "完了しませんでした",
+  "zh-Hans": "没有完成",
+  "zh-Hant": "沒有完成"
+ },
+ "ai.unreadable": {
+  "en": "Couldn't read this file",
+  "ja": "このファイルを読み込めません",
+  "zh-Hans": "无法读取这个文件",
+  "zh-Hant": "無法讀取這個檔案"
  },
  "common.cancelled": {
   "en": "Canceled",

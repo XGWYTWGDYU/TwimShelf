@@ -1289,6 +1289,13 @@ impl Store {
         v
     }
 
+    /// One live media, for "re-tag this".
+    pub fn media_ref(&self, media_id: &str) -> rusqlite::Result<Option<MediaRef>> {
+        use rusqlite::OptionalExtension;
+        self.conn.query_row(&format!("SELECT m.id, m.path, m.kind, p.text FROM media m JOIN post p ON p.id=m.post_id WHERE m.id=?1 AND {LIVE_SQL}"), [media_id],
+            |r| Ok(MediaRef { media_id: r.get(0)?, path: r.get(1)?, kind: r.get(2)?, text: r.get(3)? })).optional()
+    }
+
     /// (media analysed by any model, total media).
     pub fn ai_counts(&self) -> rusqlite::Result<(i64, i64)> {
         let total = self.conn.query_row(&format!("SELECT count(*) FROM media m WHERE {LIVE_SQL}"), [], |r| r.get(0))?;

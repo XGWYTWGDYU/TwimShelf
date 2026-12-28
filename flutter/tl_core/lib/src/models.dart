@@ -76,15 +76,6 @@ enum RepairResult {
   final String wireValue;
 }
 
-enum AiAttemptStep {
-  begin('begin'),
-  failed('failed'),
-  undo('undo');
-
-  const AiAttemptStep(this.wireValue);
-  final String wireValue;
-}
-
 class TagView implements JsonModel {
   TagView(
       {required this.label,
@@ -1444,6 +1435,61 @@ class ModelDownloadStatus implements JsonModel {
         'error': error == null ? null : error!,
         'finished': finished,
       };
+}
+
+/// A picture the tagging queue asks the app for.
+class TaggingWant {
+  const TaggingWant({required this.media_id, required this.path, required this.kind});
+  final String media_id, path, kind;
+}
+
+/// How far the tagging queue is (core/src/tagging.rs `Status`).
+class TaggingStatus {
+  const TaggingStatus({
+    this.version = 0,
+    this.running = false,
+    this.paused = false,
+    this.outcome = 'idle',
+    this.title = '',
+    this.done = 0,
+    this.total = 0,
+    this.path,
+    this.kind,
+    this.error,
+    this.wants,
+    this.written = 0,
+  });
+  factory TaggingStatus.fromJson(Map<String, dynamic> j) {
+    final wants = j['wants'] as Map<String, dynamic>?;
+    return TaggingStatus(
+      version: j['version'] as int,
+      running: j['running'] as bool,
+      paused: j['paused'] as bool,
+      outcome: j['outcome'] as String,
+      title: j['title'] as String,
+      done: j['done'] as int,
+      total: j['total'] as int,
+      path: j['path'] as String?,
+      kind: j['kind'] as String?,
+      error: (j['error'] as Map<String, dynamic>?)?['message'] as String?,
+      wants: wants == null
+          ? null
+          : TaggingWant(media_id: wants['media_id'] as String, path: wants['path'] as String, kind: wants['kind'] as String),
+      written: j['written'] as int,
+    );
+  }
+  final int version;
+  final bool running, paused;
+  final String outcome, title;
+  final int done, total;
+  final String? path, kind;
+
+  /// Why the run stopped, or what it left out, in the app's language.
+  final String? error;
+  final TaggingWant? wants;
+
+  /// Goes up when tags were written that the app does not show yet.
+  final int written;
 }
 
 class MediaRef implements JsonModel {

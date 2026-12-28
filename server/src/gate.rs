@@ -10,7 +10,7 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::net::{IpAddr, SocketAddr};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tl_core::extension;
 
 /// One address as proxies write it: `1.2.3.4`, `1.2.3.4:5678`, `[2001:db8::1]:443`, quoted or not.
@@ -159,23 +159,6 @@ pub async fn logout() -> Response {
     let mut res = Redirect::to("/login").into_response();
     res.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&format!("{}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax", crate::auth::COOKIE)).unwrap());
     res
-}
-
-// ---------------------------------------------------------------------------------------------
-// several browsers at once
-
-#[derive(Deserialize)]
-pub struct LeaseRequest { id: String }
-
-/// Several windows may be open at once (one person, several devices or tabs); what runs on its
-/// own in the web app (AI tagging, handing queued downloads to the core) runs in one of them only:
-/// the one holding this lease. A window asks every 15 s; a lease not renewed for 40 s (the window
-/// was closed) goes to the next one that asks.
-pub async fn lease(State(cfg): State<Shared>, Json(r): Json<LeaseRequest>) -> Json<Value> {
-    let mut l = cfg.lease.lock().unwrap();
-    let free = match l.as_ref() { None => true, Some((id, t)) => *id == r.id || t.elapsed() > Duration::from_secs(40) };
-    if free { *l = Some((r.id.clone(), Instant::now())); }
-    Json(json!({ "holder": free }))
 }
 
 // ---------------------------------------------------------------------------------------------

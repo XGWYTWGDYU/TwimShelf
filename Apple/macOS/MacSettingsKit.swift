@@ -723,7 +723,7 @@ enum MacWipeFlow {
     private nonisolated static func typed(_ window: NSWindow?, includeModels: Bool) {
         macPrompt(window, title: L("common.confirmAgain"), message: L("mac.wipe.typeToConfirm", L("settings.wipe.word")) + (includeModels ? L("settings.wipe.modelsToo") : ""), placeholder: L("settings.wipe.word")) { text in
             guard text == L("settings.wipe.word") else { return }
-            MainActor.assumeIsolated { AutoTagger.shared.stop() }
+            MainActor.assumeIsolated { AutoTagger.shared.interrupt() }
             macRun(window, {
                 try Core.wipe(includeModels: includeModels)
                 ShareInbox.wipe()

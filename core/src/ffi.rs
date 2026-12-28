@@ -374,6 +374,7 @@ pub extern "C" fn tl_import_cancel() { guard((), crate::import::cancel) }
 pub extern "C" fn tl_wipe(include_models: bool) -> *mut c_char { guard_ptr(|| {
     download::cancel();
     crate::ai::models::cancel();
+    crate::tagging::tagger().stop_and_wait();
     if let Some(n) = SYNC.lock().unwrap().as_ref() { n.reset(); }
     // a running import stops after its current post folder; wipe only once it has left
     let _import = crate::import::stop_and_wait();
@@ -617,12 +618,6 @@ pub extern "C" fn tl_ai_pending(limit: i64) -> *mut c_char {
     with(|l| Ok(abs(&l, l.db().media_needing_ai(limit)?)))
 }
 
-/// All media, paged, for "re-tag all".
-#[no_mangle]
-pub extern "C" fn tl_media_page(after: *const c_char, limit: i64) -> *mut c_char {
-    with(|l| Ok(abs(&l, l.db().media_page(&s(after), limit)?)))
-}
-
 /// The media to tag with the picture each can be read from: its original, or for an offloaded one
 /// its preview (`tl_media_view_path`); one with neither (a video without its poster yet) waits.
 fn abs(l: &Library, v: Vec<crate::store::MediaRef>) -> Vec<crate::store::MediaRef> {
@@ -635,33 +630,6 @@ fn abs(l: &Library, v: Vec<crate::store::MediaRef>) -> Vec<crate::store::MediaRe
         if !view.original { m.kind = "photo".into(); }
         Some(m)
     }).collect()
-}
-
-/// Media not analysed yet that this device should try with `model`: leaves out media that
-/// failed here too often, or once since `since` (unix seconds; 0 = no run limit).
-#[no_mangle]
-pub extern "C" fn tl_ai_pending_for(model: *const c_char, since: i64, limit: i64) -> *mut c_char {
-    with(|l| Ok(abs(&l, l.db().media_needing_ai_for(&s(model), since, limit)?)))
-}
-
-#[derive(Deserialize)]
-struct AiAttempt { step: String, media_id: String, model: String, #[serde(default)] reason: String, #[serde(default)] now: i64 }
-
-/// An analysis attempt on this device (local only, never synced): `begin` before the model
-/// runs (counted even if the app then crashes), `failed` with the reason, `undo` when the run
-/// stopped for a reason that is not the media's.
-#[no_mangle]
-pub extern "C" fn tl_ai_attempt(json: *const c_char) -> *mut c_char {
-    with(|l| {
-        let a: AiAttempt = serde_json::from_str(&s(json))?;
-        match a.step.as_str() {
-            "begin" => l.db().ai_attempt_begin(&a.media_id, &a.model, a.now)?,
-            "failed" => l.db().ai_attempt_failed(&a.media_id, &a.model, &a.reason)?,
-            "undo" => l.db().ai_attempt_undo(&a.media_id, &a.model)?,
-            other => anyhow::bail!("unknown step {other}"),
-        }
-        Ok(())
-    })
 }
 
 /// Media this device gave up analysing, with the reason.
@@ -1242,36 +1210,61 @@ pub extern "C" fn tl_ai_set_mlx(describe: crate::ai::engine::MlxDescribe, free: 
 
 /// The tags for one picture. `request_json`: a `TagRequest` (ai/mod.rs). `{"ok": {tags, device?, ms}}`.
 /// Blocks until the model answers: call it off the app's main thread.
-/// [`Store::own_labels`](crate::store::Store::own_labels), worked out again only when the library,
-/// the model or the vocabulary the app sends changes: it reads every AI tag, and the apps send the
-/// same vocabulary for ten pictures in a row (they refresh it as often).
-fn own_labels(lib: &Arc<Library>, model: &str, vocabulary: &[String]) -> Option<Arc<std::collections::HashSet<String>>> {
-    type Key = (std::sync::Weak<Library>, String, Vec<String>);
-    static LAST: Mutex<Option<(Key, Arc<std::collections::HashSet<String>>)>> = Mutex::new(None);
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(((l, m, v), own)) = last.as_ref() {
-        if l.ptr_eq(&Arc::downgrade(lib)) && m == model && v == vocabulary { return Some(own.clone()); }
-    }
-    let own = Arc::new(lib.db().own_labels(model).ok()?);
-    *last = Some(((Arc::downgrade(lib), model.to_string(), vocabulary.to_vec()), own.clone()));
-    Some(own)
-}
-
 #[no_mangle]
 pub extern "C" fn tl_ai_tag(request_json: *const c_char) -> *mut c_char {
     respond_ai(|| {
-        let mut req: crate::ai::TagRequest = serde_json::from_str(&s(request_json))?;
+        let req: crate::ai::TagRequest = serde_json::from_str(&s(request_json))?;
         let lib = current_library();
-        // the library's tags, without those only this model gave (Store::own_labels): every app
-        // sends its most used tags, and a model must not be fed its own words back as the library's
-        if let Some(l) = lib.as_ref() {
-            if let Some(own) = own_labels(l, req.model.id(), &req.vocabulary) { req.vocabulary.retain(|t| !own.contains(t)); }
-        }
         let setting = |k: &str| lib.as_ref().and_then(|l| l.db().setting(k).ok().flatten());
         let tag = || Ok(crate::ai::tag(&models_dir(), setting, &req)?);
-        // only failures are kept: a library is tagged a picture at a time
         Ok(match lib.as_ref() { Some(l) => crate::record::begin(&l.dir, "ai", "tag", crate::record::Keep::Failure).run(tag)?, None => tag()? })
     })
+}
+
+// ---------- the tagging queue (tagging.rs) ----------
+
+/// Tags the library, or chosen media, in the background. `json`: a `Start` (tagging.rs): `{model,
+/// title, scope: "new" | "media" | "all", media: [id], replace_old, auto}`. Returns the status.
+#[no_mangle]
+pub extern "C" fn tl_tagging_start(json: *const c_char) -> *mut c_char {
+    with(|l| {
+        let t = crate::tagging::tagger();
+        t.start(l, serde_json::from_str(&s(json))?)?;
+        Ok(t.status(0, std::time::Duration::ZERO, false))
+    })
+}
+
+/// `step`: "stop" (what runs and what waits; automatic runs too, until someone asks again), "cancel"
+/// (without holding those off), "end" (the same, and back once the run is over), "pause" (goes on from the
+/// picture it was on with), "resume". Returns the status.
+#[no_mangle]
+pub extern "C" fn tl_tagging_control(step: *const c_char) -> *mut c_char {
+    with(|l| {
+        let t = crate::tagging::tagger();
+        match s(step).as_str() {
+            "stop" => t.stop(true),
+            "cancel" => t.stop(false),
+            "end" => t.stop_and_wait(),
+            "pause" => t.pause(),
+            "resume" => t.resume(l),
+            other => anyhow::bail!("unknown step {other}"),
+        }
+        Ok(t.status(0, std::time::Duration::ZERO, false))
+    })
+}
+
+/// The queue's `Status` (tagging.rs), once its version is past `seen` or after `wait_ms`.
+/// `frames`: the caller answers `wants` with `tl_tagging_frame`.
+#[no_mangle]
+pub extern "C" fn tl_tagging_status(seen: u64, wait_ms: u32, frames: bool) -> *mut c_char {
+    respond(|| Ok(crate::tagging::tagger().status(seen, std::time::Duration::from_millis(wait_ms.min(30_000) as u64), frames)))
+}
+
+/// The picture the status `wants`: a frame of a video, or a photo the core cannot decode, as a JPEG or
+/// PNG file (copied: the caller removes its own). Empty: it cannot be read here either.
+#[no_mangle]
+pub extern "C" fn tl_tagging_frame(media_id: *const c_char, picture_path: *const c_char) -> *mut c_char {
+    respond(|| { let p = s(picture_path); crate::tagging::tagger().frame(&s(media_id), (!p.is_empty()).then(|| Path::new(&p))); Ok(()) })
 }
 
 /// Calls off the tagging job named `job`.
