@@ -108,6 +108,10 @@ class Core {
   /// The feed, read in the core's compact form (`PackedFeed` in core/src/library.rs: each post
   /// and tag list once, paths relative to the library), a quarter of the data for a large
   /// library; every media of a post shares one copy of its text.
+  /// Asks what a search means (`Question` in core/src/search.rs), its condition words in [language].
+  static Object? search(Map<String, Object?> question, String language) => _call((arena) =>
+      _read(_bindings.tl_search(_string(jsonEncode(question), arena), _string(language, arena))));
+
   static List<FeedItem> feed(FeedRequest requestJson) => _call((arena) {
         final value = _read(_bindings
             .tl_feed_packed(_string(jsonEncode(requestJson.toJson()), arena)));

@@ -881,7 +881,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     var isUnfiltered: Bool { terms.isEmpty && currentFilter.isEmpty && !query.isContradictory }
     /// The search tab's page has no capsule to show results for (a condition alone, even one that
     /// narrows nothing such as "-用户", is a search; a folder still to be picked is not).
-    var nothingAsked: Bool { searchKeys.allSatisfy { $0 == TokenQuery.pendingFolder || $0 == TokenQuery.minus + TokenQuery.pendingFolder } }
+    var nothingAsked: Bool { searchKeys.allSatisfy { TokenQuery.isPendingFolder($0) } }
 
     private func apply(_ items: [FeedItem], keepPosition: Bool) {
         // a search closed from its results: the cards it showed fade into 浏览's

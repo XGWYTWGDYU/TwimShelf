@@ -168,6 +168,7 @@ export class CoreBindings {
   tl_ai_cancel(a0: string | null): Promise<void> { return this.t.call('tl_ai_cancel', [a0]) as Promise<void>; }
   tl_ai_service_models(a0: string | null): Promise<string | null> { return this.t.call('tl_ai_service_models', [a0]) as Promise<string | null>; }
   tl_ai_default_prompt(a0: string | null): Promise<string | null> { return this.t.call('tl_ai_default_prompt', [a0]) as Promise<string | null>; }
+  tl_search(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_search', [a0, a1]) as Promise<string | null>; }
   tl_ai_hardware(): Promise<string | null> { return this.t.call('tl_ai_hardware', []) as Promise<string | null>; }
   tl_ai_cuda_offer(a0: string | null): Promise<string | null> { return this.t.call('tl_ai_cuda_offer', [a0]) as Promise<string | null>; }
   tl_ai_cuda_install(a0: string | null): Promise<string | null> { return this.t.call('tl_ai_cuda_install', [a0]) as Promise<string | null>; }

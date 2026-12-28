@@ -16,6 +16,7 @@ pub mod legacy;
 pub mod storage;
 pub mod store;
 pub mod library;
+pub mod search;
 pub mod actions;
 pub mod runtime;
 pub mod net;

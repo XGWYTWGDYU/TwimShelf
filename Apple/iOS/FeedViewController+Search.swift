@@ -18,7 +18,7 @@ extension FeedViewController {
     /// The capsules of the search.
     var tokenKeys: [String] { searchField.tokens.compactMap { $0.representedObject as? String } }
     /// The whole search as keys, the words as "t:" keys (to carry it to another layout).
-    var searchKeys: [String] { TokenQuery.keys(tokenKeys, text: searchField.text ?? "") }
+    var searchKeys: [String] { TokenQuery(keys: tokenKeys, text: searchField.text ?? "").keys }
 
     /// Replaces the search with these keys (conditions become capsules, words text).
     func setSearch(keys: [String]) {
@@ -224,9 +224,9 @@ extension FeedViewController {
     func commitTypedText() {
         let text = searchField.text ?? ""
         if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { splitTypedText(text + " ") }
-        TokenQuery.words(searchField.text ?? "").filter { TokenQuery.negated($0) == nil }.map(TokenQuery.term).forEach(SearchHistory.add)
+        TokenQuery(keys: [], text: searchField.text ?? "").words.filter { !$0.negated }.forEach { SearchHistory.add($0.term) }
         // a L("place.folders") capsule still waiting for a name means nothing: it goes
-        if let last = tokenKeys.last, last == TokenQuery.pendingFolder || last == TokenQuery.minus + TokenQuery.pendingFolder { searchField.removeToken(at: searchField.tokens.count - 1) }
+        if TokenQuery.isPendingFolder(tokenKeys.last) { searchField.removeToken(at: searchField.tokens.count - 1) }
         applyTokens()
     }
 
@@ -359,21 +359,21 @@ extension FeedViewController {
     func perform(_ a: SearchSuggestion.Action) {
         // the other words stay; the one being typed gives way to what was picked
         let text = searchField.text ?? ""
-        let others = TokenQuery.appending([], to: String(text.dropLast(TokenQuery.typedWord(text).count)))
+        let others = TokenQuery.appending([], to: text, keepTyped: false)
         switch a {
         case .key(let k):
             searchField.text = others
             if !tokenKeys.contains(k) { insertToken(key: k) }
             applyTokens()
         case .word(let w):
-            if TokenQuery.negated(w) == nil { SearchHistory.add(w) }
-            searchField.text = TokenQuery.replacingTyped(text, with: w)
+            if !TokenQuery.isExcluded(w) { SearchHistory.add(w) }
+            searchField.text = TokenQuery.appending([w], to: text, keepTyped: false)
             applyTokens()
         case .folder(let name, let excluded):
             searchField.text = others
             var keys = tokenKeys
             // the pending L("place.folders") capsule gives way to the folder; one folder to look in
-            if let last = keys.last, last == TokenQuery.pendingFolder || last == TokenQuery.minus + TokenQuery.pendingFolder { keys.removeLast() }
+            if TokenQuery.isPendingFolder(keys.last) { keys.removeLast() }
             if !excluded { keys.removeAll { $0.hasPrefix("d:") } }
             let k = (excluded ? TokenQuery.minus : "") + TokenQuery.folderKey(name)
             if !keys.contains(k) { keys.append(k) }

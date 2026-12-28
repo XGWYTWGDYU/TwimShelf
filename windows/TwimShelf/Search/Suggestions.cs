@@ -22,12 +22,13 @@ public static class Suggestions
     public static List<SuggestionSection> Sections(string raw, IReadOnlyList<string> keys, IReadOnlyList<TagCount> tags, IReadOnlyList<(string Name, long Count)> folders, IReadOnlyList<string> history, bool offerDamaged)
     {
         // raw is all the text beside the capsules; the suggestions are for its word being typed
-        var typed = TokenQuery.Term(TokenQuery.TypedWord(raw));
+        var search = TokenQuery.WithText(keys, raw);
+        var typed = search.Typed.Term;
         var present = keys.ToHashSet();
-        var terms = TokenQuery.Words(raw[..(raw.Length - TokenQuery.TypedWord(raw).Length)]).Select(w => TokenQuery.Term(w).ToLowerInvariant()).ToHashSet();
-        var lone = typed.Length == 1 && "-－−–".Contains(typed[0]);   // i18n-exempt: characters the parser recognizes, not text
-        var negative = lone || TokenQuery.Negated(typed) != null;
-        var q = (lone ? "" : TokenQuery.Negated(typed) ?? typed).ToLowerInvariant();
+        // the words searched already (beside the one being typed)
+        var terms = search.Words.Where(w => !w.Negated).Select(w => w.Term.ToLowerInvariant()).ToHashSet();
+        var negative = search.Typed.Negated;
+        var q = typed.ToLowerInvariant();
 
         List<TagCount> MatchingTags(bool excluding) => [.. tags
             .Where(t => t.Label.ToLowerInvariant().Contains(q) && (excluding ? t.Label != q : !terms.Contains(t.Label)))
@@ -38,9 +39,9 @@ public static class Suggestions
             L(picking || excluding ? "search.row.mediaCount" : "search.row.onlyFolder", f.Count),
             (excluding ? "-" : "") + TokenQuery.FolderKey(f.Name), excluding ? Minus : FolderGlyph, excluding ? SuggestionTint.Exclude : SuggestionTint.Folder);
 
-        if (keys.Count > 0 && (keys[^1] == TokenQuery.PendingFolder || keys[^1] == "-" + TokenQuery.PendingFolder))
+        if (keys.Count > 0 && TokenQuery.IsPendingFolder(keys[^1]))
         {
-            var excluding = keys[^1] != TokenQuery.PendingFolder;
+            var excluding = TokenQuery.IsExcluded(keys[^1]);
             var shown = folders.Where(f => q.Length == 0 || f.Name.ToLowerInvariant().Contains(q)).ToList();
             return
             [
@@ -50,7 +51,7 @@ public static class Suggestions
             ];
         }
         var o = new List<SuggestionSection>();
-        var keywords = SearchKeyword.Values.Where(kw => (!negative || kw.Excludable) && (kw != SearchKeyword.Damaged || offerDamaged)
+        var keywords = SearchKeyword.Values.Where(kw => (!negative || kw.Excludable) && (kw.Id != "damaged" || offerDamaged)
             && !present.Contains((negative ? "-" : "") + kw.Key) && kw.MatchesPrefix(q)).ToList();
         if (keywords.Count > 0)
             o.Add(new(L(negative ? "search.section.exclude" : "search.section.conditions"), [.. keywords.Select(kw => new Suggestion(

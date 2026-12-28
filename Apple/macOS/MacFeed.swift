@@ -1792,11 +1792,11 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
 
     func toggleRecentOnly() {
         guard query.recent else { var f = FeedFilter(); f.recentOnly = true; return search(f) }
-        onSearchKeys?(currentKeys().filter { $0 != SearchKeyword.recent.key }, true)
+        onSearchKeys?(currentKeys().filter { $0 != SearchKeyword.recent }, true)
     }
     func toggleFavoriteOnly() {
         guard query.favorite else { var f = FeedFilter(); f.favoriteOnly = true; return search(f) }
-        onSearchKeys?(currentKeys().filter { $0 != SearchKeyword.favorite.key }, true)
+        onSearchKeys?(currentKeys().filter { $0 != SearchKeyword.favorite }, true)
     }
     func showMessage(_ text: String) { toast.show(text) }
 

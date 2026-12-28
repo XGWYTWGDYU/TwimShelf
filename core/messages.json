@@ -1145,6 +1145,108 @@
   "zh-Hans": "找不到这张媒体",
   "zh-Hant": "找不到這張媒體"
  },
+ "search.word.ai": {
+  "en": "AI,ai",
+  "ja": "AI,ai",
+  "zh-Hans": "AI,ai",
+  "zh-Hant": "AI,ai"
+ },
+ "search.word.album": {
+  "en": "Album,from album",
+  "ja": "アルバム,アルバムから",
+  "zh-Hans": "相册,从相册导入,相簿",
+  "zh-Hant": "相簿,從相簿匯入,相册"
+ },
+ "search.word.all": {
+  "en": "All,any",
+  "ja": "すべて,全部",
+  "zh-Hans": "全部",
+  "zh-Hant": "全部"
+ },
+ "search.word.author": {
+  "en": "User,author,users",
+  "ja": "ユーザー,作者,ユーザ",
+  "zh-Hans": "用户,作者",
+  "zh-Hant": "使用者,用戶,作者"
+ },
+ "search.word.common": {
+  "en": "Common,both",
+  "ja": "共通",
+  "zh-Hans": "共同",
+  "zh-Hant": "共同"
+ },
+ "search.word.damaged": {
+  "en": "Damaged,missing,broken",
+  "ja": "破損,欠落",
+  "zh-Hans": "损坏,丢失,已损坏",
+  "zh-Hant": "損壞,遺失,已損壞"
+ },
+ "search.word.external": {
+  "en": "Imported,loose,external",
+  "ja": "外部読み込み,単体,読み込み",
+  "zh-Hans": "外部导入,散装,导入",
+  "zh-Hant": "外部匯入,散裝,匯入"
+ },
+ "search.word.favorite": {
+  "en": "Favorites,fav,favorite,starred,star",
+  "ja": "お気に入り,お気に入り済み,スター,fav,favorite",
+  "zh-Hans": "收藏,已收藏,星标,fav,favorite",
+  "zh-Hant": "收藏,已收藏,星標,fav,favorite"
+ },
+ "search.word.folder": {
+  "en": "Folder,folders",
+  "ja": "フォルダ,フォルダー",
+  "zh-Hans": "文件夹",
+  "zh-Hant": "資料夾,檔案夾"
+ },
+ "search.word.mine": {
+  "en": "Mine,my",
+  "ja": "自分,マイ",
+  "zh-Hans": "我的",
+  "zh-Hant": "我的"
+ },
+ "search.word.photo": {
+  "en": "Photos,photo,images,image",
+  "ja": "写真,画像",
+  "zh-Hans": "照片,图片",
+  "zh-Hant": "照片,圖片"
+ },
+ "search.word.recent": {
+  "en": "Recent,new",
+  "ja": "最近,最近追加",
+  "zh-Hans": "最近,最近添加",
+  "zh-Hant": "最近,最近新增"
+ },
+ "search.word.reviewed": {
+  "en": "Approved,reviewed",
+  "ja": "承認済み,承認",
+  "zh-Hans": "已认可,认可,已审核",
+  "zh-Hant": "已認可,認可,已審核"
+ },
+ "search.word.tags": {
+  "en": "Tags,tag",
+  "ja": "タグ,たぐ",
+  "zh-Hans": "标签",
+  "zh-Hant": "標籤,标签"
+ },
+ "search.word.text": {
+  "en": "Text,post,posts",
+  "ja": "本文,投稿",
+  "zh-Hans": "贴文,正文,帖子,帖文",
+  "zh-Hant": "貼文,內文,帖子,帖文"
+ },
+ "search.word.unreviewed": {
+  "en": "Unapproved,unreviewed",
+  "ja": "未承認,未確認",
+  "zh-Hans": "未认可,未审核",
+  "zh-Hant": "未認可,未審核"
+ },
+ "search.word.video": {
+  "en": "Videos,video",
+  "ja": "動画,ビデオ",
+  "zh-Hans": "视频,影片",
+  "zh-Hant": "影片,視訊,視頻"
+ },
  "store.newer": {
   "en": "The library was made by a newer version of the app (format {version}; this one supports up to {VERSION}). Please update the app.",
   "ja": "ライブラリは新しいバージョンのアプリで作成されています（形式 {version}、このアプリは {VERSION} まで対応）。アプリをアップデートしてください",

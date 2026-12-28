@@ -1,5 +1,5 @@
 // The app's one Core: the page's own server (the web), or the local one the Electron app gives.
-import { Core, httpTransport, setStrings, pickLanguage, type Strings } from '@twimshelf/core';
+import { Core, httpTransport, setKeywords, setStrings, pickLanguage, type Strings } from '@twimshelf/core';
 import en from '@twimshelf/core/src/strings/en.json';
 
 /** An item of a system menu (Electron): what the page sends to the desktop app. */
@@ -64,4 +64,5 @@ export async function loadLanguage(): Promise<void> {
   setStrings(language, table as Strings, en as Strings);
   document.documentElement.lang = language;
   await core.b.tl_set_language(language);
+  setKeywords(await core.search({ ask: 'conditions' }));
 }

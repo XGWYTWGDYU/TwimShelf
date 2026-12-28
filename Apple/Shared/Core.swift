@@ -561,6 +561,12 @@ enum Core {
     static func importPack(_ url: URL, folder: String? = nil, password: String = "") throws -> ImportReport { try call(tl_import_pack_sealed(url.path, folder ?? "", password), as: ImportReport.self) }
     /// Whether a pack has a password, and whether this one ("" = none) opens it.
     struct PackLock: Decodable, Sendable { let sealed: Bool; let opens: Bool }
+    /// Asks the core what a search means (core/src/search.rs). nil: the answer is "nothing".
+    static func search<T: Decodable>(_ q: SearchQuestion) -> T? {
+        guard let json = try? encoder.encode(q) else { return nil }
+        return (try? call(tl_search(String(decoding: json, as: UTF8.self), ""), as: T?.self)) ?? nil
+    }
+
     static func packLock(_ url: URL, password: String = "") throws -> PackLock { try call(tl_pack_lock(url.path, password), as: PackLock.self) }
 
     // MARK: Folders

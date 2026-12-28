@@ -203,7 +203,7 @@ class CapsuleSearchState extends State<CapsuleSearch> {
 
   /// The query: the capsules and the words beside them (the one being typed too, so the results
   /// follow the typing).
-  TokenQuery get query => TokenQuery.withText(_keys, _typedText);
+  TokenQuery get query => TokenQuery(keys: _keys, text: _typedText);
 
   /// With capsules, the field holds an invisible mark before what is typed: an on-screen
   /// keyboard says nothing about a delete in an empty field, but deleting the mark is a change —
@@ -253,7 +253,7 @@ class CapsuleSearchState extends State<CapsuleSearch> {
 
   static List<String> _appendKey(List<String> keys, String key) {
     final last = keys.isEmpty ? null : keys.last;
-    if ((last == TokenQuery.pendingFolder || last == '-${TokenQuery.pendingFolder}') && key.contains('d:')) {
+    if (TokenQuery.isPendingFolder(last) && key.contains('d:')) {
       return [...keys.sublist(0, keys.length - 1), key];
     }
     if (keys.contains(key)) return keys;
@@ -263,7 +263,7 @@ class CapsuleSearchState extends State<CapsuleSearch> {
   void _pick(SearchSuggestion row) {
     final text = _typedText;
     // the other words stay; the one being typed gives way to what was picked
-    final others = TokenQuery.appending(const [], text.substring(0, text.length - TokenQuery.typedWord(text).length));
+    final others = TokenQuery.appending(const [], text, keepTyped: false);
     switch (row.kind) {
       case SuggestionKind.clearHistory:
         _history?.clear().catchError((_) {});
@@ -275,7 +275,7 @@ class CapsuleSearchState extends State<CapsuleSearch> {
         return;
       default:
         if (row.word case final w?) {
-          _setText(TokenQuery.replacingTyped(text, w));
+          _setText(TokenQuery.appending([w], text, keepTyped: false));
         } else {
           final key = row.key;
           if (key == null) return;
@@ -305,24 +305,14 @@ class CapsuleSearchState extends State<CapsuleSearch> {
       widget.onChanged(query);
     }
     final q = query;
-    final written = [for (final k in _keys) _word(k), ...TokenQuery.words(_typedText)];
-    if (written.isNotEmpty) _history?.add(written.join(' ')).catchError((_) {});
+    final written = TokenQuery.written(_keys, _typedText);
+    if (written.isNotEmpty) _history?.add(written).catchError((_) {});
     _focus.unfocus();
     if (widget.inline && _editing) {
       setState(() => _editing = false);
       widget.onEditingChanged?.call(false);
     }
     if (widget.popOnSubmit) Navigator.of(context).pop(q.keys);
-  }
-
-  /// A key written back as the user would type it (for the history).
-  static String _word(String key) {
-    final ex = TokenQuery.isExcluded(key);
-    final bare = ex ? key.substring(1) : key;
-    final word = bare.startsWith('d:')
-        ? '${SearchKeyword.folder.word} ${TokenQuery.quoted(bare.substring(2))}'
-        : TokenQuery.title(bare);
-    return ex ? '-$word' : word;
   }
 
   void _clear() {

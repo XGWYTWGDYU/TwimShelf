@@ -49,15 +49,13 @@ List<SearchSuggestionSection> suggestionSections(
   // 损坏 is offered with the maintenance rows of 关于 (typed, it always works)
   bool offerDamaged = false,
 }) {
-  final typed = TokenQuery.term(TokenQuery.typedWord(raw));
+  final search = TokenQuery(keys: keys, text: raw);
+  final typed = search.typed.term;
   final present = keys.toSet();
   // the words searched already (beside the one being typed)
-  final terms = TokenQuery.words(raw.substring(0, raw.length - TokenQuery.typedWord(raw).length))
-      .map((w) => TokenQuery.term(w).toLowerCase())
-      .toSet();
-  final lone = TokenQuery.minusSigns.contains(typed);
-  final negative = lone || TokenQuery.negated(typed) != null;
-  final q = (lone ? '' : TokenQuery.negated(typed) ?? typed).toLowerCase();
+  final terms = {for (final w in search.words) if (!w.negated) w.term.toLowerCase()};
+  final negative = search.typed.negated;
+  final q = typed.toLowerCase();
   List<TagCount> matchingTags(bool excluding) {
     final list = tags
         .where(
@@ -126,7 +124,7 @@ List<SearchSuggestionSection> suggestionSections(
       .where(
         (kw) =>
             (!negative || kw.excludable) &&
-            (kw != SearchKeyword.damaged || offerDamaged) &&
+            (kw.id != 'damaged' || offerDamaged) &&
             !present.contains('${negative ? '-' : ''}${kw.key}') &&
             kw.matchesPrefix(q),
       )

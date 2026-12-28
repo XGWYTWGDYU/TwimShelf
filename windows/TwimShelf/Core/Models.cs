@@ -725,6 +725,11 @@ public sealed class MediaViewPath
     DefaultIgnoreCondition = JsonIgnoreCondition.Never,
     NumberHandling = JsonNumberHandling.AllowReadingFromString)]
 [JsonSerializable(typeof(FeedRequest))]
+[JsonSerializable(typeof(FeedFilter))]
+[JsonSerializable(typeof(List<Search.SearchKeyword>))]
+[JsonSerializable(typeof(Search.SearchReading))]
+[JsonSerializable(typeof(Search.SearchSplit))]
+[JsonSerializable(typeof(Search.SearchParts))]
 [JsonSerializable(typeof(FolderOverview))]
 [JsonSerializable(typeof(ImportReport))]
 [JsonSerializable(typeof(ImportProgress))]

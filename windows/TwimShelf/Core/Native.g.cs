@@ -535,6 +535,9 @@ internal static unsafe partial class Native
     internal static partial nint tl_ai_default_prompt(string? @lang);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_search(string? @question_json, string? @lang);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_ai_hardware();
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]

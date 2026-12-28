@@ -3,7 +3,7 @@ import {
   BadgeCheck, CircleUserRound, CloudDownload, ExternalLink, Filter, FolderInput, FolderMinus,
   FolderPlus, Info, Layers, Pencil, Search, Sparkles, Star, StarOff, Tag, TagsIcon, Trash2, X,
 } from 'lucide-react';
-import { L, KEYWORDS, keywordWord, quoteSearchWord, type FeedItem, type MediaRef, type TagView } from '@twimshelf/core';
+import { L, termKey, type FeedItem, type MediaRef, type TagView } from '@twimshelf/core';
 import type { MenuEntry } from '../../components/Menu';
 import { alertMessage, openTagPicker, pickFolder, prompt } from '../../components/pickers';
 import { toast } from '../../components/toast';
@@ -13,13 +13,10 @@ import { libraryChanged } from '../../lib/library';
 import { activeTagger, allTaggers, retagMedia } from '../settings/aiTagging';
 
 export interface CardMenuHost {
-  /** Replaces the search with these words. */
-  search: (q: string) => void;
-  /** Adds a word (or space-separated words) to the search. */
-  addTerm: (word: string) => void;
+  /** Adds keys (conditions, words as "t:" keys) to the search. */
+  addKeys: (keys: string[]) => void;
 }
 
-const kw = (id: string) => keywordWord(KEYWORDS.find((k) => k.id === id)!);
 const z = 14;
 
 async function toFolder(o: { media?: string[]; posts?: string[] }) {
@@ -69,7 +66,7 @@ export async function cardMenu(item: FeedItem, post: FeedItem[], host: CardMenuH
     ...(!loose && authorKey ? [{
       label: L('card.menu.onlyAuthor', authorDisplay),
       icon: <CircleUserRound size={z} />,
-      run: () => { host.addTerm(quoteSearchWord(authorKey)); host.addTerm(kw('author')); },
+      run: () => host.addKeys([termKey(authorKey), 'f:author']),
     }] : []),
     ...(!loose && item.screen_name ? [{
       label: L('card.menu.openProfile', item.screen_name),
@@ -172,9 +169,9 @@ export function tagMenu(item: FeedItem, t: TagView, host: CardMenuHost): MenuEnt
     {
       label: L('card.menu.onlyTag'),
       icon: <Filter size={z} />,
-      run: () => { host.addTerm(quoteSearchWord(t.label)); host.addTerm(kw('tags')); },
+      run: () => host.addKeys([termKey(t.label), 'f:tags']),
     },
-    { label: L('card.menu.searchTag'), icon: <Search size={z} />, run: () => host.addTerm(quoteSearchWord(t.label)) },
+    { label: L('card.menu.searchTag'), icon: <Search size={z} />, run: () => host.addKeys([termKey(t.label)]) },
     ...(isAI(t.origin) && !isUser(t.origin) ? [{ label: L('card.menu.approve'), icon: <BadgeCheck size={z} />, run: async () => { await addTag(item, t.label); libraryChanged(); } }] : []),
     {
       label: L('card.menu.renameTag'),

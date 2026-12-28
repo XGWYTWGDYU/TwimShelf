@@ -3,12 +3,13 @@
 // selection's actions live in the toolbar (AppDelegate's grid / folderGrid / selecting modes).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ellipsis, FolderMinus, FolderPlus, Minus, Plus, StarOff, Trash2, Undo2 } from 'lucide-react';
-import { KEYWORDS, keywordWord, L, quoteSearchWord, store, type ExportReport, type FeedItem, type FeedSort, type TrashItem } from '@twimshelf/core';
+import { folderKey, L, store, type ExportReport, type FeedItem, type FeedSort, type TrashItem } from '@twimshelf/core';
 import { Toolbar, ToolButton, ToolGroup, ToolSegment } from '../../components/Toolbar';
 import { openMenu, openMenuBelow, type MenuEntry } from '../../components/Menu';
 import { alertMessage, choose, openTagPicker, prompt } from '../../components/pickers';
 import { toast } from '../../components/toast';
 import { action, binChanged, binSnapshot, offerUndo, undo } from '../../lib/actions';
+import { searchFor } from '../../lib/search';
 import { onCommand, setMenuState } from '../../lib/commands';
 import { core } from '../../lib/core';
 import { deleteFolder, renameFolder } from '../../lib/folderActions';
@@ -45,21 +46,19 @@ const feedSort = (s: { key: SortKey; newest: boolean }): FeedSort =>
   s.key === 'none' ? 'none' : `${s.key}_${s.newest ? 'newest' : 'oldest'}` as FeedSort;
 const sortTitle = (k: SortKey) => L(k === 'none' ? 'grid.sort.default' : `grid.sort.${k}`);
 
-const kw = (id: string) => keywordWord(KEYWORDS.find((k) => k.id === id)!);
-
 /** The search in 浏览 that shows what a grid shows (its 在浏览中查看). */
-function browseQuery(place: GridPlace, folder?: string): string {
+function browseKeys(place: GridPlace, folder?: string): string[] {
   switch (place) {
-    case 'photos': return kw('photo');
-    case 'videos': return kw('video');
-    case 'folder': return `${kw('folder')} ${quoteSearchWord(folder ?? '')}`;
-    case 'loose': return kw('external');
-    case 'album': return kw('album');
-    case 'favorites': return kw('favorite');
-    case 'unreviewed': return kw('unreviewed');
-    case 'reviewed': return kw('reviewed');
-    case 'bad': return kw('damaged');
-    default: return '';
+    case 'photos': return ['k:photo'];
+    case 'videos': return ['k:video'];
+    case 'folder': return [folderKey(folder ?? '')];
+    case 'loose': return ['x:external'];
+    case 'album': return ['a:album'];
+    case 'favorites': return ['fav:favorite'];
+    case 'unreviewed': return ['v:unreviewed'];
+    case 'reviewed': return ['v:reviewed'];
+    case 'bad': return ['b:damaged'];
+    default: return [];
   }
 }
 
@@ -323,7 +322,7 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
         { label: L('grid.sort.oldest'), checked: timed && !sortChoice.newest, disabled: !timed, run: () => setGridSort({ newest: false }) },
       ] },
       'separator',
-      { label: L('grid.revealMedia'), run: () => go({ page: 'browse', q: browseQuery(place, folder) }) },
+      { label: L('grid.revealMedia'), run: () => void searchFor(browseKeys(place, folder)) },
     ];
     if (folder) m.push('separator',
       { label: L('folder.exportZip'), run: () => void exportFolderZip() },

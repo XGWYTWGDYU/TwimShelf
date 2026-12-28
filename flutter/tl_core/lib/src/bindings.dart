@@ -453,6 +453,9 @@ class CoreBindings {
       Pointer<Utf8> Function(Pointer<Utf8>)>('tl_ext_managed_install');
   late final tl_ext_take_open_settings = library.lookupFunction<
       Bool Function(), bool Function()>('tl_ext_take_open_settings');
+  late final tl_search = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)>('tl_search');
   late final tl_ai_set_engine_dir = library.lookupFunction<
       Void Function(Pointer<Utf8>), void Function(Pointer<Utf8>)>('tl_ai_set_engine_dir');
   late final tl_ai_tag = library.lookupFunction<

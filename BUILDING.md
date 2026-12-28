@@ -305,8 +305,10 @@ scripts/checks/run.sh
 Flutter 版：
 
 ```bash
-cd flutter/app && flutter test
+scripts/flutter_test.sh
 ```
+
+它先编译本机用的核心（搜索框的含义由核心判断），再运行 `flutter test`；后面的参数原样传给 `flutter test`。
 
 服务器：
 

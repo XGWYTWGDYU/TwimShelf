@@ -202,7 +202,7 @@ void main() {
     library.filterRequest.value = FeedFilter(favorite_only: true);
     await t.pumpAndSettle();
     expect(t.widget<TextField>(find.byType(TextField)).controller!.text, isNot(contains('cat')));
-    expect(find.byKey(ValueKey('capsule-${SearchKeyword.favorite.key}')), findsOneWidget);
+    expect(find.byKey(ValueKey('capsule-fav:favorite')), findsOneWidget);
     expect(library.requests.last.filter.favorite_only, isTrue);
   });
 }

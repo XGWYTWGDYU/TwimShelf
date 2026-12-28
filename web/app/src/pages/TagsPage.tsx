@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { KEYWORDS, keywordWord, L, quoteSearchWord, type TagCount } from '@twimshelf/core';
+import { L, termKey, type TagCount } from '@twimshelf/core';
 import { ArrowUpDown, ArrowUpRight, Ellipsis, Search, Tags, X } from 'lucide-react';
 import { Empty, Page } from '../components/ui';
 import { change, LoadState, useTask } from '../components/libraryControls';
@@ -7,9 +7,9 @@ import { openMenu, openMenuBelow, type MenuEntry } from '../components/Menu';
 import { alertMessage, choose, pickFolder, prompt } from '../components/pickers';
 import { toast } from '../components/toast';
 import { core } from '../lib/core';
+import { searchFor } from '../lib/search';
 import { useAsync, useStore } from '../lib/hooks';
 import { libraryVersion } from '../lib/library';
-import { go } from '../lib/router';
 import { SegmentedControl } from './settings/settingsControls';
 import './settings/settings.css';
 
@@ -263,7 +263,7 @@ export default function TagsPage({ back }: { back?: () => void }) {
                           className="icon-btn tag-card-action tag-card-arrow"
                           aria-label={L('tags.onlyInBrowse', t.label)}
                           title={L('tags.onlyInBrowse', t.label)}
-                          onClick={() => go({ page: 'browse', q: onlyTagQuery(t.label) })}>
+                          onClick={() => void searchFor([termKey(t.label), 'f:tags'])}>
                           <ArrowUpRight size={13} strokeWidth={2.2} />
                         </button>
                       </span>
@@ -309,11 +309,4 @@ export default function TagsPage({ back }: { back?: () => void }) {
       )}
     </Page>
   );
-}
-
-/** 浏览 showing only one tag, as a tag capsule in the card does: the tag, limited to tags (the
- *  search box then shows it as its condition). It replaces what was searched, as on the Mac. */
-function onlyTagQuery(label: string): string {
-  const k = KEYWORDS.find((x) => x.id === 'tags');
-  return [quoteSearchWord(label), k ? keywordWord(k) : ''].filter(Boolean).join(' ');
 }

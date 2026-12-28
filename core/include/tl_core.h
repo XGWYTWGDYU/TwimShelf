@@ -196,6 +196,8 @@ char *tl_ai_tag(const char *request_json);
 void tl_ai_cancel(const char *job);
 char *tl_ai_service_models(const char *service_json);
 char *tl_ai_default_prompt(const char *lang);
+// what a search means: core/src/search.rs (`Question`); lang "" = the app's
+char *tl_search(const char *question_json, const char *lang);
 char *tl_ai_hardware(void);
 /// CUDA for NVIDIA cards (core/src/ai/cuda.rs), from `repo` ("": the project's own). offer: how
 /// large the download is; install: starts it (tl_model_status, tl_model_cancel); remove: true when

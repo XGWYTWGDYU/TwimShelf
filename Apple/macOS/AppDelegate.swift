@@ -289,7 +289,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             Task { try? await feed.debugInsertTest(first: first, then: then).write(toFile: out, atomically: true, encoding: .utf8); NSApp.terminate(nil) }
         }
         // a search first (typed as in the field: "贴文 猫"): the benchmarks then run over its results
-        if let q = ProcessInfo.processInfo.environment["TL_SEARCH"] { let r = TokenQuery.split(q + " ", existing: []); tokenSearch.search(keys: TokenQuery.keys(r?.keys ?? [], text: r?.rest ?? q), replacing: true) }
+        if let q = ProcessInfo.processInfo.environment["TL_SEARCH"] { let r = TokenQuery.split(q + " ", existing: []); tokenSearch.search(keys: TokenQuery(keys: r?.keys ?? [], text: r?.rest ?? q).keys, replacing: true) }
         if let out = ProcessInfo.processInfo.environment["TL_SCROLL_TEST"] { runScrollBenchmark(out) }
         if let out = ProcessInfo.processInfo.environment["TL_RENDER_CARD"] { renderCard(out) }
         if let dir = ProcessInfo.processInfo.environment["TL_UI_TOUR"] { runUITour(dir) }
@@ -999,7 +999,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             ("W3-search-minus", {
                 self.tokenSearch.field.objectValue = []
                 self.tokenSearch.debugType("墙 -猫 ")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { log.append("墙 -猫: results=\(self.feed.resultMediaIds.count) query=\(self.feed.query.terms) minus=\(self.feed.query.excludedTerms)") }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { log.append("墙 -猫: results=\(self.feed.resultMediaIds.count) query=\(self.feed.query.terms) minus=\(self.feed.query.filter(over: FeedFilter()).excludeTerms)") }
             }),
             ("W3b-search-minus-list", { self.tokenSearch.debugType("-"); self.tourSnap = self.tokenSearch.debugPopoverWindow }),
             ("W3c-search-minus-field", {

@@ -106,6 +106,30 @@ public static unsafe class TlCore
     /// The feed, read in the core's compact form (PackedFeed in core/src/library.rs).
     public static List<FeedItem> Feed(FeedRequest request) => UnpackFeed(Ok(Native.tl_feed_packed(Json(request, J.FeedRequest))));
 
+    // ---- search (core/src/search.rs): what the search field's capsules and words mean ----------
+
+    static nint Search(string ask, JsonObject question)
+    {
+        question["ask"] = ask;
+        return Native.tl_search(Json(question), Services.L10n.LanguageTag);
+    }
+    static T? SearchOr<T>(nint p, JsonTypeInfo<T> type) where T : class => Ok(p) is { ValueKind: not JsonValueKind.Null } e ? e.Deserialize(type) : null;
+
+    public static List<global::TwimShelf.Search.SearchKeyword> SearchConditions() => Ok(Search("conditions", []), J.ListSearchKeyword);
+    public static global::TwimShelf.Search.SearchReading SearchRead(IEnumerable<string> keys, string text) =>
+        Ok(Search("read", new() { ["keys"] = Strings(keys), ["text"] = text }), J.SearchReading);
+    public static global::TwimShelf.Search.SearchReading SearchParse(string text) => Ok(Search("parse", new() { ["text"] = text }), J.SearchReading);
+    public static global::TwimShelf.Search.SearchSplit? SearchSplit(IEnumerable<string> keys, string text) =>
+        SearchOr(Search("split", new() { ["keys"] = Strings(keys), ["text"] = text }), J.SearchSplit);
+    public static global::TwimShelf.Search.SearchParts SearchSeparate(IEnumerable<string> keys) => Ok(Search("separate", new() { ["keys"] = Strings(keys) }), J.SearchParts);
+    public static string SearchAppend(IEnumerable<string> add, string text, bool keepTyped) =>
+        OkString(Search("append", new() { ["add"] = Strings(add), ["text"] = text, ["keep_typed"] = keepTyped }));
+    public static string SearchWrite(IEnumerable<string> keys, string text) => OkString(Search("write", new() { ["keys"] = Strings(keys), ["text"] = text }));
+    public static List<string> SearchAdd(IEnumerable<string> keys, IEnumerable<string> to) =>
+        Ok(Search("add", new() { ["keys"] = Strings(keys), ["to"] = Strings(to) }), J.ListString);
+    public static List<string> SearchKeysFor(FeedFilter filter) =>
+        Ok(Search("keys_for", new() { ["filter"] = JsonSerializer.SerializeToNode(filter, J.FeedFilter) }), J.ListString);
+
     public static bool MediaSizesFilling() => Native.tl_media_sizes_filling();
 
     static List<FeedItem> UnpackFeed(JsonElement packed)

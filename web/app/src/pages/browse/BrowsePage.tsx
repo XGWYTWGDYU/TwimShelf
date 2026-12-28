@@ -4,7 +4,7 @@
 // search capsule and its round buttons on the right; the cards scroll under the toolbar.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, Clock, Share, Shuffle } from 'lucide-react';
-import { L, KEYWORDS, keywordWord, TokenQuery, quoteSearchWord, type FeedItem, type FeedQuery } from '@twimshelf/core';
+import { L, termKey, type FeedItem, type SearchReading } from '@twimshelf/core';
 import { Spinner } from '../../components/ui';
 import { Toolbar } from '../../components/Toolbar';
 import { openMenu } from '../../components/Menu';
@@ -14,6 +14,7 @@ import { core } from '../../lib/core';
 import { onCommand, setMenuState } from '../../lib/commands';
 import { useAsync, useStore } from '../../lib/hooks';
 import { libraryVersion, loadFirstCounts } from '../../lib/library';
+import { searchFor } from '../../lib/search';
 import { go, type Route } from '../../lib/router';
 import { openViewer } from '../../viewer/Viewer';
 import { fitMedia, intersect } from '../../viewer/transition';
@@ -35,15 +36,10 @@ function pref(k: string): string | null { try { return localStorage.getItem(k); 
 function setPref(k: string, v: string): void { try { localStorage.setItem(k, v); } catch { /* private window */ } }
 function newSeed(): number { return Math.floor(Math.random() * 2 ** 31); }
 
-/** What to ask the core: the search's words (and the old sidebar filters a link may carry). */
-export function queryFor(r: BrowseRoute, order: { newest: boolean; seed: number | null }): FeedQuery | null {
-  const q = TokenQuery.parse(r.q ?? '');
-  if (q.isContradictory) return null;
-  return q.request({
-    newestFirst: order.newest,
-    seed: order.seed,
-    wholePosts: !r.kind && !q.kind,
-    over: {
+/** What a page of 浏览 asks for: its search over the filters a link may carry. */
+function readSearch(r: BrowseRoute): Promise<SearchReading> {
+  return core.search({
+    ask: 'parse', text: r.q ?? '', base: {
       kind: r.kind ?? null,
       folder: r.folder ?? null,
       loose_only: r.view === 'loose',
@@ -60,23 +56,28 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
   const [byAdded, setByAdded] = useState(() => pref('feed.byAdded') === '1');
   const [seed, setSeed] = useState(() => { const v = Number(pref('feed.seed')); return v > 0 ? v : newSeed(); });
   useEffect(() => setPref('feed.seed', String(seed)), [seed]);
-  const query = useMemo(() => queryFor(route, { newest: byAdded, seed: byAdded ? null : seed }),
-    [route.q, route.kind, route.folder, route.view, byAdded, seed]);
-  const feed = useAsync(async () => {
-    try { return query ? await core.feed(query) : []; } finally { loadFirstCounts(); }
-  }, [query, version]);
+  const feed = useAsync(async (): Promise<{ search: SearchReading; items: FeedItem[] }> => {
+    try {
+      const search = await readSearch(route);
+      const { terms, scope, fields, filter, kind } = search;
+      const items = search.contradictory ? [] : await core.feed({
+        terms, scope, fields, filter, newest_first: byAdded, seed: byAdded ? null : seed, whole_posts: !route.kind && !kind,
+      });
+      return { search, items };
+    } finally { loadFirstCounts(); }
+  }, [route.q, route.kind, route.folder, route.view, byAdded, seed, version]);
   const marks = useMemo(() => {
-    const pattern = markPattern(query?.terms ?? []);
-    if (!query || !pattern) return;
-    const { fields, scope, filter } = query;
+    const s = feed.data?.search;
+    const pattern = markPattern(s?.terms ?? []);
+    if (!s || !pattern) return;
     return {
-      text: fields?.text ? pattern : undefined,
-      author: fields?.author ? pattern : undefined,
-      tag: fields?.tags ? pattern : undefined,
-      origins: filter?.origins ?? { both: [1, 2, 3], mine: [1, 3], ai: [2, 3], common: [3] }[scope ?? 'both'],
+      text: s.fields.text ? pattern : undefined,
+      author: s.fields.author ? pattern : undefined,
+      tag: s.fields.tags ? pattern : undefined,
+      origins: s.filter.origins ?? { both: [1, 2, 3], mine: [1, 3], ai: [2, 3], common: [3] }[s.scope],
     };
-  }, [query]);
-  const posts = useMemo<Post[]>(() => groupPosts(feed.data ?? []), [feed.data]);
+  }, [feed.data]);
+  const posts = useMemo<Post[]>(() => groupPosts(feed.data?.items ?? []), [feed.data]);
   const items = useMemo(() => posts.flatMap((p) => p.media), [posts]);
   const masonry = useRef<MasonryHandle>(null);
   const browse = useRef<HTMLDivElement>(null);
@@ -117,14 +118,8 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
   }, [items]);
 
   const search = useCallback((q: string) => go({ page: 'browse', q: q || undefined }), []);
-  const addTerm = useCallback((w: string) => {
-    const quoted = quoteSearchWord(w);
-    const cur = (route.q ?? '').trim();
-    if (!cur) { search(quoted); return; }
-    if (cur.split(/\s+/).includes(quoted)) return;
-    search(`${cur} ${quoted}`);
-  }, [route.q, search]);
-  const host = useMemo(() => ({ search, addTerm }), [search, addTerm]);
+  const addKeys = useCallback((keys: string[]) => { void searchFor(keys, route.q); }, [route.q]);
+  const host = useMemo(() => ({ addKeys }), [addKeys]);
   const context = useCallback(async (p: Post, media: number, e: React.MouseEvent) => {
     const point = { clientX: e.clientX, clientY: e.clientY };
     openMenu(point, await cardMenu(p.media[media], p.media, host));
@@ -132,23 +127,12 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
   // the cards' callbacks stay the same objects, so a card (memo) is not drawn again on every
   // scroll or render of the page: a new arrow each time made every card on screen render anew
   const onContext = useCallback((post: Post, m: number, e: React.MouseEvent) => void context(post, m, e), [context]);
-  const onTag = useCallback((label: string) => {
-    const quoted = quoteSearchWord(label);
-    const k = KEYWORDS.find((x) => x.id === 'tags');
-    const tagWord = k ? keywordWord(k) : '';
-    const parts = (route.q ?? '').trim().split(/\s+/).filter(Boolean);
-    if (!parts.includes(quoted)) parts.push(quoted);
-    if (tagWord && !parts.includes(tagWord)) parts.push(tagWord);
-    search(parts.join(' '));
-  }, [route.q, search]);
+  const onTag = useCallback((label: string) => addKeys([termKey(label), 'f:tags']), [addKeys]);
   const onTagMenu = useCallback((item: FeedItem, label: string, e: React.MouseEvent) => {
     const t = item.tags.find((x) => x.label === label);
     if (t) openMenu({ clientX: e.clientX, clientY: e.clientY }, tagMenu(item, t, host));
   }, [host]);
-  const onFavorite = useCallback(() => {
-    const k = KEYWORDS.find((x) => x.id === 'favorite');
-    if (k) addTerm(keywordWord(k));
-  }, [addTerm]);
+  const onFavorite = useCallback(() => addKeys(['fav:favorite']), [addKeys]);
   const onFavoriteMenu = useCallback((item: FeedItem, e: React.MouseEvent) => {
     openMenu({ clientX: e.clientX, clientY: e.clientY }, favoriteMenu(item));
   }, []);

@@ -13,6 +13,9 @@ export function setStrings(lang: string, strings: Strings, base: Strings = {}): 
   fallback = base;
 }
 
+/** The language of the interface (a page's own: the server's other pages may use another). */
+export function currentLanguage(): string { return language; }
+
 export function L(key: string, ...args: Array<string | number>): string {
   const entry = table[key] ?? fallback[key] ?? key;
   let s: string;

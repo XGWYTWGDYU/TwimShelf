@@ -279,6 +279,13 @@ pub extern "C" fn tl_all_tags() -> *mut c_char { with(|l| Ok(l.db().all_tags()?)
 #[no_mangle]
 pub extern "C" fn tl_stats() -> *mut c_char { with(|l| Ok(l.db().stats()?)) }
 
+/// What a search means (`search::Question` in, its answer out), the condition words read in
+/// `lang` (empty: the app's language). Needs no library; quick enough for every key typed.
+#[no_mangle]
+pub extern "C" fn tl_search(question_json: *const c_char, lang: *const c_char) -> *mut c_char {
+    respond(|| Ok(crate::search::answer(serde_json::from_str(&s(question_json))?, &s(lang))?))
+}
+
 /// 检查更新: the newer release for this build (null when current). `query_json` is an
 /// `update::UpdateQuery`. Blocks on the network: call it off the main thread. Needs no library.
 #[no_mangle]

@@ -1,11 +1,11 @@
 // The search field: finished condition words become capsules (视频, 文件夹 Trips, -用户 …, see
-// the core's search.ts); words to search for stay text. The list under it is the native apps' (SearchSuggestions in
+// core/src/search.rs); words to search for stay text. The list under it is the native apps' (SearchSuggestions in
 // Apple/Shared/SearchQuery.swift): it opens with the field and offers the conditions, what to search
 // for, matching tags and folders, recent searches, and a short guide with the library's totals.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, BadgeCheck, CheckCircle2, CircleDashed, CircleUser, Clock, CornerDownLeft, Download, Folder, History, Image, Images, LayoutGrid, MinusCircle, Quote, Search, Sparkles, Star, Tag, User, Video, X } from 'lucide-react';
-import { KEYWORDS, appendWords, folderKey, keyTitle, keywordAliases, keywordHint, keywordWord, isExcluded, L, PENDING_FOLDER, quoteSearchWord, searchTerm, searchWords, splitConditions, typedWord, type SearchKeyword, type TagCount } from '@twimshelf/core';
+import { folderKey, isExcluded, isPendingFolder, keyTitle, keywordHint, L, searchKeywords, type SearchKeyword, type SearchReading, type TagCount } from '@twimshelf/core';
 import { core } from '../../lib/core';
 import { useStore } from '../../lib/hooks';
 import { folders, libraryVersion, stats } from '../../lib/library';
@@ -45,29 +45,27 @@ async function allTags(version: number): Promise<TagCount[]> {
   return tags;
 }
 
-const MINUS_SIGNS = ['-', '－', '−', '–'];   // i18n-exempt: characters the parser recognizes, not text
 const byCount = (a: TagCount, b: TagCount) => b.count - a.count;
 
-/** The sections of the list, as the native apps make them. `raw` is all the text beside the
- *  capsules; the suggestions are for its word being typed. */
-function sectionsFor(raw: string, keys: string[], tags: TagCount[], folderList: { name: string; count: number }[]): Section[] {
-  const typed = searchTerm(typedWord(raw));
+/** The sections of the list, as the native apps make them. They are for the word being
+ *  typed in the text beside the capsules (`search`, as the core read it). */
+function sectionsFor(search: SearchReading | null, keys: string[], tags: TagCount[], folderList: { name: string; count: number }[]): Section[] {
+  const typed = search?.typed.term ?? '';
   const present = new Set(keys);
   // the words searched already (beside the one being typed)
-  const terms = searchWords(raw.slice(0, raw.length - typedWord(raw).length)).map((w) => searchTerm(w).toLowerCase());
-  const lone = typed.length === 1 && MINUS_SIGNS.includes(typed);
-  const negative = lone || (typed.length > 1 && MINUS_SIGNS.includes(typed[0]));
-  const q = (lone ? '' : negative ? typed.slice(1) : typed).toLowerCase();
+  const terms = (search?.words ?? []).filter((w) => !w.negated).map((w) => w.term.toLowerCase());
+  const negative = search?.typed.negated ?? false;
+  const q = typed.toLowerCase();
   // 损坏 is offered with the maintenance rows of 关于 (typed, it always works)
   let extras = false;
   try { extras = localStorage.getItem('about.extras') === 'true'; } catch { /* unavailable storage */ }
   const matches = (k: SearchKeyword) => (k.id !== 'damaged' || extras)
-    && (!q || [keywordWord(k), ...keywordAliases(k)].some((s) => s.toLowerCase().startsWith(q)));
+    && (!q || [k.word, ...k.aliases].some((s) => s.toLowerCase().startsWith(q)));
 
   // right after 文件夹 / -文件夹: the folders (matching what is typed)
   const last = keys[keys.length - 1];
-  if (last === PENDING_FOLDER || last === `-${PENDING_FOLDER}`) {
-    const excluded = last !== PENDING_FOLDER;
+  if (isPendingFolder(last)) {
+    const excluded = isExcluded(last);
     const shown = q ? folderList.filter((f) => f.name.toLowerCase().includes(q)) : folderList;
     const rows: Row[] = shown.length === 0
       ? [{ id: 'noFolder', title: L(folderList.length ? 'search.noMatchingFolders' : 'search.noFolders'), icon: <Folder size={14} /> }]
@@ -80,10 +78,10 @@ function sectionsFor(raw: string, keys: string[], tags: TagCount[], folderList: 
 
   const out: Section[] = [];
   if (negative) {
-    const kws = KEYWORDS.filter((k) => k.excludable && !present.has(`-${k.key}`) && matches(k));
+    const kws = searchKeywords().filter((k) => k.excludable && !present.has(`-${k.key}`) && matches(k));
     if (kws.length) {
       out.push({ title: L('search.section.exclude'), rows: kws.map((k) => ({
-        id: `kw-minus-${k.id}`, title: `−${keywordWord(k)}`, subtitle: L(`search.kw.${k.id}.exclude`),
+        id: `kw-minus-${k.id}`, title: `−${k.word}`, subtitle: L(`search.kw.${k.id}.exclude`),
         icon: <MinusCircle size={14} />, tint: 'exclude', action: { key: `-${k.key}` },
       })) });
     }
@@ -106,10 +104,10 @@ function sectionsFor(raw: string, keys: string[], tags: TagCount[], folderList: 
     return out;
   }
 
-  const kws = KEYWORDS.filter((k) => !present.has(k.key) && matches(k));
+  const kws = searchKeywords().filter((k) => !present.has(k.key) && matches(k));
   if (kws.length) {
     out.push({ title: L('search.section.conditions'), rows: kws.map((k) => ({
-      id: `kw-${k.id}`, title: keywordWord(k), subtitle: keywordHint(k), icon: SYMBOLS[k.id], action: { key: k.key },
+      id: `kw-${k.id}`, title: k.word, subtitle: keywordHint(k), icon: SYMBOLS[k.id], action: { key: k.key },
     })) });
   }
   if (typed) {
@@ -137,24 +135,14 @@ function sectionsFor(raw: string, keys: string[], tags: TagCount[], folderList: 
   return out;
 }
 
-/** The search text as it goes into the route: the capsules' words, then the text's (re-parsed on load). */
-function wordOf(key: string): string {
-  const ex = isExcluded(key) ? '-' : '';
-  const bare = ex ? key.slice(1) : key;
-  if (bare.startsWith('t:')) return ex + quoteSearchWord(bare.slice(2));
-  if (bare.startsWith('d:')) return `${ex}${keywordWord(KEYWORDS.find((k) => k.key === PENDING_FOLDER)!)} ${quoteSearchWord(bare.slice(2))}`;
-  const k = KEYWORDS.find((x) => x.key === bare);
-  return k ? ex + keywordWord(k) : ex + bare;
-}
-
-/** A whole search string as the field shows it: its conditions as capsules, the rest as text. */
-function shown(value: string): { keys: string[]; rest: string } {
-  return splitConditions(`${value} `, []) ?? { keys: [], rest: appendWords([], value) };
-}
-
 export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: string) => void }) {
-  const [keys, setKeys] = useState<string[]>(() => shown(value).keys);
-  const [text, setText] = useState(() => shown(value).rest);
+  const [keys, setKeysShown] = useState<string[]>([]);
+  const [text, setTextShown] = useState(value);
+  // the field as it is now, for what the core's answers come back to
+  const now = useRef({ keys, text });
+  const setKeys = (k: string[]) => { now.current.keys = k; setKeysShown(k); };
+  const setText = (t: string) => { now.current.text = t; setTextShown(t); };
+  const [reading, setReading] = useState<SearchReading | null>(null);
   const [open, setOpen] = useState(false);
   const [pick, setPick] = useState(-1);
   const [tags, setTags] = useState<TagCount[]>([]);
@@ -168,7 +156,20 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
   // the press in the field that closed the list does not open it again as the field takes focus
   const keepClosed = useRef(false);
 
-  useEffect(() => { const s = shown(value); setKeys(s.keys); setText(s.rest); }, [value]);
+  // a search made elsewhere goes into the field; the field's own (`sent`) is there already
+  const sent = useRef('');
+  useEffect(() => {
+    if (value === sent.current) return;
+    sent.current = value;
+    let latest = true;
+    core.search({ ask: 'open', text: value }).then((s) => { if (latest) { setKeys(s.keys); setText(s.rest); } }, () => {});
+    return () => { latest = false; };
+  }, [value]);
+  useEffect(() => {
+    let latest = true;
+    core.search({ ask: 'read', keys, text }).then((r) => { if (latest) setReading(r); }, () => {});
+    return () => { latest = false; };
+  }, [keys, text]);
   useEffect(() => { if (open) allTags(version).then(setTags, () => {}); }, [open, version]);
   useEffect(() => {
     if (!open) return;
@@ -177,62 +178,73 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
     return () => window.removeEventListener('resize', place);
   }, [open]);
 
-  const sections = useMemo(() => sectionsFor(text, keys, tags, f?.folders ?? []), [text, keys, tags, f, open]);
+  const sections = useMemo(() => sectionsFor(reading, keys, tags, f?.folders ?? []), [reading, keys, tags, f, open]);
   const rows = useMemo(() => sections.flatMap((s) => s.rows).filter((r) => r.action), [sections]);
   useEffect(() => setPick(-1), [text, keys]);
 
-  /** The text with its finished conditions (and on Enter the last word too) as capsules. */
-  const commit = (all: boolean) => {
-    const s = splitConditions(all ? `${text} ` : text, keys);
-    const ks = s?.keys ?? keys, rest = s?.rest ?? text;
-    if (s) { setKeys(ks); setText(rest); }
-    return { ks, rest };
+  /** The finished conditions of the text (`v`, what the field held then) become capsules; what was
+   *  typed since stays behind it. */
+  const takeConditions = async (v: string) => {
+    if (!/\s/.test(v)) return;
+    const had = now.current.keys;
+    const s = await core.search({ ask: 'split', keys: had, text: v }).catch(() => null);
+    const { keys: ks, text: t } = now.current;
+    if (!s || ks !== had || !t.startsWith(v)) return;
+    setKeys(s.keys);
+    setText(s.rest + t.slice(v.length));
   };
   const pending = useRef<number | undefined>(undefined);
-  const search = (ks: string[], words: string) => {
+  const search = async () => {
     window.clearTimeout(pending.current);
-    onSearch([...ks.filter((k) => k.replace(/^-/, '') !== PENDING_FOLDER).map(wordOf), ...searchWords(words)].join(' '));
+    const { keys: ks, text: t } = now.current;
+    const q = await core.search({ ask: 'write', keys: ks, text: t }).catch(() => null);
+    // (the field went on while this was asked: the later search is the one that counts)
+    if (q === null || now.current.keys !== ks || now.current.text !== t) return;
+    sent.current = q;
+    onSearch(q);
   };
   /** The results follow the typing, 180 ms after the last key (as the other versions, at once). */
-  const searchSoon = (ks: string[], words: string) => {
+  const searchSoon = () => {
     window.clearTimeout(pending.current);
-    pending.current = window.setTimeout(() => search(ks, words), 180);
+    pending.current = window.setTimeout(() => void search(), 180);
   };
   useEffect(() => () => window.clearTimeout(pending.current), []);
 
   /** A row chosen: what was typed gives way to it, the search runs and the list stays. */
-  const perform = (a: Action) => {
+  const perform = async (a: Action) => {
     input.current?.focus();
     if ('clearHistory' in a) { forget(); redraw((n) => n + 1); return; }
     let ks = [...keys];
-    // the other words stay; the one being typed gives way to what was picked
-    let words = appendWords([], text.slice(0, text.length - typedWord(text).length));
     if ('word' in a) {
-      if (!MINUS_SIGNS.includes(a.word[0])) remember(a.word);
-      words = appendWords([a.word], text, false);
+      if (!isExcluded(a.word)) remember(a.word);
     } else if ('key' in a) {
       ks.push(a.key);
     } else {
-      const last = ks[ks.length - 1]?.replace(/^-/, '');
-      if (last === PENDING_FOLDER) ks.pop();
+      if (isPendingFolder(ks[ks.length - 1])) ks.pop();
       if (!a.excluded) ks = ks.filter((k) => !k.startsWith('d:'));
       ks.push(`${a.excluded ? '-' : ''}${folderKey(a.folder)}`);
     }
-    ks = ks.filter((k, i) => ks.indexOf(k) === i);
-    setKeys(ks);
+    // the other words stay; the one being typed gives way to what was picked
+    const words = await core.search({ ask: 'append', add: 'word' in a ? [a.word] : [], text, keep_typed: false }).catch(() => null);
+    if (words === null) return;
+    setKeys(ks.filter((k, i) => ks.indexOf(k) === i));
     setText(words);
-    search(ks, words);
+    void search();
   };
 
   /** Enter or the 搜索 button: a last condition becomes a capsule, the search runs, the list closes. */
-  const submit = () => {
-    const { ks, rest } = commit(true);
-    searchWords(rest).filter((w) => !MINUS_SIGNS.includes(w[0])).forEach((w) => remember(searchTerm(w)));
-    search(ks, rest);
+  const submit = async () => {
+    window.clearTimeout(pending.current);
     input.current?.blur();
+    const typed = now.current.text.trimEnd();
+    setText(typed && `${typed} `);
+    await takeConditions(now.current.text);
+    const r = await core.search({ ask: 'read', ...now.current }).catch(() => null);
+    r?.words.filter((w) => !w.negated).forEach((w) => remember(w.term));
+    void search();
   };
 
-  const guide = `${totals ? `${L('activity.stats', totals.posts, totals.photos, totals.videos)}\n` : ''}${L('search.guide', KEYWORDS.map((k) => L('search.guide.quoted', keywordWord(k))).join(L('search.guide.separator')))}`;
+  const guide = `${totals ? `${L('activity.stats', totals.posts, totals.photos, totals.videos)}\n` : ''}${L('search.guide', searchKeywords().map((k) => L('search.guide.quoted', k.word)).join(L('search.guide.separator')))}`;
   let index = -1;
 
   return (
@@ -246,7 +258,7 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
       {keys.map((k, i) => (
         <span key={k + i} className={`capsule${isExcluded(k) ? ' excluded' : ''}`}>
           {keyTitle(k)}
-          <button onClick={(e) => { e.stopPropagation(); const ks = keys.filter((_, j) => j !== i); setKeys(ks); search(ks, text); }} aria-label={L('common.clear')}><X size={10} /></button>
+          <button onClick={(e) => { e.stopPropagation(); const ks = keys.filter((_, j) => j !== i); setKeys(ks); void search(); }} aria-label={L('common.clear')}><X size={10} /></button>
         </span>
       ))}
       <input ref={input} value={text} placeholder={keys.length ? '' : L('search.placeholder')}
@@ -257,40 +269,38 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
           setOpen(true);
           // a condition followed by a space becomes a capsule; words to search for stay text
           const composing = (e.nativeEvent as InputEvent).isComposing;
-          const s = composing ? null : splitConditions(v, keys);
-          if (s) { setKeys(s.keys); setText(s.rest); searchSoon(s.keys, s.rest); return; }
           setText(v);
-          if (!composing) searchSoon(keys, v);
+          if (!composing) { void takeConditions(v); searchSoon(); }
         }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
           if (e.key === 'ArrowDown' && rows.length) { e.preventDefault(); setOpen(true); setPick((pick + 1) % rows.length); }
           else if (e.key === 'ArrowUp' && rows.length) { e.preventDefault(); setOpen(true); setPick(pick <= 0 ? rows.length - 1 : pick - 1); }
-          else if (e.key === 'Tab' && open && rows.length && (pick >= 0 || text.trim())) { e.preventDefault(); perform(rows[Math.max(pick, 0)].action!); }
+          else if (e.key === 'Tab' && open && rows.length && (pick >= 0 || text.trim())) { e.preventDefault(); void perform(rows[Math.max(pick, 0)].action!); }
           else if (e.key === 'Enter') {
-            if (open && pick >= 0 && rows[pick]) { perform(rows[pick].action!); return; }
-            submit();
+            if (open && pick >= 0 && rows[pick]) { void perform(rows[pick].action!); return; }
+            void submit();
           } else if ((e.key === 'Backspace' || e.key === 'Delete') && !text && keys.length) {
             e.preventDefault();
             const remaining = keys.slice(0, -1);
             setKeys(remaining);
-            search(remaining, text);
+            void search();
           } else if (e.key === 'Escape') {
             if (open) { setOpen(false); return; }
-            setKeys([]); setText(''); search([], ''); input.current?.blur();
+            setKeys([]); setText(''); void search(); input.current?.blur();
           }
         }} />
       {/* one magnifying glass (the field's mark, at the start); at the end only ⊗, which empties
           the search and so leaves it */}
       {(keys.length > 0 || text) && <button className="search-clear" onMouseDown={(e) => e.preventDefault()}
-        onClick={(e) => { e.stopPropagation(); setKeys([]); setText(''); search([], ''); }} aria-label={L('common.clear')} title={L('common.clear')}><X size={10} strokeWidth={3} /></button>}
+        onClick={(e) => { e.stopPropagation(); setKeys([]); setText(''); void search(); }} aria-label={L('common.clear')} title={L('common.clear')}><X size={10} strokeWidth={3} /></button>}
       {/* in the body: the toolbar's glass would otherwise clip it */}
       {open && createPortal(
         <div className="suggest" style={suggestPlace(root.current)} onMouseDown={(e) => e.preventDefault()} onMouseLeave={() => setPick(-1)}>
           {/* first, what Enter does (for the mouse): commits the search and closes the list */}
           {text.trim() !== '' && (
             <div className="suggest-section">
-              <button className="suggest-row run" onClick={submit}>
+              <button className="suggest-row run" onClick={() => void submit()}>
                 <span className="suggest-icon secondary"><CornerDownLeft size={14} /></span>
                 <span className="suggest-label">{L('search.runRow', text.trim())}</span>
                 <kbd className="suggest-key">↵</kbd>
@@ -304,7 +314,7 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
                 const at = r.action ? ++index : -1;
                 return (
                   <button key={r.id} disabled={!r.action} className={`suggest-row${at >= 0 && at === pick ? ' on' : ''}${r.destructive ? ' destructive' : ''}`}
-                    onMouseEnter={() => { if (at >= 0) setPick(at); }} onClick={() => { if (r.action) perform(r.action); }}>
+                    onMouseEnter={() => { if (at >= 0) setPick(at); }} onClick={() => { if (r.action) void perform(r.action); }}>
                     <span className={`suggest-icon ${r.tint ?? 'accent'}`}>{r.icon}</span>
                     <span className="suggest-label">{r.title}</span>
                     {r.subtitle && <span className="suggest-hint">{r.subtitle}</span>}

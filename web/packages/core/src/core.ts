@@ -4,6 +4,8 @@
 // which function takes which arguments: objects go as JSON strings.
 import { CoreBindings } from './generated/bindings';
 import type { FeedFilter, FeedItem, FeedRequest, SearchFields, TagView } from './models';
+import { currentLanguage } from './i18n';
+import type { SearchAnswers } from './search';
 import type { Transport } from './transport';
 
 export class CoreError extends Error {}
@@ -28,6 +30,11 @@ export class Core {
   readJson<T>(name: keyof CoreBindings, arg: unknown): Promise<T> {
     const fn = this.b[name] as unknown as (a: string) => Promise<string | null>;
     return this.read<T>(fn.call(this.b, JSON.stringify(arg)));
+  }
+
+  /** Asks what a search means (core/src/search.rs), its condition words in the page's language. */
+  search<K extends keyof SearchAnswers>(question: { ask: K } & Omit<SearchAnswers[K], 'answer'>): Promise<SearchAnswers[K]['answer']> {
+    return this.read(this.b.tl_search(JSON.stringify(question), currentLanguage()));
   }
 
   /** The feed, in the core's compact form (PackedFeed in core/src/library.rs). */

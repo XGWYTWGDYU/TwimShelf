@@ -32,12 +32,12 @@ void main() {
     await tester.tap(field);
     await tester.pump(const Duration(milliseconds: 300));
     // typing a keyword's start suggests it
-    final video0 = SearchKeyword.video.word;
+    final video0 = TokenQuery.title('k:video');
     await tester.enterText(field, video0.substring(0, 1));
     await until(tester, () => find.byKey(const ValueKey('suggest-keyword-video')).evaluate().isNotEmpty || find.text(video0).evaluate().isNotEmpty);
     expect(find.text(video0), findsWidgets);
 
-    final video = SearchKeyword.video.word;
+    final video = TokenQuery.title('k:video');
     await tester.enterText(field, '$video ');
     await until(tester, () => find.byKey(const ValueKey('capsule-k:video')).evaluate().isNotEmpty);
     expect(find.byKey(const ValueKey('capsule-k:video')), findsOneWidget);

@@ -416,7 +416,7 @@ final class MacTokenSearch: NSObject {
         field.onEndEditing = { [weak self] in self?.endedEditing(); self?.onEditingChanged?(false) }
         field.onCommit = { [weak self] in
             guard let self else { return }
-            TokenQuery.words(self.field.typedText).filter { TokenQuery.negated($0) == nil }.map(TokenQuery.term).forEach(SearchHistory.add)
+            TokenQuery(keys: [], text: self.field.typedText).words.filter { !$0.negated }.forEach { SearchHistory.add($0.term) }
             self.changed(); self.closeList()
         }
         field.onClear = { [weak self] in self?.clearSearch() }
@@ -449,7 +449,7 @@ final class MacTokenSearch: NSObject {
 
     private var tokens: [MacSearchToken] { field.tokens }
     /// The whole search as keys (the words as "t:" keys), to search again with a change.
-    var keys: [String] { TokenQuery.keys(tokens.map(\.key), text: field.typedText) }
+    var keys: [String] { TokenQuery(keys: tokens.map(\.key), text: field.typedText).keys }
 
     /// A word to search for (a tag's "search this"): into the text beside the capsules.
     func addTerm(_ t: String) {
@@ -595,16 +595,16 @@ final class MacTokenSearch: NSObject {
         let keep = tokens
         // the other words stay; the one being typed gives way to what was picked
         let text = field.typedText
-        let others = TokenQuery.appending([], to: String(text.dropLast(TokenQuery.typedWord(text).count)))
+        let others = TokenQuery.appending([], to: text, keepTyped: false)
         switch a {
         case .key(let k):
             field.setContent(tokens: keep.contains { $0.key == k } ? keep : keep + [MacSearchToken(k)], typed: others)
         case .word(let w):
-            if TokenQuery.negated(w) == nil { SearchHistory.add(w) }
-            field.setContent(tokens: keep, typed: TokenQuery.replacingTyped(text, with: w))
+            if !TokenQuery.isExcluded(w) { SearchHistory.add(w) }
+            field.setContent(tokens: keep, typed: TokenQuery.appending([w], to: text, keepTyped: false))
         case .folder(let name, let excluded):
             var t = keep
-            if let last = t.last?.key, last == TokenQuery.pendingFolder || last == TokenQuery.minus + TokenQuery.pendingFolder { t.removeLast() }
+            if TokenQuery.isPendingFolder(t.last?.key) { t.removeLast() }
             if !excluded { t.removeAll { $0.key.hasPrefix("d:") } }
             field.setContent(tokens: t + [MacSearchToken((excluded ? TokenQuery.minus : "") + TokenQuery.folderKey(name))], typed: others)
         case .clearHistory:

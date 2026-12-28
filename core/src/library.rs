@@ -82,7 +82,7 @@ pub struct FeedRequest {
 }
 
 /// Extra feed filters (all must hold).
-#[derive(Debug, Deserialize, Clone, Default)]
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct FeedFilter {
     /// Only this author's posts (@handle, or the display name when a post has no handle).
     #[serde(default)] pub author: Option<String>,
@@ -139,7 +139,7 @@ impl FeedFilter {
     }
 }
 
-#[derive(Debug, Deserialize, Clone, Copy)]
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq)]
 pub struct SearchFields {
     #[serde(default = "yes")] pub tags: bool,
     #[serde(default)] pub text: bool,

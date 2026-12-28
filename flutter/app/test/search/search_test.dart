@@ -134,8 +134,8 @@ void main() {
     ]) {
       expect(TokenQuery.parse(input).isContradictory, isTrue, reason: input);
     }
-    expect(TokenQuery.parse('视频 照片 -视频').kind, MediaKind.photo);
-    expect(TokenQuery.parse('AI -AI 猫').origins, isEmpty);
+    expect(TokenQuery.parse('视频 照片 -视频').filter().kind, MediaKind.photo);
+    expect(TokenQuery.parse('AI -AI 猫').filter().origins, isEmpty);
     expect(TokenQuery.parse('AI -AI 猫').isContradictory, isFalse);
     expect(
       TokenQuery.parse('-猫 -标签 -贴文 -用户').request().filter.exclude_terms,
@@ -161,7 +161,7 @@ void main() {
       ]);
       expect(TokenQuery.split('文件夹 ', existing: const [])!.keys, ['p:folder']);
       expect(TokenQuery.parse('CAT cat Cat').terms, ['cat']);
-      expect(TokenQuery.parse('文件夹 一 文件夹 二').folder, '二');
+      expect(TokenQuery.parse('文件夹 一 文件夹 二').filter().folder, '二');
     },
   );
   group('only conditions become capsules', () {
@@ -170,7 +170,7 @@ void main() {
       final s = TokenQuery.split('猫 视频 狗 -猫咪 -用户 鱼', existing: const ['f:tags'])!;
       expect(s.keys, ['f:tags', 'k:video', '-f:author']);
       expect(s.rest, '猫 狗 -猫咪 鱼');
-      final q = TokenQuery.withText(s.keys, s.rest);
+      final q = TokenQuery(keys: s.keys, text: s.rest);
       expect(q.terms, ['猫', '狗', '鱼']);
       expect(q.request().filter.exclude_terms, ['猫咪']);
     });
@@ -181,14 +181,14 @@ void main() {
       expect(TokenQuery.split('"Seed · collection" ', existing: const ['p:folder'])!.keys, ['d:Seed · collection']);
     });
     test('quotes keep words together and are never conditions', () {
-      expect(TokenQuery.words('猫 "long hair" -"blue sky"  x'), ['猫', '"long hair"', '-"blue sky"', 'x']);
+      expect(TokenQuery(text: '猫 "long hair" -"blue sky"  x ').words.map((w) => w.written), ['猫', '"long hair"', '-"blue sky"', 'x']);
       expect(TokenQuery.split('"视频" 猫 ', existing: const []), isNull);
-      final q = TokenQuery.withText(const [], '"Long Hair" -"blue sky"');
+      final q = TokenQuery(text: '"Long Hair" -"blue sky"');
       expect(q.terms, ['long hair']);
       expect(q.request().filter.exclude_terms, ['blue sky']);
-      expect(TokenQuery.typedWord('猫 "long ha'), '"long ha');
-      expect(TokenQuery.typedWord('猫 '), '');
-      expect(TokenQuery.typedWord('猫 狗'), '狗');
+      expect(TokenQuery(text: '猫 "long ha').typed.written, '"long ha');
+      expect(TokenQuery(text: '猫 ').typed.written, '');
+      expect(TokenQuery(text: '猫 狗').typed.written, '狗');
     });
     test('words handed in as keys go into the text', () {
       final parts = TokenQuery.separate(['t:al', 'f:author', '-t:seed · ai', 'k:video']);
@@ -196,16 +196,14 @@ void main() {
       expect(parts.words, ['al', '-seed · ai']);
       expect(TokenQuery.appending(parts.words, '猫 '), '猫 al -"seed · ai" ');
       expect(TokenQuery.appending(['猫'], 'CAT 猫 '), 'CAT 猫 ', reason: 'not twice');
-      expect(TokenQuery.replacingTyped('猫 条', '条纹 背景'), '猫 "条纹 背景" ');
-      expect(TokenQuery.renaming('猫', '小猫', '狗 -猫 猫 '), '狗 -小猫 小猫 ');
-      expect(TokenQuery.renaming('鱼', 'x', '狗 '), isNull);
-      expect(TokenQuery.keysWithText(['k:video'], '猫 -"a b" -'), ['k:video', 't:猫', '-t:a b']);
+      expect(TokenQuery.appending(['条纹 背景'], '猫 条', keepTyped: false), '猫 "条纹 背景" ');
+      expect(TokenQuery(keys: ['k:video'], text: '猫 -"a b" -').keys, ['k:video', 't:猫', '-t:a b']);
     });
   });
   test('scope precedence and filter overlay preserve unrelated page chips', () {
     final query = TokenQuery.parse('我的 AI 共同 猫 -共同 -文件夹 旅行 -最近 -外部导入');
     expect(query.scope, SearchScope.common);
-    expect(query.origins, isEmpty);
+    expect(query.filter().origins, isEmpty);
     final base = FeedFilter(
       author: 'alice',
       labels: ['mine'],
@@ -231,7 +229,7 @@ void main() {
       await L10n.load(locale: const Locale('en'));
       expect(TokenQuery.parse('User AL').keys, ['f:author', 't:AL']);
       expect(TokenQuery.parse('用户').terms, ['用户']);
-      expect(TokenQuery.parse('Photo').kind, MediaKind.photo);
+      expect(TokenQuery.parse('Photo').filter().kind, MediaKind.photo);
     },
   );
   test(
