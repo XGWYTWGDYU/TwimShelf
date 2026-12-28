@@ -370,6 +370,11 @@ public static unsafe class TlCore
     /// Encrypted when there is a password.
     public static ExportReport ExportBackup(string outPath, string password = "") =>
         Ok(password.Length > 0 ? Native.tl_export_backup_sealed(outPath, password) : Native.tl_export_backup(outPath), J.ExportReport);
+    /// A line for the core's diagnostics ("info", "warn" or "error"); works before Open.
+    public static void Record(string level, string area, string message) => Native.tl_record(level, area, message);
+    /// The files an export of the diagnostics would hold (Text: only its end when Cut).
+    public static List<(string Name, long Bytes, string Text, bool Cut)> DiagnosticsPreview(JsonObject appInfo) =>
+        [.. Ok(Native.tl_diagnostics_preview(Json(appInfo))).EnumerateArray().Select(f => (f.GetProperty("name").GetString() ?? "", f.GetProperty("bytes").GetInt64(), f.GetProperty("text").GetString() ?? "", f.GetProperty("cut").GetBoolean()))];
     public static long ExportDiagnostics(string outPath, JsonObject appInfo) => OkLong(Native.tl_export_diagnostics(outPath, Json(appInfo)));
     public static ExportProgress? ExportStatus() => OkOrNull(Native.tl_export_status(), J.ExportProgress);
     public static bool CancelExport() => OkBool(Native.tl_export_cancel());

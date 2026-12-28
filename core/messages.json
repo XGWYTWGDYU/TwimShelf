@@ -35,6 +35,12 @@
   "zh-Hans": "已取消",
   "zh-Hant": "已取消"
  },
+ "diag.file": {
+  "en": "<file>",
+  "ja": "<ファイル名>",
+  "zh-Hans": "<文件名>",
+  "zh-Hant": "<檔案名稱>"
+ },
  "diag.link": {
   "en": "<link>",
   "ja": "<リンク>",
@@ -48,10 +54,10 @@
   "zh-Hant": "<路徑>"
  },
  "diag.readme": {
-  "en": "{app} diagnostics\n\napp.log: the problem log (time, level, module, reason).\ndiagnostics.log: the statistics log, numbers and error reasons only.\ncrashes/: system crash diagnostics (MetricKit) and uncaught exceptions.\nsummary.json: version, device, library counts, import record counts by category.\n\nNo pictures, videos, post text, authors, tag names, file names, cookies or sync credentials.\n",
-  "ja": "{app} 診断情報\n\napp.log：問題ログ（時刻・レベル・モジュール・理由）。\ndiagnostics.log：統計ログ（数字とエラー理由のみ）。\ncrashes/：システムのクラッシュ診断（MetricKit）と捕捉されない例外。\nsummary.json：バージョン、デバイス、ライブラリの件数、読み込み記録の種類別件数。\n\n画像・動画・投稿本文・作者・タグ名・ファイル名・Cookie・同期の認証情報は含まれません。\n",
-  "zh-Hans": "{app} 诊断信息\n\napp.log：问题日志（时间、级别、模块、原因）。\ndiagnostics.log：统计日志，只有数字和错误原因。\ncrashes/：系统崩溃诊断（MetricKit）和未捕获异常。\nsummary.json：版本、设备、资料库数量、导入记录的分类计数。\n\n不包含图片、视频、帖子正文、作者、标签名、文件名、Cookie 或同步凭据。\n",
-  "zh-Hant": "{app} 診斷資訊\n\napp.log：問題日誌（時間、層級、模組、原因）。\ndiagnostics.log：統計日誌，只有數字和錯誤原因。\ncrashes/：系統當機診斷（MetricKit）和未捕捉的例外。\nsummary.json：版本、裝置、資料庫數量、匯入記錄的分類計數。\n\n不包含圖片、影片、貼文內文、作者、標籤名稱、檔案名稱、Cookie 或同步憑證。\n"
+  "en": "{app} diagnostics\n\napp.log, windows.log: what the app reported (time, level, part, reason).\ndiagnostics.log: what the core did: operations with their id, time taken and error code.\nrecent-operations.json: the last 500 operations and problems of both.\ncrashes/: crash reports.\nenvironment.json: version, system, device, free space.\nsummary.json: library counts, import records by category.\ndatabase.json: the database's check, sizes and row counts, not its contents.\nmanifest.json: this export's id and files.\n\nExported by you and never sent by the app.\nLinks, paths, file names, ids and addresses are replaced by placeholders.\n\nNo pictures, videos, post text, authors, tag names, file names, cookies or sync credentials.\n",
+  "ja": "{app} 診断情報\n\napp.log、windows.log：アプリの記録（時刻・レベル・箇所・理由）。\ndiagnostics.log：コアの処理（番号・所要時間・エラーコード）。\nrecent-operations.json：両方の直近 500 件の処理と問題。\ncrashes/：クラッシュレポート。\nenvironment.json：バージョン、システム、デバイス、空き容量。\nsummary.json：ライブラリの件数、読み込み記録の種類別件数。\ndatabase.json：データベースの検査結果・サイズ・行数（内容は含みません）。\nmanifest.json：この書き出しの番号とファイル一覧。\n\n書き出すのはあなた自身で、アプリが送信することはありません。\nリンク、パス、ファイル名、ID、アドレスは置き換えられています。\n\n画像・動画・投稿本文・作者・タグ名・ファイル名・Cookie・同期の認証情報は含まれません。\n",
+  "zh-Hans": "{app} 诊断信息\n\napp.log、windows.log：应用自己的记录（时间、级别、位置、原因）。\ndiagnostics.log：核心做过的操作（编号、耗时、错误代码）。\nrecent-operations.json：两者最近 500 条操作和问题。\ncrashes/：崩溃报告。\nenvironment.json：版本、系统、设备、剩余空间。\nsummary.json：资料库数量、导入记录的分类计数。\ndatabase.json：数据库的检查结果、大小和行数，不含内容。\nmanifest.json：这次导出的编号和文件列表。\n\n由你自己导出，应用不会发送给任何人。\n链接、路径、文件名、编号和网络地址都已替换。\n\n不包含图片、视频、帖子正文、作者、标签名、文件名、Cookie 或同步凭据。\n",
+  "zh-Hant": "{app} 診斷資訊\n\napp.log、windows.log：App 自己的記錄（時間、層級、位置、原因）。\ndiagnostics.log：核心做過的操作（編號、耗時、錯誤代碼）。\nrecent-operations.json：兩者最近 500 筆操作和問題。\ncrashes/：當機報告。\nenvironment.json：版本、系統、裝置、剩餘空間。\nsummary.json：資料庫數量、匯入記錄的分類計數。\ndatabase.json：資料庫的檢查結果、大小和列數，不含內容。\nmanifest.json：這次匯出的編號和檔案清單。\n\n由你自己匯出，App 不會傳送給任何人。\n連結、路徑、檔案名稱、編號和網路位址都已替換。\n\n不包含圖片、影片、貼文內文、作者、標籤名稱、檔案名稱、Cookie 或同步憑證。\n"
  },
  "download.badLink": {
   "en": "Not a valid post link",

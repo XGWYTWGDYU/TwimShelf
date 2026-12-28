@@ -1426,3 +1426,12 @@
 .s-card.storage-gray { background: color-mix(in srgb, var(--fg) 5%, var(--bg)); box-shadow: none; border-color: transparent; }
 .s-card > .nav-row-btn:first-child { margin-top: -18px; padding-top: 18px; }
 .s-card > .nav-row-btn:last-child { margin-bottom: -18px; padding-bottom: 18px; }
+
+/* the diagnostics before they are exported */
+.diagnostics-files { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 12px; height: min(380px, 50vh); }
+.diagnostics-list { overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.diagnostics-list button { display: flex; flex-direction: column; align-items: flex-start; padding: 6px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; }
+.diagnostics-list button[aria-pressed="true"] { background: color-mix(in srgb, currentColor 12%, transparent); }
+.diagnostics-list small, .diagnostics-note { opacity: .65; font-size: 12px; }
+.diagnostics-files pre { margin: 0; padding: 10px; overflow: auto; border-radius: 8px; background: color-mix(in srgb, currentColor 6%, transparent); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 620px) { .diagnostics-files { grid-template-columns: 1fr; grid-template-rows: 120px minmax(0, 1fr); height: 60vh; } }

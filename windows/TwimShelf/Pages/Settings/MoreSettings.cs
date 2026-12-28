@@ -257,28 +257,59 @@ public sealed partial class AboutSettings(LibraryModel library) : SettingsSubpag
         });
     }
 
-    /// 导出诊断信息: errors and numbers only (no pictures, text, tag names or cookies).
+    /// 导出诊断信息: errors and numbers only (no pictures, text, tag names or cookies), shown
+    /// before they are exported.
     async Task ExportDiagnostics()
     {
-        var now = DateTime.Now;
-        var out_ = await Pickers.SaveFile(W, L("settings.diagnostics.fileName", now.ToString("yyyy-MM-dd HHmm")), ("ZIP", ".zip"));
-        if (out_ == null) return;
         try
         {
             var info = new JsonObject
             {
                 ["platform"] = "windows",
                 ["os_version"] = Environment.OSVersion.VersionString,
-                ["flutter"] = false,
                 ["native"] = "winui",
                 ["version"] = Updates.Current,
+                ["memory_gb"] = Math.Round(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1073741824.0, 1),
                 ["exported_at"] = DateTime.UtcNow.ToString("O"),
                 ["prefs"] = new JsonObject { ["auto_tag"] = library.Ai.Models.AutoTag, ["has_tagger"] = library.Ai.Models.ActiveTaggerId != null },
             };
+            var files = await Dialogs.Progress(W, L("settings.diagnostics.collecting"), () => TlCore.DiagnosticsPreview(info));
+            if (!await ShowDiagnostics(files)) return;
+            var out_ = await Pickers.SaveFile(W, L("settings.diagnostics.fileName", DateTime.Now.ToString("yyyy-MM-dd HHmm")), ("ZIP", ".zip"));
+            if (out_ == null) return;
             await Dialogs.Progress(W, L("settings.diagnostics.collecting"), () => TlCore.ExportDiagnostics(out_, info));
             MediaActions.ShowInExplorer(out_);
         }
         catch (Exception e) { Dialogs.Toast(W, e.Message); }
+    }
+
+    /// What the export holds: the files on the left, the chosen one's text beside them.
+    async Task<bool> ShowDiagnostics(List<(string Name, long Bytes, string Text, bool Cut)> files)
+    {
+        var text = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12, Height = 340 };
+        ScrollViewer.SetVerticalScrollBarVisibility(text, ScrollBarVisibility.Auto);
+        var list = new ListView { Height = 340, SelectionMode = ListViewSelectionMode.Single };
+        foreach (var f in files)
+            list.Items.Add(new TextBlock { Text = $"{f.Name}\n{f.Bytes / 1024.0:0.0} KB", TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 6, 0, 6) });
+        list.SelectionChanged += (_, _) =>
+        {
+            if (list.SelectedIndex < 0) return;
+            var f = files[list.SelectedIndex];
+            text.Text = (f.Cut ? "…\n" : "") + f.Text;
+        };
+        list.SelectedIndex = files.Count - 1;
+        var panes = new Grid { ColumnSpacing = 12, ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(210) }, new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) } }, Children = { list, text } };
+        Grid.SetColumn(text, 1);
+        var d = new ContentDialog
+        {
+            Title = L("mac.diagnostics"),
+            Content = new StackPanel { Spacing = 12, Width = 720, Children = { panes, new TextBlock { Text = L("diag.contents"), TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7 } } },
+            PrimaryButtonText = L("mac.exportEllipsis"),
+            CloseButtonText = L("common.cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        d.Resources["ContentDialogMaxWidth"] = 800.0;
+        return await Dialogs.ShowAsync(W, d) == ContentDialogResult.Primary;
     }
 
     public override void Closed() { _poll?.Stop(); _poll = null; }

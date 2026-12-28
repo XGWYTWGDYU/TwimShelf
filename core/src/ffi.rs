@@ -4,6 +4,7 @@ use crate::archive;
 use crate::download::{self, DownloadRequest};
 use crate::library::{FeedRequest, Library};
 use crate::model::Origin;
+use crate::record::{self, Keep};
 use serde::Deserialize;
 use std::ffi::{c_char, CStr, CString};
 use std::path::Path;
@@ -42,6 +43,11 @@ fn with<T: serde::Serialize>(f: impl FnOnce(Arc<Library>) -> anyhow::Result<T>) 
 
 /// The open library, for the core's own listeners (the browser extension's).
 pub(crate) fn current_library() -> Option<Arc<Library>> { LIB.lock().ok()?.clone() }
+
+/// `with`, as an operation of its own in the diagnostics: from its start to how it ended.
+fn work<T: serde::Serialize>(module: &'static str, name: &'static str, f: impl FnOnce(&Arc<Library>) -> anyhow::Result<T>) -> *mut c_char {
+    with(|l| record::begin(&l.dir, module, name, Keep::StartAndEnd).run(|| f(&l)))
+}
 
 /// `with` for functions that need no open library.
 fn respond<T: serde::Serialize>(f: impl FnOnce() -> anyhow::Result<T>) -> *mut c_char {
@@ -90,10 +96,11 @@ pub extern "C" fn tl_fx_api_url(url: *const c_char) -> *mut c_char { guard_ptr(|
 #[no_mangle]
 pub extern "C" fn tl_open(dir: *const c_char) -> bool { guard(false, || {
     let d = s(dir);
-    crate::diagnostics::install_panic_hook(Path::new(&d));
-    match Library::open(&d) {
+    #[cfg(feature = "diagnostics")]
+    crate::diagnostics::start(Path::new(&d));
+    match record::begin(Path::new(&d), "library", "open", Keep::End).run(|| Library::open(&d)) {
         Ok(l) => { *LIB.lock().unwrap() = Some(Arc::new(l)); true }
-        Err(e) => { crate::diagnostics::log_open_failure(Path::new(&d), &format!("{e:#}")); false }
+        Err(_) => false,
     }
 }) }
 
@@ -130,29 +137,29 @@ pub extern "C" fn tl_media_sizes_filling() -> bool { guard(false, crate::media_s
 
 #[no_mangle]
 pub extern "C" fn tl_import_legacy_dir(dir: *const c_char) -> *mut c_char {
-    with(|l| l.import_legacy_dir(Path::new(&s(dir))))
+    work("import", "folder", |l| l.import_legacy_dir(Path::new(&s(dir))))
 }
 
 #[no_mangle]
 pub extern "C" fn tl_import_legacy_zip(path: *const c_char, folder: *const c_char) -> *mut c_char {
-    with(|l| { let f = s(folder); crate::import::import_zip(&l, Path::new(&s(path)), (!f.is_empty()).then_some(f.as_str())) })
+    work("import", "zip", |l| { let f = s(folder); crate::import::import_zip(l, Path::new(&s(path)), (!f.is_empty()).then_some(f.as_str())) })
 }
 
 /// Imports a ZIP of loose media (no structure; every file becomes its own loose-media post).
 #[no_mangle]
 pub extern "C" fn tl_import_loose_zip(path: *const c_char, folder: *const c_char) -> *mut c_char {
-    with(|l| { let f = s(folder); crate::import::import_loose_zip(&l, Path::new(&s(path)), (!f.is_empty()).then_some(f.as_str())) })
+    work("import", "loose_zip", |l| { let f = s(folder); crate::import::import_loose_zip(l, Path::new(&s(path)), (!f.is_empty()).then_some(f.as_str())) })
 }
 
 #[no_mangle]
 pub extern "C" fn tl_import_pack(path: *const c_char, folder: *const c_char) -> *mut c_char {
-    with(|l| { let f = s(folder); archive::import_pack_into(&l, Path::new(&s(path)), (!f.is_empty()).then_some(f.as_str())) })
+    work("import", "backup", |l| { let f = s(folder); archive::import_pack_into(l, Path::new(&s(path)), (!f.is_empty()).then_some(f.as_str())) })
 }
 
 /// `tl_import_pack` for a backup that has a password.
 #[no_mangle]
 pub extern "C" fn tl_import_pack_sealed(path: *const c_char, folder: *const c_char, password: *const c_char) -> *mut c_char {
-    with(|l| { let f = s(folder); archive::import_pack_with(&l, Path::new(&s(path)), (!f.is_empty()).then_some(f.as_str()), &s(password)) })
+    work("import", "sealed_backup", |l| { let f = s(folder); archive::import_pack_with(l, Path::new(&s(path)), (!f.is_empty()).then_some(f.as_str()), &s(password)) })
 }
 
 /// {"sealed": whether the pack has a password, "opens": whether this one ("" = none) opens it}
@@ -168,7 +175,7 @@ struct ExportArgs { media_ids: Vec<String>, #[serde(default)] options: archive::
 /// exactly those media (the result of a search); there is no other way to select.
 #[no_mangle]
 pub extern "C" fn tl_export_media(args_json: *const c_char) -> *mut c_char {
-    with(|l| { let a: ExportArgs = serde_json::from_str(&s(args_json))?; archive::export_media(&l, &a.media_ids, a.options, Path::new(&a.out)) })
+    work("export", "media", |l| { let a: ExportArgs = serde_json::from_str(&s(args_json))?; archive::export_media(l, &a.media_ids, a.options, Path::new(&a.out)) })
 }
 
 /// Extracts the post links from a bookmark-export JSON file.
@@ -857,13 +864,13 @@ pub extern "C" fn tl_string_free(p: *mut c_char) {
 /// Whole-library cold backup into a `.tlpack` (everything but AI models).
 #[no_mangle]
 pub extern "C" fn tl_export_backup(out_path: *const c_char) -> *mut c_char {
-    with(|l| archive::export_backup(&l, Path::new(&s(out_path))))
+    work("export", "backup", |l| archive::export_backup(l, Path::new(&s(out_path))))
 }
 
 /// `tl_export_backup`, encrypted with a password.
 #[no_mangle]
 pub extern "C" fn tl_export_backup_sealed(out_path: *const c_char, password: *const c_char) -> *mut c_char {
-    with(|l| archive::export_backup_with(&l, Path::new(&s(out_path)), Some(&s(password))))
+    work("export", "sealed_backup", |l| archive::export_backup_with(l, Path::new(&s(out_path)), Some(&s(password))))
 }
 
 #[no_mangle]
@@ -883,11 +890,11 @@ struct LooseDirArgs { dir: String, #[serde(default)] folder: Option<String>, #[s
 /// are removed from it afterwards and only problem files stay.
 #[no_mangle]
 pub extern "C" fn tl_import_loose_dir(json: *const c_char) -> *mut c_char {
-    with(|l| {
+    work("import", "loose_folder", |l| {
         let a: LooseDirArgs = serde_json::from_str(&s(json))?;
         let folder = a.folder.as_deref().filter(|f| !f.trim().is_empty());
-        if a.keep { return crate::import::import_loose_dir_kept(&l, Path::new(&a.dir), folder, a.consume, a.album); }
-        crate::import::import_loose_dir_keep(&l, Path::new(&a.dir), folder, a.consume, a.keep_to.as_deref().map(Path::new), a.album)
+        if a.keep { return crate::import::import_loose_dir_kept(l, Path::new(&a.dir), folder, a.consume, a.album); }
+        crate::import::import_loose_dir_keep(l, Path::new(&a.dir), folder, a.consume, a.keep_to.as_deref().map(Path::new), a.album)
     })
 }
 
@@ -906,10 +913,35 @@ pub extern "C" fn tl_delete_import_reports(json: *const c_char) -> *mut c_char {
     })
 }
 
-/// Diagnostics ZIP for the developer (logs, crash reports, numbers-only summary).
+// ---------- Diagnostics (a module; without it these do nothing) ----------
+
+/// A line for the diagnostics from the app itself: `level` "info", "warn" or "error", the part of
+/// the app, and what happened. Links, paths and names are taken out. Works before `tl_open`.
+#[no_mangle]
+pub extern "C" fn tl_record(level: *const c_char, area: *const c_char, message: *const c_char) { guard((), || {
+    #[cfg(feature = "diagnostics")]
+    crate::diagnostics::from_app(&s(level), &s(area), &s(message));
+    #[cfg(not(feature = "diagnostics"))]
+    let _ = (level, area, message);
+}) }
+
+/// What `tl_export_diagnostics` would write now: [{"name", "bytes", "text", "cut"}].
+#[no_mangle]
+pub extern "C" fn tl_diagnostics_preview(app_info_json: *const c_char) -> *mut c_char {
+    #[cfg(feature = "diagnostics")]
+    return with(|l| crate::diagnostics::preview(&l, &s(app_info_json)));
+    #[cfg(not(feature = "diagnostics"))]
+    { let _ = app_info_json; respond::<()>(|| Err(anyhow::anyhow!("no diagnostics in this build"))) }
+}
+
+/// Diagnostics ZIP (logs, crash reports, environment, numbers-only summary), for the user to send
+/// or not.
 #[no_mangle]
 pub extern "C" fn tl_export_diagnostics(out_path: *const c_char, app_info_json: *const c_char) -> *mut c_char {
-    with(|l| crate::diagnostics::export(&l, Path::new(&s(out_path)), &s(app_info_json)))
+    #[cfg(feature = "diagnostics")]
+    return with(|l| crate::diagnostics::export(&l, Path::new(&s(out_path)), &s(app_info_json)));
+    #[cfg(not(feature = "diagnostics"))]
+    { let _ = (out_path, app_info_json); respond::<()>(|| Err(anyhow::anyhow!("no diagnostics in this build"))) }
 }
 
 #[derive(Deserialize)]
@@ -1239,7 +1271,9 @@ pub extern "C" fn tl_ai_tag(request_json: *const c_char) -> *mut c_char {
             if let Some(own) = own_labels(l, req.model.id(), &req.vocabulary) { req.vocabulary.retain(|t| !own.contains(t)); }
         }
         let setting = |k: &str| lib.as_ref().and_then(|l| l.db().setting(k).ok().flatten());
-        Ok(crate::ai::tag(&models_dir(), setting, &req)?)
+        let tag = || Ok(crate::ai::tag(&models_dir(), setting, &req)?);
+        // only failures are kept: a library is tagged a picture at a time
+        Ok(match lib.as_ref() { Some(l) => crate::record::begin(&l.dir, "ai", "tag", crate::record::Keep::Failure).run(tag)?, None => tag()? })
     })
 }
 

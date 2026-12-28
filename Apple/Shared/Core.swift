@@ -604,6 +604,8 @@ enum Core {
     }
 
     /// Diagnostics ZIP (logs, crash reports, numbers-only summary); returns the file count.
+    /// What `exportDiagnostics` would write now.
+    static func diagnosticsPreview(appInfo: String) throws -> [DiagnosticFile] { try call(tl_diagnostics_preview(appInfo), as: [DiagnosticFile].self) }
     static func exportDiagnostics(to url: URL, appInfo: String) throws -> Int { try call(tl_export_diagnostics(url.path, appInfo), as: Int.self) }
 
     /// Cold backup of the whole library (everything but AI models), encrypted when there is a password.

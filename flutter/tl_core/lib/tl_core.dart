@@ -686,6 +686,19 @@ class Core {
                   _string(outPath, arena), _string(password, arena)));
               return ExportReport.fromJson(value as Map<String, dynamic>);
             }));
+  /// A line for the diagnostics ([level] "info", "warn" or "error"); works before [open].
+  static void record(String level, String area, String message) => _call((arena) {
+        _bindings.tl_record(_string(level, arena), _string(area, arena), _string(message, arena));
+      });
+
+  /// The files an export would hold: name, size, and text (only its end when `cut`).
+  static Future<List<({String name, int bytes, String text, bool cut})>> diagnosticsPreview(Map<String, dynamic> appInfoJson) => runAsync(() => _call((arena) {
+        final value = _read(_bindings.tl_diagnostics_preview(_string(jsonEncode(appInfoJson), arena)));
+        return [
+          for (final f in (value as List).cast<Map<String, dynamic>>())
+            (name: f['name'] as String, bytes: f['bytes'] as int, text: f['text'] as String, cut: f['cut'] as bool),
+        ];
+      }));
   static int exportDiagnostics(
           String outPath, Map<String, dynamic> appInfoJson) =>
       _call((arena) {

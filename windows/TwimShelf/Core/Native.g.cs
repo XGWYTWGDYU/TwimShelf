@@ -366,6 +366,12 @@ internal static unsafe partial class Native
     internal static partial nint tl_export_backup_sealed(string? @out_path, string? @password);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial void tl_record(string? @level, string? @area, string? @message);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_diagnostics_preview(string? @app_info_json);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_export_diagnostics(string? @out_path, string? @app_info_json);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]

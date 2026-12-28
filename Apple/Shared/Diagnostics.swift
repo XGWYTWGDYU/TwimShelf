@@ -183,14 +183,28 @@ extension CrashWatch: MXMetricManagerSubscriber {
 }
 #endif
 
-/// Everything needed to understand a problem, in one ZIP to send to the developer.
+/// A file of the diagnostics export, with its text (only its end when `cut`).
+struct DiagnosticFile: Decodable, Hashable, Identifiable, Sendable {
+    let name: String
+    let bytes: Int
+    let text: String
+    let cut: Bool
+    var id: String { name }
+}
+
+/// Everything needed to understand a problem, in one ZIP the user may send to the developer.
 enum Diagnostics {
     /// What the export contains (shown before exporting).
     static let contents = L("diag.contents")
 
+    /// The files `export` would write.
+    static func preview() throws -> [DiagnosticFile] { try Core.diagnosticsPreview(appInfo: appInfo()) }
+
     /// Writes the ZIP; returns the number of files in it.
     @discardableResult
-    static func export(to url: URL) throws -> Int {
+    static func export(to url: URL) throws -> Int { try Core.exportDiagnostics(to: url, appInfo: appInfo()) }
+
+    private static func appInfo() throws -> String {
         var info: [String: Any] = [
             "app_version": CrashWatch.version, "platform": CrashWatch.platform,
             "exported_at": ISO8601DateFormatter().string(from: Date()),
@@ -202,11 +216,9 @@ enum Diagnostics {
         #if os(iOS)
         if var prefs = info["prefs"] as? [String: Any] { prefs["headphones_only"] = AudioPolicy.headphonesOnly; info["prefs"] = prefs }
         #endif
-        #if canImport(UIKit)
         info["memory_gb"] = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
         info["low_power"] = ProcessInfo.processInfo.isLowPowerModeEnabled
-        #endif
         let data = try JSONSerialization.data(withJSONObject: info, options: [.prettyPrinted, .sortedKeys])
-        return try Core.exportDiagnostics(to: url, appInfo: String(decoding: data, as: UTF8.self))
+        return String(decoding: data, as: UTF8.self)
     }
 }

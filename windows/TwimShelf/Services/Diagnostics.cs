@@ -20,6 +20,14 @@ public static class Diagnostics
         catch { _file = null; }
     }
 
+    /// Something that went wrong: in this log, and among the core's recorded problems.
+    public static void Error(string area, object? e)
+    {
+        Log($"{area}: {e}");
+        // (setup runs without the core's library)
+        try { TwimShelf.Core.TlCore.Record("error", area, $"{e}"); } catch { }
+    }
+
     public static void Log(string line)
     {
         var f = _file;

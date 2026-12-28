@@ -11,12 +11,14 @@ import 'screens/share_sheet_app.dart';
 import 'app/shell.dart';
 import 'l10n/app_locale.dart';
 import 'l10n/l10n.dart';
+import 'services/diagnostics.dart';
 import 'platform/os.dart';
 
 /// Android's share page, on its own see-through window over the app that shared.
 @pragma('vm:entry-point')
 Future<void> shareSheetMain(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  Diagnostics.watch();
   await L10n.load();
   await Prefs.load();
   runApp(ShareSheetApp(id: args[0], root: args[1], theme: (b, system) => appTheme(b, system: system)));
@@ -24,6 +26,7 @@ Future<void> shareSheetMain(List<String> args) async {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  Diagnostics.watch();
   await L10n.load();
   return _start();
 }
@@ -33,7 +36,7 @@ Future<void> _start() async {
   AppLock.instance.start();
   ApplePlatform.instance.watch();
   // a platform that fails here only goes without the shortcut
-  QuickAction.start().catchError((Object e) => debugPrint('quick action: $e'));
+  QuickAction.start().catchError((Object e) => Diagnostics.error('quick action', e));
   runApp(const TwimShelfApp());
 }
 
@@ -94,7 +97,11 @@ class TwimShelfApp extends StatefulWidget {
 }
 
 class _TwimShelfAppState extends State<TwimShelfApp> {
-  late final Future<LibraryModel> _library = LibraryModel.open();
+  late final Future<LibraryModel> _library = LibraryModel.open()
+    ..catchError((Object e, StackTrace s) {
+      Diagnostics.error('open', e, s);
+      throw e;
+    }).ignore();
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -120,7 +127,6 @@ class _TwimShelfAppState extends State<TwimShelfApp> {
           future: _library,
           builder: (context, snap) {
             if (snap.hasError) {
-              debugPrint('open failed: ${snap.error}\n${snap.stackTrace}');
               return Scaffold(body: Center(child: Text(L('app.openFailed'), textAlign: TextAlign.center)));
             }
             final lib = snap.data;

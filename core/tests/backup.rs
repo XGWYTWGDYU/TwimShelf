@@ -452,6 +452,7 @@ fn cut_out_last_entry_leaves_no_trailing_bytes() {
 
 /// The diagnostics export holds logs and numbers, never library content: tag names, post text
 /// and file names of the library do not appear anywhere in it.
+#[cfg(feature = "diagnostics")]
 #[test]
 fn diagnostics_export_has_no_library_content() {
     let d = tmp("diag");
@@ -460,7 +461,7 @@ fn diagnostics_export_has_no_library_content() {
     let lib = Library::open(d.join("lib")).unwrap();
     lib.import_legacy_dir(&src).unwrap();
     lib.tag(&sha(&jpg(b"x")), "隐私标签", Origin::USER).unwrap();
-    lib.diag("download_error", serde_json::json!({ "error": tl_core::diagnostics::scrub("error sending request for url (https://x.com/someone/status/77)") }));
+    lib.diag("download_error", serde_json::json!({ "error": tl_core::record::scrub("error sending request for url (https://x.com/someone/status/77)") }));
     std::fs::write(lib.dir.join("logs/app.log"), "{\"t\":1,\"level\":\"error\",\"cat\":\"core\",\"msg\":\"feed：失败\"}\n").unwrap();
     let out = d.join("diag.zip");
     let n = tl_core::diagnostics::export(&lib, &out, r#"{"app_version":"1.0"}"#).unwrap();
@@ -478,7 +479,7 @@ proptest! {
     #[test]
     fn scrubbed_errors_never_contain_links(pre in "[a-z ：:()（）]{0,40}", host in "[a-z]{1,10}", path in "[a-z0-9/._-]{0,30}", post in "[a-z ：:)]{0,40}", https in any::<bool>()) {
         let s = format!("{pre}{}://{host}.com/{path}{post}", if https { "https" } else { "http" });
-        let out = tl_core::diagnostics::scrub(&s);
+        let out = tl_core::record::scrub(&s);
         prop_assert!(!out.contains("://"), "{}", out);
         prop_assert!(out.chars().count() <= 200);
     }

@@ -434,7 +434,7 @@ async fn delete_file(State(cfg): State<Shared>, UrlPath(path): UrlPath<String>) 
     });
     let result = if let Some((keep_root, staged)) = staging {
         remove_staging(&staged, keep_root).await
-    } else if let Some(file) = ["downloads.queue.json", "logs/app.log", "logs/app.1.log", "logs/diagnostics.log"]
+    } else if let Some(file) = ["downloads.queue.json", "logs/app.log", "logs/app.1.log", "logs/diagnostics.log", "logs/diagnostics.1.log"]
         .into_iter().find_map(|name| library_file(&cfg, &path, name))
     {
         tokio::fs::remove_file(file).await

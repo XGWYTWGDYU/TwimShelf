@@ -738,8 +738,20 @@ func macSavePanel(_ name: String, done: @escaping (URL) -> Void) {
     p.begin { r in if r == .OK, let u = p.url { done(u) } }
 }
 
-/// Diagnostics ZIP for a bug report (counts and errors only).
+/// Diagnostics for a bug report (counts and errors only): what they hold first, then the ZIP.
 func macExportDiagnostics(_ window: NSWindow?) {
+    macRun(window, { try Diagnostics.preview() }) { files in
+        guard let root = window?.contentViewController else { return macSaveDiagnostics(window) }
+        weak var sheet: NSViewController?
+        let close = { if let sheet { sheet.presentingViewController?.dismiss(sheet) } }
+        let host = NSHostingController(rootView: DiagnosticsPreview(files: files, export: { close(); macSaveDiagnostics(window) }, close: close))
+        host.title = L("mac.diagnostics")
+        sheet = host
+        root.presentAsSheet(host)
+    }
+}
+
+private func macSaveDiagnostics(_ window: NSWindow?) {
     let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmm"
     macSavePanel(L("settings.diagnostics.fileName", f.string(from: Date()))) { url in
         macRun(window, { try Diagnostics.export(to: url) }) { n in

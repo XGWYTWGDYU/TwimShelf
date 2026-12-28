@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:tl_core/tl_core.dart';
 import '../platform/video.dart';
 import '../platform/files.dart';
+import '../services/diagnostics.dart';
 
 /// A media's square thumbnail outside the grids (folder covers, lists), made and cached by the
 /// core; videos and media without a picture show an icon instead.
@@ -73,7 +74,7 @@ class _CoreThumbnailState extends State<CoreThumbnail> {
     } on ThumbnailNoPreview {
       if (mounted) setState(() => _none = true);
     } catch (e) {
-      debugPrint('CoreThumbnail $id: $e');
+      Diagnostics.error('thumbnail', e);
       if (mounted) setState(() => _none = true);
     }
   }

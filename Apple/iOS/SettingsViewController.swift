@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
@@ -427,9 +428,25 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
         Self.exportDiagnostics(from: self)
     }
 
-    /// Collects the diagnostics archive off the main thread and presents the system share sheet
-    /// directly from [presenter] without pulling up a Settings modal view.
+    /// Shows what the diagnostics hold; exporting them from there opens the system's share sheet.
     static func exportDiagnostics(from presenter: UIViewController) {
+        Task { @MainActor in
+            do {
+                let files = try await Task.detached(priority: .userInitiated) { try Diagnostics.preview() }.value
+                let host = UIHostingController(rootView: DiagnosticsPreview(files: files, export: { [weak presenter] in
+                    presenter?.dismiss(animated: true) { if let presenter { shareDiagnostics(from: presenter) } }
+                }, close: { [weak presenter] in presenter?.dismiss(animated: true) }))
+                presenter.present(host, animated: true)
+            } catch {
+                let a = UIAlertController(title: nil, message: error.localizedDescription, preferredStyle: .alert)
+                a.addAction(UIAlertAction(title: L("common.ok"), style: .default))
+                presenter.present(a, animated: true)
+            }
+        }
+    }
+
+    /// Collects the archive off the main thread and presents the system share sheet.
+    private static func shareDiagnostics(from presenter: UIViewController) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("diagnostics", isDirectory: true)
         try? FileManager.default.removeItem(at: dir)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

@@ -335,7 +335,7 @@ impl Library {
         }
         // Housekeeping below writes to the database; on a full disk it fails, and the library must
         // still open (so media can be deleted to make room). Each step is retried at the next start.
-        if let Err(e) = lib.settle() { lib.diag("maintenance_skipped", serde_json::json!({ "step": "settle", "error": crate::diagnostics::scrub(&format!("{e:#}")) })); } // finish file removals interrupted by a quit
+        if let Err(e) = lib.settle() { lib.diag("maintenance_skipped", serde_json::json!({ "step": "settle", "error": crate::record::scrub(&format!("{e:#}")) })); } // finish file removals interrupted by a quit
         // The slow checks that look at every file (orphans, offloaded originals back on disk) run at
         // most once a day: what they find is only a little space or a stale mark, and the library
         // opens (and its first cards show) without them. They stay here, where nothing is writing
@@ -348,7 +348,7 @@ impl Library {
         let check = if file_checks { crate::offloader::OffloadedCheck::All } else { crate::offloader::OffloadedCheck::Only(&arrivals) };
         let mut checked = match crate::offloader::reconcile_at_startup(&lib, check) {
             Ok(n) => { if n > 0 { lib.diag("offload_reconciled", serde_json::json!({ "media": n })); } true }
-            Err(e) => { lib.diag("maintenance_skipped", serde_json::json!({ "step": "offload", "error": crate::diagnostics::scrub(&format!("{e:#}")) })); false }
+            Err(e) => { lib.diag("maintenance_skipped", serde_json::json!({ "step": "offload", "error": crate::record::scrub(&format!("{e:#}")) })); false }
         };
         if checked { let _ = lib.db().forget_arrivals(&arrivals); }
         if file_checks && recovering { checked = false; }
@@ -368,13 +368,14 @@ impl Library {
 
     // ---------- diagnostics (counts only) ----------
 
-    /// Appends one line to `logs/diagnostics.log`: a timestamp, an event name and numbers. Never
-    /// contains post text, authors, tags, file names or media — only counts — so it can be read to
-    /// diagnose totals without looking at the library's content. Rotates at 2 MB.
+    /// Reports something the library did: an event name and numbers. Never post text, authors,
+    /// tags, file names or media — only counts and causes — so totals can be looked into without
+    /// looking at the library's content.
     pub fn diag(&self, event: &str, data: serde_json::Value) {
-        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let line = serde_json::json!({ "t": ts, "event": event, "data": data }).to_string();
-        crate::diagnostics::append_capped(&self.dir.join("logs").join("diagnostics.log"), &line);
+        use crate::record::{event as report, Level};
+        let module = ["sync", "download", "offload", "import"].into_iter().find(|m| event.starts_with(m)).unwrap_or("library");
+        let wrong = ["error", "failed", "refused", "rejected", "unreadable", "skipped"].iter().any(|w| event.ends_with(w));
+        report(&self.dir, if wrong { Level::Warn } else { Level::Info }, module, event, data);
     }
 
     /// Library totals for the diagnostics log (numbers only).

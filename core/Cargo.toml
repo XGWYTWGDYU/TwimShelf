@@ -42,6 +42,9 @@ moxcms = "0.8"
 url = "2"
 
 [features]
+default = ["diagnostics"]
+# keeps what the core and the apps report, and exports it (src/diagnostics); the core works without it
+diagnostics = []
 # HEIC and AVIF through libheif, for the Flutter app (scripts/flutter/build_core.sh, build.ps1)
 heif = ["dep:cmake"]
 

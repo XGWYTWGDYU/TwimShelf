@@ -7747,25 +7747,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Contains: the problem log (time, module and reason of errors and warnings), the statistics log (numbers only), crash diagnostics, device model and OS version, app version, library counts and switch settings, import record counts. Does not contain: pictures, videos, post text, authors, tag names, file names, cookies or sync credentials."
+            "value" : "You can read every file before exporting. The export is saved or shared by you, and the app sends it to no one. Contains: errors and warnings, recent operations with their time taken and error codes, crash reports, app version, device and system, library counts, the database's check. Links, paths and file names are replaced by placeholders. Does not contain: pictures, videos, post text, authors, tag names, cookies or sync credentials."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "含まれるもの：問題ログ（エラーと警告の時刻・モジュール・理由）、統計ログ（数字のみ）、クラッシュ診断、デバイスの機種と OS バージョン、アプリのバージョン、ライブラリの件数と設定、読み込み記録の件数。含まれないもの：画像、動画、投稿本文、作者、タグ名、ファイル名、Cookie、同期の認証情報。"
+            "value" : "書き出す前にすべてのファイルを確認できます。保存や共有はご自身で行い、アプリが送信することはありません。含まれるもの：エラーと警告、最近の処理とその所要時間・エラーコード、クラッシュレポート、アプリのバージョン、デバイスとシステム、ライブラリの件数、データベースの検査結果。リンク、パス、ファイル名は置き換えられます。含まれないもの：画像、動画、投稿本文、作者、タグ名、Cookie、同期の認証情報。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "包含：问题日志（错误和警告的时间、模块、原因）、统计日志（只有数字）、崩溃诊断、设备型号和系统版本、App 版本、资料库的数量统计和开关设置、导入记录的数量统计。不包含：图片、视频、帖子正文、作者、标签名、文件名、Cookie 或同步凭据。"
+            "value" : "导出前可以逐个查看里面的文件。由你自己保存或分享，应用不会发送给任何人。包含：错误和警告、最近的操作及其耗时和错误代码、崩溃报告、应用版本、设备和系统、资料库的数量统计、数据库检查结果。链接、路径和文件名都会替换掉。不包含：图片、视频、帖子正文、作者、标签名、Cookie 或同步凭据。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "包含：問題日誌（錯誤和警告的時間、模組、原因）、統計日誌（只有數字）、當機診斷、裝置型號和系統版本、App 版本、資料庫的數量統計和開關設定、匯入記錄的數量統計。不包含：圖片、影片、貼文內文、作者、標籤名稱、檔案名稱、Cookie 或同步憑證。"
+            "value" : "匯出前可以逐一查看裡面的檔案。由你自己儲存或分享，App 不會傳送給任何人。包含：錯誤和警告、最近的操作及其耗時和錯誤代碼、當機報告、App 版本、裝置和系統、資料庫的數量統計、資料庫檢查結果。連結、路徑和檔案名稱都會替換掉。不包含：圖片、影片、貼文內文、作者、標籤名稱、Cookie 或同步憑證。"
           }
         }
       }

@@ -330,6 +330,12 @@ class CoreBindings {
       Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>),
       Pointer<Utf8> Function(
           Pointer<Utf8>, Pointer<Utf8>)>('tl_export_backup_sealed');
+  late final tl_record = library.lookupFunction<
+      Void Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>),
+      void Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>)>('tl_record');
+  late final tl_diagnostics_preview = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_diagnostics_preview');
   late final tl_export_diagnostics = library.lookupFunction<
       Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>),
       Pointer<Utf8> Function(

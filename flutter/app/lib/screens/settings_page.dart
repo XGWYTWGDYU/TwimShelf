@@ -15,6 +15,7 @@ import '../services/updates.dart';
 import '../widgets/choice_menu.dart';
 import 'settings/about_page.dart';
 import 'settings/ai_page.dart';
+import 'settings/diagnostics_page.dart';
 import 'settings/downloads_page.dart';
 import 'settings/storage_page.dart';
 import 'settings/sync_page.dart';
@@ -43,26 +44,41 @@ class _SettingsPageState extends State<SettingsPage> {
 
   void _toast(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
-  /// 导出诊断信息: errors and numbers only (no pictures, text, tag names or cookies), as native.
+  Future<Map<String, dynamic>> _appInfo() async => {
+        'platform': OS.operatingSystem,
+        'os_version': OS.operatingSystemVersion,
+        'flutter': true,
+        'version': await Updates.current(),
+        'exported_at': DateTime.now().toUtc().toIso8601String(),
+        'prefs': {'headphones_only': Prefs.instance.headphonesOnly, 'auto_tag': library.aiModels.autoTag, 'has_tagger': library.aiModels.activeTaggerId != null},
+      };
+
+  /// 导出诊断信息: errors and numbers only (no pictures, text, tag names or cookies), shown
+  /// before they are exported, as native.
   Future<void> _exportDiagnostics() async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(SnackBar(content: Text(L('settings.diagnostics.collecting'))));
+    try {
+      final files = await Core.diagnosticsPreview(await _appInfo());
+      messenger.hideCurrentSnackBar();
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DiagnosticsPage(files: files, onExport: _saveDiagnostics)));
+    } catch (e) {
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  Future<void> _saveDiagnostics() async {
     final now = DateTime.now();
     String two(int n) => n.toString().padLeft(2, '0');
     final out = await outputPath(L('settings.diagnostics.fileName', ['${now.year}-${two(now.month)}-${two(now.day)} ${two(now.hour)}${two(now.minute)}']));
     if (out == null || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(SnackBar(content: Text(L('settings.diagnostics.collecting'))));
     try {
-      await Core.exportDiagnosticsAsync(out, {
-        'platform': OS.operatingSystem,
-        'os_version': OS.operatingSystemVersion,
-        'flutter': true,
-        'exported_at': now.toUtc().toIso8601String(),
-        'prefs': {'headphones_only': Prefs.instance.headphonesOnly, 'auto_tag': library.aiModels.autoTag, 'has_tagger': library.aiModels.activeTaggerId != null},
-      });
-      messenger.hideCurrentSnackBar();
+      await Core.exportDiagnosticsAsync(out, await _appInfo());
       await deliver(out);
     } catch (e) {
-      messenger.hideCurrentSnackBar();
       messenger.showSnackBar(SnackBar(content: Text('$e')));
     }
   }

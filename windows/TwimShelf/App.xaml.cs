@@ -21,9 +21,9 @@ public partial class App : Application
         // light or dark is the system's (nothing to choose on Windows)
         InitializeComponent();
         // a failed button (no network for a check, say) is logged; it does not end the app
-        UnhandledException += (_, e) => { Diagnostics.Log("unhandled: " + e.Message + "\n" + e.Exception); e.Handled = true; };
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => Diagnostics.Log("unhandled (domain): " + e.ExceptionObject);
-        TaskScheduler.UnobservedTaskException += (_, e) => Diagnostics.Log("unobserved: " + e.Exception);
+        UnhandledException += (_, e) => { Diagnostics.Error("unhandled", e.Message + "\n" + e.Exception); e.Handled = true; };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Diagnostics.Error("unhandled (domain)", e.ExceptionObject);
+        TaskScheduler.UnobservedTaskException += (_, e) => Diagnostics.Error("unobserved", e.Exception);
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -150,7 +150,7 @@ public partial class App : Application
         }
         catch (Exception e)
         {
-            Diagnostics.Log("open failed: " + e);
+            Diagnostics.Error("open failed", e);
             if (_start != null) _start.ShowFailed(e.Message);
             else Exit();
         }

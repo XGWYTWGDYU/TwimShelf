@@ -28,6 +28,25 @@ if (!app.requestSingleInstanceLock()) app.exit(0);
 
 let server = null;
 let win = null;
+/** The library's log of the app's problems (it is in the diagnostics the user can export). */
+let problemLog = '';
+
+/** Writes a problem of the desktop app down, as the core writes the page's. */
+function recordProblem(area, message) {
+  console.error(`${area}: ${message}`);
+  if (!problemLog) return;
+  try {
+    fs.mkdirSync(path.dirname(problemLog), { recursive: true });
+    fs.appendFileSync(problemLog, `${JSON.stringify({ t: Date.now() / 1000, level: 'error', cat: area, msg: String(message).slice(0, 4000) })}\n`);
+  } catch { /* nowhere to write it */ }
+}
+process.on('unhandledRejection', (e) => recordProblem('desktop', e?.stack ?? e));
+// (Electron shows its own message for an uncaught error only while nothing listens)
+process.on('uncaughtException', (e) => {
+  recordProblem('desktop', e?.stack ?? e);
+  dialog.showErrorBox(name, e?.message ?? String(e));
+});
+app.on('child-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') recordProblem('desktop', `${d.type} process ended: ${d.reason} (${d.exitCode})`); });
 
 /** Where the data lives. Linux: where the Flutter app kept it, so an upgrade finds the library. */
 function dataPaths() {
@@ -94,6 +113,7 @@ function applicationPaths() {
 async function startServer() {
   const paths = dataPaths();
   fs.mkdirSync(paths.TL_DATA, { recursive: true });
+  problemLog = path.join(paths.TL_LIBRARY ?? path.join(paths.TL_DATA, 'library'), 'logs', 'app.log');
   const port = await steadyPort(paths.TL_DATA);
   const token = crypto.randomBytes(32).toString('hex');
   const env = {
@@ -107,13 +127,13 @@ async function startServer() {
   fs.closeSync(log);
   // the binary missing or blocked (an antivirus): said, instead of an uncaught error
   server.on('error', (e) => {
-    console.error(`server could not start: ${e.message}`);
+    recordProblem('desktop', `server could not start: ${e.message}`);
     server = null;
     if (!app.isQuitting) { dialog.showErrorBox('TwimShelf', e.message); app.isQuitting = true; app.quit(); }
   });
   server.on('exit', (code) => {
     server = null;
-    if (!app.isQuitting) { console.error(`server ended (${code})`); app.quit(); }
+    if (!app.isQuitting) { recordProblem('desktop', `server ended (${code})`); app.quit(); }
   });
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 200; i++) {
@@ -247,6 +267,13 @@ async function createWindow() {
     if (!startedHidden) win.show();
   });
   // an app, not a page: no pinch zoom of the whole window (and the menu bar has no zoom items)
+  // the page's process ended (a crash, or no memory left): the page comes back instead of staying white
+  let gone = 0;
+  win.webContents.on('render-process-gone', (_e, d) => {
+    recordProblem('desktop', `page ended: ${d.reason} (${d.exitCode})`);
+    if (d.reason !== 'clean-exit' && Date.now() - gone > 10_000) { gone = Date.now(); win?.webContents.reload(); }
+  });
+  win.on('unresponsive', () => recordProblem('desktop', 'the page stopped answering'));
   win.webContents.on('did-finish-load', () => { win.webContents.setVisualZoomLevelLimits(1, 1); win.webContents.setZoomLevel(0); });
   // links leave the app for the browser; the app stays on its own server
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
@@ -285,7 +312,7 @@ ipcMain.handle('save-file', async (e, input, name) => {
     await fs.promises.rename(temporary, filePath);
     return path.basename(filePath);
   } catch (error) {
-    console.error('Could not save the file', error);
+    recordProblem('desktop', `save: ${error?.stack ?? error}`);
     throw new Error('common.notDone');
   } finally {
     await fs.promises.rm(temporary, { force: true }).catch(() => {});

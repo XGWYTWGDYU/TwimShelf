@@ -838,6 +838,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             }),
             ("0d1-settings", { self.openSettings() }),
             ("0d2-settings-page", { self.main.panel.push(MacSettingsPages.transfer(), title: "导入与备份") }),
+            ("0d3-diagnostics", {
+                macExportDiagnostics(self.window)
+                // (a sheet is a window of its own)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    guard let s = self.window.attachedSheet else { log.append("diagnostics: no sheet"); return }
+                    Self.windowSnapshot(s, to: d.appendingPathComponent("0d3-diagnostics-sheet.png"))
+                    self.window.endSheet(s)
+                }
+            }),
             ("0e-trash", { self.window.makeFirstResponder(nil); self.root.go(.trash) }),
             ("0f-narrow", {
                 self.root.go(.folder("测试文件夹"))

@@ -42,6 +42,9 @@ mod mdnssd;
 /// Specification of tagging and sync, checked by tests and Kani proofs.
 pub mod tagmodel;
 pub mod ai;
+/// What the core reports about its own work; the module below listens.
+pub mod record;
+#[cfg(feature = "diagnostics")]
 pub mod diagnostics;
 pub mod protected;
 pub mod ffi;

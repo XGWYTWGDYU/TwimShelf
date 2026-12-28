@@ -1,10 +1,14 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { loadMascotPreference } from './components/Mascot';
 import { loadLanguage } from './lib/core';
+import { watchErrors } from './lib/diagnostics';
 import { loadFirstCounts } from './lib/library';
 import './theme.css';
+
+watchErrors();
 
 const html = document.documentElement;
 const mac = window.twimshelf?.platform === 'darwin' || (!window.twimshelf && /Mac/.test(navigator.platform));
@@ -33,5 +37,5 @@ window.addEventListener('drop', (e) => e.preventDefault());
 Promise.allSettled([loadLanguage(), loadMascotPreference()])
   .finally(() => {
     setTimeout(loadFirstCounts, 2000);
-    createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+    createRoot(document.getElementById('root')!).render(<StrictMode><ErrorBoundary><App /></ErrorBoundary></StrictMode>);
   });

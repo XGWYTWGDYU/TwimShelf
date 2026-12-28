@@ -131,7 +131,7 @@ public sealed partial class GridPage : UserControl, IShellPage
                 items = await _library.Feed(new FeedRequest { Sort = _loadedSort.Value, Filter = _place.Filter! });
             }
         }
-        catch (Exception e) { Diagnostics.Log("grid: " + e); items = []; }
+        catch (Exception e) { Diagnostics.Error("grid", e); items = []; }
         if (gen != _generation) return;
         _items = items;
         _trashedAt = dates;

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:tl_core/tl_core.dart';
 
 import '../l10n/l10n.dart';
+import '../services/diagnostics.dart';
 import '../platform/video.dart';
 import 'external_models.dart';
 import 'local_models.dart';
@@ -172,10 +173,10 @@ class TaggingJob {
 typedef TaggingImageLoader = Future<String?> Function(MediaRef);
 
 /// Something that went wrong outside the model's own answer (the core refused a write, a read
-/// failed): a run that ends on it says what it was, not only "didn't finish", and the log has it
-/// (logcat and the console show it in release builds too).
+/// failed): a run that ends on it says what it was, not only "didn't finish", and the
+/// diagnostics have it.
 ExternalFailure unexpectedFailure(Object error, [StackTrace? stack]) {
-  debugPrint('auto tagger: $error${stack == null ? '' : '\n$stack'}');
+  Diagnostics.error('tagger', error, stack);
   final text = error is CoreError ? error.message : '$error';
   return ExternalFailure(
     ExternalFailureKind.transport,

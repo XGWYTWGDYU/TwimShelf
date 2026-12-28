@@ -303,7 +303,7 @@ public sealed partial class BrowsePage : UserControl, IShellPage
             // a contradiction (视频 -视频) finds nothing without asking the core
             items = q.IsContradictory ? [] : await _library.Feed(q.Request(Prefs.Instance.FeedByAdded, _grouped));
         }
-        catch (Exception e) { Diagnostics.Log("feed: " + e); items = []; }
+        catch (Exception e) { Diagnostics.Error("feed", e); items = []; }
         if (gen != _generation) return;
         var newOrder = _cards == null || scrollTop;
         _items = Prefs.Instance.FeedByAdded ? items : _order.Apply(items);

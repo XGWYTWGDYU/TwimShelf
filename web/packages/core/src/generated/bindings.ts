@@ -121,6 +121,8 @@ export class CoreBindings {
   tl_import_loose_zip(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_import_loose_zip', [a0, a1]) as Promise<string | null>; }
   tl_export_backup(a0: string | null): Promise<string | null> { return this.t.call('tl_export_backup', [a0]) as Promise<string | null>; }
   tl_export_backup_sealed(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_export_backup_sealed', [a0, a1]) as Promise<string | null>; }
+  tl_record(a0: string | null, a1: string | null, a2: string | null): Promise<void> { return this.t.call('tl_record', [a0, a1, a2]) as Promise<void>; }
+  tl_diagnostics_preview(a0: string | null): Promise<string | null> { return this.t.call('tl_diagnostics_preview', [a0]) as Promise<string | null>; }
   tl_export_diagnostics(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_export_diagnostics', [a0, a1]) as Promise<string | null>; }
   tl_tag_to_folder(a0: string | null): Promise<string | null> { return this.t.call('tl_tag_to_folder', [a0]) as Promise<string | null>; }
   tl_check_cookies(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_check_cookies', [a0, a1]) as Promise<string | null>; }

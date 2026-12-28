@@ -271,7 +271,7 @@
   "date.monthDayTime": "MMM d, HH:mm",
   "date.monthDayTimeSeconds": "MMM d, HH:mm:ss",
   "diag.abnormal": "The last run (version %@) didn't end normally: a crash, termination by the system (low memory, for example) or a force quit",
-  "diag.contents": "Contains: the problem log (time, module and reason of errors and warnings), the statistics log (numbers only), crash diagnostics, device model and OS version, app version, library counts and switch settings, import record counts. Does not contain: pictures, videos, post text, authors, tag names, file names, cookies or sync credentials.",
+  "diag.contents": "You can read every file before exporting. The export is saved or shared by you, and the app sends it to no one. Contains: errors and warnings, recent operations with their time taken and error codes, crash reports, app version, device and system, library counts, the database's check. Links, paths and file names are replaced by placeholders. Does not contain: pictures, videos, post text, authors, tag names, cookies or sync credentials.",
   "diag.exception": "Uncaught exception %@\nReason: %@\n\n",
   "diag.exported": "Diagnostics Exported",
   "diag.exported.detail": "%@ files · %@",

@@ -123,6 +123,8 @@ char *tl_folder_remove(const char *json);
 char *tl_import_loose_zip(const char *path, const char *folder);
 char *tl_export_backup(const char *out_path);
 char *tl_export_backup_sealed(const char *out_path, const char *password);
+void tl_record(const char *level, const char *area, const char *message);
+char *tl_diagnostics_preview(const char *app_info_json);
 char *tl_export_diagnostics(const char *out_path, const char *app_info_json);
 char *tl_tag_to_folder(const char *json);
 char *tl_check_cookies(const char *auth_token, const char *ct0);

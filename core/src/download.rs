@@ -278,7 +278,7 @@ fn start_impl(lib: Arc<Library>, req: DownloadRequest, resume_paused: bool) -> a
         let mut first = true;
         loop {
             // an unreadable queue is not an empty one: said in the diagnostics, tried again on the next start
-            let fresh: Vec<(String, i64, Option<String>)> = lib.db().pending_jobs_epoch().inspect_err(|e| lib.diag("download_queue_unreadable", serde_json::json!({ "error": crate::diagnostics::scrub(&e.to_string()) }))).unwrap_or_default().into_iter().filter(|(u, e, _)| !seen.contains(&(u.clone(), *e))).collect();
+            let fresh: Vec<(String, i64, Option<String>)> = lib.db().pending_jobs_epoch().inspect_err(|e| lib.diag("download_queue_unreadable", serde_json::json!({ "error": crate::record::scrub(&e.to_string()) }))).unwrap_or_default().into_iter().filter(|(u, e, _)| !seen.contains(&(u.clone(), *e))).collect();
             if fresh.is_empty() || CANCEL.load(Ordering::SeqCst) {
                 while tasks.join_next().await.is_some() {}
                 // finish only if nothing new arrived meanwhile (checked under the guard)
@@ -305,13 +305,13 @@ fn start_impl(lib: Arc<Library>, req: DownloadRequest, resume_paused: bool) -> a
                 let o: LinkOpts = opts.as_deref().and_then(|j| serde_json::from_str(j).ok()).unwrap_or_default();
                 tasks.spawn(async move {
                     update(|s| s.active.push(url.clone()));
-                    let work = AssertUnwindSafe(process(&lib, &url, &o)).catch_unwind();
+                    let work = AssertUnwindSafe(crate::record::begin(&lib.dir, "download", "link", crate::record::Keep::End).run_async(process(&lib, &url, &o))).catch_unwind();
                     let r = tokio::select! {
                         r = work => r.unwrap_or_else(|_| Err(anyhow!("download worker interrupted"))),
                         _ = stopped() => Err(anyhow!(tr!("download.stopped"))),
                     };
                     // the cause only (the link itself is the user's content)
-                    if let Err(e) = &r { if !CANCEL.load(Ordering::SeqCst) { lib.diag("download_error", serde_json::json!({ "route": format!("{:?}", o.route), "error": crate::diagnostics::scrub(&format!("{e:#}")) })); } }
+                    if let Err(e) = &r { if !CANCEL.load(Ordering::SeqCst) { lib.diag("download_error", serde_json::json!({ "route": format!("{:?}", o.route), "error": crate::record::scrub(&format!("{e:#}")) })); } }
                     let counts = lib.db().finish_job_epoch(&url, epoch, r.as_ref().err().map(|e| (FailReason::of(e).code(), e.to_string()))).unwrap_or(true);
                     update(|s| {
                         s.active.retain(|u| u != &url);

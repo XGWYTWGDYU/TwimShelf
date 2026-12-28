@@ -783,7 +783,7 @@ impl SyncNode {
             Ok(()) => { failed.remove(&key); }
             // the other device started the same session first: not a failure
             Err(e) if is_busy(e) => {}
-            Err(e) => { failed.insert(key.clone(), crate::diagnostics::scrub(&format!("{e:#}"))); }
+            Err(e) => { failed.insert(key.clone(), crate::record::scrub(&format!("{e:#}"))); }
         }
         drop(failed);
         r
@@ -870,7 +870,7 @@ impl SyncNode {
         }
         let have = their_offload.is_some();
         let mut changed = false;
-        let result: anyhow::Result<()> = async {
+        let result: anyhow::Result<()> = crate::record::begin(&self.lib.dir, "sync", "session", crate::record::Keep::Failure).run_async(async {
             if initiator {
                 self.send_ops(&mut ch, &their_vv).await?;
                 changed |= self.recv_ops(&mut ch).await?;
@@ -888,7 +888,7 @@ impl SyncNode {
                 ch.send(&Msg::Bye).await?;
             }
             Ok(())
-        }.await;
+        }).await;
         if changed { self.changes.fetch_add(1, Ordering::SeqCst); }
         // the other device was already in a session with this one: nothing went wrong
         let busy = matches!(&result, Err(e) if is_busy(e));
@@ -905,7 +905,7 @@ impl SyncNode {
             }
             match &result { Ok(_) => { p.last_sync = now_s(); p.last_error = None; } Err(_) if busy => {} Err(e) => p.last_error = Some(format!("{e:#}")) }
         }
-        if let (Err(e), false) = (&result, busy) { self.lib.diag("sync_error", serde_json::json!({ "error": crate::diagnostics::scrub(&format!("{e:#}")) })); }
+        if let (Err(e), false) = (&result, busy) { self.lib.diag("sync_error", serde_json::json!({ "error": crate::record::scrub(&format!("{e:#}")) })); }
         // new confirmations or new media may let the space policy act (optimize storage)
         if result.is_ok() { self.offload_pass().await; }
         result
@@ -932,7 +932,7 @@ impl SyncNode {
                 self.lib.diag("offload_pass", serde_json::json!({ "previews": rep.previews_made, "removed": rep.removed, "freed_bytes": rep.freed_bytes, "still_needed": rep.still_needed }));
             }
             Ok(Ok(_)) => {}
-            Ok(Err(e)) => self.lib.diag("offload_pass_failed", serde_json::json!({ "error": crate::diagnostics::scrub(&format!("{e:#}")) })),
+            Ok(Err(e)) => self.lib.diag("offload_pass_failed", serde_json::json!({ "error": crate::record::scrub(&format!("{e:#}")) })),
             Err(_) => {}
         }
     }
@@ -1273,7 +1273,7 @@ impl SyncNode {
                 Ok(true) => EnsureState::Done,
                 Ok(false) => EnsureState::Unavailable,
                 Err(_) if e.progress.cancel.load(Ordering::SeqCst) => EnsureState::Cancelled,
-                Err(err) => EnsureState::Failed { error: crate::diagnostics::scrub(&format!("{err:#}")) },
+                Err(err) => EnsureState::Failed { error: crate::record::scrub(&format!("{err:#}")) },
             };
         });
         Ok(())

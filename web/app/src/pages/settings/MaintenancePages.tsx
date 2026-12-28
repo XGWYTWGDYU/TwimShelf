@@ -334,6 +334,7 @@ export function AboutPage() {
   const hasUpdate = !!updateRepo() || !!serverRepo.data;
   const [extras, setExtras] = useState(() => localStorage.getItem('about.extras') === 'true');
   const [, setTaps] = useState(0);
+  const [diagnostics, setDiagnostics] = useState<DiagnosticFile[]>();
   const task = useTask();
   const integrity = useAsync(() => extras ? core.read<IntegritySummary>(core.b.tl_integrity_summary()) : Promise.resolve(null), [extras]);
   const status = integrity.data?.last;
@@ -407,6 +408,15 @@ export function AboutPage() {
       </Card>
     </div>
 
+    {diagnostics && <DiagnosticsDialog files={diagnostics} close={() => setDiagnostics(undefined)} save={() => {
+      setDiagnostics(undefined);
+      void task.run(async () => {
+        const name = L('settings.diagnostics.fileName', dateStamp()).replaceAll('{app}', L('web.appName'));
+        const result = await exportFile(name, async (path) => core.read<number>(core.b.tl_export_diagnostics(path, await appInfo())));
+        if (result.status === 'saved') await alertMessage(L('diag.exported'), L('diag.exported.detail', result.report, result.savedName));
+      });
+    }} />}
+
     {extras && <div className="section-group">
       <SectionHeading title={L('settings.section.maintenance')} />
       <Card>
@@ -446,18 +456,41 @@ export function AboutPage() {
           title={L('mac.diagnostics')}
           detail={L('settings.maintenance.footer')}
           trailing={<Button disabled={task.busy} onClick={() => void task.run(async () => {
-            const name = L('settings.diagnostics.fileName', dateStamp()).replaceAll('{app}', L('web.appName'));
-            const result = await exportFile(name, (path) =>
-              core.read<number>(core.b.tl_export_diagnostics(path, JSON.stringify({
-                platform: window.twimshelf?.platform ?? 'web',
-                exported_at: new Date().toISOString(),
-              }))));
-            if (result.status === 'saved') await alertMessage(L('diag.exported'), L('diag.exported.detail', result.report, result.savedName));
+            setDiagnostics(await core.read<DiagnosticFile[]>(core.b.tl_diagnostics_preview(await appInfo())));
           })}>{L('mac.exportEllipsis')}</Button>}
         />
       </Card>
     </div>}
   </SettingsScreen>;
+}
+
+interface DiagnosticFile { name: string; bytes: number; text: string; cut: boolean }
+
+const appInfo = async () => JSON.stringify({
+  platform: window.twimshelf?.platform ?? 'web',
+  version: window.twimshelf?.appVersion,
+  server_version: (await info()).version,
+  browser: navigator.userAgent,
+  exported_at: new Date().toISOString(),
+});
+
+/** What the export of the diagnostics holds, file by file, before anything is written. */
+function DiagnosticsDialog({ files, save, close }: { files: DiagnosticFile[]; save: () => void; close: () => void }) {
+  const [open, setOpen] = useState(files.length - 1);
+  return <Dialog wide title={L('mac.diagnostics')} onClose={close} actions={<>
+    <Button onClick={close}>{L('common.cancel')}</Button>
+    <Button kind="primary" onClick={save}>{L('mac.exportEllipsis')}</Button>
+  </>}>
+    <div className="diagnostics-files">
+      <div className="diagnostics-list">
+        {files.map((f, i) => <button key={f.name} aria-pressed={i === open} onClick={() => setOpen(i)}>
+          <span>{f.name}</span><small>{size(f.bytes)}</small>
+        </button>)}
+      </div>
+      <pre className="selectable">{files[open]?.cut ? '…\n' : ''}{files[open]?.text}</pre>
+    </div>
+    <p className="diagnostics-note">{L('diag.contents')}</p>
+  </Dialog>;
 }
 
 interface ProblemEntry {
@@ -477,14 +510,16 @@ function parseProblemLines(raw: string, startIdx: number): ProblemEntry[] {
     if (line.startsWith('{') && line.endsWith('}')) {
       try {
         const obj = JSON.parse(line) as Record<string, unknown>;
-        const level = String(obj.level ?? obj.severity ?? 'error').toLowerCase();
-        if (level === 'info' || level === 'debug') continue;
+        // (the core's older lines have no level: mostly counts)
+        const level = String(obj.level ?? 'info');
+        if (level === 'info') continue;
         out.push({
           id: `${startIdx}-${i}`,
-          ts: String(obj.ts ?? obj.timestamp ?? obj.time ?? ''),
-          area: String(obj.area ?? obj.category ?? obj.scope ?? 'app'),
-          message: String(obj.message ?? obj.error ?? line),
-          detail: typeof obj.detail === 'string' ? obj.detail : undefined,
+          ts: typeof obj.t === 'number' ? new Date(obj.t * 1000).toLocaleString() : '',
+          // the app's lines have "cat" and "msg", the core's "event", "code" and "data"
+          area: String(obj.cat ?? obj.module ?? 'core'),
+          message: String(obj.msg ?? [obj.event, obj.code].filter(Boolean).join(' · ')),
+          detail: obj.data ? JSON.stringify(obj.data) : undefined,
         });
         continue;
       } catch {
@@ -534,6 +569,7 @@ export function ProblemsPage() {
       removeFile(`${library}/logs/app.1.log`),
       removeFile(`${library}/logs/app.log`),
       removeFile(`${library}/logs/diagnostics.log`),
+      removeFile(`${library}/logs/diagnostics.1.log`),
     ]);
     await problems.reload();
   });
