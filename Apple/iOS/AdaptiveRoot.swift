@@ -370,69 +370,58 @@ private enum RootTab: Int, CaseIterable, Hashable {
     }
 }
 
-/// Pure UIKit vertical segmented navigation rail: hosts a 90°-rotated `UISegmentedControl`
-/// directly inside a Liquid Glass capsule (`UIGlassEffect`), using template images and
-/// `.selected` foreground tint so the active icon tints live with the sliding glass lens and
-/// trackpad tap-to-click reaches `UISegmentedControl` without SwiftUI gesture arbitration.
-private final class VerticalNavigationRail: UIView {
+/// The system's own tab bar standing on its end, its icons turned back upright: the glass, the lens
+/// that follows the finger and the colour of just what the lens covers are the system's.
+private final class VerticalNavigationRail: UIView, UITabBarDelegate {
     private static let itemWidth: CGFloat = 50
     /// How much of the right edge the rail takes: its width and its distance from the edge.
     static let footprint: CGFloat = itemWidth + 15
     private static let itemHeight: CGFloat = 56
     private static let pointSize: CGFloat = 18
+    /// The room a tab bar leaves around its glass.
+    private static let barMargin: CGFloat = 4
 
     var onSelect: ((RootTab) -> Void)?
     var selected: RootTab = .browse {
-        didSet {
-            let idx = RootTab.allCases.firstIndex(of: selected) ?? 0
-            if control.selectedSegmentIndex != idx { control.selectedSegmentIndex = idx }
-        }
+        didSet { if bar.selectedItem?.tag != selected.rawValue { select(selected) } }
     }
 
-    private let glassView: UIVisualEffectView
-    private let control: UISegmentedControl
+    /// (the rail is placed inside the safe area already)
+    private final class Bar: UITabBar {
+        override var safeAreaInsets: UIEdgeInsets { .zero }
+    }
+    private let bar = Bar()
 
     override init(frame: CGRect) {
-        if #available(iOS 26.0, *) {
-            let effect = UIGlassEffect(style: .regular)
-            effect.isInteractive = false
-            glassView = UIVisualEffectView(effect: effect)
-        } else {
-            glassView = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
-        }
-        control = UISegmentedControl(items: RootTab.allCases.map { _ in "" })
         super.init(frame: frame)
-
-        glassView.layer.cornerRadius = Self.itemWidth / 2
-        glassView.layer.cornerCurve = .continuous
-        glassView.clipsToBounds = true
-        glassView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(glassView)
-        NSLayoutConstraint.activate([
-            glassView.topAnchor.constraint(equalTo: topAnchor),
-            glassView.bottomAnchor.constraint(equalTo: bottomAnchor),
-            glassView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            glassView.trailingAnchor.constraint(equalTo: trailingAnchor),
-        ])
-
-        control.accessibilityIdentifier = "verticalNavRail"
-        control.selectedSegmentIndex = 0
-        control.setTitleTextAttributes([.foregroundColor: UIColor.label], for: .normal)
-        control.setTitleTextAttributes([.foregroundColor: UIColor.tintColor], for: .selected)
-        // the glass lens that follows a finger along the rail: what it covers turns the tint
-        // colour, as in the system tab bar
-        control.setTitleTextAttributes([.foregroundColor: UIColor.tintColor], for: .highlighted)
-        control.setTitleTextAttributes([.foregroundColor: UIColor.tintColor], for: [.selected, .highlighted])
-        control.addTarget(self, action: #selector(valueChanged), for: .valueChanged)
-        control.transform = CGAffineTransform(rotationAngle: .pi / 2)
-        glassView.contentView.addSubview(control)
-
-        rebuildSegmentImages()
-        updateTint()
-        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitDisplayScale.self]) { (self: Self, _) in
-            self.rebuildSegmentImages()
-            self.updateTint()
+        if #unavailable(iOS 26.0) {
+            // that system's bar is a full-width strip: only its icons, on a capsule of its material
+            let back = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
+            back.layer.cornerRadius = Self.itemWidth / 2
+            back.layer.cornerCurve = .continuous
+            back.clipsToBounds = true
+            back.frame = bounds
+            back.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            addSubview(back)
+            let clear = UITabBarAppearance()
+            clear.configureWithTransparentBackground()
+            bar.standardAppearance = clear
+            bar.scrollEdgeAppearance = clear
         }
+        // icons alone, one beside the other, whatever the window's width
+        bar.traitOverrides.horizontalSizeClass = .compact
+        bar.accessibilityIdentifier = "verticalNavRail"
+        bar.delegate = self
+        bar.items = RootTab.allCases.map { tab in
+            let item = UITabBarItem(title: nil, image: nil, tag: tab.rawValue)
+            item.accessibilityLabel = tab.accessibilityLabel
+            return item
+        }
+        bar.transform = CGAffineTransform(rotationAngle: .pi / 2)
+        addSubview(bar)
+        rebuildImages()
+        select(selected)
+        registerForTraitChanges([UITraitDisplayScale.self]) { (self: Self, _) in self.rebuildImages() }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -442,48 +431,25 @@ private final class VerticalNavigationRail: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let pickerHeight = CGFloat(RootTab.allCases.count) * Self.itemHeight
-        control.bounds = CGRect(x: 0, y: 0, width: pickerHeight, height: Self.itemWidth)
-        control.center = CGPoint(x: bounds.midX, y: bounds.midY)
-        removeSegmentBackground()
+        bar.bounds = CGRect(x: 0, y: 0, width: bounds.height + 2 * Self.barMargin, height: bounds.width + 2 * Self.barMargin)
+        bar.center = CGPoint(x: bounds.midX, y: bounds.midY)
     }
 
-    override func tintColorDidChange() {
-        super.tintColorDidChange()
-        control.setTitleTextAttributes([.foregroundColor: tintColor ?? UIColor.systemBlue], for: .selected)
-        control.setTitleTextAttributes([.foregroundColor: tintColor ?? UIColor.systemBlue], for: .highlighted)
-        control.setTitleTextAttributes([.foregroundColor: tintColor ?? UIColor.systemBlue], for: [.selected, .highlighted])
+    private func select(_ tab: RootTab) {
+        bar.selectedItem = bar.items?.first { $0.tag == tab.rawValue }
     }
 
-    private func rebuildSegmentImages() {
-        let scale = max(traitCollection.displayScale, 1)
+    private func rebuildImages() {
         let config = UIImage.SymbolConfiguration(pointSize: Self.pointSize, weight: .regular)
-        for (idx, item) in RootTab.allCases.enumerated() {
-            guard let cgImage = UIImage(systemName: item.symbol)?.withConfiguration(config).cgImage else { continue }
-            let image = UIImage(cgImage: cgImage, scale: scale, orientation: .left).withRenderingMode(.alwaysTemplate)
-            image.accessibilityLabel = item.accessibilityLabel
-            control.setImage(image, forSegmentAt: idx)
+        for item in bar.items ?? [] {
+            guard let tab = RootTab(rawValue: item.tag), let symbol = UIImage(systemName: tab.symbol, withConfiguration: config)?.cgImage else { continue }
+            item.image = UIImage(cgImage: symbol, scale: max(traitCollection.displayScale, 1), orientation: .left).withRenderingMode(.alwaysTemplate)
         }
     }
 
-    private func updateTint() {
-        let dark = traitCollection.userInterfaceStyle == .dark
-        control.selectedSegmentTintColor = (dark ? UIColor.black : UIColor.systemGray).withAlphaComponent(0.35)
-    }
-
-    private func removeSegmentBackground() {
-        for subview in control.subviews {
-            if subview is UIImageView && subview != control.subviews.last {
-                subview.alpha = 0
-            }
-        }
-    }
-
-    @objc private func valueChanged() {
-        let all = RootTab.allCases
-        guard all.indices.contains(control.selectedSegmentIndex) else { return }
-        let next = all[control.selectedSegmentIndex]
-        selected = next
-        onSelect?(next)
+    func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
+        guard let tab = RootTab(rawValue: item.tag) else { return }
+        selected = tab
+        onSelect?(tab)
     }
 }
