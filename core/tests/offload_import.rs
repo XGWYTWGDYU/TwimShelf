@@ -4,7 +4,8 @@ mod common;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tl_core::archive::{export_backup, export_media, import_pack, ExportOptions};
+use tl_core::export::{export_backup, export_media, ExportOptions};
+use tl_core::import::import_pack;
 use tl_core::import::{import_dir, import_loose_dir};
 use tl_core::library::Library;
 use tl_core::model::{MediaKind, PostMeta};

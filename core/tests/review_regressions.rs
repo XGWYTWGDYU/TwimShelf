@@ -176,7 +176,7 @@ async fn huge_imported_text_is_cut_and_sync_keeps_working() {
     zip.start_file("media/a.jpg", opt).unwrap();
     zip.write_all(bytes).unwrap();
     zip.finish().unwrap();
-    let rep = tl_core::archive::import_pack(&a, &pack).unwrap();
+    let rep = tl_core::import::import_pack(&a, &pack).unwrap();
     let text = a.db().post_meta("p").unwrap().unwrap().text.unwrap();
     assert!(text.len() <= PostMeta::MAX_TEXT_BYTES && text.len() > PostMeta::MAX_TEXT_BYTES - 4, "cut at a character boundary: {}", text.len());
     assert!(rep.issues.iter().any(|i| i.category == "post_text_truncated"), "the report says what was cut");
@@ -222,8 +222,8 @@ fn backup_does_not_mix_old_tags_with_new_analysis_records() {
     let writer = l.clone();
     let pack = root.join("backup.tlpack");
     let out = pack.clone();
-    let export = std::thread::spawn(move || tl_core::archive::export_backup(&writer, &out));
-    while !tl_core::archive::export_progress().running {
+    let export = std::thread::spawn(move || tl_core::export::export_backup(&writer, &out));
+    while !tl_core::export::export_progress().running {
         assert!(!export.is_finished());
         std::thread::yield_now();
     }
@@ -233,7 +233,7 @@ fn backup_does_not_mix_old_tags_with_new_analysis_records() {
     let mut z = zip::ZipArchive::new(fs::File::open(&pack).unwrap()).unwrap();
     let mut raw = String::new();
     z.by_name("manifest.json").unwrap().read_to_string(&mut raw).unwrap();
-    let m: tl_core::archive::Manifest = serde_json::from_str(&raw).unwrap();
+    let m: tl_core::pack::Manifest = serde_json::from_str(&raw).unwrap();
     let item = &m.posts.iter().find(|p| p.meta.id == "z").unwrap().media[0];
     let analysed = item.ai_models.contains(&"m".to_string());
     let tagged = item.tags.iter().any(|t| t.label == "newtag");

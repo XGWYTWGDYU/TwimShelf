@@ -162,7 +162,7 @@ fn wait(mut done: impl FnMut() -> bool) { let until = Instant::now() + Duration:
 }
 
 #[test] fn favorite_actions_undo_sync_filter_and_backup_compat() {
-    use tl_core::{archive, library::{FeedFilter, FeedRequest, PackedFeed}, model::SearchScope};
+    use tl_core::{export, import, library::{FeedFilter, FeedRequest, PackedFeed}, model::SearchScope};
     let f = Fixture::new(3);
     // Action favorite + conditional undo
     let r = f.lib.apply_action(&action(K::Favorite, vec![id(0), id(1)], vec![])).unwrap();
@@ -208,9 +208,9 @@ fn wait(mut done: impl FnMut() -> bool) { let until = Instant::now() + Duration:
         db.set_favorite(&sha, true).unwrap();
     }
     let pack = dir.join("b.tlpack");
-    archive::export_backup(&lib1, &pack).unwrap();
+    export::export_backup(&lib1, &pack).unwrap();
     let lib2 = Library::open(dir.join("l2")).unwrap();
-    archive::import_pack(&lib2, &pack).unwrap();
+    import::import_pack(&lib2, &pack).unwrap();
     assert!(lib2.db().favorite_media().unwrap().contains(&sha));
     let _ = std::fs::remove_dir_all(&dir);
 }

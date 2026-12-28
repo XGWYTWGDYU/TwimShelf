@@ -1,6 +1,6 @@
 //! C ABI surface for the Swift apps. Complex values cross as UTF-8 JSON in an
 //! `{"ok": …}` / `{"error": "…"}` envelope; every returned string is freed with `tl_string_free`.
-use crate::archive;
+use crate::export;
 use crate::download::{self, DownloadRequest};
 use crate::library::{FeedRequest, Library};
 use crate::model::Origin;
@@ -148,29 +148,29 @@ pub extern "C" fn tl_import_loose_zip(path: *const c_char, folder: *const c_char
 
 #[no_mangle]
 pub extern "C" fn tl_import_pack(path: *const c_char, folder: *const c_char) -> *mut c_char {
-    work("import", "backup", |l| { let f = s(folder); archive::import_pack_into(l, Path::new(&s(path)), (!f.is_empty()).then_some(f.as_str())) })
+    work("import", "backup", |l| { let f = s(folder); crate::import::import_pack_into(l, Path::new(&s(path)), (!f.is_empty()).then_some(f.as_str())) })
 }
 
 /// `tl_import_pack` for a backup that has a password.
 #[no_mangle]
 pub extern "C" fn tl_import_pack_sealed(path: *const c_char, folder: *const c_char, password: *const c_char) -> *mut c_char {
-    work("import", "sealed_backup", |l| { let f = s(folder); archive::import_pack_with(l, Path::new(&s(path)), (!f.is_empty()).then_some(f.as_str()), &s(password)) })
+    work("import", "sealed_backup", |l| { let f = s(folder); crate::import::import_pack_with(l, Path::new(&s(path)), (!f.is_empty()).then_some(f.as_str()), &s(password)) })
 }
 
 /// {"sealed": whether the pack has a password, "opens": whether this one ("" = none) opens it}
 #[no_mangle]
 pub extern "C" fn tl_pack_lock(path: *const c_char, password: *const c_char) -> *mut c_char {
-    respond(|| archive::pack_lock(Path::new(&s(path)), &s(password)))
+    respond(|| crate::import::pack_lock(Path::new(&s(path)), &s(password)))
 }
 
 #[derive(Deserialize)]
-struct ExportArgs { media_ids: Vec<String>, #[serde(default)] options: archive::ExportOptions, #[serde(default)] out: String }
+struct ExportArgs { media_ids: Vec<String>, #[serde(default)] options: export::ExportOptions, #[serde(default)] out: String }
 
 /// args: {"media_ids": [...], "options": {"tags", "folders", "media_only"}, "out": path}. Exports
 /// exactly those media (the result of a search); there is no other way to select.
 #[no_mangle]
 pub extern "C" fn tl_export_media(args_json: *const c_char) -> *mut c_char {
-    work("export", "media", |l| { let a: ExportArgs = serde_json::from_str(&s(args_json))?; archive::export_media(l, &a.media_ids, a.options, Path::new(&a.out)) })
+    work("export", "media", |l| { let a: ExportArgs = serde_json::from_str(&s(args_json))?; export::export_media(l, &a.media_ids, a.options, Path::new(&a.out)) })
 }
 
 /// Extracts the post links from a bookmark-export JSON file.
@@ -867,20 +867,20 @@ pub extern "C" fn tl_string_free(p: *mut c_char) {
 /// Whole-library cold backup into a `.tlpack` (everything but AI models).
 #[no_mangle]
 pub extern "C" fn tl_export_backup(out_path: *const c_char) -> *mut c_char {
-    work("export", "backup", |l| archive::export_backup(l, Path::new(&s(out_path))))
+    work("export", "backup", |l| export::export_backup(l, Path::new(&s(out_path))))
 }
 
 /// `tl_export_backup`, encrypted with a password.
 #[no_mangle]
 pub extern "C" fn tl_export_backup_sealed(out_path: *const c_char, password: *const c_char) -> *mut c_char {
-    work("export", "sealed_backup", |l| archive::export_backup_with(l, Path::new(&s(out_path)), Some(&s(password))))
+    work("export", "sealed_backup", |l| export::export_backup_with(l, Path::new(&s(out_path)), Some(&s(password))))
 }
 
 #[no_mangle]
-pub extern "C" fn tl_export_status() -> *mut c_char { guard_ptr(|| { out(serde_json::json!({ "ok": archive::export_progress() }).to_string()) }) }
+pub extern "C" fn tl_export_status() -> *mut c_char { guard_ptr(|| { out(serde_json::json!({ "ok": export::export_progress() }).to_string()) }) }
 
 #[no_mangle]
-pub extern "C" fn tl_export_cancel() -> *mut c_char { guard_ptr(|| { archive::cancel_export(); out(serde_json::json!({ "ok": true }).to_string()) }) }
+pub extern "C" fn tl_export_cancel() -> *mut c_char { guard_ptr(|| { export::cancel_export(); out(serde_json::json!({ "ok": true }).to_string()) }) }
 
 fn yes() -> bool { true }
 

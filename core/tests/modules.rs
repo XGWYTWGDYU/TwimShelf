@@ -9,6 +9,9 @@ use std::path::Path;
 const USERS: &[(&str, &[&str])] = &[
     // sync implements what discovery asks for (`discovery::Syncs`)
     ("discovery", &["sync"]),
+    // what goes out and what comes in know nothing of each other, only of the format (`pack`)
+    ("export", &["share"]),
+    ("import", &["library", "offloader", "share", "download", "extension", "diagnostics"]),
     // the browser extension and the share sheet hand links over; diagnostics names their errors
     ("download", &["extension", "share", "diagnostics"]),
     // devices pass models on to each other; diagnostics names their errors

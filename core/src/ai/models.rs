@@ -600,7 +600,7 @@ fn import_claimed(models_dir: &Path, path: &Path) -> anyhow::Result<ModelInfo> {
             for i in 0..z.len() {
                 let mut e = z.by_index(i)?;
                 if e.is_dir() { continue; }
-                let Some(rel) = crate::archive::safe_relative(&String::from_utf8_lossy(e.name_raw())) else { continue };
+                let Some(rel) = crate::pack::safe_relative(&String::from_utf8_lossy(e.name_raw())) else { continue };
                 if rel.starts_with("__MACOSX") || !rel.components().all(|part| {
                     matches!(part, std::path::Component::Normal(name) if name.to_str().is_some_and(crate::rules::portable_basename))
                 }) { continue; }

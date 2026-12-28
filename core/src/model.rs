@@ -83,3 +83,6 @@ mod tests {
         assert!(!Origin::AI.matches(SearchScope::Common) && !Origin::USER.matches(SearchScope::Common));
     }
 }
+
+/// Prefix of the post that holds one loose media (a file imported without any post around it).
+pub const LOOSE_PREFIX: &str = "loose:";

@@ -60,7 +60,7 @@ fn backup_round_trip_restores_the_library() {
     std::fs::remove_file(lib.dir.join(lib.db().media_row(&c2).unwrap().unwrap().3)).unwrap();
 
     let out = d.join("备份.tlpack");
-    let rep = tl_core::archive::export_backup(&lib, &out).unwrap();
+    let rep = tl_core::export::export_backup(&lib, &out).unwrap();
     assert_eq!(rep.skipped.len(), 2, "{:?}", rep.skipped);
     assert!(rep.skipped.iter().any(|s| s.media_id == a3 && s.reason.contains("损坏")));
     assert!(rep.skipped.iter().any(|s| s.media_id == c2 && s.reason.contains("不在")));
@@ -71,7 +71,7 @@ fn backup_round_trip_restores_the_library() {
     assert_eq!(z.len(), 6, "5 media + manifest");
 
     let lib2 = Library::open(d.join("lib2")).unwrap();
-    let r = tl_core::archive::import_pack(&lib2, &out).unwrap();
+    let r = tl_core::import::import_pack(&lib2, &out).unwrap();
     assert!(r.issues.iter().all(|i| i.category != "unreadable"), "{:?}", r.issues);
     assert_eq!((r.to_bin, r.renames_restored, r.folders_restored), (1, 1, 2), "both folders count, the empty one and the one with media");
     let live: Vec<String> = feed(&lib2, serde_json::json!({})).into_iter().map(|i| i.media_id).collect();
@@ -89,7 +89,7 @@ fn backup_round_trip_restores_the_library() {
 
     // restoring into the original library never deletes or bins anything that is live there
     lib.trash_apply(&[a2.clone()], TrashAction::Restore).unwrap();
-    let r = tl_core::archive::import_pack(&lib, &out).unwrap();
+    let r = tl_core::import::import_pack(&lib, &out).unwrap();
     assert_eq!(r.to_bin, 0);
     assert_ne!(lib.db().trash_reg(&a2).unwrap().state, TRASHED);
 }
@@ -103,7 +103,7 @@ fn damaged_pack_entry_is_reported_not_fatal() {
     let lib = Library::open(d.join("lib")).unwrap();
     lib.import_legacy_dir(&src).unwrap();
     let out = d.join("p.tlpack");
-    tl_core::archive::export_backup(&lib, &out).unwrap();
+    tl_core::export::export_backup(&lib, &out).unwrap();
     // rewrite the pack with one media's bytes changed
     let bad = d.join("bad.tlpack");
     {
@@ -121,7 +121,7 @@ fn damaged_pack_entry_is_reported_not_fatal() {
         w.finish().unwrap();
     }
     let lib2 = Library::open(d.join("lib2")).unwrap();
-    let r = tl_core::archive::import_pack(&lib2, &bad).unwrap();
+    let r = tl_core::import::import_pack(&lib2, &bad).unwrap();
     assert_eq!(r.media, 1);
     assert_eq!(r.issues.iter().filter(|i| i.category == "unreadable").count(), 1);
     assert!(r.report_file.is_some(), "the problem is in the saved report");
@@ -257,8 +257,8 @@ fn pack_duplicates_are_listed_with_their_media() {
     post(&posts, "p1", "910", &[("1.jpg", jpg(b"x1")), ("2.jpg", jpg(b"x2"))]);
     lib.import_legacy_dir(&posts).unwrap();
     let out = d.join("b.tlpack");
-    tl_core::archive::export_backup(&lib, &out).unwrap();
-    let r = tl_core::archive::import_pack(&lib, &out).unwrap();
+    tl_core::export::export_backup(&lib, &out).unwrap();
+    let r = tl_core::import::import_pack(&lib, &out).unwrap();
     let dups: Vec<_> = r.issues.iter().filter(|i| i.category == "duplicate").collect();
     assert_eq!(dups.len(), r.duplicate_media);
     assert_eq!(dups.len(), 2);
@@ -372,7 +372,7 @@ proptest! {
             bad.push(id);
         }
         let out = d.join("b.tlpack");
-        let r = tl_core::archive::export_backup(&lib, &out);
+        let r = tl_core::export::export_backup(&lib, &out);
         let all_bad = bad.len() == ids.len();
         if all_bad { prop_assert!(r.is_err()); return Ok(()); }
         let r = r.unwrap();
@@ -380,7 +380,7 @@ proptest! {
         skipped.sort(); bad.sort();
         prop_assert_eq!(&skipped, &bad, "exactly the damaged or missing files are listed");
         let lib2 = Library::open(d.join("lib2")).unwrap();
-        let r2 = tl_core::archive::import_pack(&lib2, &out).unwrap();
+        let r2 = tl_core::import::import_pack(&lib2, &out).unwrap();
         prop_assert!(r2.issues.iter().all(|i| i.category != "unreadable"), "the archive is intact: {:?}", r2.issues);
         let good: Vec<String> = ids.iter().filter(|i| !bad.contains(i)).cloned().collect();
         // a post whose every media was left out does not exist in the restore (marks included)
@@ -441,13 +441,13 @@ fn cut_out_last_entry_leaves_no_trailing_bytes() {
     let mut damaged = big.clone(); damaged[1_000_000] ^= 1;
     std::fs::write(lib.dir.join(rel), damaged).unwrap();
     let out = d.join("t.tlpack");
-    let r = tl_core::archive::export_backup(&lib, &out).unwrap();
+    let r = tl_core::export::export_backup(&lib, &out).unwrap();
     assert_eq!((r.media, r.skipped.len()), (1, 1));
     let bytes = std::fs::read(&out).unwrap();
     assert!(bytes.len() < 100_000, "the 2 MB damaged entry left nothing behind ({} bytes)", bytes.len());
     assert_eq!(&bytes[bytes.len() - 22..bytes.len() - 18], &[0x50, 0x4b, 0x05, 0x06], "ends with the end-of-directory record");
     let lib2 = Library::open(d.join("lib2")).unwrap();
-    assert_eq!(tl_core::archive::import_pack(&lib2, &out).unwrap().media, 1);
+    assert_eq!(tl_core::import::import_pack(&lib2, &out).unwrap().media, 1);
 }
 
 /// The diagnostics export holds logs and numbers, never library content: tag names, post text

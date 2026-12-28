@@ -4,7 +4,7 @@
 //! and the problem files can be exported unchanged.
 use crate::library::{decode_text, kind_for, legacy_post_meta, Library};
 use crate::legacy::SIDECAR_NAME;
-use crate::model::MediaKind;
+use crate::model::{MediaKind, LOOSE_PREFIX};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
@@ -12,6 +12,9 @@ use std::fs::{self, File};
 use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+
+mod pack;
+pub use pack::{import_pack, import_pack_into, import_pack_with, pack_lock, PackLock};
 
 /// One thing the import did not take as a normal new media.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -213,7 +216,7 @@ pub fn plan(entries: &[(String, bool, usize)]) -> Plan {
     let mut files: Vec<(Vec<String>, usize, String)> = vec![];
     let mut dirs: BTreeSet<Vec<String>> = BTreeSet::new();
     for (raw, is_dir, key) in entries {
-        let Some(rel) = crate::archive::safe_relative(raw) else { if !*is_dir { p.unsafe_paths.push(raw.clone()); } continue };
+        let Some(rel) = crate::pack::safe_relative(raw) else { if !*is_dir { p.unsafe_paths.push(raw.clone()); } continue };
         let comps: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
         if comps.iter().any(|c| c.starts_with('.') || c == "__MACOSX") { if !*is_dir { p.system += 1; } continue; }
         // Folders count only through the files in them: empty folders, or ones holding only
@@ -264,7 +267,7 @@ impl Source for ZipSource {
     fn path(&self) -> String { self.path.to_string_lossy().into_owned() }
     fn entries(&mut self) -> anyhow::Result<Vec<(String, bool, usize)>> {
         let mut v = vec![];
-        for i in 0..self.z.len() { let e = self.z.by_index_raw(i)?; v.push((crate::archive::entry_name(e.name_raw()), e.is_dir(), i)); }
+        for i in 0..self.z.len() { let e = self.z.by_index_raw(i)?; v.push((crate::pack::entry_name(e.name_raw()), e.is_dir(), i)); }
         Ok(v)
     }
     fn read_bytes(&mut self, key: usize, cap: u64) -> anyhow::Result<Vec<u8>> {
@@ -273,7 +276,7 @@ impl Source for ZipSource {
     fn store(&mut self, key: usize, lib: &Library, kind: &MediaKind, ext: &str) -> anyhow::Result<(String, String)> {
         let mut e = self.z.by_index(key)?;
         // an entry can inflate to far more than its size in the archive: bounded, and stoppable
-        lib.put_reader_limited(&mut e, kind, ext, crate::archive::MAX_MEDIA_BYTES, &cancelled)
+        lib.put_reader_limited(&mut e, kind, ext, crate::pack::MAX_MEDIA_BYTES, &cancelled)
     }
 }
 
@@ -492,9 +495,6 @@ fn regular_file(p: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Prefix of the post that holds one loose media (a file imported without any post around it).
-pub const LOOSE_PREFIX: &str = "loose:";
-
 /// Imports a ZIP of loose media: no structure, just files (at any depth). Every media file
 /// becomes its own "loose media" post (id `loose:<sha256>`, no text, author or link). A file that
 /// already belongs to a real post stays with that post and is reported as a duplicate.
@@ -678,7 +678,7 @@ fn run_loose(lib: &Library, src: &mut dyn Source, folder: Option<&str>, shared_a
     let mut rep = ImportReport { source: src.path(), shared_at, ..Default::default() };
     rep.entries = entries.iter().filter(|e| !e.1).count();
     let files: Vec<(String, usize)> = entries.iter().filter(|e| !e.1).filter_map(|(raw, _, key)| {
-        match crate::archive::safe_relative(raw) {
+        match crate::pack::safe_relative(raw) {
             None => { rep.issue("unsafe_path", raw, tr!("import.unsafePath"), None); None }
             Some(rel) => {
                 let comps: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
@@ -1029,7 +1029,7 @@ fn open_report_file(root: &Path, name: &str) -> std::io::Result<File> {
     use std::os::unix::fs::OpenOptionsExt;
     use std::os::unix::ffi::OsStrExt;
     let invalid = || std::io::Error::new(std::io::ErrorKind::InvalidInput, "unsafe report path");
-    let rel = crate::archive::safe_relative(name).ok_or_else(invalid)?;
+    let rel = crate::pack::safe_relative(name).ok_or_else(invalid)?;
     let mut dir = fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC).open(root)?;
     let components: Vec<_> = rel.components().collect();
     if components.is_empty() { return Err(invalid()); }
@@ -1054,7 +1054,7 @@ fn open_report_file(root: &Path, name: &str) -> std::io::Result<File> {
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
     const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     let invalid = || std::io::Error::new(std::io::ErrorKind::InvalidInput, "unsafe report path");
-    let rel = crate::archive::safe_relative(name).ok_or_else(invalid)?;
+    let rel = crate::pack::safe_relative(name).ok_or_else(invalid)?;
     if rel.components().next().is_none() { return Err(invalid()); }
     let mut path = root.to_path_buf();
     if fs::symlink_metadata(&path)?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 { return Err(invalid()); }
@@ -1084,7 +1084,7 @@ pub fn export_issues(report: &Path, out: &Path) -> anyhow::Result<usize> {
     if let Some(z) = zip_src.as_mut() {
         for i in 0..z.len() {
             let e = z.by_index_raw(i)?;
-            if let Some(rel) = crate::archive::safe_relative(&crate::archive::entry_name(e.name_raw())) { index.insert(rel.to_string_lossy().into_owned(), i); }
+            if let Some(rel) = crate::pack::safe_relative(&crate::pack::entry_name(e.name_raw())) { index.insert(rel.to_string_lossy().into_owned(), i); }
         }
     }
     let mut readme = tr!("import.readme.head", source = rep.source);
@@ -1097,14 +1097,14 @@ pub fn export_issues(report: &Path, out: &Path) -> anyhow::Result<usize> {
     let staged = out.with_extension("zip.entry");
     let _staged_cleanup = crate::library::TempFile(staged.clone());
     for i in wanted {
-        if crate::archive::safe_relative(&i.path).is_none() { continue; }
+        if crate::pack::safe_relative(&i.path).is_none() { continue; }
         let name = format!("{}/{}", category_title(&i.category), i.path);
         let read = (|| -> anyhow::Result<bool> {
             let mut tmp = File::create(&staged)?;
             match zip_src.as_mut() {
                 Some(z) => match index.get(&i.path) {
                     // no more than an import would ever take of one file
-                    Some(&k) if z.by_index_raw(k)?.size() <= crate::archive::MAX_MEDIA_BYTES => { std::io::copy(&mut z.by_index(k)?.take(crate::archive::MAX_MEDIA_BYTES), &mut tmp)?; }
+                    Some(&k) if z.by_index_raw(k)?.size() <= crate::pack::MAX_MEDIA_BYTES => { std::io::copy(&mut z.by_index(k)?.take(crate::pack::MAX_MEDIA_BYTES), &mut tmp)?; }
                     _ => return Ok(false),
                 },
                 None => { std::io::copy(&mut open_report_file(&src_path, &i.path)?, &mut tmp)?; }

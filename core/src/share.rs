@@ -1,9 +1,9 @@
 //! A link shared to the app: the post is downloaded into a library of its own (a staging folder),
 //! never the real one, so the share page can show it and ask where it goes. Nothing reaches the
-//! real library until the person says so: `pack` makes a `.tlpack` of it for `archive::import_pack_into`.
+//! real library until the person says so: `pack` makes a `.tlpack` of it for `import::import_pack_into`.
 //! Closing the page is deleting the folder. It works without the app's library being open (a share
 //! extension has none) and beside a running one (the Flutter apps show this page themselves).
-use crate::archive::{self, ExportOptions};
+use crate::export::{self, ExportOptions};
 use crate::download::{self, Route};
 use crate::library::{FeedItem, FeedRequest, Library};
 use serde::Serialize;
@@ -41,7 +41,7 @@ pub fn stage_with_cookies(dir: &Path, urls: &[String], route: Route, cookie_lib:
 pub fn pack(dir: &Path, out: &Path) -> anyhow::Result<()> {
     let lib = Library::open(dir)?;
     let ids: Vec<String> = items(&lib)?.into_iter().map(|i| i.media_id).collect();
-    archive::export_media(&lib, &ids, ExportOptions::default(), out)?;
+    export::export_media(&lib, &ids, ExportOptions::default(), out)?;
     Ok(())
 }
 
@@ -82,7 +82,7 @@ mod tests {
         assert!(items(&real).unwrap().is_empty(), "staging leaves the real library alone");
         let pack_file = stage_dir.join("post.tlpack");
         pack(&stage_dir, &pack_file).unwrap();
-        archive::import_pack_into(&real, &pack_file, Some("分享测试")).unwrap();
+        crate::import::import_pack_into(&real, &pack_file, Some("分享测试")).unwrap();
         assert_eq!(items(&real).unwrap().len(), s.items.len());
         assert_eq!(real.db().folders().unwrap().iter().find(|f| f.0 == "分享测试").map(|f| f.1), Some(s.items.len() as _));
         std::fs::remove_dir_all(&stage_dir).unwrap();

@@ -76,19 +76,19 @@ fn export_carries_folders_and_honours_the_tag_switch() {
     lib.tag(&a, "海", tl_core::model::Origin::USER).unwrap();
     // only the folder, without tags
     let out = d.join("x.tlpack");
-    let r = tl_core::archive::export_media(&lib, &[a.clone()],
-        tl_core::archive::ExportOptions { tags: false, folders: true, media_only: false }, &out).unwrap();
+    let r = tl_core::export::export_media(&lib, &[a.clone()],
+        tl_core::export::ExportOptions { tags: false, folders: true, media_only: false }, &out).unwrap();
     assert_eq!(r.media, 1, "only the media asked for");
     let lib2 = Library::open(d.join("lib2")).unwrap();
-    tl_core::archive::import_pack(&lib2, &out).unwrap();
+    tl_core::import::import_pack(&lib2, &out).unwrap();
     assert_eq!(lib2.db().folders_of(&a).unwrap(), vec!["旅行".to_string()], "folder restored");
     assert!(lib2.db().media_tags(&a).unwrap().is_empty(), "no tag information exported");
     assert!(lib2.db().folders_of(&b).unwrap().is_empty());
     // with tags
     let out2 = d.join("y.tlpack");
-    tl_core::archive::export_media(&lib, &[a.clone(), b.clone()], Default::default(), &out2).unwrap();
+    tl_core::export::export_media(&lib, &[a.clone(), b.clone()], Default::default(), &out2).unwrap();
     let lib3 = Library::open(d.join("lib3")).unwrap();
-    tl_core::archive::import_pack_into(&lib3, &out2, Some("来自导出")).unwrap();
+    tl_core::import::import_pack_into(&lib3, &out2, Some("来自导出")).unwrap();
     assert_eq!(lib3.db().media_tags(&a).unwrap(), vec![("海".to_string(), 1)]);
     let mut f = lib3.db().folders_of(&a).unwrap(); f.sort();
     assert_eq!(f, vec!["旅行".to_string(), "来自导出".to_string()]);

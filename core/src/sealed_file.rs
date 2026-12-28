@@ -1,4 +1,4 @@
-//! A file encrypted with a password: a backup (`archive::export_backup`) with one set.
+//! A file encrypted with a password: a backup (`export::export_backup`) with one set.
 //!
 //! The password makes an AES-256 key (Argon2id with a random salt of the file's own). The content is
 //! cut into chunks of 1 MiB, each sealed with AES-256-GCM under a random nonce, so it can be written
