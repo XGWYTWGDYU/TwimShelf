@@ -2,55 +2,6 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - Hosting
-
-/// What a settings page needs from its window: dialogs and sheets belong to the window, and
-/// sub-pages are pushed on the settings panel (whose header is the main window's toolbar).
-@MainActor
-final class PaneEnv: ObservableObject {
-    weak var host: NSViewController?
-    /// The page's search, shown as the window toolbar's search field while the page is open.
-    var search: PageSearch?
-    var window: NSWindow? { host?.view.window }
-    var push: (NSViewController, String) -> Void = { _, _ in }
-    func open(_ title: String, _ page: NSViewController) { push(page, title) }
-}
-
-/// A search a settings page offers: the main window's toolbar shows it as its standard search
-/// field (top right) while the page is open, and hands the page what is searched.
-final class PageSearch {
-    let placeholder: String
-    var text = ""
-    /// Called on the main thread (the toolbar's field).
-    var onSubmit: (String) -> Void = { _ in }
-    init(placeholder: String) { self.placeholder = placeholder }
-}
-
-/// A settings page written in SwiftUI, shown in the settings panel like any other page.
-final class SettingsHost: NSViewController {
-    var search: PageSearch? { env.search }
-    weak var panel: MacSettingsPanel? { didSet { env.push = { [weak panel] vc, title in panel?.push(vc, title: title) } } }
-    let env = PaneEnv()
-    private let make: (PaneEnv) -> AnyView
-
-    init<V: View>(search: PageSearch? = nil, _ content: @escaping () -> V) {
-        make = { env in AnyView(content().environmentObject(env)) }
-        super.init(nibName: nil, bundle: nil)
-        env.host = self
-        env.search = search
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func loadView() {
-        let host = NSHostingView(rootView: make(env))
-        // the page never asks the split view for a size (it fills what it is given): a
-        // hosting view's own ideal size once pushed the sidebar to its widest
-        host.sizingOptions = []
-        view = host
-        view.frame = NSRect(x: 0, y: 0, width: 680, height: 560)
-    }
-}
-
 // MARK: - Live updates
 
 /// Re-evaluates a page when anything it shows may have changed (a notification of the app's

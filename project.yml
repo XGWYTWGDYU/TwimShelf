@@ -7,6 +7,8 @@ packages:
   # the MLX engine, shared with the Flutter app's Apple runner (it brings mlx-swift-lm and
   # swift-transformers)
   TLLocalAI: { path: core/engines/mlx }
+  # the Mac settings window: its index of pages, search and navigation (the look is the app's own)
+  SettingsKit: { url: "https://github.com/Aeastr/SettingsKit", exactVersion: 4.0.0 }
 # The Xcode project is made from this file (scripts/apply.py runs XcodeGen; it is not in git).
 # bundle ids, team, app groups, share extensions: Apple/Identity.xcconfig, and Local.xcconfig over it
 configFiles:
@@ -113,7 +115,9 @@ targets:
         buildPhase: resources
       - Apple/ShareExtension/ShareCollector.swift
       - Apple/ShareExtension/ShareSheet.swift
-    dependencies: [{ target: TwimShelf-macOSShare, embed: true, codeSign: true }]
+    dependencies:
+      - { target: TwimShelf-macOSShare, embed: true, codeSign: true }
+      - { package: SettingsKit }
     settings:
       configs:
         # debug builds are a separate app: own settings, keychain items and window frames,

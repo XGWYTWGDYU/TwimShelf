@@ -271,12 +271,11 @@ final class MacTopBar: NSView {
     private let buttons: [Tool: MacBarButton]
     private let zoomGlass: MacGlass, itemGlass: MacGlass
     private let singles: [Tool: MacGlass]
-    private let searchGlass: MacGlass
     private var left: [MacGlass] = [], right: [MacGlass] = []
-    private var shown: Set<Tool> = [], searches = false
+    private var shown: Set<Tool> = []
     subscript(_ t: Tool) -> MacBarButton { buttons[t]! }
 
-    init(search: NSView) {
+    init() {
         func b(_ s: String, _ key: String, _ id: String, width: CGFloat = 36) -> MacBarButton { let b = MacBarButton(s, L(key), width: width); b.setAccessibilityIdentifier(id); return b }
         func w(_ key: String, _ id: String) -> MacBarButton { let b = MacBarButton(words: [L(key)]); b.setAccessibilityIdentifier(id); return b }
         let all: [Tool: MacBarButton] = [
@@ -293,21 +292,19 @@ final class MacTopBar: NSView {
         zoomGlass = MacGlass([all[.zoomOut]!, all[.zoomIn]!], divided: true)
         itemGlass = MacGlass([all[.share]!, all[.favorite]!, all[.addTo]!, all[.takeOut]!, all[.trash]!])
         singles = Dictionary(uniqueKeysWithValues: [Tool.back, .more, .restore, .purge, .newFolder].map { ($0, MacGlass([all[$0]!])) })
-        searchGlass = MacGlass([search])
         super.init(frame: .zero)
-        for v in [title, zoomGlass, itemGlass, searchGlass] + Array(singles.values) as [NSView] { v.isHidden = true; addSubview(v) }
+        for v in [title, zoomGlass, itemGlass] + Array(singles.values) as [NSView] { v.isHidden = true; addSubview(v) }
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    /// What the page has: its buttons, and whether it can be searched.
-    func set(_ tools: Set<Tool>, search: Bool) {
-        guard tools != shown || search != searches else { return }
-        (shown, searches) = (tools, search)
+    /// What the page has: its buttons.
+    func set(_ tools: Set<Tool>) {
+        guard tools != shown else { return }
+        shown = tools
         itemGlass.has(self[.takeOut], tools.contains(.takeOut))
         left = tools.contains(.back) ? [singles[.back]!] : []
         right = [tools.contains(.zoomIn) ? zoomGlass : nil, tools.contains(.more) ? singles[.more] : nil, tools.contains(.newFolder) ? singles[.newFolder] : nil,
-                 tools.contains(.share) ? itemGlass : nil, tools.contains(.restore) ? singles[.restore] : nil, tools.contains(.purge) ? singles[.purge] : nil,
-                 search ? searchGlass : nil].compactMap { $0 }
+                 tools.contains(.share) ? itemGlass : nil, tools.contains(.restore) ? singles[.restore] : nil, tools.contains(.purge) ? singles[.purge] : nil].compactMap { $0 }
         needsLayout = true
     }
 

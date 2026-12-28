@@ -1,5 +1,4 @@
 {
-  "originHash" : "8aebe60701480b3697b56810d08d2dda6a403b33f7b097a6030dff45c345b04f",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -26,6 +25,15 @@
       "state" : {
         "revision" : "3b339ad6e3b3f44c8121ecff5131c7fd55e075e6",
         "version" : "3.32.3"
+      }
+    },
+    {
+      "identity" : "settingskit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Aeastr/SettingsKit",
+      "state" : {
+        "revision" : "fd19f2df9ebfaa7cd78f514ac100997936943eb0",
+        "version" : "4.0.0"
       }
     },
     {
@@ -110,5 +118,5 @@
       }
     }
   ],
-  "version" : 3
+  "version" : 2
 }

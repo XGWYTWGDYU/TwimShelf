@@ -15,8 +15,6 @@ private func tierSymbol(_ tier: String) -> (String, Color) {
 /// downloads, the models this app offers, a search of Hugging Face filtered down to what this
 /// device can run, and what was left out. Importing, exporting and pulling stay on the models page.
 struct ModelHubPageView: View {
-    /// The toolbar's search field (top right, as the iPad's search bar).
-    let search: PageSearch
     @EnvironmentObject private var env: PaneEnv
     @StateObject private var live = LiveTick()
     @StateObject private var hub = ModelHubModel()
@@ -49,13 +47,15 @@ struct ModelHubPageView: View {
             if !hub.hidden.isEmpty { hidden }
         }
         .onAppear {
-            search.text = hub.query
-            search.onSubmit = { [weak hub] q in MainActor.assumeIsolated { hub?.query = q; hub?.search() } }
             live.start(every: 1)
             hub.refreshDevice()
             if !hub.searched { hub.search() }
         }
         .onDisappear { live.stop() }
+        // the store's own search, in the toolbar (the settings' is above the sidebar)
+        .searchable(text: $hub.query, placement: .toolbar, prompt: L("hub.search.placeholder", ModelHub.sourceName))
+        .onSubmit(of: .search) { hub.search() }
+        .onChange(of: hub.query) { if hub.query.isEmpty { hub.search() } }
     }
 
     private var curated: some View {
@@ -83,7 +83,7 @@ struct ModelHubPageView: View {
                 if i > 0 { RowDivider(inset: 38) }
                 let t = tierSymbol(r.tier)
                 NavRow(symbol: t.0, color: t.1, title: ModelHub.shortName(r.repo), value: ModelHub.summary(r), id: "r:" + r.repo) {
-                    env.open(ModelHub.shortName(r.repo), MacSettingsPages.modelHubRepo(r.repo))
+                    env.open(ModelHub.shortName(r.repo), .modelHubRepo(r.repo))
                 }
             }
             let rows = hub.shown.count

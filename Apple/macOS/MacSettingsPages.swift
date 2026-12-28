@@ -2,34 +2,9 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The settings pages, in SwiftUI: cards, tiles and rings on a soft page (`MacSettingsKit`).
-/// Each is pushed on the settings panel by `PaneEnv.open`; the panel's header is the main
-/// window's toolbar.
-enum MacSettingsPages {
-    static func root() -> SettingsHost { SettingsHost { SettingsRootView() } }
-    static func download() -> SettingsHost { SettingsHost { DownloadPageView() } }
-    static func transfer() -> SettingsHost { SettingsHost { TransferPageView() } }
-    static func importReport(file: String, date: Date? = nil) -> SettingsHost { SettingsHost { ImportReportPageView(file: file, date: date) } }
-    static func importDuplicates(file: String) -> SettingsHost { SettingsHost { ImportDuplicatesPageView(file: file) } }
-    static func models() -> SettingsHost { SettingsHost { ModelsPageView() } }
-    @MainActor static func modelHub() -> SettingsHost {
-        let search = PageSearch(placeholder: L("hub.search.placeholder", ModelHub.sourceName))
-        return SettingsHost(search: search) { ModelHubPageView(search: search) }
-    }
-    static func modelHubRepo(_ repo: String) -> SettingsHost { SettingsHost { ModelHubRepoPageView(repo: repo) } }
-    static func sync() -> SettingsHost { SettingsHost { SyncPageView() } }
-    static func browserExtension(autoCheckUpdate: Bool = false) -> SettingsHost { SettingsHost { ExtensionPageView(autoCheckUpdate: autoCheckUpdate) } }
-    static func problems() -> SettingsHost { SettingsHost { ProblemsPageView() } }
-    static func about() -> SettingsHost { SettingsHost { AboutPageView() } }
-    static func storage() -> SettingsHost { SettingsHost { StoragePageView() } }
-    static func optimizeStorage() -> SettingsHost { SettingsHost { OptimizeStoragePageView() } }
-    static func display() -> SettingsHost { SettingsHost { DisplayPageView() } }
-    static func privacy() -> SettingsHost { SettingsHost { PrivacyPageView() } }
-}
-
 // MARK: - Root
 
-/// The front page: the library's numbers, tiles for the places, then preferences and care.
+/// The first page: the library's numbers, what runs, then the app itself and clearing everything.
 struct SettingsRootView: View {
     @EnvironmentObject private var env: PaneEnv
     @StateObject private var live = LiveTick()
@@ -37,47 +12,14 @@ struct SettingsRootView: View {
     var body: some View {
         let _ = live.count
         let stats = ActivityCenter.shared.stats
-        let counts = AutoTagger.shared.counts
         let svc = SyncService.shared
-        let online = svc.reachablePeers.count
-        let downloading = ActivityCenter.shared.activities.first { $0.kind == .download }
         SettingsCanvas {
             // syncing with another device: at the very top
             ActivityCard(kinds: [.sync])
             hero(stats, svc)
             ActivityCard(kinds: [.download, .model, .tagging, .verify, .importing])
 
-            // rows in groups, each with its heading, as on the iPad
-            FormSection(title: L("settings.section.content")) {
-                    NavRow(symbol: "arrow.down.circle", color: .blue, mascot: downloading != nil ? "bag" : nil, title: L("common.downloadPosts"),
-                           detail: downloading.map { "\($0.title) · \($0.detail)" }, progress: downloading?.progress, id: "nav-download") { env.open(L("common.downloadPosts"), MacSettingsPages.download()) }
-                    RowDivider(inset: 38)
-                    NavRow(symbol: "shippingbox", color: .brown, title: L("common.importAndBackup"), id: "nav-transfer") { env.open(L("common.importAndBackup"), MacSettingsPages.transfer()) }
-                    RowDivider(inset: 38)
-                    NavRow(symbol: "tag", color: .indigo, title: L("common.tags"), id: "nav-tags") { env.open(L("common.tags"), MacTagsPage()) }
-            }
-            FormSection(title: L("settings.section.smart")) {
-                    NavRow(symbol: "sparkles", color: .purple, title: L("common.aiModels"),
-                           detail: (ModelStore.shared.activeTaggerId.map { ModelStore.shared.displayName($0) } ?? L("mac.models.none")) + (counts.total > 0 ? L("mac.models.analysed", counts.done, counts.total) : ""),
-                           id: "nav-models") { env.open(L("common.aiModels"), MacSettingsPages.models()) }
-                    RowDivider(inset: 38)
-                    NavRow(symbol: "arrow.triangle.2.circlepath", color: .green, title: L("mac.sync"),
-                           detail: svc.hasAccount ? (online > 0 ? L("mac.sync.online", online) : L("mac.sync.noneOnline")) : L("mac.sync.noAccount"),
-                           badge: (svc.status?.syncing ?? 0) > 0 ? L("mac.sync.syncing") : nil, badgeColor: .blue, id: "nav-sync") { env.open(L("mac.sync"), MacSettingsPages.sync()) }
-                    RowDivider(inset: 38)
-                    NavRow(symbol: "puzzlepiece.extension", color: .indigo, title: L("ext.title"), detail: ExtensionReceiver.summary, id: "nav-extension") { env.open(L("ext.title"), MacSettingsPages.browserExtension()) }
-            }
-            FormSection(title: L("common.view")) {
-                NavRow(symbol: "eye.fill", color: .blue, title: L("settings.display"), id: "nav-display") {
-                    env.open(L("settings.display"), MacSettingsPages.display())
-                }
-                RowDivider(inset: 38)
-                NavRow(symbol: "lock.shield.fill", color: .blue, title: L("applock.section"), id: "nav-privacy") {
-                    env.open(L("applock.section"), MacSettingsPages.privacy())
-                }
-            }
-            // last: updates (GitHub builds only), starting with the Mac, what the app takes on this
-            // Mac, the app itself; then clearing everything
+            // updates (GitHub builds only) and starting with the Mac; then clearing everything
             FormSection(title: L("sidebar.app")) {
                 if UpdateCheck.repo != nil {
                     CardRow(symbol: "arrow.down.app.fill", color: .blue, title: L("update.check")) {
@@ -86,14 +28,6 @@ struct SettingsRootView: View {
                     RowDivider(inset: 38)
                 }
                 LoginItemRow()
-                RowDivider(inset: 38)
-                NavRow(symbol: "internaldrive.fill", color: .gray, title: L("storage.title"), id: "nav-storage") {
-                    env.open(L("storage.title"), MacSettingsPages.storage())
-                }
-                RowDivider(inset: 38)
-                NavRow(symbol: "info.circle.fill", color: .gray, title: L("settings.about"), id: "settingsAbout") {
-                    env.open(L("settings.about"), MacSettingsPages.about())
-                }
             }
             danger
         }
@@ -594,7 +528,7 @@ struct TransferPageView: View {
                                 }
                                 Spacer(minLength: 8)
                                 Pill(text: r.issues == 0 ? L("mac.importHistory.ok") : L("mac.importHistory.issues", r.issues), color: r.issues == 0 ? .green : .orange)
-                                Button(L("mac.viewEllipsis")) { env.open(L("import.details"), MacSettingsPages.importReport(file: r.file, date: r.date)) }
+                                Button(L("mac.viewEllipsis")) { env.open(L("import.details"), .importReport(file: r.file, date: r.date)) }
                                 Button(L("common.delete")) { deleteReports([r.file], what: L("mac.importHistory.this")) }
                             }
                         }
@@ -800,9 +734,9 @@ struct StoragePageView: View {
         // a part opens as a sheet over the page (its ⓘ), as in System Settings › Storage
         SettingsCanvas {
             StorageUsageView(links: StorageLinks(
-                models: { env.open(L("common.aiModels"), MacSettingsPages.models()) },
-                optimizeStorage: { env.open(L("offload.title"), MacSettingsPages.optimizeStorage()) },
-                importRecords: { env.open(L("common.importAndBackup"), MacSettingsPages.transfer()) }))
+                models: { env.open(L("common.aiModels"), .models) },
+                optimizeStorage: { env.open(L("offload.title"), .optimizeStorage) },
+                importRecords: { env.open(L("common.importAndBackup"), .transfer) }))
         }
     }
 }
@@ -1028,7 +962,7 @@ struct AboutPageView: View {
                         }
                         RowDivider(inset: 38)
                         CardRow(symbol: "exclamationmark.triangle.fill", color: .orange, title: L("common.problemLog")) {
-                            Button(L("common.view")) { env.open(L("common.problemLog"), MacSettingsPages.problems()) }
+                            Button(L("common.view")) { env.open(L("common.problemLog"), .problems) }
                         }
                         RowDivider(inset: 38)
                         CardRow(symbol: "stethoscope", color: .teal, title: L("mac.diagnostics")) {

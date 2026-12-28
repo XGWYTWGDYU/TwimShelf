@@ -430,50 +430,6 @@ final class MacActivityPanel: NSVisualEffectView {
     }
 }
 
-// MARK: - Grouped settings form
-
-/// Settings content laid out like System Settings: each section is a header, a rounded group of
-/// rows separated by hairlines, and an optional footer. In a row the label sits on the leading
-/// side and its controls on the trailing side; action buttons line up on the trailing edge. The
-/// column keeps a readable width in a wide window. Panes rebuild only when their structure
-/// changes; live values are pushed into the views they keep references to.
-final class MacForm: NSView {
-    static let maxWidth: CGFloat = 680
-    private let stack = NSStackView()
-    /// Rows of the current section's group.
-    private var current: NSStackView?
-    /// The trailing button row last added, so consecutive `button` calls share one row.
-    private var actionRow: NSStackView?
-
-    init() {
-        super.init(frame: .zero)
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 0
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-        // below the sidebar's holding priority (260): a column capped at maxWidth must never
-        // make the split view narrow the content pane (the sidebar jumped to its widest)
-        let fill = stack.widthAnchor.constraint(equalTo: widthAnchor, constant: -48)
-        fill.priority = .init(255)
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 20), stack.centerXAnchor.constraint(equalTo: centerXAnchor),
-            stack.widthAnchor.constraint(lessThanOrEqualToConstant: Self.maxWidth), stack.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -32),
-            fill, stack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -24),
-        ])
-        // Content determines a long document's height. A short document may grow
-        // to the viewport without stretching the groups or leaving an ambiguous height.
-        let contentHeight = stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -24)
-        contentHeight.priority = NSLayoutConstraint.Priority(1)
-        contentHeight.isActive = true
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    override var isFlipped: Bool { true }
-
-    func clear() { stack.arrangedSubviews.forEach { $0.removeFromSuperview() }; current = nil; actionRow = nil }
-
-}
-
 final class ClosureButton: NSButton {
     private var handler: (() -> Void)?
     convenience init(title: String, action: @escaping () -> Void) {

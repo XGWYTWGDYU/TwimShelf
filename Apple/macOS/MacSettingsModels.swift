@@ -370,7 +370,7 @@ struct ModelsPageView: View {
     private var available: some View {
         section(L("models.available"), footer: L("models.source.footer")) {
             NavRow(symbol: "square.grid.2x2", title: L("hub.title"), value: L("hub.entry.detail"), id: "openModelHub") {
-                env.open(L("hub.title"), MacSettingsPages.modelHub())
+                env.open(L("hub.title"), .modelHub)
             }
             RowDivider(inset: 38)
             CardRow(symbol: "arrow.down.circle", title: L("models.source")) {

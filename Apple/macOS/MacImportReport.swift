@@ -121,7 +121,7 @@ struct ImportReportPageView: View {
                         Spacer(minLength: 0)
                         if hasDuplicates {
                             Button(L("import.dups.view")) {
-                                env.open(ImportIssue.title("duplicate"), MacSettingsPages.importDuplicates(file: file))
+                                env.open(ImportIssue.title("duplicate"), .importDuplicates(file: file))
                             }
                         }
                         if hasExportable {
@@ -255,27 +255,22 @@ struct ImportDuplicatesPageView: View {
 final class MacImportReportWindowController: NSWindowController {
     private static var open: [MacImportReportWindowController] = []
 
-    static func show(reportFile: String, date: Date? = nil) {
+    private static func pageWindow(_ title: String, _ pane: SettingsPane, _ size: NSSize) -> (NSWindow, PaneEnv) {
         let env = PaneEnv()
-        let host = NSHostingController(rootView: ImportReportPageView(file: reportFile, date: date).environmentObject(env))
-        env.host = host
-        let c = MacImportReportWindowController(window: {
-            let w = NSWindow(contentViewController: host)
-            w.title = L("import.details")
-            w.styleMask = [.titled, .closable, .resizable, .miniaturizable]
-            w.setContentSize(NSSize(width: 820, height: 580))
-            w.center()
-            w.isReleasedWhenClosed = false
-            return w
-        }())
-        env.push = { vc, title in
-            let sub = NSWindow(contentViewController: vc)
-            sub.title = title
-            sub.styleMask = [.titled, .closable, .resizable, .miniaturizable]
-            sub.setContentSize(NSSize(width: 720, height: 540))
-            sub.center()
-            sub.makeKeyAndOrderFront(nil)
-        }
+        let w = NSWindow(contentViewController: NSHostingController(rootView: pane.page.environmentObject(env)))
+        env.window = w
+        w.title = title
+        w.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+        w.setContentSize(size)
+        w.center()
+        w.isReleasedWhenClosed = false
+        return (w, env)
+    }
+
+    static func show(reportFile: String, date: Date? = nil) {
+        let (w, env) = pageWindow(L("import.details"), .importReport(file: reportFile, date: date), NSSize(width: 820, height: 580))
+        let c = MacImportReportWindowController(window: w)
+        env.push = { route in pageWindow(route.title, route.pane, NSSize(width: 720, height: 540)).0.makeKeyAndOrderFront(nil) }
         open.append(c)
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: c.window, queue: .main) { [weak c] _ in
             if let c { Self.open.removeAll { $0 === c } }

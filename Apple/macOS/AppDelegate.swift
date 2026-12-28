@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
 
     var window: NSWindow!
     private let feed = MacFeedViewController()
-    private lazy var main = MacSettingsWindowController()
+    private lazy var settings = MacSettingsWindowController()
     /// The search, the same as on iOS: capsules for conditions and text, and an × to end it.
     private let tokenSearch = MacTokenSearch()
     private var searchTerms: [String] = []
@@ -71,6 +71,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
 
     /// The main window closed: with 开机自启 on TwimShelf goes on without it, out of the Dock.
     @MainActor private func mainWindowClosed() {
+        // the settings go with it: the app lock guards both when the window is shown again
+        settings.close()
         guard LoginItem.isOn else { return }
         lockWhenShown = AppLock.enabled
         NSApp.setActivationPolicy(.accessory)
@@ -216,7 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         feed.currentKeys = { [weak self] in self?.tokenSearch.keys ?? [] }
         // a tag chosen on the tags page: its media are shown in 浏览
         NotificationCenter.default.addObserver(forName: MacFeedViewController.showLabelNote, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.root.go(.browse) }
+            MainActor.assumeIsolated { self?.root.go(.browse); self?.window.makeKeyAndOrderFront(nil) }
         }
         root.content.onChange = { [weak self] in self?.refreshChrome() }
         root.onViewerChanged = { [weak self] open in
@@ -224,13 +226,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             self.viewerOpen = open
             self.refreshChrome()
         }
-        // settings live in the sidebar (设置); ⌘, and the toolbar button go there and back
-        root.content.settingsPanel = main.panel
-        main.onEmbed = { [weak self] open in
-            guard let self else { return }
-            self.main.embeddedOpen = open
-            if open { self.root.go(.settings) } else if self.root.content.place == .settings { self.root.go(.browse) }
-        }
+        // 设置 in the sidebar opens the settings window, as ⌘, does
+        root.sidebar.onSettings = { [weak self] in self?.openSettings() }
         window.setFrameAutosaveName("MainWindow")
         window.toolbarStyle = .unified
         refreshChrome()
@@ -295,8 +292,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         if let q = ProcessInfo.processInfo.environment["TL_SEARCH"] { let r = TokenQuery.split(q + " ", existing: []); tokenSearch.search(keys: TokenQuery.keys(r?.keys ?? [], text: r?.rest ?? q), replacing: true) }
         if let out = ProcessInfo.processInfo.environment["TL_SCROLL_TEST"] { runScrollBenchmark(out) }
         if let out = ProcessInfo.processInfo.environment["TL_RENDER_CARD"] { renderCard(out) }
-        if let out = ProcessInfo.processInfo.environment["TL_PANE_TEST"] { runPaneBenchmark(out) }
-        if let out = ProcessInfo.processInfo.environment["TL_PANEL_TEST"] { runPanelTest(out) }
         if let dir = ProcessInfo.processInfo.environment["TL_UI_TOUR"] { runUITour(dir) }
         if let out = ProcessInfo.processInfo.environment["TL_GRID_BENCH"] { runGridBench(out) }
         if let base = ProcessInfo.processInfo.environment["TL_EXTERNAL_TEST"] { runExternalTest(base) }
@@ -314,9 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let open = {
-                    self.main.setPanel(open: true, animated: false)
-                    self.main.panel.popToRoot()
-                    self.main.panel.push(MacSettingsPages.browserExtension(autoCheckUpdate: true), title: L("ext.title"))
+                    self.settings.open(L("ext.title"), checkExtension: true)
                 }
                 if self.lockWhenShown {
                     AppLock.authenticate { [weak self] outcome in
@@ -376,7 +369,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
-        main.setPanel(open: false, animated: false)
         root.go(.browse)
         // after the page has come in, so the card hangs from where the button is
         DispatchQueue.main.async { [weak self] in
@@ -717,7 +709,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         }
         var steps: [(String, () -> Void)] = [
             ("C1-card-pages", {
-                self.main.setPanel(open: false, animated: false)
+                self.settings.close()
                 var f = self.window.frame; f.size.width = 760; self.window.setFrame(f, display: true)
                 self.root.go(.browse)
                 self.feed.debugCardPages { log.append("narrow: \($0)") }
@@ -726,36 +718,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
                 var f = self.window.frame; f.size.width = 1500; self.window.setFrame(f, display: true)
                 self.feed.debugCardPages { log.append("wide: \($0)") }
             }),
-            ("M1-settings", { self.main.setPanel(open: true, animated: false); self.tourSnap = self.main.window }),
+            ("M1-settings", { self.settings.open(); self.tourSnap = self.settings.window }),
             ("M2-models", {
                 var e = ExternalModel.new(); e.name = "Grok"; e.url = "https://api.x.ai/v1"; e.model = "grok-2-vision"; ExternalModels.save(e)
                 var l = ExternalModel.new(); l.url = "http://127.0.0.1:11434"; ExternalModels.save(l)
-                self.main.panel.push(MacSettingsPages.models(), title: "AI 模型"); self.tourSnap = self.main.window }),
+                self.settings.open(L("common.aiModels")); self.tourSnap = self.settings.window }),
             ("M2b-models-external", {
-                if let sc = Self.firstView(NSScrollView.self, in: self.main.panel.view), let doc = sc.documentView {
+                if let sc = Self.firstView(NSScrollView.self, in: self.settings.window!.contentView!), let doc = sc.documentView {
                     let target = Self.allLabels(in: doc).first { $0.stringValue == "外部模型" }
                     if let t = target { doc.scroll(NSPoint(x: 0, y: max(0, t.convert(t.bounds, to: doc).minY - 20))) }
                 }
-                self.tourSnap = self.main.window }),
+                self.tourSnap = self.settings.window }),
             ("M2c-models-open", {
-                self.main.panel.pop()
                 ModelsModel.debugOpenAll = true
                 ExternalModels.save(ExternalModel(id: "tour", name: "测试模型", url: "http://127.0.0.1:9/v1", model: "demo"))
-                self.main.panel.push(MacSettingsPages.models(), title: "AI 模型"); self.tourSnap = self.main.window }),
-            ("M2d-model-hub", { self.main.panel.pop(); MainActor.assumeIsolated { self.main.panel.push(MacSettingsPages.modelHub(), title: L("hub.title")) }; self.tourSnap = self.main.window }),
-            ("M2e-model-hub-repo", { self.main.panel.pop(); self.main.panel.push(MacSettingsPages.modelHubRepo("EZCon/Huihui-Qwen3-VL-4B-Instruct-abliterated-4bit-mlx"), title: "Qwen3-VL 4B"); self.tourSnap = self.main.window }),
-            ("M2f-model-hub-search", { self.main.panel.pop(); ModelHubModel.debugQuery = "qwen2.5-vl"; MainActor.assumeIsolated { self.main.panel.push(MacSettingsPages.modelHub(), title: L("hub.title")) }; self.tourSnap = self.main.window }),
-            ("A1-about", { self.main.panel.pop(); self.main.panel.push(MacSettingsPages.about(), title: L("settings.about")); self.tourSnap = self.main.window }),
-            ("A2-about-extras", { LibraryPrefs.aboutExtras = true; self.main.panel.pop(); self.main.panel.push(MacSettingsPages.about(), title: L("settings.about")); self.tourSnap = self.main.window }),
+                self.settings.open(L("common.aiModels")); self.tourSnap = self.settings.window }),
+            ("M2d-model-hub", { self.settings.open(L("common.aiModels"), then: SettingsRoute(title: L("hub.title"), pane: .modelHub)); self.tourSnap = self.settings.window }),
+            ("M2e-model-hub-repo", { self.settings.open(L("common.aiModels"), then: SettingsRoute(title: "Qwen3-VL 4B", pane: .modelHubRepo("EZCon/Huihui-Qwen3-VL-4B-Instruct-abliterated-4bit-mlx"))); self.tourSnap = self.settings.window }),
+            ("M2f-model-hub-search", { ModelHubModel.debugQuery = "qwen2.5-vl"; self.settings.open(L("common.aiModels"), then: SettingsRoute(title: L("hub.title"), pane: .modelHub)); self.tourSnap = self.settings.window }),
+            ("A1-about", { self.settings.open(L("settings.about")); self.tourSnap = self.settings.window }),
+            ("A2-about-extras", { LibraryPrefs.aboutExtras = true; self.settings.open(L("settings.about")); self.tourSnap = self.settings.window }),
             ("A3-settings-end", {
-                LibraryPrefs.aboutExtras = false; self.main.panel.pop()
-                if let sc = Self.firstView(NSScrollView.self, in: self.main.panel.view), let doc = sc.documentView {
+                LibraryPrefs.aboutExtras = false; self.settings.open(L("common.library"))
+                if let sc = Self.firstView(NSScrollView.self, in: self.settings.window!.contentView!), let doc = sc.documentView {
                     doc.scroll(NSPoint(x: 0, y: doc.isFlipped ? doc.frame.height : 0))
                 }
-                self.tourSnap = self.main.window }),
-            ("M3-trash-from-folders", { self.main.panel.pop(); self.root.go(.allFolders); self.root.go(.trash); self.tourSnap = self.main.window }),
+                self.tourSnap = self.settings.window }),
+            ("M3-trash-from-folders", { self.root.go(.allFolders); self.root.go(.trash); self.tourSnap = self.settings.window }),
             ("M4-feed-highlight", {
-                self.main.setPanel(open: false, animated: false); self.root.go(.browse); self.feed.showFromFolders(FeedFilter(), title: "")
+                self.settings.close(); self.root.go(.browse); self.feed.showFromFolders(FeedFilter(), title: "")
                 if let items = try? Core.feed(FeedRequest()) { for (i, it) in items.enumerated() { try? Core.addTag(i % 2 == 0 ? "灰猫" : "白墙", to: it.mediaId, ai: i % 3 == 0) } }
                 self.tokenSearch.debugType("猫 ") }),
             ("M5-search-list", { self.tokenSearch.debugType("灰"); self.tourSnap = self.tokenSearch.debugPopoverWindow }),
@@ -837,7 +828,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
                 }
             }),
             ("0d1-settings", { self.openSettings() }),
-            ("0d2-settings-page", { self.main.panel.push(MacSettingsPages.transfer(), title: "导入与备份") }),
+            ("0d2-settings-page", { self.settings.open(L("common.importAndBackup")) }),
             ("0d3-diagnostics", {
                 macExportDiagnostics(self.window)
                 // (a sheet is a window of its own)
@@ -857,7 +848,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { log.append("after typing: \(self.tokenSearch.debugSuggestions)") } }),
             ("0d-search-term", { self.tokenSearch.debugType("文件夹 "); }),
             ("0d0-search-capsules", { self.tokenSearch.debugType("用户 猫 灰"); }),
-            ("1-feed", { log.append("settings window visible at launch: \(self.main.window?.isVisible == true)") }),
+            ("1-feed", { log.append("settings window visible at launch: \(self.settings.window?.isVisible == true)") }),
             ("1b-scrolled-down", { self.feed.debugScroll(toFraction: 1) }),
             ("1c-scrolled-back", { self.feed.debugScroll(toFraction: 0) }),
             ("2-viewer", { log.append("cards without image after scrolling back: \(self.feed.debugBlankCards())"); if let v = self.feed.debugOpenGroupPhoto() { log.append("viewer opened, counter=\(v.index + 1)") } else { log.append("no group photo") } }),
@@ -874,8 +865,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
                     }
                 }
                 NotificationCenter.default.post(name: .libraryChanged, object: nil)
-                self.root.go(.settings)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.main.panel.push(MacTagsPage(), title: "标签") }
+                self.settings.open(L("common.tags"))
             }),
             ("E1-search-export", {
                 let items = (try? Core.feed(FeedRequest())) ?? []
@@ -935,9 +925,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
                 self.tokenSearch.debugType("视频 照片 ")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { log.append("视频+照片: results=\(self.feed.resultMediaIds.count)") }
             }),
-            ("5-tags", { self.main.setPanel(open: true, animated: false); self.main.panel.push(MacTagsPage(), title: "标签") }),
-            ("6-problems", { self.main.panel.pop(); self.main.panel.push(MacSettingsPages.problems(), title: "问题记录") }),
-            ("6b-settings-root", { self.main.panel.pop() }),
+            ("5-tags", { self.settings.open(); self.settings.open(L("common.tags")) }),
+            ("6-problems", { self.settings.open(L("settings.about"), then: SettingsRoute(title: L("common.problemLog"), pane: .problems)) }),
+            ("6b-settings-root", { self.settings.open(L("common.library")) }),
             ("V1-photo-viewer", {
                 self.root.go(.browse)
                 let items = (try? Core.feed(FeedRequest())) ?? []
@@ -977,8 +967,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
                 DispatchQueue.main.asyncAfter(deadline: .now() + 11) { lag.invalidate(); log.append("switch stress: 42 switches, longest main-thread stall \(Int(worst * 1000)) ms") }
             }),
             ("X-switch-frames", {
-                // browse → 图片 → 设置 → 回收站: pictures of the window right after each switch
-                let seq: [MacPlace] = [.photos, .settings, .trash, .browse, .allFolders, .browse]
+                // browse → 图片 → 回收站: pictures of the window right after each switch
+                let seq: [MacPlace] = [.photos, .trash, .browse, .allFolders, .browse]
                 var f = self.window.frame; f.size.width = 1300; self.window.setFrame(f, display: true)
                 self.root.split.splitViewItems[0].isCollapsed = false
                 log.append("window=\(Int(self.window.frame.width)) collapsed=\(self.root.split.splitViewItems[0].isCollapsed)")
@@ -1071,7 +1061,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         steps += [
             // the shuffle button leaving and coming back: a picture of the toolbar along the way
             ("SR0-shuffle-frames", {
-                self.main.setPanel(open: false, animated: false); self.root.go(.browse)
+                self.settings.close(); self.root.go(.browse)
                 NSApp.activate(ignoringOtherApps: true)
                 self.feed.setByAdded(false)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
@@ -1082,9 +1072,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
                 }
             }),
             ("SR1-search-row-off", {
-                self.main.setPanel(open: false, animated: false); self.root.go(.browse); self.feed.setByAdded(false); self.refreshChrome() }),
+                self.settings.close(); self.root.go(.browse); self.feed.setByAdded(false); self.refreshChrome() }),
             ("SR2-search-row-on", { self.feed.setByAdded(true); self.refreshChrome() }),
-            ("SR3-storage", { self.main.setPanel(open: true, animated: false); self.main.panel.push(MacSettingsPages.storage(), title: L("storage.title")); NSApp.activate(ignoringOtherApps: true) }),
+            ("SR3-storage", { self.settings.open(); self.settings.open(L("storage.title")); NSApp.activate(ignoringOtherApps: true) }),
             // clearing, on a test home only: nothing of this runs where the real caches are
             ("SR4-clear", {
                 guard let home = ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"], StorageReport.extraPlaces.dropFirst().allSatisfy({ $0.url.path.hasPrefix(home) }) else {
@@ -1111,7 +1101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { try? "\(steps[i].0) \(self.window.windowNumber)\n".write(to: d.appendingPathComponent("current.txt"), atomically: true, encoding: .utf8) }
             DispatchQueue.main.asyncAfter(deadline: .now() + slow) { MainActor.assumeIsolated {
                 // settings steps picture the settings window
-                var w = ["5", "6", "9b", "9c", "9d"].contains(where: { steps[i].0.hasPrefix($0) }) ? (self.main.window ?? self.window!) : self.window!
+                var w = ["5", "6", "9b", "9c", "9d"].contains(where: { steps[i].0.hasPrefix($0) }) ? (self.settings.window ?? self.window!) : self.window!
                 if let t = self.tourSnap { w = t; self.tourSnap = nil }
                 Self.windowSnapshot(w, to: d.appendingPathComponent("\(steps[i].0).png"))
                 // the grid draws with Metal, which window snapshots leave out: picture it apart
@@ -1124,82 +1114,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { MainActor.assumeIsolated { run(0) } }
     }
 
-
-    /// Opens and closes the settings panel on a narrow and on a wide window; records frames and
-    /// saves a picture of each state.
-    private func runPanelTest(_ out: String) {
-        var lines: [String] = []
-        let screen = window.screen?.visibleFrame ?? .zero
-        func snap(_ name: String) { Self.windowSnapshot(window, to: URL(fileURLWithPath: out).deletingLastPathComponent().appendingPathComponent("window-\(name).png")) }
-        func state(_ label: String) {
-            window.contentView?.layoutSubtreeIfNeeded()
-            lines.append("\(label): window=\(Int(window.frame.width)) panelOpen=\(main.isPanelOpen) panel=\(Int(main.panel.view.frame.width)) feed=\(Int(feed.view.frame.width))")
-        }
-        // every width the media area passes through while the panel animates (a jump shows up here)
-        var feedWidths: [Int] = []
-        feed.view.postsFrameChangedNotifications = true
-        let obs = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: feed.view, queue: nil) { [weak self] _ in
-            if let w = self?.feed.view.frame.width { let i = Int(w.rounded()); if feedWidths.last != i { feedWidths.append(i) } }
-        }
-        func widths(_ label: String) { lines.append("\(label) media-area widths during animation: \(feedWidths)"); feedWidths = [] }
-        let steps: [(String, () -> Void)] = [
-            ("narrow", { self.window.setFrame(NSRect(x: screen.minX + 100, y: screen.minY + 50, width: 900, height: 760), display: true); feedWidths = [] }),
-            ("narrow-open", { self.main.setPanel(open: true, animated: true); widths("open") }),
-            ("narrow-closed", { self.main.setPanel(open: false, animated: true); widths("close") }),
-            ("wide", { self.window.setFrame(NSRect(x: screen.minX + 20, y: screen.minY + 50, width: min(1600, screen.width - 40), height: 900), display: true) }),
-            ("wide-open", { self.main.setPanel(open: true, animated: false) }),
-            ("wide-sub", { self.main.panel.push(MacSettingsPages.problems(), title: "问题记录") }),
-            ("wide-closed", { self.main.setPanel(open: false, animated: false) }),
-        ]
-        func run(_ i: Int) {
-            guard i < steps.count else {
-                lines.append("screen=\(Int(screen.width))")
-                NotificationCenter.default.removeObserver(obs)
-                try? lines.joined(separator: "\n").write(toFile: out, atomically: true, encoding: .utf8)
-                NSApp.terminate(nil); return
-            }
-            steps[i].1()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { MainActor.assumeIsolated { state(steps[i].0); snap(steps[i].0); run(i + 1) } }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { MainActor.assumeIsolated { run(0) } }
-    }
-
-    private func runPaneBenchmark(_ out: String) {
-        if let n = Int(ProcessInfo.processInfo.environment["TL_TAG_SEED"] ?? ""), let items = try? Core.feed(FeedRequest()), !items.isEmpty {
-            for i in 0..<n { try? Core.addTag("标签\(i)", to: items[i % items.count].mediaId, ai: i % 2 == 0) }
-            for i in 0..<min(400, items.count) { _ = try? Core.trash(media: [items[i].mediaId]) }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            MainActor.assumeIsolated { ActivityCenter.shared.refreshStats() }
-            self.main.setPanel(open: true, animated: false)
-            let pages: [(String, () -> NSViewController)] = [("下载帖子", { MacSettingsPages.download() }), ("导入与备份", { MacSettingsPages.transfer() }),
-                ("问题记录", { MacSettingsPages.problems() }), ("AI 模型", { MacSettingsPages.models() }), ("同步", { MacSettingsPages.sync() })]
-            var lines: [String] = []
-            let snapDir = ProcessInfo.processInfo.environment["TL_PANEL_SNAPS"]
-            func snap(_ name: String) {
-                guard let dir = snapDir, let v = self.main.panel.view as NSView?, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
-                v.cacheDisplay(in: v.bounds, to: rep)
-                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
-            }
-            self.window.contentView?.layoutSubtreeIfNeeded(); self.window.displayIfNeeded(); snap("0-设置")
-            for round in 0..<2 {
-                for (i, (title, make)) in pages.enumerated() {
-                    let t = CACurrentMediaTime()
-                    self.main.panel.push(make(), title: title)
-                    self.window.contentView?.layoutSubtreeIfNeeded()
-                    self.window.displayIfNeeded()
-                    lines.append(String(format: "round%d %@ %.1fms", round, title, (CACurrentMediaTime() - t) * 1000))
-                    if round == 0 { snap("\(i + 1)-\(title)") }
-                    self.main.panel.pop()
-                }
-            }
-            let fits = self.main.panel.view.fittingSize
-            lines.append("panel width=\(Int(self.main.panel.view.frame.width)) window=\(Int(self.window.frame.width)) fitting=\(Int(fits.width))")
-            _ = try? Core.restore(Core.trashList().map(\.mediaId))
-            try? lines.joined(separator: "\n").write(toFile: out, atomically: true, encoding: .utf8)
-            NSApp.terminate(nil)
-        }
-    }
 
     /// TL_VIEWER_TOUR=<folder> (with TL_TOUR_POSTS): a photo opened from 浏览 and from 图片, brought near
     /// and pulled shut (synthetic events count the other way than fingers), each step pictured as it is on the screen and written down.
@@ -1315,7 +1229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         static let searchExport = NSToolbarItem.Identifier("searchExport")
     }
     private lazy var bar: MacTopBar = {
-        let b = MacTopBar(search: pageSearchField)
+        let b = MacTopBar()
         b.sidebar = { [weak self] in self?.root.sidebarEdge ?? 0 }
         b[.back].onPress = { [weak self] in self?.goBack() }
         b[.zoomOut].onPress = { [weak self] in self?.page?.zoomOut() }
@@ -1355,21 +1269,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             // a folder is a level below 文件夹
             if page.folder != nil { tools.formUnion([.back, .takeOut]) }
         } else if c.place == .allFolders { tools = [.newFolder] }
-        else if c.place == .settings, main.panel.backTitle != nil { tools = [.back] }
-        let search = c.place == .settings && main.panel.backTitle != nil ? main.panel.currentSearch : nil
-        // the page's search field shows what that page searched (a new page starts empty)
-        if let search, search !== pageSearchOwner {
-            pageSearchOwner = search
-            pageSearchField.placeholderString = search.placeholder
-            pageSearchField.stringValue = search.text
-        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         attachBar()
         bar.isHidden = toolbarMode != .page
         let (title, subtitle) = c.titles
         bar.title.set(title, subtitle)
-        bar.set(tools, search: search != nil)
+        bar.set(tools)
         func on(_ t: MacTopBar.Tool, _ yes: Bool) { if bar[t].isEnabled != yes { bar[t].isEnabled = yes } }
         on(.zoomOut, page?.canZoomOut == true)
         on(.zoomIn, page?.canZoomIn == true)
@@ -1414,20 +1320,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         }
     }
     private weak var searchToolbarItem: NSSearchToolbarItem?
-    /// The search field of a settings page that offers one (the model store), at the top right.
-    private lazy var pageSearchField: NSSearchField = {
-        let f = NSSearchField(frame: NSRect(x: 0, y: 0, width: 220, height: 28))
-        f.isBezeled = false
-        f.drawsBackground = false
-        f.focusRingType = .none
-        f.sendsWholeSearchString = true
-        f.target = self
-        f.action = #selector(pageSearchSubmitted(_:))
-        f.setAccessibilityIdentifier("hubSearch")
-        return f
-    }()
-    /// The page the search field was last set up for (its placeholder and text follow the page).
-    private weak var pageSearchOwner: PageSearch?
     /// How many turns in a row a toolbar change has waited for the toolbar's view (refreshChrome).
     private var toolbarRetries = 0
 
@@ -1442,8 +1334,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         let host = NSHostingController(rootView: QuickDownloadView(openSettings: { [weak self, weak pop] in
             pop?.close()
             guard let self else { return }
-            self.main.setPanel(open: true)
-            self.main.panel.push(MacSettingsPages.download(), title: L("common.downloadPosts"))
+            self.settings.open(L("common.downloadPosts"))
         }, download: { [weak self, weak pop] in
             MainActor.assumeIsolated {
                 DownloadModel.shared.download(self?.window)
@@ -1508,7 +1399,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         // (the window's own title is for the Window menu: the page's stands in the bar)
         window.title = viewerOpen ? "" : c.titles.0
         let mode: ToolbarMode = viewerOpen ? .viewer : c.place == .browse ? .browse : .page
-        main.embeddedOpen = c.place == .settings
         toolbarMode = mode
         fitSearchWidth()
         // One toolbar for the life of the window: putting in a new toolbar per page rebuilt the
@@ -1522,14 +1412,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             window.toolbar = tb
         }
         if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
-        // (no line under the toolbar on the settings: the soft edge alone, as in System Settings)
-        window.titlebarSeparatorStyle = (viewerOpen || c.place == .browse || c.place == .settings) ? .none : .automatic
-        // (the split item's own style wins over the window's)
-        root.mainItem?.titlebarSeparatorStyle = c.place == .settings ? .none : .automatic
-        // the settings are a standard titled page: AppKit then softens what scrolls under the
-        // toolbar (the scroll edge effect, as in System Settings); a transparent title bar turns it off
-        let transparentBar = c.place != .settings || viewerOpen
-        if window.titlebarAppearsTransparent != transparentBar { window.titlebarAppearsTransparent = transparentBar }
+        window.titlebarSeparatorStyle = (viewerOpen || c.place == .browse) ? .none : .automatic
+        if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
         if let tb = window.toolbar {
             let desired = desiredToolbarIdentifiers(mode)
             // An item taken out moments ago can still be in the toolbar's view until the next turn
@@ -1680,21 +1564,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         }
     }
 
-    /// Back: a settings sub-page to its parent, a folder to all folders.
+    /// Back: a folder to all folders.
     @objc private func goBack() {
-        if root.content.place.folderName != nil { root.go(.allFolders) } else { main.panel.pop() }
+        if root.content.place.folderName != nil { root.go(.allFolders) }
     }
     @objc private func toggleSortByAdded() { tokenSearch.closeList(); feed.setByAdded(!LibraryPrefs.feedByAdded) }
-    @objc private func pageSearchSubmitted(_ field: NSSearchField) {
-        guard let ps = main.panel.currentSearch else { return }
-        ps.text = field.stringValue
-        ps.onSubmit(field.stringValue)
-    }
 
     @objc private func reshuffle() { feed.reshuffle() }
     @objc private func quickDownloadToolbarTapped(_ sender: Any?) { tokenSearch.closeList(); showQuickDownload(from: sender as? NSToolbarItem ?? toolbarItem(ID.quickDownload)) }
     @objc private func searchExportToolbarTapped(_ sender: Any?) { tokenSearch.closeList(); showSearchExport(from: sender as? NSToolbarItem ?? toolbarItem(ID.searchExport)) }
-    @objc func openSettings() { main.togglePanel() }
+    @objc func openSettings() { settings.open() }
     @objc private func zoomInMenu() { page?.zoomIn() }
     @objc private func zoomOutMenu() { page?.zoomOut() }
     @objc private func newFolder() { MacFolderActions.create(in: window) { [weak self] n in self?.root.go(.folder(n)) } }
@@ -1803,105 +1682,34 @@ extension AppDelegate {
             _ = try? Core.renameTag("猫", to: "猫咪")
             MainActor.assumeIsolated { ActivityCenter.shared.refreshStats() }
         }
-        let panel = MacSettingsPanel()
-        panel.embedded = true
-        let testWindow = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 520, height: 600),
-                                  styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        self.window = testWindow
-        let embedded = ProcessInfo.processInfo.environment["TL_SETTINGS_EMBEDDED"] == "1"
-        if embedded {
-            let host = MacRootViewController(feed: MacFeedViewController())
-            host.content.settingsPanel = panel
-            testWindow.contentViewController = host
-            host.split.splitView.autosaveName = nil
-            host.go(.settings)
-        } else {
-            testWindow.contentViewController = panel
-        }
-        testWindow.orderFront(nil)
-        panel.willShow()
-        let pages: [(String, () -> NSViewController)] = [
-            ("root", { MacSettingsPages.root() }), ("download", { MacSettingsPages.download() }),
-            ("transfer", { MacSettingsPages.transfer() }), ("models", { MacSettingsPages.models() }),
-            ("sync", { MacSettingsPages.sync() }),
-            ("problems", { MacSettingsPages.problems() }), ("tags", { MacTagsPage() })]
-        let sizes: [NSSize] = embedded
-            ? [.init(width: 720, height: 480), .init(width: 900, height: 600),
-               .init(width: 1180, height: 820), .init(width: 1400, height: 900)]
-            : [.init(width: 380, height: 420), .init(width: 520, height: 480),
-               .init(width: 900, height: 700), .init(width: 1400, height: 900)]
+        let c = MacSettingsWindowController()
+        self.window = c.window
+        c.open()
+        let pages: [(String, String, SettingsRoute?)] = [
+            ("library", L("common.library"), nil), ("download", L("common.downloadPosts"), nil), ("transfer", L("common.importAndBackup"), nil),
+            ("tags", L("common.tags"), nil), ("models", L("common.aiModels"), nil), ("store", L("common.aiModels"), SettingsRoute(title: L("hub.title"), pane: .modelHub)),
+            ("sync", L("mac.sync"), nil), ("extension", L("ext.title"), nil), ("display", L("settings.display"), nil), ("privacy", L("applock.section"), nil),
+            ("storage", L("storage.title"), nil), ("about", L("settings.about"), nil),
+            ("problems", L("settings.about"), SettingsRoute(title: L("common.problemLog"), pane: .problems))]
+        let sizes = [NSSize(width: 680, height: 460), NSSize(width: 1000, height: 900)]
         var log: [String] = []
-        var activePage: NSViewController?
-        var failures = 0
-        func check(_ condition: Bool, _ message: String) {
-            if !condition { failures += 1; log.append("FAIL " + message) }
-        }
-        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         func run(_ index: Int) {
             guard index < pages.count * sizes.count else {
-                log.append("failures=\(failures)")
                 try? log.joined(separator: "\n").write(to: directory.appendingPathComponent("layout.txt"), atomically: true, encoding: .utf8)
-                panel.didHide()
                 NSApp.terminate(nil)
                 return
             }
-            let (name, make) = pages[index / sizes.count]
-            let size = sizes[index % sizes.count]
-            NSAnimationContext.beginGrouping()
-            NSAnimationContext.current.duration = 0
-            testWindow.setContentSize(size)
-            if let host = testWindow.contentViewController as? MacRootViewController {
-                host.view.needsLayout = true
-                host.view.layoutSubtreeIfNeeded()
-            }
-            NSAnimationContext.endGrouping()
-            if index % sizes.count == 0 {
-                panel.popToRoot()
-                let page = make()
-                panel.push(page, title: name)
-                (page as? FormPane)?.resume()
-                activePage = page
-            }
-            testWindow.appearance = NSAppearance(named: index % sizes.count < 2 ? .aqua : .darkAqua)
-            guard let page = activePage else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                testWindow.contentView?.layoutSubtreeIfNeeded()
-                page.view.layoutSubtreeIfNeeded()
-                let key = "\(name)-\(Int(size.width))"
-                if embedded, size.width >= 900 {
-                    check(panel.view.bounds.width < testWindow.contentView!.bounds.width - 180, key + " sidebar is visible")
-                }
-                if embedded, let detail = panel.parent?.view {
-                    check(abs(panel.view.bounds.width - detail.bounds.width) < 1, key + " fills main detail width")
-                }
-                check(abs(page.view.bounds.width - panel.view.bounds.width) < 1, key + " page width")
-                check(abs(page.view.bounds.height - panel.view.bounds.height) < 1, key + " page height")
-                // SwiftUI pages scroll and lay themselves out: log what they were given
-                log.append("\(key) page=\(page.view.bounds.size)")
-                if index % sizes.count == 0 || index % sizes.count == 2 {
-                    let snapshot = embedded ? testWindow.contentView! : page.view
-                    if let rep = snapshot.bitmapImageRepForCachingDisplay(in: snapshot.bounds) {
-                        snapshot.cacheDisplay(in: snapshot.bounds, to: rep)
-                        try? rep.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent(key + ".png"))
-                    }
-                    // long pages: also what lies below the first screen (the page's own scroll view)
-                    if let scroll = descendants(page.view).compactMap({ $0 as? NSScrollView }).first, let doc = scroll.documentView {
-                        let viewport = scroll.contentView.bounds.height
-                        var y = viewport * 0.9
-                        var n = 1
-                        while y < doc.bounds.height - viewport * 0.2, n <= 3 {
-                            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
-                            scroll.reflectScrolledClipView(scroll.contentView)
-                            testWindow.contentView?.layoutSubtreeIfNeeded()
-                            if let rep = snapshot.bitmapImageRepForCachingDisplay(in: snapshot.bounds) {
-                                snapshot.cacheDisplay(in: snapshot.bounds, to: rep)
-                                try? rep.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("\(key)-s\(n).png"))
-                            }
-                            y += viewport * 0.9; n += 1
-                        }
-                        scroll.contentView.scroll(to: .zero)
-                    }
-                }
+            let (name, title, then) = pages[index / sizes.count], w = c.window!
+            w.setContentSize(sizes[index % sizes.count])
+            w.appearance = NSAppearance(named: index % sizes.count == 0 ? .aqua : .darkAqua)
+            if index % sizes.count == 0 { c.open(title, then: then) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                let shown = then?.title ?? title
+                log.append("\(w.title == shown ? "ok" : "FAIL") \(name) title=\(w.title) size=\(w.frame.size)")
+                let t = Process()
+                t.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                t.arguments = ["-x", "-o", "-l\(w.windowNumber)", directory.appendingPathComponent("\(name)-\(index % sizes.count).png").path]
+                try? t.run(); t.waitUntilExit()
                 run(index + 1)
             }
         }

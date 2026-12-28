@@ -192,7 +192,7 @@ struct SyncPageView: View {
         Card(spacing: 12) {
             NavRow(symbol: "icloud.and.arrow.down", color: .blue, title: L("offload.title"),
                    detail: OffloadSupport.entryDetail, id: "nav-offload") {
-                env.open(L("offload.title"), MacSettingsPages.optimizeStorage())
+                env.open(L("offload.title"), .optimizeStorage)
             }
         }
     }

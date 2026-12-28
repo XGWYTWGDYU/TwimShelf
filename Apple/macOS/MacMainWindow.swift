@@ -66,8 +66,8 @@ final class MacRootViewController: NSViewController {
     /// How far the sidebar reaches into the window.
     var sidebarEdge: CGFloat { sidebar.view.window == nil ? 0 : max(0, sidebar.view.convert(sidebar.view.bounds, to: split.view).maxX) }
 
-    /// Goes somewhere: the sidebar selects it, the content follows.
-    func go(_ p: MacPlace) { sidebar.select(p) }
+    /// Goes somewhere: the sidebar selects it, the content follows. The settings are a window.
+    func go(_ p: MacPlace) { p == .settings ? sidebar.onSettings?() : sidebar.select(p) }
 }
 
 // MARK: - Sidebar
@@ -76,6 +76,8 @@ final class MacRootViewController: NSViewController {
 /// in secondary text; a folder's menu deletes it; ⇧⌘N / the 文件夹 header's menu makes one.
 final class MacSidebarViewController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate {
     var onSelect: ((MacPlace) -> Void)?
+    /// 设置 is a window of its own: its row opens it and is never the selected one.
+    var onSettings: (() -> Void)?
     private let outline = NSOutlineView()
 
     private final class Section { let title: String; var rows: [Row]; init(_ t: String, _ r: [Row]) { title = t; rows = r } }
@@ -170,7 +172,7 @@ final class MacSidebarViewController: NSViewController, NSOutlineViewDataSource,
     }
     func outlineView(_ o: NSOutlineView, isItemExpandable item: Any) -> Bool { item is Section }
     func outlineView(_ o: NSOutlineView, isGroupItem item: Any) -> Bool { item is Section }
-    func outlineView(_ o: NSOutlineView, shouldSelectItem item: Any) -> Bool { item is Row }
+    func outlineView(_ o: NSOutlineView, shouldSelectItem item: Any) -> Bool { (item as? Row).map { $0.place != .settings } ?? false }
     // the sections always stay open: no disclosure arrows, no folding
     func outlineView(_ o: NSOutlineView, shouldShowOutlineCellForItem item: Any) -> Bool { false }
     func outlineView(_ o: NSOutlineView, shouldCollapseItem item: Any) -> Bool { false }
@@ -208,6 +210,7 @@ final class MacSidebarViewController: NSViewController, NSOutlineViewDataSource,
 
     @objc private func pulseClickedRow() {
         pulseRow(outline.clickedRow)
+        if outline.clickedRow >= 0, (outline.item(atRow: outline.clickedRow) as? Row)?.place == .settings { onSettings?(); return }
         if outline.clickedRow >= 0, let r = outline.item(atRow: outline.clickedRow) as? Row, r.place == current {
             onSelect?(r.place)
         }
@@ -304,9 +307,6 @@ final class MacContentController: NSViewController {
     /// between places is instantaneous with no blank frame or re-query.
     private var gridPages: [MacPlace: MacMediaGridPage] = [:]
     private var foldersOverview: MacFoldersOverview?
-    private var settingsSurface: NSView?
-    /// The settings panel, shown here when 设置 is chosen (it lives on in the settings controller).
-    var settingsPanel: MacSettingsPanel?
     private var cover: NSView?
     /// Where a grid's media viewer goes: over every page and as far as the pane, under the sidebar.
     let stage: NSView = Stage()
@@ -369,13 +369,11 @@ final class MacContentController: NSViewController {
 
     func show(_ p: MacPlace) {
         if feed.isShowingViewer { feed.dismissViewerImmediately() }
-        let same = p == place && (page != nil || overview != nil || p == .browse || (p == .settings && cover != nil))
-        let previousPlace = place
+        let same = p == place && (page != nil || overview != nil || p == .browse)
         place = p
         guard !same else { onChange?(); return }
         page?.setActive(false)
         overview?.setActive(false)
-        if previousPlace == .settings, let sp = settingsPanel { sp.didHide() }
         cover?.isHidden = true
         cover = nil
         page = nil
@@ -434,36 +432,6 @@ final class MacContentController: NSViewController {
             v = o
             o.isHidden = false
             o.setActive(true)
-        } else if p == .settings, let sp = settingsPanel {
-            let surface: NSView
-            if let cached = settingsSurface {
-                surface = cached
-            } else {
-                sp.embedded = true
-                sp.onStackChanged = { [weak self] in self?.onChange?() }
-                addChild(sp)
-                // The form owns its margins. Keep the scroll view at the detail area's
-                // edges so wide windows are usable and the scroller stays at the edge.
-                let s = MacOpaqueView(color: .windowBackgroundColor)
-                sp.view.translatesAutoresizingMaskIntoConstraints = false
-                s.addSubview(sp.view)
-                NSLayoutConstraint.activate([
-                    sp.view.leadingAnchor.constraint(equalTo: s.leadingAnchor),
-                    sp.view.trailingAnchor.constraint(equalTo: s.trailingAnchor),
-                    // under the toolbar: the pages inset their content by the toolbar's safe area, and
-                    // what scrolls beneath it softens into the toolbar's edge blur (System Settings)
-                    sp.view.topAnchor.constraint(equalTo: s.topAnchor),
-                    sp.view.bottomAnchor.constraint(equalTo: s.bottomAnchor),
-                ])
-                s.frame = pageFrame
-                s.autoresizingMask = [.width, .height]
-                view.addSubview(s, positioned: .below, relativeTo: stage)
-                settingsSurface = s
-                surface = s
-            }
-            v = surface
-            surface.isHidden = false
-            sp.willShow()
         } else {
             v = nil
         }
@@ -479,7 +447,6 @@ final class MacContentController: NSViewController {
         // 浏览 shows no title or totals in the toolbar: the cards run up under it on their own
         case .browse: return ("", "")
         case .allFolders: return (L("place.folders"), overview?.subtitle ?? "")
-        case .settings: return (settingsPanel?.currentTitle ?? L("place.settings"), "")
         default: return (place.title, page?.subtitle ?? "")
         }
     }
