@@ -38,7 +38,8 @@
     <WarningsAsErrors>$(WarningsAsErrors);IL2026;IL2067;IL2070;IL2072;IL2075;IL2087;IL3050;CsWinRT1028;CsWinRT1030</WarningsAsErrors>
     <!-- collection expressions here never cross into WinRT (ItemsSource always gets a List) -->
     <NoWarn>$(NoWarn);CsWinRT1032</NoWarn>
-    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <!-- the symbols of a release are published beside the app; build.ps1 keeps them apart from it -->
+    <NativeDebugSymbols>true</NativeDebugSymbols>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
     <!-- the core and llama.cpp: build.ps1 puts them in lib, a link into build/cache (scripts/apply.py) -->
     <TlNativeDir Condition="'$(TlNativeDir)' == ''">$(MSBuildThisFileDirectory)lib</TlNativeDir>

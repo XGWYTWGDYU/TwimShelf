@@ -248,6 +248,14 @@ function Build-Windows {
   dotnet publish -c Release -r "win-$Arch" -o $publish @props
   $failed = $LASTEXITCODE; Pop-Location
   if ($failed) { Fail 'Building the app failed' }
+  # what turns the addresses of a crash report back into lines of code: beside the packages, never inside
+  $symbols = "$(Split-Path $Dist)\symbols"; $pdbs = "$Cache\windows\symbols-$Arch"
+  Remove-Item $pdbs -Recurse -Force -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory -Force $symbols, $pdbs | Out-Null
+  Get-ChildItem $publish -Recurse -Filter *.pdb | Move-Item -Destination $pdbs -Force
+  Copy-Item "$Cache\cargo\$RustTarget\release\tl_core.pdb" $pdbs
+  if (-not (Test-Path "$pdbs\TwimShelf.pdb")) { Fail 'The app was published without its symbols' }
+  Compress-Archive "$pdbs\*" "$symbols\TwimShelf-$v-windows-$Arch-symbols.zip" -Force
   # the setup: stub + tar(payload) + length + marker; the program is its own setup (--setup)
   $stage = "$Cache\setup\stage"
   Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue

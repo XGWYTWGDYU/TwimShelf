@@ -14,8 +14,9 @@ if [[ $# == 2 ]]; then
 fi
 case "$platform" in android|ios) ;; *) usage ;; esac
 if [[ $profile == release ]]; then
-  export CARGO_PROFILE_RELEASE_STRIP=symbols
-  export CARGO_PROFILE_RELEASE_DEBUG=0
+  # the lines of code, for crash reports: kept in build/symbols, stripped from what is packaged
+  export CARGO_PROFILE_RELEASE_STRIP=none
+  export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
   export CARGO_PROFILE_RELEASE_LTO=true
   export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
   # FFI envelopes catch Rust panics; an abort would terminate the host app.
@@ -79,6 +80,7 @@ case "$platform" in
       abi=${entry%%:*}; target=${entry#*:}
       mkdir -p "$DEST/android/src/main/jniLibs/$abi"
       cp "$CARGO_TARGET_DIR/$target/$profile/libtl_core.so" "$DEST/android/src/main/jniLibs/$abi/"
+      [[ $profile != release ]] || "$(dirname "$NM")/llvm-strip" --strip-all "$DEST/android/src/main/jniLibs/$abi/libtl_core.so"
       report "$DEST/android/src/main/jniLibs/$abi/libtl_core.so" elf
     done ;;
   ios)

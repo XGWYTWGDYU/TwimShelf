@@ -203,7 +203,11 @@ need_node() {
 build_web() {
   need_node
   export npm_config_cache="$CACHE/npm" ELECTRON_CACHE="$CACHE/electron" electron_config_cache="$CACHE/electron"
-  (cd "$ROOT/web" && npm ci --no-audit --no-fund && npm run check && npm run build)
+  (cd "$ROOT/web" && npm ci --no-audit --no-fund && npm run check && TL_SOURCEMAPS=1 npm run build)
+  # the page's source maps are kept apart, not served (the server's binary has its lines inside)
+  local maps; maps=$(mktemp -d)
+  (cd "$ROOT/web/app/dist" && find . -name '*.map' -exec mv {} "$maps/" \;)
+  keep_symbols "TwimShelf-$(version desktop)-web" "$maps"; rm -rf "$maps"
 }
 
 # on-device GGUF inference (llama.cpp + tl_llama) for the Linux desktop app
@@ -256,6 +260,17 @@ build_electron() {   # build_electron <linux|mac>
     TL_ELECTRON_OUT="$out" npx electron-builder --config builder.cjs --"$1" --publish never)
 }
 
+# What turns the addresses of a crash report back into lines of code, kept beside the packages
+# (build/symbols, one zip a package) and never inside them: keep_symbols <package> <file or folder>...
+keep_symbols() {
+  local name=$1 out; shift
+  out="$(dirname "$DIST")/symbols"; mkdir -p "$out"; rm -f "$out/$name-symbols.zip"
+  local stage; stage=$(mktemp -d)
+  for f in "$@"; do [[ -e $f ]] || fail "No symbols at $f"; cp -R "$f" "$stage/"; done
+  (cd "$stage" && zip -qry "$out/$name-symbols.zip" .)
+  rm -rf "$stage"
+}
+
 core_for() { FLUTTER="$FLUTTER" "$ROOT/scripts/flutter/build_core.sh" "$1"; }
 
 build_target() {
@@ -267,12 +282,14 @@ build_target() {
       xcodebuild -project "$ROOT/TwimShelf.xcodeproj" -scheme TwimShelf-macOS -configuration Release \
         -destination 'platform=macOS,arch=arm64' ${TL_UPDATE_REPO:+TL_UPDATE_REPO=$TL_UPDATE_REPO} build
       local products; products=$(native_products TwimShelf-macOS 'platform=macOS,arch=arm64')
+      keep_symbols "TwimShelf-$v-macOS-arm64" "$products"/*.dSYM
       "$ROOT/scripts/package_dmg.sh" "$products/TwimShelf.app" "$DIST/TwimShelf-$v-macOS-arm64.dmg" ;;
     native-ios)
       need_xcode; need_rust; v=$(version apple)
       xcodebuild -project "$ROOT/TwimShelf.xcodeproj" -scheme TwimShelf-iOS -configuration Release -destination generic/platform=iOS \
         ${TL_UPDATE_REPO:+TL_UPDATE_REPO=$TL_UPDATE_REPO} CODE_SIGNING_ALLOWED=NO build
       local products; products=$(native_products TwimShelf-iOS 'generic/platform=iOS')
+      keep_symbols "TwimShelf-$v-iOS" "$products"/*.dSYM
       "$ROOT/scripts/package_ipa.sh" "$products/TwimShelf.app" "$DIST/TwimShelf-$v-iOS-unsigned.ipa" ;;
     flutter-ios)
       need_xcode; need_rust; need_flutter; need_flutter_apple; v=$(version flutter)
@@ -282,6 +299,8 @@ build_target() {
       # and CocoaPods reads the engine's files: a fresh Flutter SDK has to fetch them first
       (cd "$ROOT/flutter/app" && "$FLUTTER" precache --"${t#flutter-}" && "$FLUTTER" pub get && cd "${t#flutter-}" && pod install)
       (cd "$ROOT/flutter/app" && "$FLUTTER" build "${t#flutter-}" --release $( [[ $t == flutter-ios ]] && echo --no-codesign ) $(flutter_defines))
+      # (Dart's own traces carry their names already)
+      keep_symbols "TwimShelf-Flutter-$v-iOS" "$ROOT"/flutter/app/build/ios/Release-iphoneos/*.dSYM
       "$ROOT/scripts/package_ipa.sh" "$ROOT/flutter/app/build/ios/iphoneos/Runner.app" "$DIST/TwimShelf-Flutter-$v-iOS-unsigned.ipa" ;;
     flutter-android)
       need_rust; need_flutter; need_android; v=$(version flutter)
@@ -294,7 +313,8 @@ build_target() {
       for f in "$ROOT"/flutter/app/build/app/outputs/flutter-apk/app-*-release.apk; do
         abi=$(basename "$f" | sed -E 's/app-(.*)-release.apk/\1/')
         cp "$f" "$DIST/TwimShelf-Flutter-$v-android-$abi.apk"
-      done ;;
+      done
+      keep_symbols "TwimShelf-Flutter-$v-android" "$CACHE/cargo/aarch64-linux-android/release/libtl_core.so" ;;
     electron-linux)
       [[ $OS == Linux ]] || fail "electron-linux builds on Linux"
       build_electron linux

@@ -259,6 +259,7 @@ Rust 的版本固定在 `rust-toolchain.toml`，Flutter 的版本固定在 `.fvm
 | --- | --- |
 | `build/cache` | 所有缓存：Rust、Xcode Derived Data、Flutter、Gradle、Dart 依赖、下载的 SDK、日志 |
 | `build/apps` | 安装包 |
+| `build/symbols` | 每个安装包的符号文件（`…-symbols.zip`），用来把崩溃报告里的地址还原成代码行。不在安装包里；GitHub Actions 上是名为 `symbols-…` 的构建产物，保留 90 天，不随 Release 发布 |
 
 完整构建所有平台大约需要几十 GB。直接删除 `build` 目录就能清理。空间不够时可以把它放到其他磁盘上：把 `build` 换成指向那里的符号链接（Windows 上用目录联接：`mklink /J build D:\TwimShelfBuild`），再运行一次 `./build.sh --configure`：
 
