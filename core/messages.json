@@ -1414,11 +1414,5 @@
   "ja": "ダウンロードしたインストーラが不完全です",
   "zh-Hans": "下载的安装包不完整",
   "zh-Hant": "下載的安裝檔不完整"
- },
- "verify.running": {
-  "en": "A check is already running",
-  "ja": "チェック中です",
-  "zh-Hans": "正在检查中",
-  "zh-Hant": "正在檢查中"
  }
 }

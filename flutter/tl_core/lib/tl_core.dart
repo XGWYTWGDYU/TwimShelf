@@ -542,13 +542,6 @@ class Core {
         final value = _read(_bindings.tl_trash_expire());
         return (value as num).toInt();
       });
-  static int startVerify() => _call((arena) {
-        final value = _read(_bindings.tl_verify_start());
-        return (value as num).toInt();
-      });
-  static void cancelVerify() => _call((arena) {
-        _bindings.tl_verify_cancel();
-      });
   static String? reportBad(String mediaId) => _call((arena) {
         final value = _read(_bindings.tl_report_bad(_string(mediaId, arena)));
         return value == null ? null : value as String;
@@ -559,11 +552,6 @@ class Core {
       });
   static Future<RepairResult> repairAsync(String mediaId) =>
       runAsync(() => repair(mediaId));
-  /// The integrity check's progress, or null before any check (cheap: no counts).
-  static VerifyStatus? verifyStatus() => _call((arena) {
-        final value = _read(_bindings.tl_verify_status());
-        return value == null ? null : VerifyStatus.fromJson(value as Map<String, dynamic>);
-      });
   static ImportProgress? importStatus() => _call((arena) {
         final value = _read(_bindings.tl_import_status());
         return value == null
@@ -798,10 +786,6 @@ class Core {
         return (value as num).toInt();
       });
   static Future<int> forgetDownloadsAsync(List<String>? urls) => runAsync(() => forgetDownloads(urls));
-  static IntegritySummary integritySummary() => _call((arena) {
-        final value = _read(_bindings.tl_integrity_summary());
-        return IntegritySummary.fromJson(value as Map<String, dynamic>);
-      });
 
   static List<String> mediaIds(String folder) =>
       feed(FeedRequest(filter: FeedFilter(folder: folder)))

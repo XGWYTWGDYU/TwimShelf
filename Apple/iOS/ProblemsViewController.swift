@@ -17,10 +17,6 @@ final class ProblemsViewController: FormViewController {
             return .custom("p\(i)", l)
         }
         sections = [
-            Section(id: "export", footer: Diagnostics.contents, rows: [
-                .button(L("settings.exportDiagnostics"), icon: .init("stethoscope", .systemTeal), id: "b:diag2") { [weak self] in
-                    (self?.navigationController?.viewControllers.first { $0 is SettingsViewController } as? SettingsViewController)?.exportDiagnostics() },
-            ]),
             Section(id: "list", header: L("mac.problems.recent", list.count), rows: rows),
         ]
         reloadForm(animated: false)

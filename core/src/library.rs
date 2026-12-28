@@ -662,20 +662,17 @@ impl Library {
         // the original of an offloaded media: startup looks at it if the app stops before it is recorded
         if db.residency(sha)? == Some(crate::offload::Residency::Offloaded) { db.note_arrival(sha)?; }
         // A copy we know is right takes the place of a file that is not, marked as such or not. The
-        // length is cheap; the content is read only when no check has vouched for the file (the
-        // exception is a file that went bad after a check: `verify` finds that one).
+        // length is cheap, so the content is read only when it is the same.
         let intact = || -> bool {
             let same_len = fs::metadata(&dst).ok().map(|m| m.len()) == fs::metadata(tmp).ok().map(|m| m.len());
             if !same_len { return false; }
-            let checked = db.conn().prepare_cached("SELECT 1 FROM verified_media WHERE media_id=?1").and_then(|mut s| s.exists([sha])).unwrap_or(false);
-            checked || self.check_file(sha, &rel).is_none()
+            self.check_file(sha, &rel).is_none()
         };
         if dst.exists() && !damaged() && intact() {
             fs::OpenOptions::new().write(true).open(&dst)?.sync_all()?;
             fs::remove_file(tmp)?;
         } else {
             fs::create_dir_all(dst.parent().unwrap())?;
-            db.conn().execute("DELETE FROM verified_media WHERE media_id=?1", [sha])?;
             fs::rename(tmp, &dst)?;
         }
         // The file and its directory entries must be durable before the caller records the media.

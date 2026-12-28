@@ -95,9 +95,6 @@ export class CoreBindings {
   tl_trash_keep_days(): Promise<string | null> { return this.t.call('tl_trash_keep_days', []) as Promise<string | null>; }
   tl_set_trash_keep_days(a0: number): Promise<string | null> { return this.t.call('tl_set_trash_keep_days', [a0]) as Promise<string | null>; }
   tl_trash_expire(): Promise<string | null> { return this.t.call('tl_trash_expire', []) as Promise<string | null>; }
-  tl_verify_start(): Promise<string | null> { return this.t.call('tl_verify_start', []) as Promise<string | null>; }
-  tl_verify_status(): Promise<string | null> { return this.t.call('tl_verify_status', []) as Promise<string | null>; }
-  tl_verify_cancel(): Promise<void> { return this.t.call('tl_verify_cancel', []) as Promise<void>; }
   tl_report_bad(a0: string | null): Promise<string | null> { return this.t.call('tl_report_bad', [a0]) as Promise<string | null>; }
   tl_repair(a0: string | null): Promise<string | null> { return this.t.call('tl_repair', [a0]) as Promise<string | null>; }
   tl_import_status(): Promise<string | null> { return this.t.call('tl_import_status', []) as Promise<string | null>; }
@@ -141,7 +138,6 @@ export class CoreBindings {
   tl_download_failures(): Promise<string | null> { return this.t.call('tl_download_failures', []) as Promise<string | null>; }
   tl_download_retry(a0: string | null): Promise<string | null> { return this.t.call('tl_download_retry', [a0]) as Promise<string | null>; }
   tl_download_forget(a0: string | null): Promise<string | null> { return this.t.call('tl_download_forget', [a0]) as Promise<string | null>; }
-  tl_integrity_summary(): Promise<string | null> { return this.t.call('tl_integrity_summary', []) as Promise<string | null>; }
   tl_media_sizes_filling(): Promise<boolean> { return this.t.call('tl_media_sizes_filling', []) as Promise<boolean>; }
   tl_thumbnail(a0: string | null, a1: number, a2: string | null): Promise<string | null> { return this.t.call('tl_thumbnail', [a0, a1, a2]) as Promise<string | null>; }
   tl_thumbnail_store(a0: string | null, a1: number, a2: string | null, a3: string | null): Promise<string | null> { return this.t.call('tl_thumbnail_store', [a0, a1, a2, a3]) as Promise<string | null>; }

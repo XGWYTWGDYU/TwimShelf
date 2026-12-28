@@ -1845,7 +1845,7 @@ mod pairing_tests {
         }
     }
 
-    /// A damaged local file is found by verification and replaced by a peer's verified copy; a
+    /// A damaged local file is replaced by a peer's verified copy; a
     /// peer's damaged copy is never served and never breaks the session.
     #[tokio::test(flavor = "multi_thread")]
     async fn damaged_files_are_detected_and_replaced_from_peers() {
@@ -1856,9 +1856,8 @@ mod pairing_tests {
         std::fs::write(file(&a.lib, &x), b"bit rot").unwrap();   // A's X is damaged
         std::fs::remove_file(file(&b.lib, &y)).unwrap();          // B's Y is missing
         for l in [&a.lib, &b.lib] {
-            crate::verify::start(l.clone()).unwrap();
-            while crate::verify::status().running { tokio::time::sleep(Duration::from_millis(10)).await; }
-            assert_eq!(crate::verify::status().bad, 1);
+            let files = l.db().live_media_paths().unwrap();
+            for (id, rel) in files { if l.check_file(&id, &rel).is_some() { l.report_bad(&id).unwrap(); } }
             assert_eq!(l.db().stats().unwrap().bad, 1);
         }
         let flagged: Vec<_> = a.lib.db().feed_filtered(&[], &[], crate::model::SearchScope::Both, Default::default(), &Default::default()).unwrap().into_iter().filter(|i| i.bad.is_some()).collect();

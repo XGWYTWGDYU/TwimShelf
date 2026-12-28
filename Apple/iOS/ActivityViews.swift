@@ -108,7 +108,7 @@ final class ActivityCardView: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     private static func symbolName(_ k: Activity.Kind) -> String {
-        switch k { case .download: "arrow.down.circle.fill"; case .model: "shippingbox.fill"; case .tagging: "sparkles"; case .sync: "arrow.triangle.2.circlepath"; case .verify: "checkmark.shield.fill"; case .importing: "square.and.arrow.down.on.square.fill" }
+        switch k { case .download: "arrow.down.circle.fill"; case .model: "shippingbox.fill"; case .tagging: "sparkles"; case .sync: "arrow.triangle.2.circlepath"; case .importing: "square.and.arrow.down.on.square.fill" }
     }
 
     func update(_ a: Activity) {

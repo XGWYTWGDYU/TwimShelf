@@ -374,7 +374,6 @@ pub extern "C" fn tl_import_cancel() { guard((), crate::import::cancel) }
 pub extern "C" fn tl_wipe(include_models: bool) -> *mut c_char { guard_ptr(|| {
     download::cancel();
     crate::ai::models::cancel();
-    crate::verify::cancel();
     if let Some(n) = SYNC.lock().unwrap().as_ref() { n.reset(); }
     // a running import stops after its current post folder; wipe only once it has left
     let _import = crate::import::stop_and_wait();
@@ -506,15 +505,6 @@ pub extern "C" fn tl_import_export_issues(report: *const c_char, out_zip: *const
 }
 
 // ---------- Verification and repair ----------
-
-#[no_mangle]
-pub extern "C" fn tl_verify_start() -> *mut c_char { with(|l| crate::verify::start(l)) }
-
-#[no_mangle]
-pub extern "C" fn tl_verify_status() -> *mut c_char { guard_ptr(|| { out(serde_json::json!({ "ok": crate::verify::status() }).to_string()) }) }
-
-#[no_mangle]
-pub extern "C" fn tl_verify_cancel() { guard((), || { crate::verify::cancel() }) }
 
 /// The app failed to decode a media: verify its file and record the damage. Returns the reason.
 #[no_mangle]
@@ -993,9 +983,6 @@ pub extern "C" fn tl_bin_snapshot() -> *mut c_char { with(|l| l.bin_snapshot()) 
 pub extern "C" fn tl_action(json: *const c_char) -> *mut c_char { with(|l| l.apply_action(&serde_json::from_str(&s(json))?)) }
 #[no_mangle]
 pub extern "C" fn tl_action_undo(json: *const c_char) -> *mut c_char { with(|l| l.undo_action(&serde_json::from_str(&s(json))?)) }
-
-#[no_mangle]
-pub extern "C" fn tl_integrity_summary() -> *mut c_char { with(|l| crate::verify::summary(&l)) }
 
 // Portable grid thumbnails. One coordinator coalesces queued generations, so
 // rapid requests do not create a backlog of threads waiting for the warm lock.

@@ -377,28 +377,6 @@ public sealed class TrashItem
     public bool Offloaded { get; init; }
 }
 
-public sealed class VerifyStatus
-{
-    public string Outcome { get; init; } = "";
-    public long CompletedAt { get; init; }
-    public bool Running { get; init; }
-    public long Checked { get; init; }
-    public long Total { get; init; }
-    public long Bytes { get; init; }
-    public long Bad { get; init; }
-    public long Fixed { get; init; }
-    public bool Finished { get; init; }
-    public string? Current { get; init; }
-}
-
-public sealed class IntegritySummary
-{
-    public long Total { get; init; }
-    public long Unchecked { get; init; }
-    public long Bad { get; init; }
-    public VerifyStatus? Last { get; init; }
-}
-
 public sealed class DownloadRequest
 {
     public List<string> Urls { get; set; } = [];
@@ -744,8 +722,6 @@ public sealed class MediaViewPath
 [JsonSerializable(typeof(StorageUsage))]
 [JsonSerializable(typeof(LibraryStats))]
 [JsonSerializable(typeof(List<TrashItem>))]
-[JsonSerializable(typeof(VerifyStatus))]
-[JsonSerializable(typeof(IntegritySummary))]
 [JsonSerializable(typeof(DownloadRequest))]
 [JsonSerializable(typeof(DownloadStatus))]
 [JsonSerializable(typeof(List<FailedLink>))]

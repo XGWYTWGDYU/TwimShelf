@@ -321,26 +321,6 @@ export interface TrashItem {
   trashed_at_ms: number;
 }
 
-export interface VerifyStatus {
-  outcome: string;
-  completed_at: number;
-  running: boolean;
-  checked: number;
-  total: number;
-  bytes: number;
-  bad: number;
-  fixed: number;
-  finished: boolean;
-  current?: string | null;
-}
-
-export interface IntegritySummary {
-  total: number;
-  unchecked: number;
-  bad: number;
-  last?: VerifyStatus | null;
-}
-
 export interface DownloadRequest {
   urls: string[];
   concurrency: number;

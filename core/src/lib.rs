@@ -26,7 +26,6 @@ pub mod share;
 pub mod pack;
 pub mod export;
 pub mod pet;
-pub mod verify;
 pub mod media_size;
 pub mod import;
 /// Finding the account's devices on the local network; `sync` is what it finds them for.

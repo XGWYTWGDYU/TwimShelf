@@ -285,7 +285,6 @@ class FeedFilter implements JsonModel {
       {this.author,
       List<String> labels = const [],
       this.review = ReviewFilter.any,
-      this.bad_only = false,
       this.folder,
       this.loose_only = false,
       this.album_only = false,
@@ -309,7 +308,6 @@ class FeedFilter implements JsonModel {
   final String? author;
   final List<String> labels;
   final ReviewFilter review;
-  final bool bad_only;
   final String? folder;
   final bool loose_only;
   final bool album_only;
@@ -332,7 +330,6 @@ class FeedFilter implements JsonModel {
             ? ReviewFilter.any
             : ReviewFilter.values
                 .firstWhere((v) => v.wireValue == json['review']),
-        bad_only: json['bad_only'] == null ? false : json['bad_only'] as bool,
         folder: json['folder'] == null ? null : json['folder'] as String,
         loose_only:
             json['loose_only'] == null ? false : json['loose_only'] as bool,
@@ -372,7 +369,6 @@ class FeedFilter implements JsonModel {
         'author': author == null ? null : author!,
         'labels': labels.map((v) => v).toList(),
         'review': review.wireValue,
-        'bad_only': bad_only,
         'folder': folder == null ? null : folder!,
         'loose_only': loose_only,
         'album_only': album_only,
@@ -1102,83 +1098,6 @@ class TrashItem implements JsonModel {
         'url': url == null ? null : url!,
         'tags': tags.map((v) => v.toJson()).toList(),
         'trashed_at_ms': trashed_at_ms,
-      };
-}
-
-class VerifyStatus implements JsonModel {
-  VerifyStatus(
-      {required this.outcome,
-      required this.completed_at,
-      required this.running,
-      required this.checked,
-      required this.total,
-      required this.bytes,
-      required this.bad,
-      required this.fixed,
-      required this.finished,
-      this.current});
-  final String outcome;
-  final int completed_at;
-  final bool running;
-  final int checked;
-  final int total;
-  final int bytes;
-  final int bad;
-  final int fixed;
-  final bool finished;
-  final String? current;
-  factory VerifyStatus.fromJson(Map<String, dynamic> json) => VerifyStatus(
-        outcome: json['outcome'] as String,
-        completed_at: (json['completed_at'] as num).toInt(),
-        running: json['running'] as bool,
-        checked: (json['checked'] as num).toInt(),
-        total: (json['total'] as num).toInt(),
-        bytes: (json['bytes'] as num).toInt(),
-        bad: (json['bad'] as num).toInt(),
-        fixed: (json['fixed'] as num).toInt(),
-        finished: json['finished'] as bool,
-        current: json['current'] == null ? null : json['current'] as String,
-      );
-  @override
-  Map<String, dynamic> toJson() => {
-        'outcome': outcome,
-        'completed_at': completed_at,
-        'running': running,
-        'checked': checked,
-        'total': total,
-        'bytes': bytes,
-        'bad': bad,
-        'fixed': fixed,
-        'finished': finished,
-        'current': current == null ? null : current!,
-      };
-}
-
-class IntegritySummary implements JsonModel {
-  IntegritySummary(
-      {required this.total,
-      required this.unchecked,
-      required this.bad,
-      this.last});
-  final int total;
-  final int unchecked;
-  final int bad;
-  final VerifyStatus? last;
-  factory IntegritySummary.fromJson(Map<String, dynamic> json) =>
-      IntegritySummary(
-        total: (json['total'] as num).toInt(),
-        unchecked: (json['unchecked'] as num).toInt(),
-        bad: (json['bad'] as num).toInt(),
-        last: json['last'] == null
-            ? null
-            : VerifyStatus.fromJson(json['last'] as Map<String, dynamic>),
-      );
-  @override
-  Map<String, dynamic> toJson() => {
-        'total': total,
-        'unchecked': unchecked,
-        'bad': bad,
-        'last': last == null ? null : last!.toJson(),
       };
 }
 

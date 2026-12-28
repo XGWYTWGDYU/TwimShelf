@@ -94,7 +94,7 @@ fn packed_100k_round_trip_and_ui_audit() {
     measure!(tl_setting, text("ai.prompt").as_ptr());
     measure!(tl_post_scope, text("synthetic-000000").as_ptr());
     measure!(tl_bin_snapshot); measure!(tl_import_reports);
-    measure!(tl_integrity_summary); measure!(tl_ai_counts); measure!(tl_ai_failures);
+    measure!(tl_ai_counts); measure!(tl_ai_failures);
     measure!(tl_create_folder, text("Synthetic folder").as_ptr());
     measure!(tl_tag_to_folder, text(r#"{"label":"synthetic tag","folder":"Synthetic folder"}"#).as_ptr());
     measure!(tl_rename_tag, text("synthetic tag").as_ptr(), text("renamed synthetic tag").as_ptr());
@@ -119,7 +119,5 @@ fn packed_100k_round_trip_and_ui_audit() {
     let begin = Instant::now(); tl_discovery_sync_now(); println!("AUDIT tl_discovery_sync_now {:.3} ms ok", begin.elapsed().as_secs_f64()*1000.);
     let begin = Instant::now(); tl_discovery_stop(); println!("AUDIT tl_discovery_stop {:.3} ms ok", begin.elapsed().as_secs_f64()*1000.);
     let begin = Instant::now(); take(tl_sync_new_account()); println!("AUDIT tl_sync_new_account {:.3} ms ok", begin.elapsed().as_secs_f64()*1000.);
-    measure!(tl_verify_start);
-    let begin = Instant::now(); tl_verify_cancel(); println!("AUDIT tl_verify_cancel {:.3} ms ok", begin.elapsed().as_secs_f64()*1000.);
     println!("SYNTHETIC_LIBRARY {}", root.display());
 }

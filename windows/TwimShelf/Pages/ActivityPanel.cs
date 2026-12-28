@@ -15,7 +15,7 @@ using static TwimShelf.Services.Strings;
 
 namespace TwimShelf.Pages;
 
-public enum ActivityKind { Download, Model, Tagging, Sync, Verify, Importing }
+public enum ActivityKind { Download, Model, Tagging, Sync, Importing }
 
 public sealed record Activity(ActivityKind Kind, string Title, string Detail, double? Progress = null, string? PreviewPath = null, bool PreviewIsVideo = false)
 {
@@ -41,7 +41,6 @@ public sealed partial class ActivityPanel : UserControl
     readonly StackPanel _cards = new() { Spacing = 10 };
     readonly Border _panel;
     ImportProgress? _import;
-    VerifyStatus? _verify;
     bool _polling;
     List<Activity> _shown = [];
     readonly Dictionary<ActivityKind, DateTime> _since = [], _until = [];
@@ -90,7 +89,7 @@ public sealed partial class ActivityPanel : UserControl
         _polling = true;
         try
         {
-            (_import, _verify) = await TlCore.Run(() => (TlCore.ImportStatus(), TlCore.VerifyStatus()));
+            _import = await TlCore.Run(TlCore.ImportStatus);
             Rebuild();
         }
         catch { }
@@ -138,9 +137,6 @@ public sealed partial class ActivityPanel : UserControl
             list.Add(new(ActivityKind.Importing, i.Waiting ? L("activity.importWaiting") : L("activity.importing"),
                 L("activity.importProgress", i.FoldersDone, i.FoldersTotal, i.FilesDone) + (i.Issues > 0 ? L("activity.importIssues", i.Issues) : ""),
                 i.FoldersTotal > 0 ? (double)i.FoldersDone / i.FoldersTotal : null, i.Current, i.Current != null && IsVideoPath(i.Current)));
-        if (_verify is { Running: true } v)
-            list.Add(new(ActivityKind.Verify, L("activity.verifying"), $"{v.Checked} / {v.Total} · {Format.Bytes(v.Bytes)}" + (v.Bad > 0 ? L("activity.foundBad", v.Bad) : ""),
-                v.Total > 0 ? (double)v.Checked / v.Total : null, v.Current, v.Current != null && IsVideoPath(v.Current)));
         return list;
     }
 
@@ -207,9 +203,6 @@ public sealed partial class ActivityPanel : UserControl
             case ActivityKind.Importing:
                 if (_import is not { } i) return last.Ended("stopped");
                 return last.Ended(i.Outcome, L("activity.importSummary", i.FoldersDone, i.FoldersTotal, i.FilesDone, i.Issues), i.FoldersTotal > 0 ? (double)i.FoldersDone / i.FoldersTotal : null);
-            case ActivityKind.Verify:
-                if (_verify is not { } v) return last.Ended("stopped");
-                return last.Ended(v.Outcome, L("activity.verifySummary", v.Checked, v.Total, v.Bad), v.Total > 0 ? (double)v.Checked / v.Total : null);
             default:
                 // no overall success signal for a sync session: its state
                 return new(ActivityKind.Sync, SyncState(), L("activity.syncSeePage"));
@@ -232,7 +225,6 @@ public sealed partial class ActivityPanel : UserControl
         ActivityKind.Model => "",
         ActivityKind.Tagging => "",
         ActivityKind.Sync => "",
-        ActivityKind.Verify => "",
         _ => "",
     };
 

@@ -341,21 +341,6 @@ struct ExportOptions: Encodable, Equatable {
     var mediaOnly = false
 }
 
-struct VerifyStatus: Codable { let outcome: String; let completedAt: UInt64; let running: Bool; let checked: UInt64; let total: UInt64; let bytes: UInt64; let bad: UInt64; let fixed: UInt64; let finished: Bool; let current: String? }
-
-struct IntegritySummary: Decodable {
-    let total: Int; let unchecked: Int; let bad: Int; let last: VerifyStatus?
-    var text: String {
-        if let v = last, v.running { return L("verify.checking", v.checked, v.total) }
-        guard let v = last else { return L("verify.never", total) + (bad > 0 ? L("verify.knownBad", bad) : "") }
-        if !v.finished { return L("verify.stopped", v.outcome == "failed" ? L("verify.failed") : L("verify.interrupted"), v.checked, v.total) }
-        if bad > 0 { return L("verify.foundBad", bad, unchecked) }
-        if unchecked > 0 { return L("verify.newSince", unchecked) }
-        if v.outcome != "succeeded" { return L("verify.lastBad", v.bad) }
-        return L("verify.lastOK") + Date(timeIntervalSince1970: Double(v.completedAt) / 1000).formatted(date: .abbreviated, time: .shortened)
-    }
-}
-
 enum DownloadRoute: String, Codable, CaseIterable { case auto, fx, cookie }
 
 struct DownloadRequest: Encodable {
@@ -714,11 +699,7 @@ enum Core {
 
     // MARK: Verification and repair
 
-    @discardableResult static func startVerify() throws -> Int { try call(tl_verify_start(), as: Int.self) }
     static var mediaSizesFilling: Bool { tl_media_sizes_filling() }
-    static func integritySummary() -> IntegritySummary? { try? call(tl_integrity_summary(), as: IntegritySummary.self) }
-    static func verifyStatus() -> VerifyStatus? { try? call(tl_verify_status(), as: VerifyStatus.self) }
-    static func cancelVerify() { tl_verify_cancel() }
     /// The app could not decode a media: the core checks the file and records why.
     @discardableResult static func reportBad(_ mediaId: String) -> String? { (try? decodeOk(tl_report_bad(mediaId), as: String?.self)) ?? nil }
     enum RepairResult: String, Codable { case replaced, replacedNew = "replaced_new", fromPeers = "from_peers" }

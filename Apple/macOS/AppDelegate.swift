@@ -737,9 +737,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             ("M2e-model-hub-repo", { self.settings.open(L("common.aiModels"), then: SettingsRoute(title: "Qwen3-VL 4B", pane: .modelHubRepo("EZCon/Huihui-Qwen3-VL-4B-Instruct-abliterated-4bit-mlx"))); self.tourSnap = self.settings.window }),
             ("M2f-model-hub-search", { ModelHubModel.debugQuery = "qwen2.5-vl"; self.settings.open(L("common.aiModels"), then: SettingsRoute(title: L("hub.title"), pane: .modelHub)); self.tourSnap = self.settings.window }),
             ("A1-about", { self.settings.open(L("settings.about")); self.tourSnap = self.settings.window }),
-            ("A2-about-extras", { LibraryPrefs.aboutExtras = true; self.settings.open(L("settings.about")); self.tourSnap = self.settings.window }),
+            ("A2-report", { self.settings.open(L("settings.about"), then: SettingsRoute(title: L("diag.report"), pane: .report)); self.tourSnap = self.settings.window }),
             ("A3-settings-end", {
-                LibraryPrefs.aboutExtras = false; self.settings.open(L("common.library"))
+                self.settings.open(L("common.library"))
                 if let sc = Self.firstView(NSScrollView.self, in: self.settings.window!.contentView!), let doc = sc.documentView {
                     doc.scroll(NSPoint(x: 0, y: doc.isFlipped ? doc.frame.height : 0))
                 }

@@ -148,9 +148,9 @@ fn html_error_pages_are_refused_and_listed() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
-/// Media stored before content checks existed are found by verification.
+/// Media stored before content checks existed are told apart when the app cannot show them.
 #[test]
-fn verification_flags_stored_non_media() {
+fn stored_non_media_is_flagged() {
     let d = tmp("verify");
     let lib = std::sync::Arc::new(Library::open(d.join("lib")).unwrap());
     // bypass the import checks: write an HTML page straight into the blob store as a "photo"
@@ -162,8 +162,7 @@ fn verification_flags_stored_non_media() {
         db.add_media(&sha, "p", 0, &tl_core::model::MediaKind::Photo, &rel, false).unwrap();
     }
     assert_eq!(lib.check_file(&sha, &rel), Some("not_media"));
-    tl_core::verify::start(lib.clone()).unwrap();
-    while tl_core::verify::status().running { std::thread::sleep(std::time::Duration::from_millis(10)); }
+    lib.report_bad(&sha).unwrap();
     assert_eq!(lib.db().bad_reason(&sha).unwrap().as_deref(), Some("not_media"));
     assert!(lib.db().wanted_blobs(10).unwrap().is_empty(), "not re-fetched from peers (they have the same bytes)");
     let _ = std::fs::remove_dir_all(&d);

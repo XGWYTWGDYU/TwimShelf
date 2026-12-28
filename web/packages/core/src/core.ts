@@ -60,7 +60,7 @@ export function feedRequest(q: FeedQuery): FeedRequest {
     whole_posts: false, ...q,
     fields: { tags: true, text: false, author: false, ...q.fields },
     filter: {
-      author: null, labels: [], review: 'any', bad_only: false, folder: null, loose_only: false,
+      author: null, labels: [], review: 'any', folder: null, loose_only: false,
       album_only: false, favorite_only: false, recent_only: false, kind: null, exclude_terms: [], origins: null,
       exclude_folders: [], exclude_recent: false, exclude_loose: false, exclude_favorite: false, require: null, ...q.filter,
     },

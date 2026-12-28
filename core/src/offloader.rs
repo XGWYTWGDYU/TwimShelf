@@ -104,7 +104,6 @@ pub fn offload_one_at(lib: &Library, media_id: &str, now: u64) -> anyhow::Result
         db.set_residency(media_id, Residency::Present, now)?;
         return Err(e);
     }
-    db.conn().execute("DELETE FROM verified_media WHERE media_id=?1", [media_id])?;
     db.set_residency(media_id, Residency::Offloaded, now)?;
     Ok(true)
 }
@@ -134,7 +133,7 @@ pub fn reconcile_at_startup(lib: &Library, offloaded: OffloadedCheck) -> anyhow:
             && db.bad_reason(&id)?.as_deref() != Some("hash")
             && removal_allowed(lib, &db, &id, Residency::Present, now)?;
         let (next, action) = offload::reconcile(Residency::Marked, file, allowed);
-        if action == FileAction::Remove { remove_file(lib, &rel)?; db.conn().execute("DELETE FROM verified_media WHERE media_id=?1", [&id])?; }
+        if action == FileAction::Remove { remove_file(lib, &rel)?; }
         let next = if action == FileAction::Remove && next == Residency::Marked { Residency::Offloaded } else { next };
         if next != Residency::Marked { db.set_residency(&id, next, now)?; changed += 1; }
     }

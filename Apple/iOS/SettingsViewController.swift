@@ -193,7 +193,7 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
                     self?.navigationController?.pushViewController(StorageViewController(), animated: true) },
                 .navigation(L("settings.about"), icon: .init("info.circle.fill", .systemGray), id: "n:about") { [weak self] in
                     guard let self else { return }
-                    self.navigationController?.pushViewController(AboutViewController(settings: self), animated: true)
+                    self.navigationController?.pushViewController(AboutViewController(), animated: true)
                 },
             ]),
             Section(id: "wipe", rows: [
@@ -418,10 +418,6 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
         present(a, animated: true)
     }
 
-    func exportDiagnostics() {
-        Self.exportDiagnostics(from: self)
-    }
-
     /// Shows what the diagnostics hold; exporting them from there opens the system's share sheet.
     static func exportDiagnostics(from presenter: UIViewController) {
         Task { @MainActor in
@@ -440,7 +436,7 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
     }
 
     /// Collects the archive off the main thread and presents the system share sheet.
-    private static func shareDiagnostics(from presenter: UIViewController) {
+    static func shareDiagnostics(from presenter: UIViewController) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("diagnostics", isDirectory: true)
         try? FileManager.default.removeItem(at: dir)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

@@ -81,7 +81,6 @@ class _Card extends StatelessWidget {
         ActivityKind.model => Icons.inventory_2,
         ActivityKind.tagging => Icons.auto_awesome,
         ActivityKind.sync => Icons.sync,
-        ActivityKind.verify => Icons.verified_user,
         ActivityKind.importing => Icons.archive,
       };
 

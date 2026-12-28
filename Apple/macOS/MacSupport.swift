@@ -340,7 +340,7 @@ final class MacActivityCard: NSView {
         titleLabel.stringValue = a.title
         detailLabel.stringValue = a.detail
         bar.set(a.progress)
-        let sym: String = switch a.kind { case .download: "arrow.down.circle.fill"; case .model: "shippingbox.fill"; case .tagging: "sparkles"; case .sync: "arrow.triangle.2.circlepath"; case .verify: "checkmark.shield.fill"; case .importing: "square.and.arrow.down.on.square.fill" }
+        let sym: String = switch a.kind { case .download: "arrow.down.circle.fill"; case .model: "shippingbox.fill"; case .tagging: "sparkles"; case .sync: "arrow.triangle.2.circlepath"; case .importing: "square.and.arrow.down.on.square.fill" }
         // the mascot mode: shopping for a download, the camera for AI tagging
         let mascot: String? = !Mascot.isOn ? nil : a.kind == .download ? "bag" : a.kind == .tagging ? "camera" : nil
         symbol.image = mascot.map { Mascot.icon($0, side: 36) } ?? NSImage(systemSymbolName: sym, accessibilityDescription: nil)

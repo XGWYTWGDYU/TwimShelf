@@ -1,112 +1,33 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:tl_core/tl_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/identity.dart';
-import '../../app/prefs.dart';
 import '../../l10n/l10n.dart';
 import '../settings_page.dart';
+import 'diagnostics_page.dart';
 import '../../widgets/text_menu.dart';
 import '../welcome_page.dart';
 import '../../services/updates.dart';
 
-/// 关于: the app's icon, name and version. Ten taps on the icon bring out what is only for
-/// looking into a problem (checking the media, the log, exporting the diagnostics) until ten more
-/// put it away.
+/// 关于: the app's icon, name and version, the welcome, the diagnostic report, and the project.
 class AboutPage extends StatefulWidget {
-  const AboutPage({super.key, required this.onExportDiagnostics, required this.logFile});
-  final VoidCallback onExportDiagnostics;
-  final String logFile;
+  const AboutPage({super.key, required this.report});
+  final ReportActions report;
 
   @override
   State<AboutPage> createState() => _AboutPageState();
 }
 
 class _AboutPageState extends State<AboutPage> {
-  int _taps = 0;
   final _info = PackageInfo.fromPlatform();
-  IntegritySummary? _integrity;
-  Timer? _verifyPoll;
-
-  @override
-  void initState() {
-    super.initState();
-    if (Prefs.instance.aboutExtras) _loadIntegrity();
-  }
-
-  @override
-  void dispose() {
-    _verifyPoll?.cancel();
-    super.dispose();
-  }
-
-  void _iconTapped() {
-    _taps++;
-    if (_taps < 10) return;
-    _taps = 0;
-    final on = !Prefs.instance.aboutExtras;
-    Prefs.instance.aboutExtras = on;
-    if (on) {
-      _loadIntegrity();
-    } else {
-      _verifyPoll?.cancel();
-      _verifyPoll = null;
-    }
-    setState(() {});
-  }
-
-  Future<void> _loadIntegrity() async {
-    final s = await coreRunAsync(Core.integritySummary);
-    if (!mounted) return;
-    setState(() => _integrity = s);
-    final running = s.last?.running ?? false;
-    if (running && _verifyPoll == null) {
-      _verifyPoll = Timer.periodic(const Duration(seconds: 1), (_) => _loadIntegrity());
-    } else if (!running) {
-      _verifyPoll?.cancel();
-      _verifyPoll = null;
-    }
-  }
-
-  String _integrityText(IntegritySummary s) {
-    final last = s.last;
-    if (last == null) return L('verify.never', [s.unchecked]) + (s.bad > 0 ? L('verify.knownBad', [s.bad]) : '');
-    if (last.running) return L('verify.checking', [last.checked, last.total]);
-    // stopped half-way or failed: that is what it says, whatever older checks found
-    if (last.completed_at == 0 || last.outcome == 'interrupted' || last.outcome == 'failed' || last.outcome == 'cancelled') {
-      return L('verify.stopped', [last.outcome == 'failed' ? L('verify.failed') : L('verify.interrupted'), last.checked, last.total]);
-    }
-    if (s.bad > 0) return L('verify.foundBad', [s.bad, s.unchecked]);
-    if (s.unchecked > 0) return L('verify.newSince', [s.unchecked]);
-    if (last.outcome != 'succeeded') return L('verify.lastBad', [last.bad]);
-    return L('verify.lastOK').trim();
-  }
-
-  void _toggleCheck(bool verifying) {
-    if (verifying) {
-      Core.cancelVerify();
-    } else {
-      try {
-        Core.startVerify();
-      } catch (e) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(L('settings.checkFailed'))));
-      }
-    }
-    _loadIntegrity();
-  }
-
-  void _openLog() => Navigator.of(context).push(MaterialPageRoute(builder: (_) => _LogPage(file: widget.logFile)));
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final integrity = _integrity;
-    final verifying = integrity?.last?.running ?? false;
     return Scaffold(
       appBar: AppBar(title: Text(L('settings.about'))),
       body: SafeArea(
@@ -115,10 +36,7 @@ class _AboutPageState extends State<AboutPage> {
         child: ListView(padding: EdgeInsets.only(top: 8, bottom: 8 + MediaQuery.paddingOf(context).bottom), children: [
           const SizedBox(height: 32),
           Center(
-            child: GestureDetector(
-              key: const ValueKey('aboutIcon'),
-              onTap: _iconTapped,
-              child: DecoratedBox(
+            child: DecoratedBox(
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(26),
                   boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.16), blurRadius: 24, offset: const Offset(0, 8))],
@@ -131,7 +49,6 @@ class _AboutPageState extends State<AboutPage> {
                     height: 112,
                   ),
                 ),
-              ),
             ),
           ),
           const SizedBox(height: 20),
@@ -161,6 +78,12 @@ class _AboutPageState extends State<AboutPage> {
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Welcome.show(context),
             ),
+            ListTile(
+              key: const ValueKey('about-report'),
+              title: Text(L('diag.report')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DiagnosticsPage(actions: widget.report))),
+            ),
             // the welcome opens here at once (no "show it next time" switch); the project's page
             ListTile(
               key: const ValueKey('about-github'),
@@ -174,39 +97,21 @@ class _AboutPageState extends State<AboutPage> {
               title: Text('Claude · ChatGPT · Gemini'),
             ),
           ]),
-          if (Prefs.instance.aboutExtras)
-            SettingsSection(title: L('settings.section.maintenance'), footer: L('settings.maintenance.footer'), children: [
-              ListTile(
-                key: const ValueKey('aboutCheck'),
-                leading: SettingsIcon(verifying ? Icons.stop : Icons.verified_user, danger: verifying,
-                    // the check ran and found everything in order
-                    mascot: !verifying && integrity?.last != null && integrity!.bad == 0 && integrity.unchecked == 0 ? 'shield' : null),
-                title: Text(verifying ? L('settings.stopCheck') : L('settings.check')),
-                onTap: () => _toggleCheck(verifying),
-              ),
-              ListTile(
-                key: const ValueKey('aboutIntegrity'),
-                leading: const SettingsIcon(Icons.report),
-                title: Text(L('settings.integrity')),
-                subtitle: Text(integrity == null ? L('settings.checkUnreadable') : _integrityText(integrity)),
-              ),
-              ListTile(key: const ValueKey('aboutLog'), leading: const SettingsIcon(Icons.article_outlined), title: Text(L('about.logs')), onTap: _openLog),
-              ListTile(key: const ValueKey('exportDiagnostics'), leading: const SettingsIcon(Icons.medical_services_outlined), title: Text(L('settings.exportDiagnostics')), onTap: widget.onExportDiagnostics),
-            ]),
         ]),
       ),
     );
   }
 }
 
-class _LogPage extends StatefulWidget {
-  const _LogPage({required this.file});
+/// The newest lines of the core's log.
+class LogPage extends StatefulWidget {
+  const LogPage({super.key, required this.file});
   final String file;
   @override
-  State<_LogPage> createState() => _LogPageState();
+  State<LogPage> createState() => _LogPageState();
 }
 
-class _LogPageState extends State<_LogPage> {
+class _LogPageState extends State<LogPage> {
   late final Future<String> _text = _read();
 
   /// The newest lines first; the file is capped at 2 MB by the core.

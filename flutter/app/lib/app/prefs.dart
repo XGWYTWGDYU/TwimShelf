@@ -67,11 +67,6 @@ class Prefs extends ChangeNotifier {
   bool get mascot => _bool('mascot.enabled', false);
   set mascot(bool v) => _set('mascot.enabled', v);
 
-  /// What ten taps on the icon in 关于 bring out stays out until ten more put it away: the
-  /// maintenance rows there, 损坏或丢失 wherever it is offered, and 损坏 among the search words.
-  bool get aboutExtras => _bool('about.extras', false);
-  set aboutExtras(bool v) => _set('about.extras', v);
-
   /// 视频禁用手势: no seek / volume / brightness drags (a sideways swipe turns the page).
   bool get playerGesturesOff => _bool('player.noGestures', false);
   set playerGesturesOff(bool v) => _set('player.noGestures', v);

@@ -1,5 +1,4 @@
-// 存储空间, 关于 (with the maintenance rows: the integrity check, the log, diagnostics) and the data
-// folder (moving it), as the other apps have them.
+// 存储空间, 关于 and the data folder (moving it), as the other apps have them.
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using CommunityToolkit.WinUI.Controls;
@@ -147,44 +146,10 @@ public sealed partial class StorageSettings(LibraryModel library) : SettingsSubp
     }
 }
 
-/// 关于: the app, its version; with the maintenance rows (ten clicks on the icon bring them out):
-/// the integrity check, the log, diagnostics.
+/// 关于: the app and its version, the welcome, the diagnostic report, and the project.
 public sealed partial class AboutSettings(LibraryModel library) : SettingsSubpage
 {
-    IntegritySummary? _integrity;
-    Microsoft.UI.Dispatching.DispatcherQueueTimer? _poll;
-    int _taps;
-    bool _started;
-
     public override string Title => L("settings.about");
-
-    async Task LoadIntegrity()
-    {
-        try { _integrity = await TlCore.Run(TlCore.IntegritySummary); } catch { _integrity = null; }
-        var running = _integrity?.Last?.Running ?? false;
-        if (running && _poll == null)
-        {
-            _poll = DispatcherQueue.CreateTimer();
-            _poll.Interval = TimeSpan.FromSeconds(1);
-            _poll.Tick += (_, _) => _ = LoadIntegrity();
-            _poll.Start();
-        }
-        else if (!running) { _poll?.Stop(); _poll = null; }
-        Build();
-    }
-
-    static string IntegrityText(IntegritySummary s)
-    {
-        var last = s.Last;
-        if (last == null) return L("verify.never", s.Unchecked) + (s.Bad > 0 ? L("verify.knownBad", s.Bad) : "");
-        if (last.Running) return L("verify.checking", last.Checked, last.Total);
-        if (last.CompletedAt == 0 || last.Outcome is "interrupted" or "failed" or "cancelled")
-            return L("verify.stopped", last.Outcome == "failed" ? L("verify.failed") : L("verify.interrupted"), last.Checked, last.Total);
-        if (s.Bad > 0) return L("verify.foundBad", s.Bad, s.Unchecked);
-        if (s.Unchecked > 0) return L("verify.newSince", s.Unchecked);
-        if (last.Outcome != "succeeded") return L("verify.lastBad", last.Bad);
-        return L("verify.lastOK").Trim();
-    }
 
     /// A row without an icon that opens something, with the arrow on the right.
     void Link(string header, string id, Action click)
@@ -198,121 +163,20 @@ public sealed partial class AboutSettings(LibraryModel library) : SettingsSubpag
 
     public override void Build()
     {
-        if (!_started) { _started = true; _ = LoadIntegrity(); }
         Clear();
-        var icon = new Image { Width = 96, Height = 96, Margin = new Thickness(0, 12, 0, 4) };
+        var icon = new Image { Width = 96, Height = 96, Margin = new Thickness(0, 12, 0, 4), HorizontalAlignment = HorizontalAlignment.Center };
         var png = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.png");
         if (File.Exists(png)) icon.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(png));
-        var iconButton = new Button { Content = icon, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Center };
-        iconButton.Click += (_, _) =>
-        {
-            // ten clicks bring the maintenance rows out (and put them away again)
-            if (++_taps < 10) return;
-            _taps = 0;
-            Prefs.Instance.AboutExtras = !Prefs.Instance.AboutExtras;
-            Build();
-        };
-        Add(iconButton);
+        Add(icon);
         Add(new TextBlock { Text = "TwimShelf", Style = (Style)Application.Current.Resources["TitleTextBlockStyle"], HorizontalAlignment = HorizontalAlignment.Center });
         Add(new TextBlock { Text = L("about.version", Updates.Display) + $" · {RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()}", HorizontalAlignment = HorizontalAlignment.Center, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Margin = new Thickness(0, 4, 0, 12) });
         // (the welcome opens from here at once: no "show it next time" switch)
         Link(L("menu.welcome"), "aboutWelcome", () => WelcomeWindow.Show());
+        Link(L("diag.report"), "aboutReport", () => Host?.Push(new ReportSettings(library)));
         Link("GitHub", "aboutGitHub", () => _ = Windows.System.Launcher.LaunchUriAsync(new Uri("https://github.com/" + (Updates.Enabled ? Updates.Repo : "XGWYTWGDYU/TwimShelf"))));
         Header(L("about.acknowledgments"));
         Card("Claude · ChatGPT · Gemini");
-        if (!Prefs.Instance.AboutExtras) return;
-
-        Header(L("settings.section.maintenance"));
-        var verifying = _integrity?.Last?.Running ?? false;
-        var checkCard = Action(verifying ? L("settings.stopCheck") : L("settings.check"), null, verifying ? "" : "", () =>
-        {
-            if (verifying) TlCore.CancelVerify();
-            else { try { TlCore.StartVerify(); } catch { Dialogs.Toast(W, L("settings.checkFailed")); } }
-            _ = LoadIntegrity();
-        });
-        if (Clawd.On && !verifying && _integrity?.Last != null && _integrity.Bad == 0 && _integrity.Unchecked == 0)
-            checkCard.HeaderIcon = Clawd.Icon("shield", 24);
-        Card(L("settings.integrity"), _integrity == null ? L("settings.checkUnreadable") : IntegrityText(_integrity), "");
-        Action(L("about.logs"), null, "", () => _ = ShowLog());
-        Action(L("settings.exportDiagnostics"), null, "", () => _ = ExportDiagnostics());
-        Footer(L("settings.maintenance.footer"));
     }
-
-    async Task ShowLog()
-    {
-        var dir = Path.Combine(library.Directory, "logs");
-        var text = "";
-        foreach (var f in new[] { "diagnostics.log", "windows.log" })
-        {
-            var p = Path.Combine(dir, f);
-            if (File.Exists(p)) { try { using var s = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite); using var r = new StreamReader(s); text += await r.ReadToEndAsync() + "\n"; } catch { } }
-        }
-        text = text.Trim();
-        if (text.Length > 200_000) text = text[^200_000..];
-        await Dialogs.ShowAsync(W, new ContentDialog
-        {
-            Title = L("about.logs"),
-            Content = new ScrollViewer { MaxHeight = 520, Content = new TextBlock { Text = text.Length == 0 ? L("about.logs.empty") : text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12 } },
-            CloseButtonText = L("common.close"),
-        });
-    }
-
-    /// 导出诊断信息: errors and numbers only (no pictures, text, tag names or cookies), shown
-    /// before they are exported.
-    async Task ExportDiagnostics()
-    {
-        try
-        {
-            var info = new JsonObject
-            {
-                ["platform"] = "windows",
-                ["os_version"] = Environment.OSVersion.VersionString,
-                ["native"] = "winui",
-                ["version"] = Updates.Current,
-                ["memory_gb"] = Math.Round(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1073741824.0, 1),
-                ["exported_at"] = DateTime.UtcNow.ToString("O"),
-                ["prefs"] = new JsonObject { ["auto_tag"] = library.Ai.Models.AutoTag, ["has_tagger"] = library.Ai.Models.ActiveTaggerId != null },
-            };
-            var files = await Dialogs.Progress(W, L("settings.diagnostics.collecting"), () => TlCore.DiagnosticsPreview(info));
-            if (!await ShowDiagnostics(files)) return;
-            var out_ = await Pickers.SaveFile(W, L("settings.diagnostics.fileName", DateTime.Now.ToString("yyyy-MM-dd HHmm")), ("ZIP", ".zip"));
-            if (out_ == null) return;
-            await Dialogs.Progress(W, L("settings.diagnostics.collecting"), () => TlCore.ExportDiagnostics(out_, info));
-            MediaActions.ShowInExplorer(out_);
-        }
-        catch (Exception e) { Dialogs.Toast(W, e.Message); }
-    }
-
-    /// What the export holds: the files on the left, the chosen one's text beside them.
-    async Task<bool> ShowDiagnostics(List<(string Name, long Bytes, string Text, bool Cut)> files)
-    {
-        var text = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12, Height = 340 };
-        ScrollViewer.SetVerticalScrollBarVisibility(text, ScrollBarVisibility.Auto);
-        var list = new ListView { Height = 340, SelectionMode = ListViewSelectionMode.Single };
-        foreach (var f in files)
-            list.Items.Add(new TextBlock { Text = $"{f.Name}\n{f.Bytes / 1024.0:0.0} KB", TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 6, 0, 6) });
-        list.SelectionChanged += (_, _) =>
-        {
-            if (list.SelectedIndex < 0) return;
-            var f = files[list.SelectedIndex];
-            text.Text = (f.Cut ? "…\n" : "") + f.Text;
-        };
-        list.SelectedIndex = files.Count - 1;
-        var panes = new Grid { ColumnSpacing = 12, ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(210) }, new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) } }, Children = { list, text } };
-        Grid.SetColumn(text, 1);
-        var d = new ContentDialog
-        {
-            Title = L("mac.diagnostics"),
-            Content = new StackPanel { Spacing = 12, Width = 720, Children = { panes, new TextBlock { Text = L("diag.contents"), TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7 } } },
-            PrimaryButtonText = L("mac.exportEllipsis"),
-            CloseButtonText = L("common.cancel"),
-            DefaultButton = ContentDialogButton.Primary,
-        };
-        d.Resources["ContentDialogMaxWidth"] = 800.0;
-        return await Dialogs.ShowAsync(W, d) == ContentDialogResult.Primary;
-    }
-
-    public override void Closed() { _poll?.Stop(); _poll = null; }
 }
 
 /// The data folder (Windows): where everything is kept, and moving it.

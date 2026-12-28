@@ -256,12 +256,6 @@ class CoreBindings {
       Pointer<Utf8> Function(int)>('tl_set_trash_keep_days');
   late final tl_trash_expire = library.lookupFunction<Pointer<Utf8> Function(),
       Pointer<Utf8> Function()>('tl_trash_expire');
-  late final tl_verify_start = library.lookupFunction<Pointer<Utf8> Function(),
-      Pointer<Utf8> Function()>('tl_verify_start');
-  late final tl_verify_status = library.lookupFunction<Pointer<Utf8> Function(),
-      Pointer<Utf8> Function()>('tl_verify_status');
-  late final tl_verify_cancel = library
-      .lookupFunction<Void Function(), void Function()>('tl_verify_cancel');
   late final tl_report_bad = library.lookupFunction<
       Pointer<Utf8> Function(Pointer<Utf8>),
       Pointer<Utf8> Function(Pointer<Utf8>)>('tl_report_bad');
@@ -389,9 +383,6 @@ class CoreBindings {
   late final tl_media_sizes_filling = library
       .lookupFunction<Bool Function(), bool Function()>('tl_media_sizes_filling');
 
-  late final tl_integrity_summary = library.lookupFunction<
-      Pointer<Utf8> Function(),
-      Pointer<Utf8> Function()>('tl_integrity_summary');
   late final tl_pet_new = library.lookupFunction<Pointer<TlPet> Function(Uint64), Pointer<TlPet> Function(int)>('tl_pet_new');
   late final tl_pet_free = library.lookupFunction<Void Function(Pointer<TlPet>), void Function(Pointer<TlPet>)>('tl_pet_free');
   late final tl_pet_set_bounds = library.lookupFunction<Void Function(Pointer<TlPet>, Double, Double, Double, Double),

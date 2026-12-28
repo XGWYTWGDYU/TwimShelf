@@ -38,7 +38,8 @@ struct DiagnosticsPreview: View {
     }
 }
 
-private struct DiagnosticFileText: View {
+/// One of the files, as text.
+struct DiagnosticFileText: View {
     let file: DiagnosticFile
     /// A line a row: one text of a whole log takes seconds to lay out.
     private var lines: [Substring] { file.text.split(separator: "\n", omittingEmptySubsequences: false) }

@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import { L, type IntegritySummary, type StorageGroup } from '@twimshelf/core';
+import { L, type StorageGroup } from '@twimshelf/core';
 import {
-  AlertTriangle, AppWindow, CheckCircle2, Database, FileArchive, FileText, HardDrive, Image as ImageIcon, Images,
-  ChevronRight, Info, LayoutGrid, RefreshCw, ShieldCheck, Sparkles, Trash2, Video,
+  AppWindow, CheckCircle2, Database, FileText, HardDrive, Image as ImageIcon, Images,
+  ChevronRight, Info, LayoutGrid, RefreshCw, Sparkles, Trash2, Video,
 } from 'lucide-react';
 import { Button, Dialog, Empty, Row, Section, Spinner, TextField, Toggle } from '../../components/ui';
 import { change, errorText, LoadState, useTask } from '../../components/libraryControls';
@@ -11,13 +11,12 @@ import { toast } from '../../components/toast';
 import { showWelcomeModal } from '../../components/WelcomeModal';
 import { core } from '../../lib/core';
 import { clearVideoFrames, thumbnailDirectories } from '../../lib/thumbs';
-import { useAsync, useInterval, useStore } from '../../lib/hooks';
-import { libraryChanged, libraryVersion, stats } from '../../lib/library';
-import { clearSecrets, dateStamp, exportFile, info, readText, removeFile, size } from './serverFiles';
+import { useAsync, useStore } from '../../lib/hooks';
+import { libraryVersion, stats } from '../../lib/library';
+import { clearSecrets, info, readText, removeFile, size } from './serverFiles';
 import { setAuto, selectTagger, stopTagging } from './aiTagging';
 import {
-  Card, CardRow, NavRow, Pill, RowDivider, runWipeFlow, SectionGroup, SectionHeading, SettingsScreen, SlimBar, settings, ToggleRow,
-  type TileColor,
+  Card, CardRow, NavRow, Pill, RowDivider, runWipeFlow, SectionGroup, SectionHeading, SettingsScreen, settings, ToggleRow,
 } from './settingsControls';
 import { checkForUpdate, updateRepo } from '../../lib/update';
 
@@ -300,26 +299,6 @@ function StoragePartPanel({ part, group, total, stale, clearing, busy, posts, ta
   </Dialog>;
 }
 
-function integrityText(summary: IntegritySummary): string {
-  const last = summary.last;
-  if (!last) return L('verify.never', summary.unchecked) + (summary.bad ? L('verify.knownBad', summary.bad) : '');
-  if (last.running) return L('verify.checking', last.checked, last.total);
-  if (!last.completed_at || ['interrupted', 'failed', 'cancelled'].includes(last.outcome)) {
-    return L('verify.stopped', L(last.outcome === 'failed' ? 'verify.failed' : 'verify.interrupted'), last.checked, last.total);
-  }
-  if (summary.bad) return L('verify.foundBad', summary.bad, summary.unchecked);
-  if (summary.unchecked) return L('verify.newSince', summary.unchecked);
-  return last.outcome === 'succeeded' ? L('verify.lastOK').trim() : L('verify.lastBad', last.bad);
-}
-
-function integrityTone(summary?: IntegritySummary | null): TileColor {
-  if (!summary) return 'secondary';
-  if (summary.last?.running) return 'accent';
-  if (summary.bad > 0) return 'orange';
-  if (summary.last?.outcome === 'succeeded' && summary.unchecked === 0) return 'green';
-  return 'secondary';
-}
-
 /** The project's page (关于 › GitHub). */
 const PROJECT_URL = 'https://github.com/XGWYTWGDYU/TwimShelf';
 
@@ -332,41 +311,10 @@ export function AboutPage() {
   useEffect(() => { window.twimshelf?.getLoginItem?.().then(setLoginItem, () => {}); }, []);
   const hasLogin = !!(window.twimshelf?.desktop && window.twimshelf.getLoginItem);
   const hasUpdate = !!updateRepo() || !!serverRepo.data;
-  const [extras, setExtras] = useState(() => localStorage.getItem('about.extras') === 'true');
-  const [, setTaps] = useState(0);
-  const [diagnostics, setDiagnostics] = useState<DiagnosticFile[]>();
-  const task = useTask();
-  const integrity = useAsync(() => extras ? core.read<IntegritySummary>(core.b.tl_integrity_summary()) : Promise.resolve(null), [extras]);
-  const status = integrity.data?.last;
-  useInterval(integrity.reload, extras && status?.running && !integrity.loading ? 1000 : null);
-  const stopped = !!status?.finished;
-  useEffect(() => { if (stopped) libraryChanged(); }, [stopped]);
-
-  const handleIconTap = () => {
-    setTaps((prev) => {
-      if (prev + 1 >= 10) {
-        const next = !extras;
-        setExtras(next);
-        localStorage.setItem('about.extras', String(next));
-        return 0;
-      }
-      return prev + 1;
-    });
-  };
-
-  const tone = integrityTone(integrity.data);
-
   return <SettingsScreen title={L('settings.about')}>
     <div className="about-hero">
-      <button
-        type="button"
-        className="about-icon-btn"
-        aria-label={L('web.appName')}
-        onClick={handleIconTap}
-      >
-        {/* Electron passes its own bundled icon; the web app serves its own public icon */}
-        <img src={window.twimshelf?.appIcon || './icons/Icon-512.png'} alt="" width="128" height="128" />
-      </button>
+      {/* Electron passes its own bundled icon; the web app serves its own public icon */}
+      <img src={window.twimshelf?.appIcon || './icons/Icon-512.png'} alt="" width="128" height="128" />
       <div className="about-title">{L('web.appName')}</div>
       {server.data && <Pill text={L('about.version', server.data.version)} color="secondary" />}
     </div>
@@ -375,6 +323,8 @@ export function AboutPage() {
       {/* the welcome opens at once (no "show it next time" switch), and the project's page */}
       <Card>
         <NavRow id="about-welcome" title={L('menu.welcome').replace('{app}', L('web.appName'))} onClick={showWelcomeModal} />
+        <RowDivider />
+        <NavRow id="about-report" title={L('diag.report')} onClick={() => settings('report')} />
         <RowDivider />
         <NavRow id="about-github" title="GitHub" onClick={() => window.open(PROJECT_URL, '_blank', 'noopener,noreferrer')} />
       </Card>
@@ -408,89 +358,7 @@ export function AboutPage() {
       </Card>
     </div>
 
-    {diagnostics && <DiagnosticsDialog files={diagnostics} close={() => setDiagnostics(undefined)} save={() => {
-      setDiagnostics(undefined);
-      void task.run(async () => {
-        const name = L('settings.diagnostics.fileName', dateStamp()).replaceAll('{app}', L('web.appName'));
-        const result = await exportFile(name, async (path) => core.read<number>(core.b.tl_export_diagnostics(path, await appInfo())));
-        if (result.status === 'saved') await alertMessage(L('diag.exported'), L('diag.exported.detail', result.report, result.savedName));
-      });
-    }} />}
-
-    {extras && <div className="section-group">
-      <SectionHeading title={L('settings.section.maintenance')} />
-      <Card>
-        <CardRow
-          icon={<ShieldCheck size={17} />}
-          color={tone === 'secondary' ? 'green' : tone}
-          mascot={!status?.running && integrity.data?.last && integrity.data.bad === 0 && integrity.data.unchecked === 0 ? 'shield' : undefined}
-          title={L('mac.integrity')}
-          detail={integrity.data ? integrityText(integrity.data) : integrity.error ? L('settings.checkUnreadable') : undefined}
-          trailing={status?.running
-            ? <Button onClick={() => void task.run(async () => {
-              await core.b.tl_verify_cancel();
-              integrity.reload();
-            })}>{L('settings.stopCheck')}</Button>
-            : <Button disabled={task.busy || integrity.loading} onClick={() => void task.run(async () => {
-              await core.read(core.b.tl_verify_start());
-              integrity.reload();
-            })}>{L('settings.check')}</Button>}
-        />
-        {status?.running && <div style={{ paddingTop: 4 }}>
-          <SlimBar value={status.total ? status.checked / status.total : 0} color="accent" />
-        </div>}
-        <RowDivider />
-
-        <CardRow
-          icon={<AlertTriangle size={17} />}
-          color="orange"
-          title={L('common.problemLog')}
-          detail={L('mac.problems.footer')}
-          trailing={<Button onClick={() => settings('problems')}>{L('common.view')}</Button>}
-        />
-        <RowDivider />
-
-        <CardRow
-          icon={<FileArchive size={17} />}
-          color="accent"
-          title={L('mac.diagnostics')}
-          detail={L('settings.maintenance.footer')}
-          trailing={<Button disabled={task.busy} onClick={() => void task.run(async () => {
-            setDiagnostics(await core.read<DiagnosticFile[]>(core.b.tl_diagnostics_preview(await appInfo())));
-          })}>{L('mac.exportEllipsis')}</Button>}
-        />
-      </Card>
-    </div>}
   </SettingsScreen>;
-}
-
-interface DiagnosticFile { name: string; bytes: number; text: string; cut: boolean }
-
-const appInfo = async () => JSON.stringify({
-  platform: window.twimshelf?.platform ?? 'web',
-  version: window.twimshelf?.appVersion,
-  server_version: (await info()).version,
-  browser: navigator.userAgent,
-  exported_at: new Date().toISOString(),
-});
-
-/** What the export of the diagnostics holds, file by file, before anything is written. */
-function DiagnosticsDialog({ files, save, close }: { files: DiagnosticFile[]; save: () => void; close: () => void }) {
-  const [open, setOpen] = useState(files.length - 1);
-  return <Dialog wide title={L('mac.diagnostics')} onClose={close} actions={<>
-    <Button onClick={close}>{L('common.cancel')}</Button>
-    <Button kind="primary" onClick={save}>{L('mac.exportEllipsis')}</Button>
-  </>}>
-    <div className="diagnostics-files">
-      <div className="diagnostics-list">
-        {files.map((f, i) => <button key={f.name} aria-pressed={i === open} onClick={() => setOpen(i)}>
-          <span>{f.name}</span><small>{size(f.bytes)}</small>
-        </button>)}
-      </div>
-      <pre className="selectable">{files[open]?.cut ? '…\n' : ''}{files[open]?.text}</pre>
-    </div>
-    <p className="diagnostics-note">{L('diag.contents')}</p>
-  </Dialog>;
 }
 
 interface ProblemEntry {

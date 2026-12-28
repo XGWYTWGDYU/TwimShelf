@@ -1,20 +1,8 @@
 import UIKit
 
-/// 关于: the app's icon, name and version. Ten taps on the icon bring out what is only for looking
-/// into a problem (checking the media, the problem log, exporting the diagnostics) until ten more
-/// put it away.
+/// 关于: the app's icon, name and version, the welcome, the diagnostic report, and the project.
 final class AboutViewController: FormViewController {
-    private weak var settings: SettingsViewController?
-    private var taps = 0
-    private var extras = LibraryPrefs.aboutExtras
     private let header = UIStackView()
-    private var observers: [NSObjectProtocol] = []
-
-    init(settings: SettingsViewController) {
-        self.settings = settings
-        super.init(nibName: nil, bundle: nil)
-    }
-    required init?(coder: NSCoder) { fatalError() }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -32,9 +20,6 @@ final class AboutViewController: FormViewController {
         icon.layer.shadowRadius = 18
         icon.layer.shadowOffset = CGSize(width: 0, height: 8)
         icon.addSubview(image)
-        icon.isUserInteractionEnabled = true
-        icon.accessibilityIdentifier = "aboutIcon"
-        icon.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(iconTapped)))
         let name = UILabel()
         name.text = L10n.appName
         name.font = UIFontMetrics(forTextStyle: .title1).scaledFont(for: .systemFont(ofSize: 28, weight: .bold))
@@ -63,15 +48,8 @@ final class AboutViewController: FormViewController {
             image.topAnchor.constraint(equalTo: icon.topAnchor), image.bottomAnchor.constraint(equalTo: icon.bottomAnchor),
             image.leadingAnchor.constraint(equalTo: icon.leadingAnchor), image.trailingAnchor.constraint(equalTo: icon.trailingAnchor),
         ])
-        observers = [ActivityCenter.changed, Mascot.changed].map { name in
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                if self?.extras == true { self?.build() }
-            }
-        }
         build()
     }
-
-    deinit { observers.forEach(NotificationCenter.default.removeObserver) }
 
     /// The icon the system shows for this app.
     private static var appIcon: UIImage? {
@@ -80,21 +58,6 @@ final class AboutViewController: FormViewController {
             return img
         }
         return UIImage(named: "AppIcon")
-    }
-
-    @objc private func iconTapped() {
-        taps += 1
-        guard taps == 10 else { return }
-        taps = 0
-        extras.toggle()
-        LibraryPrefs.aboutExtras = extras
-        build()
-    }
-
-    /// The check ran and found everything in order.
-    private static var checkPassed: Bool {
-        guard let s = Core.integritySummary(), s.last != nil else { return false }
-        return s.bad == 0 && s.unchecked == 0
     }
 
     private func build() {
@@ -107,6 +70,9 @@ final class AboutViewController: FormViewController {
                 guard let self else { return }
                 IOSWelcomeController.present(on: self)
             },
+            .navigation(L("diag.report"), id: "b:report") { [weak self] in
+                self?.navigationController?.pushViewController(ReportViewController(), animated: true)
+            },
             .navigation("GitHub", id: "b:github") {
                 UIApplication.shared.open(UpdateCheck.projectURL)
             },
@@ -114,19 +80,6 @@ final class AboutViewController: FormViewController {
         s.append(Section(id: "acknowledgments", header: L("about.acknowledgments"), rows: [
             .value("Claude · ChatGPT · Gemini", nil, id: "ack:ai"),
         ]))
-        if extras {
-            s.append(Section(id: "problems", header: L("settings.section.maintenance"), footer: L("settings.maintenance.footer"), rows: [
-                Core.verifyStatus()?.running == true
-                    ? .button(L("settings.stopCheck"), icon: .init("stop.fill", .systemRed), destructive: true, id: "b:verify") { Core.cancelVerify() }
-                    : .button(L("settings.check"), icon: Icon("checkmark.shield.fill", .systemGreen, mascot: Self.checkPassed ? "shield" : nil), id: "b:verify") { [weak self] in
-                        do { try Core.startVerify() } catch { self?.alert(L("settings.checkFailed"), error.localizedDescription) } },
-                .value(L("settings.integrity"), Core.integritySummary()?.text ?? L("settings.checkUnreadable"), icon: .init("exclamationmark.triangle", .systemOrange), id: "v:bad"),
-                .navigation(L("common.problemLog"), detail: L("common.items", AppLog.problemCount), icon: .init("exclamationmark.triangle.fill", .systemOrange), id: "n:problems") { [weak self] in
-                    self?.navigationController?.pushViewController(ProblemsViewController(), animated: true)
-                },
-                .button(L("settings.exportDiagnostics"), icon: .init("stethoscope", .systemTeal), id: "b:diag") { [weak self] in self?.settings?.exportDiagnostics() },
-            ]))
-        }
         sections = s
         reloadForm(animated: view.window != nil)
     }

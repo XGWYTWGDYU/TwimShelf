@@ -2,7 +2,7 @@ import Foundation
 
 /// One running task the UI should show progress for.
 struct Activity: Equatable, Identifiable {
-    enum Kind: String { case download, model, tagging, sync, verify, importing }
+    enum Kind: String { case download, model, tagging, sync, importing }
     let kind: Kind
     var id: String { kind.rawValue }
     var title: String
@@ -47,7 +47,6 @@ final class ActivityCenter {
     private var lastDownloadRunning = false
     private var lastModelRunning = false
     private var lastDownloadRecent: String?
-    private var lastVerifyRunning = false
 
     func start() {
         guard timer == nil else { return }
@@ -171,16 +170,6 @@ final class ActivityCenter {
                                  progress: i.foldersTotal > 0 ? Double(i.foldersDone) / Double(i.foldersTotal) : nil,
                                  previewPath: i.current, previewIsVideo: i.current.map(isVideoPath) ?? false))
         }
-        if let v = Core.verifyStatus() {
-            if v.running {
-                list.append(Activity(kind: .verify, title: L("activity.verifying"),
-                                     detail: "\(v.checked) / \(v.total) · \(Self.bytes(v.bytes))" + (v.bad > 0 ? L("activity.foundBad", v.bad) : ""),
-                                     progress: v.total > 0 ? Double(v.checked) / Double(v.total) : nil,
-                                     previewPath: v.current, previewIsVideo: v.current.map(isVideoPath) ?? false))
-            }
-            if lastVerifyRunning && !v.running { refreshStats(); NotificationCenter.default.post(name: .libraryChanged, object: nil) }
-            lastVerifyRunning = v.running
-        }
         list = holdBriefly(list)
         if list != activities {
             activities = list
@@ -233,9 +222,6 @@ final class ActivityCenter {
         case .importing:
             guard let i = Core.importStatus() else { return last.ended(outcome: "stopped") }
             return last.ended(outcome: i.outcome, detail: L("activity.importSummary", i.foldersDone, i.foldersTotal, i.filesDone, i.issues), progress: i.foldersTotal > 0 ? Double(i.foldersDone) / Double(i.foldersTotal) : nil)
-        case .verify:
-            guard let v = Core.verifyStatus() else { return last.ended(outcome: "stopped") }
-            return last.ended(outcome: v.outcome, detail: L("activity.verifySummary", v.checked, v.total, v.bad), progress: v.total > 0 ? Double(v.checked) / Double(v.total) : nil)
         case .sync:
             // No aggregate session-success signal: report the observed state without
             // claiming all peers or every file have converged.

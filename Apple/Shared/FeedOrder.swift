@@ -60,16 +60,6 @@ struct FeedOrder {
 enum LibraryPrefs {
     static let changed = Notification.Name("LibraryPrefsChanged")
 
-    /// What ten taps on the icon in 关于 bring out stays out until ten more put it away: the
-    /// maintenance rows there, 损坏或丢失 wherever it is offered, and 损坏 among the search words.
-    static var aboutExtras: Bool {
-        get { UserDefaults.standard.bool(forKey: "about.extras") }
-        set {
-            UserDefaults.standard.set(newValue, forKey: "about.extras")
-            NotificationCenter.default.post(name: changed, object: nil)
-        }
-    }
-
     /// 浏览 by when things were added, newest first, instead of at random.
     static var feedByAdded: Bool {
         get { UserDefaults.standard.bool(forKey: "feed.sortByAdded") }
@@ -151,8 +141,8 @@ enum LibraryPrefs {
     /// The list only grows and costs one lookup per key, so a device that skips versions (or
     /// comes back years later) is cleaned the same way.
     static func removeRetired() {
-        // filter.bad: 只看损坏 became the search word 损坏
-        for k in ["triage.mode", "triage.filter", "triage.recentFolders", "home.backdrop", "filter.bad"] { UserDefaults.standard.removeObject(forKey: k) }
+        // filter.bad, about.extras: 损坏或丢失 and the switch that brought it out are gone
+        for k in ["triage.mode", "triage.filter", "triage.recentFolders", "home.backdrop", "filter.bad", "about.extras"] { UserDefaults.standard.removeObject(forKey: k) }
     }
 
     /// 视频禁用手势: the player leaves out the drags for seeking, volume and brightness (long press for

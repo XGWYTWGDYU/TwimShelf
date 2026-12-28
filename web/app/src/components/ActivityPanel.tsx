@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   L,
   type DownloadStatus, type ImportProgress, type LibraryStats,
-  type ModelDownloadStatus, type SyncStatus, type VerifyStatus,
+  type ModelDownloadStatus, type SyncStatus,
 } from '@twimshelf/core';
 import { core } from '../lib/core';
 import { useStore } from '../lib/hooks';
@@ -31,7 +31,6 @@ interface Snap {
   modelDl: ModelDownloadStatus | null;
   sync: SyncStatus | null;
   imp: ImportProgress | null;
-  verify: VerifyStatus | null;
   list: Activity[];
 }
 
@@ -50,12 +49,11 @@ function outcomeTitle(outcome: string | null | undefined): { prefix: string; ok:
 
 /** Everything running now, read from the core (and the page's own AI tagging). */
 async function pollSnapshot(tag: TaggingState): Promise<Snap> {
-  const [dl, modelDl, sync, imp, verify] = await Promise.all([
+  const [dl, modelDl, sync, imp] = await Promise.all([
     core.read<DownloadStatus>(core.b.tl_download_status()).catch(() => null),
     core.read<ModelDownloadStatus | null>(core.b.tl_model_status()).catch(() => null),
     core.read<SyncStatus>(core.b.tl_sync_status()).catch(() => null),
     core.read<ImportProgress | null>(core.b.tl_import_status()).catch(() => null),
-    core.read<VerifyStatus | null>(core.b.tl_verify_status()).catch(() => null),
   ]);
   const list: Activity[] = [];
   if (dl?.running) {
@@ -116,17 +114,7 @@ async function pollSnapshot(tag: TaggingState): Promise<Snap> {
       previewIsVideo: isVideoPath(imp.current),
     });
   }
-  if (verify?.running) {
-    list.push({
-      kind: 'verify',
-      title: L('activity.verifying'),
-      detail: `${verify.checked} / ${verify.total} · ${size(verify.bytes)}${verify.bad > 0 ? L('activity.foundBad', verify.bad) : ''}`,
-      progress: verify.total > 0 ? verify.checked / verify.total : undefined,
-      previewPath: verify.current,
-      previewIsVideo: isVideoPath(verify.current),
-    });
-  }
-  return { dl, modelDl, sync, imp, verify, list };
+  return { dl, modelDl, sync, imp, list };
 }
 
 function completedCard(kind: ActivityKind, last: Activity, snap: Snap, tag: TaggingState): Activity {
@@ -170,17 +158,6 @@ function completedCard(kind: ActivityKind, last: Activity, snap: Snap, tag: Tagg
       ...last,
       title: `${prefix} · ${last.title}`,
       detail: L('activity.importSummary', imp.folders_done, imp.folders_total, imp.files_done, imp.issues),
-      progress: ok ? 1 : last.progress,
-    };
-  }
-  if (kind === 'verify' && snap.verify) {
-    const v = snap.verify;
-    const outcome = v.bad > 0 ? 'partial' : 'succeeded';
-    const { prefix, ok } = outcomeTitle(outcome);
-    return {
-      ...last,
-      title: `${prefix} · ${last.title}`,
-      detail: L('activity.verifySummary', v.checked, v.total, v.bad),
       progress: ok ? 1 : last.progress,
     };
   }
@@ -241,7 +218,7 @@ export function ActivityPanel() {
           if (m.until === undefined) {
             m.until = Math.max(m.since + MINIMUM_SHOWN_MS, now + DONE_FOR_MS);
             m.doneCard = completedCard(kind, m.last, snap, tagNow.current);
-            if (kind === 'download' || kind === 'importing' || kind === 'verify' || kind === 'model' || kind === 'sync') {
+            if (kind === 'download' || kind === 'importing' || kind === 'model' || kind === 'sync') {
               libraryChanged();
             }
           }

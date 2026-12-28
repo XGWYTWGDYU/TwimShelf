@@ -36,13 +36,13 @@ void main() {
   });
   test('FeedFilter wire round trip', () {
     final json = jsonDecode(
-            r'''{"author": null, "labels": ["sample"], "review": "any", "bad_only": true, "folder": null, "loose_only": true, "album_only": true, "favorite_only": true, "recent_only": true, "kind": null, "exclude_terms": ["sample"], "origins": null, "exclude_folders": ["sample"], "exclude_recent": true, "exclude_loose": true, "exclude_favorite": true, "require": {"tags": true, "text": false, "author": true}}''')
+            r'''{"author": null, "labels": ["sample"], "review": "any", "folder": null, "loose_only": true, "album_only": true, "favorite_only": true, "recent_only": true, "kind": null, "exclude_terms": ["sample"], "origins": null, "exclude_folders": ["sample"], "exclude_recent": true, "exclude_loose": true, "exclude_favorite": true, "require": {"tags": true, "text": false, "author": true}}''')
         as Map<String, dynamic>;
     expect(FeedFilter.fromJson(json).toJson(), json);
   });
   test('FeedRequest wire round trip', () {
     final json = jsonDecode(
-            r'''{"terms": ["sample"], "scope": "mine", "seed": null, "newest_first": true, "sort": "none", "fields": {"tags": true, "text": true, "author": true}, "filter": {"author": null, "labels": ["sample"], "review": "any", "bad_only": true, "folder": null, "loose_only": true, "album_only": true, "favorite_only": true, "recent_only": true, "kind": null, "exclude_terms": ["sample"], "origins": null, "exclude_folders": ["sample"], "exclude_recent": true, "exclude_loose": true, "exclude_favorite": true, "require": {"tags": true, "text": false, "author": true}}, "whole_posts": true}''')
+            r'''{"terms": ["sample"], "scope": "mine", "seed": null, "newest_first": true, "sort": "none", "fields": {"tags": true, "text": true, "author": true}, "filter": {"author": null, "labels": ["sample"], "review": "any", "folder": null, "loose_only": true, "album_only": true, "favorite_only": true, "recent_only": true, "kind": null, "exclude_terms": ["sample"], "origins": null, "exclude_folders": ["sample"], "exclude_recent": true, "exclude_loose": true, "exclude_favorite": true, "require": {"tags": true, "text": false, "author": true}}, "whole_posts": true}''')
         as Map<String, dynamic>;
     expect(FeedRequest.fromJson(json).toJson(), json);
   });
@@ -120,18 +120,6 @@ void main() {
             r'''{"media_id": "sample", "post_id": "sample", "ordinal": 7, "kind": "photo", "path": "sample", "text": null, "author_name": null, "screen_name": null, "url": null, "tags": [{"label": "sample", "origin": 7, "models": ["sample"]}], "trashed_at_ms": 7}''')
         as Map<String, dynamic>;
     expect(TrashItem.fromJson(json).toJson(), json);
-  });
-  test('VerifyStatus wire round trip', () {
-    final json = jsonDecode(
-            r'''{"outcome": "sample", "completed_at": 7, "running": true, "checked": 7, "total": 7, "bytes": 7, "bad": 7, "fixed": 7, "finished": true, "current": null}''')
-        as Map<String, dynamic>;
-    expect(VerifyStatus.fromJson(json).toJson(), json);
-  });
-  test('IntegritySummary wire round trip', () {
-    final json =
-        jsonDecode(r'''{"total": 7, "unchecked": 7, "bad": 7, "last": null}''')
-            as Map<String, dynamic>;
-    expect(IntegritySummary.fromJson(json).toJson(), json);
   });
   test('DownloadRequest wire round trip', () {
     final json = jsonDecode(
@@ -229,7 +217,7 @@ void main() {
   });
   test('SyncStatus wire round trip', () {
     final json = jsonDecode(
-            r'''{"account_id": null, "device_id": "sample", "device_name": "sample", "port": null, "pairing_code": null, "pairing_seconds_left": null, "peers": [{"device": "sample", "name": "sample", "last_sync": 7, "last_error": null, "addr": "sample", "clock_skew_ms": null, "clock_warning": true, "keeps_originals": null, "server": false}], "syncing": 7, "changes": 7, "join": {"running": true, "account_key": null, "error": null}, "receiving": null, "failed": {"sample": "sample"}, "in_session": ["sample"]}''')
+            r'''{"account_id": null, "device_id": "sample", "device_name": "sample", "port": null, "pairing_code": null, "pairing_seconds_left": null, "peers": [{"device": "sample", "name": "sample", "last_sync": 7, "last_error": null, "addr": "sample", "clock_skew_ms": null, "clock_warning": true, "keeps_originals": null, "server": false}], "syncing": 7, "changes": 7, "join": {"running": true, "account_key": null, "error": null}, "receiving": null, "failed": {"sample": "sample"}, "in_session": ["sample"], "renewed_from": null}''')
         as Map<String, dynamic>;
     expect(SyncStatus.fromJson(json).toJson(), json);
   });

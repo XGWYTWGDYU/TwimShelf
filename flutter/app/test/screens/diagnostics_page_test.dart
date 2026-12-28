@@ -7,13 +7,17 @@ void main() {
     var exported = 0;
     await tester.pumpWidget(MaterialApp(
       home: DiagnosticsPage(
-        files: const [
-          (name: 'app.log', bytes: 12, text: 'first\nsecond', cut: true),
-          (name: 'README.txt', bytes: 2048, text: 'about', cut: false),
-        ],
-        onExport: () => exported++,
+        actions: ReportActions(
+          load: () async => const [
+            (name: 'app.log', bytes: 12, text: 'first\nsecond', cut: true),
+            (name: 'README.txt', bytes: 2048, text: 'about', cut: false),
+          ],
+          openLog: (_) {},
+          export: () => exported++,
+        ),
       ),
     ));
+    await tester.pumpAndSettle();
     expect(find.text('12 B'), findsOneWidget);
     expect(find.text('2.0 KB'), findsOneWidget);
     expect(exported, 0);
@@ -26,7 +30,7 @@ void main() {
 
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('exportDiagnosticsNow')));
+    await tester.tap(find.byKey(const ValueKey('exportDiagnostics')));
     expect(exported, 1);
   });
 }

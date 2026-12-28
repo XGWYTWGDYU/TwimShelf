@@ -349,7 +349,6 @@ impl Store {
             if let Some((_, _, _, previous)) = self.media_row(id)? {
                 if previous != path {
                     self.conn().execute("UPDATE media SET path=?2 WHERE id=?1", params![id, path])?;
-                    self.conn().execute("DELETE FROM verified_media WHERE media_id=?1", [id])?;
                 }
                 self.conn().execute("DELETE FROM want_blob WHERE media_id=?1", [id])?;
             } else {

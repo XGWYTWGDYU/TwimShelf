@@ -12,6 +12,7 @@ import { cardDensities, cardDensity, setCardDensity } from '../browse/density';
 import AIPage from './AIPage';
 import { enableAutoTagging } from './aiTagging';
 import DownloadsPage from './DownloadsPage';
+import ReportPage from './ReportPage';
 import ExtensionPage from './ExtensionPage';
 import ImportRecordsPage from './ImportRecordsPage';
 import { AboutPage, ProblemsPage, StoragePage, WipePage } from './MaintenancePages';
@@ -31,6 +32,7 @@ const pages = {
   display: DisplayPage,
   storage: StoragePage,
   about: AboutPage,
+  report: ReportPage,
   problems: ProblemsPage,
   'import-records': ImportRecordsPage,
   'model-hub': ModelHubPage,

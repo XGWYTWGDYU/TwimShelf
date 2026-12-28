@@ -7,7 +7,6 @@ core = (root / 'Apple/Shared/Core.swift').read_text()
 sync = (root / 'Apple/Shared/SyncService.swift').read_text()
 def section(s, start, end): return s[s.index(start):s.index(end, s.index(start))]
 source = 'import Foundation\n' + section(activity, 'struct Activity:', '/// Polls every source')
-source += section(core, 'struct VerifyStatus:', 'enum DownloadRoute:')
 source += 'enum Core {\n' + section(core, '    struct MediaScope:', '    static func postScope(') + '\n}\n'
 source += '''struct SyncFixture {
  struct Peer { var lastSync: UInt64; var lastError: String? }
@@ -33,15 +32,6 @@ for id in scope.ids { scope.userTags[id] = ["cat"] }
 precondition(scope.commonTags(scope.ids).contains("cat"))
 precondition(scope.commonTags([]).isEmpty)
 print("PASS: switching from one media to the whole post allows missing tags to be filled")
-precondition(IntegritySummary(total: 3, unchecked: 3, bad: 0, last: nil).text.contains("尚未检查"))
-let success = VerifyStatus(outcome: "succeeded", completedAt: 1000, running: false, checked: 2, total: 2, bytes: 10, bad: 0, fixed: 0, finished: true, current: nil)
-precondition(IntegritySummary(total: 3, unchecked: 1, bad: 0, last: success).text.contains("待检查"))
-precondition(IntegritySummary(total: 2, unchecked: 0, bad: 0, last: success).text.contains("上次检查通过"))
-let cancelled = VerifyStatus(outcome: "cancelled", completedAt: 0, running: false, checked: 1, total: 2, bytes: 10, bad: 0, fixed: 0, finished: false, current: nil)
-precondition(IntegritySummary(total: 2, unchecked: 1, bad: 0, last: cancelled).text.contains("已中断"))
-let repairedSincePartial = VerifyStatus(outcome: "partial", completedAt: 1000, running: false, checked: 2, total: 2, bytes: 10, bad: 1, fixed: 0, finished: true, current: nil)
-precondition(!IntegritySummary(total: 2, unchecked: 0, bad: 0, last: repairedSincePartial).text.contains("上次检查通过"))
-print("PASS: unchecked, interrupted and partially new libraries never claim all healthy")
 var sync = SyncFixture()
 precondition(sync.stateText == "正在读取同步状态")
 sync.status = .init()

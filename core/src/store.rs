@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS gc(media_id TEXT PRIMARY KEY);
 -- Local only: media whose file failed verification ('missing', 'hash', 'decode').
 -- Width and height of a media as displayed, from its file (0×0: the file says nothing). Local.
 CREATE TABLE IF NOT EXISTS media_size(media_id TEXT PRIMARY KEY, w INTEGER NOT NULL, h INTEGER NOT NULL);
+-- (unused now: older versions of the app expect it)
 CREATE TABLE IF NOT EXISTS verified_media(media_id TEXT PRIMARY KEY, path TEXT NOT NULL, checked_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS bad_media(media_id TEXT PRIMARY KEY, reason TEXT NOT NULL, at INTEGER NOT NULL);
 -- Rename rules: 「label src is now called dst」 (dst NULL = rule removed). LWW register, synced.
@@ -1051,7 +1052,6 @@ impl Store {
         match cur {
             None => {
                 self.conn.execute("DELETE FROM offload WHERE media_id=?1", [id])?;
-                self.conn.execute("DELETE FROM verified_media WHERE media_id=?1", [id])?;
                 self.not_all_sized()?;
                 self.conn.execute("INSERT INTO media VALUES(?1,?2,?3,?4,?5)", params![id, owner.0, owner.1, k, path])?;
                 self.conn.execute("DELETE FROM want_blob WHERE media_id=?1", [id])?;
@@ -1063,9 +1063,7 @@ impl Store {
                 // may be under another extension (as `blob_arrived` does for a fetched one)
                 self.conn.execute("DELETE FROM offload WHERE media_id=?1 AND state=3", [id])?;
                 if owner != c { self.conn.execute("UPDATE media SET post_id=?2, ordinal=?3 WHERE id=?1", params![id, owner.0, owner.1])?; }
-                if self.conn.execute("UPDATE media SET path=?2 WHERE id=?1 AND path IS NOT ?2", params![id, path])? > 0 {
-                    self.conn.execute("DELETE FROM verified_media WHERE media_id=?1", [id])?;
-                }
+                self.conn.execute("UPDATE media SET path=?2 WHERE id=?1 AND path IS NOT ?2", params![id, path])?;
                 if self.conn.execute("DELETE FROM bad_media WHERE media_id=?1 AND reason='missing'", [id])? > 0 {
                     self.set_bad(id, None)?;
                 }

@@ -967,14 +967,9 @@
   padding: 32px 0 16px;
   gap: 6px;
 }
-.about-icon-btn {
-  padding: 0;
-  border: 0;
-  background: none;
-  margin-bottom: 12px;
-}
 /* the icon as drawn, with no frame of its own (its shape is the artwork's) */
-.about-icon-btn img {
+.about-hero > img {
+  margin-bottom: 12px;
   width: 128px;
   height: 128px;
   display: block;

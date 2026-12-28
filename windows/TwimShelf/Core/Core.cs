@@ -404,10 +404,6 @@ public static unsafe class TlCore
 
     // ---- integrity ----------------------------------------------------------------------------
 
-    public static long StartVerify() => OkLong(Native.tl_verify_start());
-    public static void CancelVerify() => Native.tl_verify_cancel();
-    public static VerifyStatus? VerifyStatus() => OkOrNull(Native.tl_verify_status(), J.VerifyStatus);
-    public static IntegritySummary IntegritySummary() => Ok(Native.tl_integrity_summary(), J.IntegritySummary);
     public static string? ReportBad(string mediaId) => OkStringOrNull(Native.tl_report_bad(mediaId));
     public static RepairResult Repair(string mediaId) => OkString(Native.tl_repair(mediaId)) switch
     {

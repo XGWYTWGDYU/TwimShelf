@@ -574,7 +574,6 @@ struct ActivityRow: View {
         case .model: "shippingbox.fill"
         case .tagging: "sparkles"
         case .sync: "arrow.triangle.2.circlepath"
-        case .verify: "checkmark.shield.fill"
         case .importing: "square.and.arrow.down.on.square.fill"
         }
     }
@@ -702,7 +701,7 @@ func macExportDiagnostics(_ window: NSWindow?) {
     }
 }
 
-private func macSaveDiagnostics(_ window: NSWindow?) {
+func macSaveDiagnostics(_ window: NSWindow?) {
     let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmm"
     macSavePanel(L("settings.diagnostics.fileName", f.string(from: Date()))) { url in
         macRun(window, { try Diagnostics.export(to: url) }) { n in

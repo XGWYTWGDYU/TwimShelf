@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { L, type LibraryStats } from '@twimshelf/core';
 import {
   CheckCircle2, ChevronRight, ChevronsUpDown, Circle, Download, FolderDown,
-  Info, Package, RefreshCw, ShieldCheck, Sparkles,
+  Info, Package, RefreshCw, Sparkles,
 } from 'lucide-react';
 import { Button, Dialog, Page, Progress, Row, TextField, Toggle } from '../../components/ui';
 import { change, type Option } from '../../components/libraryControls';
@@ -254,7 +254,7 @@ export function StatsStrip({ stats }: { stats?: LibraryStats | null }) {
   );
 }
 
-export type ActivityKind = 'download' | 'model' | 'tagging' | 'sync' | 'verify' | 'importing';
+export type ActivityKind = 'download' | 'model' | 'tagging' | 'sync' | 'importing';
 
 export function ActivityRow({ kind, title, detail, progress, previewPath, previewIsVideo }: {
   kind: ActivityKind; title: string; detail?: string; progress?: number; previewPath?: string | null; previewIsVideo?: boolean;
@@ -278,7 +278,6 @@ export function ActivityRow({ kind, title, detail, progress, previewPath, previe
     model: <Package size={20} />,
     tagging: mascot ? <ClawdIcon name="camera" size={34} /> : <Sparkles size={20} />,
     sync: <RefreshCw size={20} />,
-    verify: <ShieldCheck size={20} />,
     importing: <FolderDown size={20} />,
   }[kind];
 

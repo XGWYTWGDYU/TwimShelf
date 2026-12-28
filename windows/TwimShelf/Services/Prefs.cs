@@ -101,8 +101,6 @@ public sealed class Prefs
     public bool AppLock { get => Bool("appLock.enabled", false); set => Set("appLock.enabled", value); }
     /// 使用 Claude Code 吉祥物.
     public bool Mascot { get => Bool("mascot.enabled", false); set => Set("mascot.enabled", value); }
-    /// The maintenance rows of 关于 (ten taps on the icon), 损坏或丢失 and 损坏 among search words.
-    public bool AboutExtras { get => Bool("about.extras", false); set => Set("about.extras", value); }
     /// How many cards a row of 浏览 holds: 0 fewer, 1 medium, 2 more. The other apps keep one per
     /// orientation; a Windows window has none, so both are set together and the landscape one read.
     public int DensityPortrait { get => (int)(Long("feed.density.portrait") ?? 1); set => Set("feed.density.portrait", value); }

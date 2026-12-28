@@ -96,9 +96,6 @@ char *tl_trash_list(void);
 char *tl_trash_keep_days(void);
 char *tl_set_trash_keep_days(uint32_t days);
 char *tl_trash_expire(void);
-char *tl_verify_start(void);
-char *tl_verify_status(void);
-void tl_verify_cancel(void);
 char *tl_report_bad(const char *media_id);
 char *tl_repair(const char *media_id);
 char *tl_import_status(void);
@@ -146,7 +143,6 @@ char *tl_download_failures(void);
 char *tl_download_retry(const char *json);
 char *tl_download_forget(const char *json);
 
-char *tl_integrity_summary(void);
 bool tl_media_sizes_filling(void);
 // The mascot (core/src/pet.rs): tick writes x, y, w, h, ARGB per rectangle; returns the count.
 typedef struct TlPet TlPet;

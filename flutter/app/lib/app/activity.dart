@@ -9,7 +9,7 @@ import '../services/downloads.dart';
 import 'library.dart';
 
 /// What the progress card is about (as the native apps' `Activity.Kind`).
-enum ActivityKind { download, model, tagging, sync, verify, importing }
+enum ActivityKind { download, model, tagging, sync, importing }
 
 /// One running task the panel shows (the native apps' `Activity`).
 @immutable
@@ -86,7 +86,6 @@ class ActivityCenter extends ChangeNotifier {
   final LibraryModel library;
   Timer? _poll;
   ImportProgress? _import;
-  VerifyStatus? _verify;
   bool _polling = false;
 
   List<Activity> get activities => _shown;
@@ -96,9 +95,7 @@ class ActivityCenter extends ChangeNotifier {
     if (_polling) return;
     _polling = true;
     try {
-      final (i, v) = await coreRunAsync(() => (Core.importStatus(), Core.verifyStatus()));
-      _import = i;
-      _verify = v;
+      _import = await coreRunAsync(Core.importStatus);
       _rebuild();
     } catch (_) {
       // a core call that failed: nothing to show for it this time
@@ -180,17 +177,6 @@ class ActivityCenter extends ChangeNotifier {
         previewIsVideo: i.current != null && _isVideoPath(i.current!),
       ));
     }
-    final v = _verify;
-    if (v != null && v.running) {
-      list.add(Activity(
-        kind: ActivityKind.verify,
-        title: L('activity.verifying'),
-        detail: '${v.checked} / ${v.total} · ${_bytes(v.bytes)}${v.bad > 0 ? L('activity.foundBad', [v.bad]) : ''}',
-        progress: v.total > 0 ? v.checked / v.total : null,
-        previewPath: v.current,
-        previewIsVideo: v.current != null && _isVideoPath(v.current!),
-      ));
-    }
     return list;
   }
 
@@ -262,10 +248,6 @@ class ActivityCenter extends ChangeNotifier {
         return last.ended(i.outcome,
             detail: L('activity.importSummary', [i.folders_done, i.folders_total, i.files_done, i.issues]),
             progress: i.folders_total > 0 ? i.folders_done / i.folders_total : null);
-      case ActivityKind.verify:
-        final v = _verify;
-        if (v == null) return last.ended('stopped');
-        return last.ended(v.outcome, detail: L('activity.verifySummary', [v.checked, v.total, v.bad]), progress: v.total > 0 ? v.checked / v.total : null);
       case ActivityKind.sync:
         // no overall success signal for a sync session: the state, without claiming every
         // device or file has arrived

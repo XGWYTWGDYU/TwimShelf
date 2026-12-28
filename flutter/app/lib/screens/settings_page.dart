@@ -27,8 +27,8 @@ import '../platform/os.dart';
 import '../widgets/haptics.dart';
 
 /// 设置, in the native app's sections: the library's counts, content (import and backup, tags,
-/// the account cookies) and clearing everything. Checking the media and the diagnostics are on
-/// the about page, behind ten taps on the icon.
+/// the account cookies) and clearing everything. Checking the library and the diagnostics
+/// are a page of 关于.
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.library, this.layout = ShellLayout.sidebar});
   final LibraryModel library;
@@ -53,22 +53,8 @@ class _SettingsPageState extends State<SettingsPage> {
         'prefs': {'auto_tag': library.aiModels.autoTag, 'has_tagger': library.aiModels.activeTaggerId != null},
       };
 
-  /// 导出诊断信息: errors and numbers only (no pictures, text, tag names or cookies), shown
-  /// before they are exported, as native.
-  Future<void> _exportDiagnostics() async {
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(SnackBar(content: Text(L('settings.diagnostics.collecting'))));
-    try {
-      final files = await Core.diagnosticsPreview(await _appInfo());
-      messenger.hideCurrentSnackBar();
-      if (!mounted) return;
-      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DiagnosticsPage(files: files, onExport: _saveDiagnostics)));
-    } catch (e) {
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(SnackBar(content: Text('$e')));
-    }
-  }
-
+  /// 诊断信息: errors and numbers only (no pictures, text, tag names or cookies), shown before
+  /// they are exported.
   Future<void> _saveDiagnostics() async {
     final now = DateTime.now();
     String two(int n) => n.toString().padLeft(2, '0');
@@ -83,6 +69,12 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  ReportActions get _report => ReportActions(
+        load: () async => Core.diagnosticsPreview(await _appInfo()),
+        openLog: (context) => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => LogPage(file: '${widget.library.directory}${OS.pathSeparator}logs${OS.pathSeparator}diagnostics.log'))),
+        export: _saveDiagnostics,
+      );
 
   Future<void> _wipe() async {
     final word = L('settings.wipe.word');
@@ -207,7 +199,7 @@ class _SettingsPageState extends State<SettingsPage> {
               // last: what the app takes on this device, the app itself, and clearing everything
               _Section(children: [
                 nav(const ValueKey('settings-storage'), Icons.storage, L('storage.title'), null, () => StoragePage(library: library)),
-                nav(const ValueKey('settings-about'), Icons.info_outline, L('settings.about'), null, () => AboutPage(onExportDiagnostics: _exportDiagnostics, logFile: '${library.directory}${OS.pathSeparator}logs${OS.pathSeparator}diagnostics.log')),
+                nav(const ValueKey('settings-about'), Icons.info_outline, L('settings.about'), null, () => AboutPage(report: _report)),
               ]),
               _Section(footer: L('settings.wipe.footer'), children: [
                 ListTile(

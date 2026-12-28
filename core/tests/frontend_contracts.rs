@@ -106,20 +106,6 @@ fn wait(mut done: impl FnMut() -> bool) { let until = Instant::now() + Duration:
     wait(|| !tl_core::download::status().running);
     assert_eq!(f.lib.db().paused_jobs().unwrap(), 0); assert_eq!(tl_core::download::status().failed, paused);
 }
-#[test] fn verification_records_unknown_partial_and_new_media() {
-    let f = Fixture::new(1);
-    let initial = tl_core::verify::summary(&f.lib).unwrap(); assert!(initial.last.is_none()); assert_eq!(initial.unchecked, 1); assert_eq!(initial.bad, 0);
-    tl_core::verify::start(f.lib.clone()).unwrap(); wait(|| !tl_core::verify::status().running);
-    let checked = tl_core::verify::summary(&f.lib).unwrap(); assert_eq!(checked.bad, 1); assert_eq!(checked.unchecked, 0); assert_eq!(checked.last.unwrap().outcome, "partial");
-    f.lib.db().add_media(&id(1), "p", 1, &MediaKind::Photo, "missing2.jpg", false).unwrap();
-    assert_eq!(tl_core::verify::summary(&f.lib).unwrap().unchecked, 1);
-    let bytes = vec![42; 32 << 20]; let (sha, rel) = f.lib.put_blob(&bytes, "jpg").unwrap();
-    f.lib.db().add_media(&sha, "p", 3, &MediaKind::Photo, &rel, false).unwrap();
-    tl_core::verify::start(f.lib.clone()).unwrap(); tl_core::verify::cancel();
-    wait(|| !tl_core::verify::status().running);
-    let cancelled = tl_core::verify::summary(&f.lib).unwrap().last.unwrap();
-    assert_eq!(cancelled.outcome, "cancelled"); assert!(!cancelled.finished);
-}
 #[test] fn schema_migration_preserves_v14_data() {
     let path = std::env::temp_dir().join(format!("tl-migration-{}.db", rand::random::<u64>()));
     { let s = Store::open(path.to_str().unwrap()).unwrap(); s.upsert_post(&PostMeta { id: "keep".into(), ..Default::default() }).unwrap(); s.conn().execute_batch("DROP TABLE verified_media; PRAGMA user_version=14;").unwrap(); }

@@ -17,7 +17,7 @@ struct SettingsRootView: View {
             // syncing with another device: at the very top
             ActivityCard(kinds: [.sync])
             hero(stats, svc)
-            ActivityCard(kinds: [.download, .model, .tagging, .verify, .importing])
+            ActivityCard(kinds: [.download, .model, .tagging, .importing])
 
             // updates (GitHub builds only) and starting with the Mac; then clearing everything
             FormSection(title: L("sidebar.app")) {
@@ -889,14 +889,44 @@ struct QuickDownloadView: View {
     }
 }
 
-/// 关于: the app's icon, name and version. Ten clicks on the icon bring out what is only for looking
-/// into a problem (checking the media, the problem log, exporting the diagnostics) until ten more
-/// put it away.
+/// 诊断报告: what an export of the diagnostics holds, file by file, the problem log, and the export.
+struct ReportPageView: View {
+    @EnvironmentObject private var env: PaneEnv
+    @State private var files: [DiagnosticFile] = []
+    @State private var failure: String?
+
+    var body: some View {
+        SettingsCanvas {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeading(L("mac.diagnostics"), note: Diagnostics.contents, trailing: AnyView(
+                    Button(L("mac.exportEllipsis")) { macSaveDiagnostics(env.window) }.accessibilityIdentifier("exportDiagnostics")))
+                Card {
+                    if files.isEmpty {
+                        Text(failure ?? L("settings.diagnostics.collecting")).foregroundStyle(.secondary)
+                    }
+                    ForEach(files) { f in
+                        if f.id != files.first?.id { RowDivider(inset: 0) }
+                        NavRow(title: f.name, value: f.bytes.formatted(.byteCount(style: .file)), id: "file-\(f.name)") { env.open(f.name, .reportFile(f)) }
+                    }
+                }
+            }
+            Card {
+                NavRow(title: L("common.problemLog"), value: L("common.items", AppLog.problemCount), id: "reportLog") { env.open(L("common.problemLog"), .problems) }
+            }
+        }
+        .task {
+            switch await Task.detached(priority: .userInitiated, operation: { Result { try Diagnostics.preview() } }).value {
+            case .success(let f): files = f
+            case .failure(let e): failure = e.localizedDescription
+            }
+        }
+    }
+}
+
+/// 关于: the app's icon, name and version, the welcome, the diagnostic report, and the project.
 struct AboutPageView: View {
     @EnvironmentObject private var env: PaneEnv
     @StateObject private var live = LiveTick()
-    @State private var clicks = 0
-    @State private var extras = LibraryPrefs.aboutExtras
 
     private var version: String {
         let info = Bundle.main.infoDictionary ?? [:]
@@ -909,15 +939,6 @@ struct AboutPageView: View {
             VStack(spacing: 6) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 128, height: 128)
                     .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        clicks += 1
-                        guard clicks == 10 else { return }
-                        clicks = 0
-                        extras.toggle()
-                        LibraryPrefs.aboutExtras = extras
-                    }
-                    .accessibilityIdentifier("aboutIcon")
                     .padding(.bottom, 12)
                 Text(L10n.appName).font(.system(size: 26, weight: .bold))
                 Text(version).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.vertical, 4)
@@ -933,6 +954,8 @@ struct AboutPageView: View {
                         MacWelcomeController.shared.show(relativeTo: env.window)
                     }
                     RowDivider(inset: 0)
+                    NavRow(title: L("diag.report"), id: "aboutReport") { env.open(L("diag.report"), .report) }
+                    RowDivider(inset: 0)
                     NavRow(title: "GitHub", id: "aboutGitHub") {
                         NSWorkspace.shared.open(UpdateCheck.projectURL)
                     }
@@ -942,33 +965,6 @@ struct AboutPageView: View {
                 SectionHeading(L("about.acknowledgments"))
                 Card {
                     CardRow(title: "Claude · ChatGPT · Gemini") { EmptyView() }
-                }
-            }
-            if extras {
-                VStack(alignment: .leading, spacing: 10) {
-                    SectionHeading(L("settings.section.maintenance"), note: L("settings.maintenance.footer"))
-                    Card(spacing: 14) {
-                        CardRow(symbol: "checkmark.shield.fill", color: .green, mascot: Core.integritySummary().map { $0.last != nil && $0.bad == 0 && $0.unchecked == 0 } == true ? "shield" : nil, title: L("mac.integrity")) {
-                            HStack(spacing: 10) {
-                                Pill(text: Core.integritySummary()?.text ?? L("settings.checkUnreadable"), color: (ActivityCenter.shared.stats?.bad ?? 0) > 0 ? .red : .secondary)
-                                if Core.verifyStatus()?.running == true {
-                                    Button(L("settings.stopCheck")) { Core.cancelVerify() }
-                                } else {
-                                    Button(L("settings.check")) {
-                                        do { try Core.startVerify() } catch { macAlert(env.window, L("settings.checkFailed"), error.localizedDescription) }
-                                    }
-                                }
-                            }
-                        }
-                        RowDivider(inset: 38)
-                        CardRow(symbol: "exclamationmark.triangle.fill", color: .orange, title: L("common.problemLog")) {
-                            Button(L("common.view")) { env.open(L("common.problemLog"), .problems) }
-                        }
-                        RowDivider(inset: 38)
-                        CardRow(symbol: "stethoscope", color: .teal, title: L("mac.diagnostics")) {
-                            Button(L("mac.exportEllipsis")) { macExportDiagnostics(env.window) }
-                        }
-                    }
                 }
             }
         }
