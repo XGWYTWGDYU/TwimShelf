@@ -456,7 +456,7 @@ public sealed partial class ImportReportSettings(string file, DateTime? date = n
                     catch (Exception e) { Dialogs.Toast(W, e.Message); }
                     finally { exportBtn.IsEnabled = true; }
                 };
-                Card(L("import.export"), null, "\uEDE1", exportBtn);
+                Card(L("import.export"), null, "\uE7B8", exportBtn);
             }
             // the library's copies of the duplicates, on a page of their own (records from before
             // duplicates named their media have only the list)

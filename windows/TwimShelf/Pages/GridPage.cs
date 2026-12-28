@@ -359,7 +359,7 @@ public sealed partial class GridPage : UserControl, IShellPage
         if (_place.Folder is { } folder)
         {
             m.Items.Add(new MenuFlyoutSeparator());
-            m.Items.Add(I(L("folder.exportZip"), "\uEDE1", () => _ = ExportZip(folder)));
+            m.Items.Add(I(L("folder.exportZip"), "\uE7B8", () => _ = ExportZip(folder)));
             m.Items.Add(I(L("folder.renameEllipsis"), "\uE8AC", async () => { if (await FolderActions.Rename(MainWindow.Current!, folder) is { } n) MainWindow.Current!.Go(Place.OfFolder(n)); }));
             m.Items.Add(I(L("folder.deleteEllipsis"), "\uE74D", () => _ = FolderActions.Delete(MainWindow.Current!, folder)));
         }
