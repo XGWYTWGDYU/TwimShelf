@@ -69,7 +69,6 @@ export interface FeedFilter {
   author?: string | null;
   labels: string[];
   review: ReviewFilter;
-  bad_only: boolean;
   folder?: string | null;
   loose_only: boolean;
   album_only: boolean;

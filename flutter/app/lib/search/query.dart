@@ -56,7 +56,6 @@ class SearchKeyword {
         'favorite' => 'star',
         'reviewed' => 'checkmark.circle',
         'unreviewed' => 'circle.dashed',
-        'damaged' => 'exclamationmark.triangle',
         _ => 'magnifyingglass',
       };
 

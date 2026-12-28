@@ -4,7 +4,7 @@
 // for, matching tags and folders, recent searches, and a short guide with the library's totals.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, BadgeCheck, CheckCircle2, CircleDashed, CircleUser, Clock, CornerDownLeft, Download, Folder, History, Image, Images, LayoutGrid, MinusCircle, Quote, Search, Sparkles, Star, Tag, User, Video, X } from 'lucide-react';
+import { BadgeCheck, CheckCircle2, CircleDashed, CircleUser, Clock, CornerDownLeft, Download, Folder, History, Image, Images, LayoutGrid, MinusCircle, Quote, Search, Sparkles, Star, Tag, User, Video, X } from 'lucide-react';
 import { folderKey, isExcluded, isPendingFolder, keyTitle, keywordHint, L, searchKeywords, type SearchKeyword, type SearchReading, type TagCount } from '@twimshelf/core';
 import { core } from '../../lib/core';
 import { useStore } from '../../lib/hooks';
@@ -22,7 +22,7 @@ const SYMBOLS: Record<string, ReactNode> = {
   tags: <Tag size={14} />, text: <Quote size={14} />, author: <User size={14} />, mine: <CircleUser size={14} />,
   ai: <Sparkles size={14} />, common: <BadgeCheck size={14} />, all: <LayoutGrid size={14} />, video: <Video size={14} />,
   photo: <Image size={14} />, folder: <Folder size={14} />, recent: <Clock size={14} />, external: <Download size={14} />,
-  album: <Images size={14} />, favorite: <Star size={14} />, reviewed: <CheckCircle2 size={14} />, unreviewed: <CircleDashed size={14} />, damaged: <AlertTriangle size={14} />,
+  album: <Images size={14} />, favorite: <Star size={14} />, reviewed: <CheckCircle2 size={14} />, unreviewed: <CircleDashed size={14} />,
 };
 
 const HISTORY = 'search.history';
@@ -56,11 +56,7 @@ function sectionsFor(search: SearchReading | null, keys: string[], tags: TagCoun
   const terms = (search?.words ?? []).filter((w) => !w.negated).map((w) => w.term.toLowerCase());
   const negative = search?.typed.negated ?? false;
   const q = typed.toLowerCase();
-  // 损坏 is offered with the maintenance rows of 关于 (typed, it always works)
-  let extras = false;
-  try { extras = localStorage.getItem('about.extras') === 'true'; } catch { /* unavailable storage */ }
-  const matches = (k: SearchKeyword) => (k.id !== 'damaged' || extras)
-    && (!q || [k.word, ...k.aliases].some((s) => s.toLowerCase().startsWith(q)));
+  const matches = (k: SearchKeyword) => !q || [k.word, ...k.aliases].some((s) => s.toLowerCase().startsWith(q));
 
   // right after 文件夹 / -文件夹: the folders (matching what is typed)
   const last = keys[keys.length - 1];

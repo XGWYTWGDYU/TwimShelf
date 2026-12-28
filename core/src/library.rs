@@ -90,8 +90,6 @@ pub struct FeedFilter {
     #[serde(default)] pub labels: Vec<String>,
     /// Reviewed = has a tag you added or endorsed; unreviewed = has none.
     #[serde(default)] pub review: crate::rules::Review,
-    /// Only media whose file failed verification.
-    #[serde(default)] pub bad_only: bool,
     /// Only media in this folder.
     #[serde(default)] pub folder: Option<String>,
     /// Only loose media (imported without a post).

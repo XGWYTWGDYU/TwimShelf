@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tl_core/tl_core.dart';
 
-import '../app/prefs.dart';
 import '../l10n/l10n.dart';
 import '../mascot/mascot.dart';
 import '../platform/apple_platform.dart';
@@ -345,7 +344,7 @@ class CapsuleSearchState extends State<CapsuleSearch> {
 
   List<Widget> _rows(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final sections = suggestionSections(_typedText, _keys, _tags, widget.folders(), history: _history?.items ?? const [], offerDamaged: Prefs.instance.aboutExtras);
+    final sections = suggestionSections(_typedText, _keys, _tags, widget.folders(), history: _history?.items ?? const []);
     final rows = <Widget>[];
     for (final s in sections) {
       if (s.rows.isEmpty) continue;
@@ -393,7 +392,7 @@ class CapsuleSearchState extends State<CapsuleSearch> {
   /// Grouped M3 cards for the full-page inline filter/suggestion list (matching iOS insetGrouped style).
   List<Widget> _groupedSections(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final sections = suggestionSections(_typedText, _keys, _tags, widget.folders(), history: _history?.items ?? const [], offerDamaged: Prefs.instance.aboutExtras);
+    final sections = suggestionSections(_typedText, _keys, _tags, widget.folders(), history: _history?.items ?? const []);
     final out = <Widget>[];
     for (final s in sections) {
       if (s.rows.isEmpty) continue;

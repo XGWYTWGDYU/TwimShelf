@@ -19,7 +19,7 @@ public static class Suggestions
 {
     const string Minus = "", FolderGlyph = "", TagGlyph = "", Clock = "";
 
-    public static List<SuggestionSection> Sections(string raw, IReadOnlyList<string> keys, IReadOnlyList<TagCount> tags, IReadOnlyList<(string Name, long Count)> folders, IReadOnlyList<string> history, bool offerDamaged)
+    public static List<SuggestionSection> Sections(string raw, IReadOnlyList<string> keys, IReadOnlyList<TagCount> tags, IReadOnlyList<(string Name, long Count)> folders, IReadOnlyList<string> history)
     {
         // raw is all the text beside the capsules; the suggestions are for its word being typed
         var search = TokenQuery.WithText(keys, raw);
@@ -51,7 +51,7 @@ public static class Suggestions
             ];
         }
         var o = new List<SuggestionSection>();
-        var keywords = SearchKeyword.Values.Where(kw => (!negative || kw.Excludable) && (kw.Id != "damaged" || offerDamaged)
+        var keywords = SearchKeyword.Values.Where(kw => (!negative || kw.Excludable)
             && !present.Contains((negative ? "-" : "") + kw.Key) && kw.MatchesPrefix(q)).ToList();
         if (keywords.Count > 0)
             o.Add(new(L(negative ? "search.section.exclude" : "search.section.conditions"), [.. keywords.Select(kw => new Suggestion(

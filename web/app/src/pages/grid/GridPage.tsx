@@ -57,7 +57,6 @@ function browseKeys(place: GridPlace, folder?: string): string[] {
     case 'favorites': return ['fav:favorite'];
     case 'unreviewed': return ['v:unreviewed'];
     case 'reviewed': return ['v:reviewed'];
-    case 'bad': return ['b:damaged'];
     default: return [];
   }
 }
@@ -95,7 +94,7 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
     const filter = {
       kind: place === 'photos' ? 'photo' as const : place === 'videos' ? 'video' as const : null,
       folder: place === 'folder' ? folder ?? null : null,
-      loose_only: place === 'loose', album_only: place === 'album', favorite_only: place === 'favorites', bad_only: place === 'bad',
+      loose_only: place === 'loose', album_only: place === 'album', favorite_only: place === 'favorites',
       review: place === 'unreviewed' ? 'unreviewed' as const : place === 'reviewed' ? 'reviewed' as const : 'any' as const,
     };
     try { return { items: await core.feed({ filter, sort }), trashedAt: new Map<string, number>(), keep: 0 }; } finally { loadFirstCounts(); }

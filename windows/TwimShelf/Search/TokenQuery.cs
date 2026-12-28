@@ -41,7 +41,6 @@ public sealed record SearchKeyword(string Id, string Key, bool Excludable, strin
         "favorite" => "\uE735",
         "reviewed" => "\uE73E",
         "unreviewed" => "\uE7BA",
-        "damaged" => "\uE7BA",
         _ => "",
     };
 }

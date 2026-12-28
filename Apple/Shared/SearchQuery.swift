@@ -37,7 +37,6 @@ struct SearchKeyword: Decodable, Hashable {
         case "favorite": "star"
         case "unreviewed": "circle.dashed"
         case "reviewed": "checkmark.circle"
-        case "damaged": "exclamationmark.triangle"
         default: "magnifyingglass"
         }
     }
@@ -259,7 +258,7 @@ enum SearchSuggestions {
         let negative = search.typed.negated
         let q = typed.lowercased()
         // 损坏 is offered with the maintenance rows of 关于 (typed, it always works)
-        func matches(_ kw: SearchKeyword) -> Bool { (kw.id != "damaged" || LibraryPrefs.aboutExtras) && (q.isEmpty || ([kw.word] + kw.aliases).contains { $0.lowercased().hasPrefix(q) }) }
+        func matches(_ kw: SearchKeyword) -> Bool { (q.isEmpty || ([kw.word] + kw.aliases).contains { $0.lowercased().hasPrefix(q) }) }
         // right after "文件夹" / "-文件夹": the folders (matching what is typed)
         if let last = keys.last, TokenQuery.isPendingFolder(last) {
             let excluded = TokenQuery.isExcluded(last)

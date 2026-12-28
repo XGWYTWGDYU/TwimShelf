@@ -30,7 +30,6 @@ Map<String, Object?> expected(
     'author': null,
     'labels': <String>[],
     'review': 'any',
-    'bad_only': false,
     'folder': null,
     'loose_only': false,
     'album_only': false,
@@ -103,7 +102,6 @@ void main() {
     '-收藏': expected([], filter: {'exclude_favorite': true}),
     '已认可': expected([], filter: {'review': 'reviewed'}),
     '未认可': expected([], filter: {'review': 'unreviewed'}),
-    '损坏': expected([], filter: {'bad_only': true}),
   };
   for (final entry in alone.entries) {
     test('condition alone: ${entry.key}', () {
@@ -207,13 +205,11 @@ void main() {
     final base = FeedFilter(
       author: 'alice',
       labels: ['mine'],
-      bad_only: true,
       kind: MediaKind.video,
     );
     final filter = query.filter(over: base);
     expect(filter.author, 'alice');
     expect(filter.labels, ['mine']);
-    expect(filter.bad_only, isTrue);
     expect(filter.kind, MediaKind.video);
     expect(filter.exclude_folders, ['旅行']);
     expect(filter.exclude_recent, isTrue);
@@ -335,12 +331,11 @@ void main() {
   );
 
   group('every filter is a search', () {
-    test('相册, 已认可 / 未认可 and 损坏 are condition words', () {
-      final q = TokenQuery.parse('相册 未认可 损坏');
+    test('相册, 已认可 / 未认可 are condition words', () {
+      final q = TokenQuery.parse('相册 未认可');
       final f = q.filter().toJson();
       expect(f['album_only'], isTrue);
       expect(f['review'], 'unreviewed');
-      expect(f['bad_only'], isTrue);
       expect(TokenQuery.parse('已认可 未认可').isContradictory, isTrue);
       expect(TokenQuery.parse('-相册').keys, ['-t:相册'], reason: 'nothing to take away: a word');
     });
@@ -348,8 +343,8 @@ void main() {
       expect(TokenQuery.keysFor(FeedFilter(author: '@Al')), ['t:al', 'f:author']);
       expect(TokenQuery.keysFor(FeedFilter(labels: ['猫'])), ['t:猫', 'f:tags']);
       expect(TokenQuery.keysFor(FeedFilter(folder: '旅行', kind: MediaKind.video, recent_only: true)), ['d:旅行', 'k:video', 'r:recent']);
-      expect(TokenQuery.keysFor(FeedFilter(loose_only: true, album_only: true, review: ReviewFilter.reviewed, bad_only: true)),
-          ['x:external', 'a:album', 'v:reviewed', 'b:damaged']);
+      expect(TokenQuery.keysFor(FeedFilter(loose_only: true, album_only: true, review: ReviewFilter.reviewed)),
+          ['x:external', 'a:album', 'v:reviewed']);
       // the capsules ask the core for what the filter asked
       final q = TokenQuery(keys: TokenQuery.keysFor(FeedFilter(folder: '旅行', album_only: true)));
       expect(q.filter().toJson()['folder'], '旅行');

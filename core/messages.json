@@ -1175,12 +1175,6 @@
   "zh-Hans": "共同",
   "zh-Hant": "共同"
  },
- "search.word.damaged": {
-  "en": "Damaged,missing,broken",
-  "ja": "破損,欠落",
-  "zh-Hans": "损坏,丢失,已损坏",
-  "zh-Hant": "損壞,遺失,已損壞"
- },
  "search.word.external": {
   "en": "Imported,loose,external",
   "ja": "外部読み込み,単体,読み込み",

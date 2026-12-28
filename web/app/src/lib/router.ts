@@ -5,8 +5,8 @@ import { store } from '@twimshelf/core';
 import { useStore } from './hooks';
 
 /** A place shown as the zoomable media grid. */
-export type GridPlace = 'photos' | 'videos' | 'folder' | 'loose' | 'album' | 'favorites' | 'unreviewed' | 'reviewed' | 'bad' | 'trash';
-const GRID_PLACES: GridPlace[] = ['photos', 'videos', 'folder', 'loose', 'album', 'favorites', 'unreviewed', 'reviewed', 'bad', 'trash'];
+export type GridPlace = 'photos' | 'videos' | 'folder' | 'loose' | 'album' | 'favorites' | 'unreviewed' | 'reviewed' | 'trash';
+const GRID_PLACES: GridPlace[] = ['photos', 'videos', 'folder', 'loose', 'album', 'favorites', 'unreviewed', 'reviewed', 'trash'];
 
 export type Route =
   | { page: 'browse'; kind?: 'photo' | 'video'; folder?: string; view?: 'loose' | 'album' | 'favorites' | 'unreviewed' | 'reviewed'; q?: string }

@@ -1861,7 +1861,7 @@ mod pairing_tests {
             assert_eq!(crate::verify::status().bad, 1);
             assert_eq!(l.db().stats().unwrap().bad, 1);
         }
-        let flagged = a.lib.db().feed_filtered(&[], &[], crate::model::SearchScope::Both, Default::default(), &crate::library::FeedFilter { bad_only: true, ..Default::default() }).unwrap();
+        let flagged: Vec<_> = a.lib.db().feed_filtered(&[], &[], crate::model::SearchScope::Both, Default::default(), &Default::default()).unwrap().into_iter().filter(|i| i.bad.is_some()).collect();
         assert_eq!((flagged.len(), flagged[0].bad.as_deref()), (1, Some("hash")));
         b.sync_with("127.0.0.1", pa).await.unwrap();
         for l in [&a.lib, &b.lib] {

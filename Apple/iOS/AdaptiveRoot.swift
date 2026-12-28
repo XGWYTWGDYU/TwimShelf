@@ -230,7 +230,7 @@ final class AdaptiveRootViewController: UITabBarController, UITabBarControllerDe
         switch p {
         case .browse: selectTab(.browse, activateSearch: false)
         case .settings: selectTab(.settings, activateSearch: false)
-        case .allFolders, .folder, .photos, .videos, .loose, .album, .favorites, .unreviewed, .reviewed, .bad, .trash:
+        case .allFolders, .folder, .photos, .videos, .loose, .album, .favorites, .unreviewed, .reviewed, .trash:
             selectTab(.folders, activateSearch: false)
         }
     }

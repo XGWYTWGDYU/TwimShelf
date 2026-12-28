@@ -96,10 +96,10 @@ class FoldersPage extends StatelessWidget {
                             onTap: press,
                           ),
                         ),
-                      for (final p in Place.offered)
+                      for (final p in Place.others)
                         ListTile(
                           key: ValueKey('more-${p.id}'),
-                          leading: SettingsIcon(p.icon, danger: p == Place.bad),
+                          leading: SettingsIcon(p.icon),
                           title: Text(p.title),
                           trailing: chevron(),
                           onTap: () => onOpen(p),

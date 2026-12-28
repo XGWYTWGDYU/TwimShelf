@@ -205,7 +205,6 @@ fn conditions_alone() {
     assert_eq!(run(both, FeedFilter { album_only: true, ..Default::default() }), vec![4], "相册");
     assert_eq!(run(both, FeedFilter { review: Review::Reviewed, ..Default::default() }), vec![0, 2], "已认可");
     assert_eq!(run(both, FeedFilter { review: Review::Unreviewed, ..Default::default() }), vec![1, 3, 4], "未认可");
-    assert_eq!(run(both, FeedFilter { bad_only: true, ..Default::default() }), vec![3], "损坏");
     // together: every condition holds
     assert_eq!(run(SearchScope::Common, FeedFilter { kind: Some(MediaKind::Photo), ..tags() }), vec![2], "共同 照片");
     assert_eq!(run(SearchScope::Ai, FeedFilter { kind: Some(MediaKind::Video), ..tags() }), vec![1], "AI 视频");

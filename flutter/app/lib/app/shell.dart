@@ -339,7 +339,7 @@ class _ShellState extends State<Shell> {
                         item(Place.allFolders),
                         for (final f in folders) item(Place.folder(f.name), count: '${f.count}'),
                         header(L('sidebar.other')),
-                        for (final p in Place.offered) item(p),
+                        for (final p in Place.others) item(p),
                         // last, in a section of its own, as in the native Mac app
                         header(L('sidebar.app')),
                         item(Place.settings),

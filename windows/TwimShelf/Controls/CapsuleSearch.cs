@@ -387,7 +387,7 @@ public sealed partial class CapsuleSearch : UserControl
     void BuildRows()
     {
         _rows.Children.Clear();
-        var sections = Suggestions.Sections(_text.Text, _keys, _tags, Folders(), SearchHistory.Items, Prefs.Instance.AboutExtras);
+        var sections = Suggestions.Sections(_text.Text, _keys, _tags, Folders(), SearchHistory.Items);
         foreach (var s in sections.Where(s => s.Rows.Count > 0))
         {
             _rows.Children.Add(new TextBlock { Text = s.Title, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"], Margin = new Thickness(16, 10, 16, 4) });

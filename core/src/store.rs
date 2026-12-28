@@ -1121,7 +1121,6 @@ impl Store {
             crate::rules::Review::Unreviewed => sql += " AND NOT EXISTS(SELECT 1 FROM tag_media tm WHERE tm.media_id=m.id AND (tm.origin & 1)!=0)",
             crate::rules::Review::Reviewed => sql += " AND EXISTS(SELECT 1 FROM tag_media tm WHERE tm.media_id=m.id AND (tm.origin & 1)!=0)",
         }
-        if f.bad_only { sql += " AND EXISTS(SELECT 1 FROM bad_media b WHERE b.media_id=m.id)"; }
         if f.loose_only { sql += " AND m.post_id LIKE 'loose:%'"; }
         if f.exclude_loose { sql += " AND m.post_id NOT LIKE 'loose:%'"; }
         if f.album_only { sql += " AND m.id IN (SELECT media_id FROM album)"; }

@@ -124,11 +124,10 @@ final class MacSidebarViewController: NSViewController, NSOutlineViewDataSource,
 
     private func build(_ o: FolderOverview?) {
         let stats = ActivityCenter.shared.stats
-        let key = "\(String(describing: o))|\(stats?.bad ?? 0)|\(stats?.trashed ?? 0)|\(LibraryPrefs.aboutExtras)"
+        let key = "\(String(describing: o))|\(stats?.trashed ?? 0)"
         guard key != lastKey else { return }
         lastKey = key
         var other: [Row] = [Row(.loose, nil), Row(.album, nil), Row(.favorites, nil), Row(.unreviewed, nil), Row(.reviewed, nil)]
-        if LibraryPrefs.aboutExtras { other.append(Row(.bad, (stats?.bad ?? 0) > 0 ? stats?.bad : nil)) }
         other.append(Row(.trash, (stats?.trashed ?? 0) > 0 ? stats?.trashed : nil))
         sections = [
             Section(L("sidebar.library"), [Row(.browse, nil)]),
@@ -195,8 +194,7 @@ final class MacSidebarViewController: NSViewController, NSOutlineViewDataSource,
         guard let r = item as? Row else { return nil }
         let v = o.makeView(withIdentifier: .init("row"), owner: self) as? SidebarCell ?? SidebarCell()
         v.identifier = .init("row")
-        let tint: NSColor? = r.place == .bad ? .systemRed : nil
-        v.set(title: r.place.title, symbol: r.place.symbol, count: r.count, tint: tint)
+        v.set(title: r.place.title, symbol: r.place.symbol, count: r.count)
         v.setAccessibilityIdentifier("side-" + r.place.id)
         return v
     }
@@ -276,12 +274,11 @@ private final class SidebarCell: NSTableCellView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func set(title t: String, symbol: String, count c: Int?, tint: NSColor?) {
+    func set(title t: String, symbol: String, count c: Int?) {
         title.stringValue = t
         press?.cancel()
         normalIcon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         icon.image = normalIcon
-        icon.contentTintColor = tint     // nil: the accent colour, as sidebar icons should be
         count.stringValue = c.map { "\($0)" } ?? ""
         count.isHidden = c == nil
         setAccessibilityLabel(c.map { L("format.commaJoin", t, $0) } ?? t)

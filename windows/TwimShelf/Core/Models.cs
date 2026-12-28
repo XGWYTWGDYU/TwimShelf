@@ -102,7 +102,6 @@ public sealed class FeedFilter
     public string? Author { get; set; }
     public List<string> Labels { get; set; } = [];
     public ReviewFilter Review { get; set; } = ReviewFilter.Any;
-    public bool BadOnly { get; set; }
     public string? Folder { get; set; }
     public bool LooseOnly { get; set; }
     public bool AlbumOnly { get; set; }

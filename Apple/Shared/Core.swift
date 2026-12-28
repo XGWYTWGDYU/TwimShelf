@@ -139,7 +139,6 @@ struct FeedFilter: Codable, Equatable {
     var author: String? = nil
     var labels: [String] = []
     var review: ReviewFilter = .any
-    var badOnly = false
     var folder: String? = nil
     var looseOnly = false
     /// Only media brought in through a share extension (从相册导入).

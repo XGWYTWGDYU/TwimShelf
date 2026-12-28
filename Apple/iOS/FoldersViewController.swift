@@ -4,10 +4,10 @@ import UIKit
 
 /// The L("place.folders") tab, laid out like the Photos app's Collections: the folders as large covers in
 /// a sideways-scrolling shelf (two rows once there are more than four), then one plain list: the
-/// media types and the other collections (loose media, unreviewed, damaged, bin).
+/// media types and the other collections (loose media, unreviewed, bin).
 final class FoldersViewController: UIViewController, UICollectionViewDelegate {
-    enum Section: Int { case folders, more, extras }
-    enum More: String { case loose, album, favorites, unreviewed, reviewed, bad, trash }
+    enum Section: Int { case folders, more }
+    enum More: String { case loose, album, favorites, unreviewed, reviewed, trash }
     enum Item: Hashable {
         case folder(FolderOverview.Folder)
         case newFolder
@@ -124,17 +124,8 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
                 let s = NSCollectionLayoutSection(group: group)
                 s.interGroupSpacing = 4
                 s.contentInsetsReference = .safeArea
-                let hasExtras = self.dataSource.snapshot().sectionIdentifiers.contains(.extras)
-                s.contentInsets = .init(top: 8, leading: side, bottom: hasExtras ? 12 : 24, trailing: side)
+                s.contentInsets = .init(top: 8, leading: side, bottom: 24, trailing: side)
                 s.boundarySupplementaryItems = [header]
-                return s
-            case .extras:
-                let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .absolute(56)))
-                let group = NSCollectionLayoutGroup.horizontal(layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .absolute(56)), subitems: [item])
-                let s = NSCollectionLayoutSection(group: group)
-                s.interGroupSpacing = 4
-                s.contentInsetsReference = .safeArea
-                s.contentInsets = .init(top: 0, leading: side, bottom: 24, trailing: side)
                 return s
             }
         }
@@ -170,10 +161,8 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
         let moreCell = UICollectionView.CellRegistration<CollectionTileCell, Item> { [weak self] cell, ip, item in
             guard case let .more(m, _) = item else { return }
             let (title, symbol) = Self.moreInfo(m)
-            let section = self?.dataSource.sectionIdentifier(for: ip.section) ?? .more
-            let fullWidth = section == .extras
-            let total = self?.dataSource.snapshot().numberOfItems(inSection: section) ?? 1
-            cell.configure(title: title, symbol: symbol, tint: m == .bad ? .systemRed : .secondaryLabel, index: ip.item, total: total, fullWidth: fullWidth)
+            let total = self?.dataSource.snapshot().numberOfItems(inSection: .more) ?? 1
+            cell.configure(title: title, symbol: symbol, tint: .secondaryLabel, index: ip.item, total: total)
             cell.accessibilityIdentifier = "more-" + m.rawValue
         }
         dataSource = UICollectionViewDiffableDataSource(collectionView: collectionView) { cv, ip, item in
@@ -200,7 +189,6 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
         case .favorites: (L("place.favorites"), "star.fill")
         case .unreviewed: (L("place.unreviewed"), "seal")
         case .reviewed: (L("place.reviewed"), "checkmark.seal")
-        case .bad: (L("place.bad"), "exclamationmark.triangle")
         case .trash: (L("place.trash"), "trash")
         }
     }
@@ -256,10 +244,6 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
             .more(.trash, trashed > 0 ? "\(trashed)" : nil),
         ]
         snap.appendItems(more, toSection: .more)
-        if LibraryPrefs.aboutExtras {
-            snap.appendSections([.extras])
-            snap.appendItems([.more(.bad, (stats?.bad ?? 0) > 0 ? "\(stats?.bad ?? 0)" : nil)], toSection: .extras)
-        }
     }
 
     private func finishApply(_ snap: NSDiffableDataSourceSnapshot<Section, Item>) {
@@ -290,7 +274,6 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
             case .favorites: open(MediaGridViewController(title: L("place.favorites"), filter: FeedFilter(favoriteOnly: true)))
             case .reviewed: open(MediaGridViewController(title: L("place.reviewed"), filter: FeedFilter(review: .reviewed)))
             case .unreviewed: open(MediaGridViewController(title: L("place.unreviewed"), filter: FeedFilter(review: .unreviewed)))
-            case .bad: open(MediaGridViewController(title: L("place.bad"), filter: FeedFilter(badOnly: true)))
             case .trash: open(MediaGridViewController(title: L("place.trash"), filter: FeedFilter(), bin: true))
             }
         }
@@ -720,16 +703,12 @@ final class CollectionTileCell: UICollectionViewCell {
 
     func setIcon(_ image: UIImage?) { iconView.image = image }
 
-    func configure(title: String, symbol: String, tint: UIColor, index: Int, total: Int, fullWidth: Bool = false) {
+    func configure(title: String, symbol: String, tint: UIColor, index: Int, total: Int) {
         titleLabel.text = title
         iconView.image = UIImage(systemName: symbol)
         iconView.tintColor = tint
         accessibilityLabel = title
         let big: CGFloat = 20, small: CGFloat = 6
-        if fullWidth {
-            bg.radii = (tl: big, tr: big, bl: big, br: big)
-            return
-        }
         let row = index / 2, col = index % 2
         let lastRow = max(0, (total - 1) / 2)
         let isTop = row == 0

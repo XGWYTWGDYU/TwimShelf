@@ -4,7 +4,7 @@ import Foundation
 /// foldable): 浏览, the media kinds, the folders, and the special collections — like the
 /// sidebar of Photos.
 enum LibraryPlace: Hashable {
-    case browse, photos, videos, allFolders, folder(String), loose, album, favorites, unreviewed, reviewed, bad, trash, settings
+    case browse, photos, videos, allFolders, folder(String), loose, album, favorites, unreviewed, reviewed, trash, settings
 
     /// A stable name (sidebar identifiers, accessibility, restoring the selection).
     var id: String {
@@ -19,7 +19,6 @@ enum LibraryPlace: Hashable {
         case .favorites: "favorites"
         case .unreviewed: "unreviewed"
         case .reviewed: "reviewed"
-        case .bad: "bad"
         case .trash: "trash"
         case .settings: "settings"
         }
@@ -44,7 +43,6 @@ enum LibraryPlace: Hashable {
         case .favorites: "star.fill"
         case .unreviewed: "seal"
         case .reviewed: "checkmark.seal"
-        case .bad: "exclamationmark.triangle"
         case .trash: "trash"
         case .settings: "gearshape"
         }
@@ -62,7 +60,6 @@ enum LibraryPlace: Hashable {
         case .favorites: f.favoriteOnly = true
         case .unreviewed: f.review = .unreviewed
         case .reviewed: f.review = .reviewed
-        case .bad: f.badOnly = true
         case .browse, .allFolders, .trash, .settings: return nil
         }
         return f

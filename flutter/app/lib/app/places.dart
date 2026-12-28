@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'prefs.dart';
 import 'package:tl_core/tl_core.dart';
 
 import '../l10n/l10n.dart';
@@ -19,7 +18,6 @@ class Place {
   static const favorites = Place._('favorites');
   static const unreviewed = Place._('unreviewed');
   static const reviewed = Place._('reviewed');
-  static const bad = Place._('bad');
   static const trash = Place._('trash');
   static const settings = Place._('settings');
   /// The search page (a tab of its own at the end of the bar, the sidebar's top row).
@@ -42,7 +40,6 @@ class Place {
         'favorites' => Icons.star,
         'unreviewed' => Icons.new_releases_outlined,
         'reviewed' => Icons.verified_outlined,
-        'bad' => Icons.warning_amber_outlined,
         'trash' => Icons.delete_outline,
         'settings' => Icons.settings_outlined,
         'search' => Icons.search,
@@ -76,7 +73,6 @@ class Place {
         'favorites' => FeedFilter(favorite_only: true),
         'unreviewed' => FeedFilter(review: ReviewFilter.unreviewed),
         'reviewed' => FeedFilter(review: ReviewFilter.reviewed),
-        'bad' => FeedFilter(bad_only: true),
         _ => folder != null ? FeedFilter(folder: folder) : null,
       };
 
@@ -85,9 +81,7 @@ class Place {
   /// The places of the bar, in the native order.
   static const primary = [browse, allFolders, settings];
   static const mediaKinds = [photos, videos];
-  static const others = [loose, album, favorites, unreviewed, reviewed, bad, trash];
-  /// 损坏或丢失 is offered while the maintenance rows of 关于 are out.
-  static List<Place> get offered => [for (final p in others) if (p != bad || Prefs.instance.aboutExtras) p];
+  static const others = [loose, album, favorites, unreviewed, reviewed, trash];
 
   @override
   bool operator ==(Object other) => other is Place && other.id == id;

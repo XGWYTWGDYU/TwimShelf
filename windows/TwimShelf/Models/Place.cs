@@ -17,7 +17,6 @@ public sealed record Place(string Id, string? Folder = null)
     public static readonly Place Favorites = new("favorites");
     public static readonly Place Unreviewed = new("unreviewed");
     public static readonly Place Reviewed = new("reviewed");
-    public static readonly Place Bad = new("bad");
     public static readonly Place Trash = new("trash");
     public static readonly Place Settings = new("settings");
     public static Place OfFolder(string name) => new("folder:" + name, name);
@@ -37,7 +36,6 @@ public sealed record Place(string Id, string? Folder = null)
         "favorites" => "\uE735",  // favorite star (star.fill)
         "unreviewed" => "\uE739", // empty check (seal)
         "reviewed" => "\uE73E",   // check mark (checkmark.seal)
-        "bad" => "\uE7BA",        // warning
         "trash" => "\uE74D",      // delete
         "settings" => "\uE713",   // setting (gearshape)
         _ => "\uE8B7",            // folder
@@ -53,14 +51,11 @@ public sealed record Place(string Id, string? Folder = null)
         "favorites" => new FeedFilter { FavoriteOnly = true },
         "unreviewed" => new FeedFilter { Review = ReviewFilter.Unreviewed },
         "reviewed" => new FeedFilter { Review = ReviewFilter.Reviewed },
-        "bad" => new FeedFilter { BadOnly = true },
         _ => Folder != null ? new FeedFilter { Folder = Folder } : null,
     };
 
     public bool IsGrid => Filter != null || Id == "trash";
 
     public static readonly Place[] MediaKinds = [Photos, Videos];
-    static readonly Place[] Others = [Loose, Album, Favorites, Unreviewed, Reviewed, Bad, Trash];
-    /// 损坏或丢失 is offered while the maintenance rows of 关于 are out.
-    public static IEnumerable<Place> Offered => Others.Where(p => p != Bad || Prefs.Instance.AboutExtras);
+    public static readonly Place[] Others = [Loose, Album, Favorites, Unreviewed, Reviewed, Trash];
 }

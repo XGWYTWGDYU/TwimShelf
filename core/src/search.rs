@@ -22,13 +22,12 @@ const SEPARATORS: [char; 4] = [' ', '\u{3000}', '\n', '\t'];
 
 /// (name, key, whether a minus means something). "全部" means nothing with a minus; neither do
 /// 相册, 已认可 / 未认可 (the other one is the opposite) and 损坏.
-const CONDITIONS: [(&str, &str, bool); 17] = [
+const CONDITIONS: [(&str, &str, bool); 16] = [
     ("tags", "f:tags", true), ("text", "f:text", true), ("author", "f:author", true),
     ("mine", "s:mine", true), ("ai", "s:ai", true), ("common", "s:common", true), ("all", "s:both", false),
     ("video", "k:video", true), ("photo", "k:photo", true), ("folder", PENDING_FOLDER, true),
     ("recent", "r:recent", true), ("external", "x:external", true), ("album", "a:album", false),
     ("favorite", "fav:favorite", true), ("reviewed", "v:reviewed", false), ("unreviewed", "v:unreviewed", false),
-    ("damaged", "b:damaged", false),
 ];
 
 /// A condition word as the apps list it.
@@ -197,7 +196,6 @@ pub fn keys_for(f: &FeedFilter) -> Vec<String> {
     on(f.exclude_favorite, "-fav:favorite");
     on(f.review == Review::Reviewed, "v:reviewed");
     on(f.review == Review::Unreviewed, "v:unreviewed");
-    on(f.bad_only, "b:damaged");
     k
 }
 
@@ -293,7 +291,7 @@ impl Language {
 /// The conditions and words on one side of a search: asked for, or (with a minus) left out.
 #[derive(Default)]
 struct Side { fields: Vec<String>, scopes: Vec<String>, kinds: Vec<MediaKind>, terms: Vec<String>, folders: Vec<String>, reviews: Vec<Review>,
-              recent: bool, loose: bool, album: bool, favorite: bool, damaged: bool }
+              recent: bool, loose: bool, album: bool, favorite: bool }
 
 #[derive(Default)]
 struct Asked { with: Side, without: Side }
@@ -319,7 +317,6 @@ impl Asked {
                 ("x", "external") => side.loose = true,
                 ("fav", "favorite") => side.favorite = true,
                 ("a", "album") => side.album = true,
-                ("b", "damaged") => side.damaged = true,
                 ("v", "reviewed") if !side.reviews.contains(&Review::Reviewed) => side.reviews.push(Review::Reviewed),
                 ("v", "unreviewed") if !side.reviews.contains(&Review::Unreviewed) => side.reviews.push(Review::Unreviewed),
                 _ => {}
@@ -385,7 +382,6 @@ impl Asked {
         let (w, n) = (&self.with, &self.without);
         f.album_only |= w.album;
         f.favorite_only |= w.favorite;
-        f.bad_only |= w.damaged;
         f.recent_only |= w.recent;
         f.loose_only |= w.loose;
         f.exclude_favorite |= n.favorite;
@@ -508,7 +504,6 @@ mod tests {
             ("收藏", json!([[], "both", all, { "favorite_only": true }])),
             ("-收藏", json!([[], "both", all, { "exclude_favorite": true }])),
             ("已认可", json!([[], "both", all, { "review": "reviewed" }])),
-            ("损坏", json!([[], "both", all, { "bad_only": true }])),
         ] { assert_eq!(asked(text), want, "{text}"); }
     }
 
@@ -589,9 +584,9 @@ mod tests {
         let f = |j: Value| -> FeedFilter { serde_json::from_value(j).unwrap() };
         assert_eq!(keys_for(&f(json!({ "author": "@Al" }))), v(&["t:al", "f:author"]));
         assert_eq!(keys_for(&f(json!({ "labels": ["猫"] }))), v(&["t:猫", "f:tags"]));
-        let all = json!({ "folder": "旅行", "exclude_folders": ["家"], "kind": "video", "recent_only": true, "loose_only": true, "album_only": true, "favorite_only": true, "review": "reviewed", "bad_only": true });
+        let all = json!({ "folder": "旅行", "exclude_folders": ["家"], "kind": "video", "recent_only": true, "loose_only": true, "album_only": true, "favorite_only": true, "review": "reviewed" });
         let keys = keys_for(&f(all.clone()));
-        assert_eq!(keys, v(&["d:旅行", "-d:家", "k:video", "r:recent", "x:external", "a:album", "fav:favorite", "v:reviewed", "b:damaged"]));
+        assert_eq!(keys, v(&["d:旅行", "-d:家", "k:video", "r:recent", "x:external", "a:album", "fav:favorite", "v:reviewed"]));
         let back = serde_json::to_value(zh().read(&keys, "", Default::default()).filter).unwrap();
         for (k, x) in all.as_object().unwrap() { assert_eq!(&back[k], x, "{k}"); }
         // a page's own filter stays under the search
@@ -617,7 +612,7 @@ mod tests {
     #[test]
     fn questions_come_as_json() {
         let ask = |q: Value, l: &str| answer(serde_json::from_value(q).unwrap(), l).unwrap();
-        assert_eq!(ask(json!({ "ask": "conditions" }), "ja").as_array().unwrap().len(), 17);
+        assert_eq!(ask(json!({ "ask": "conditions" }), "ja").as_array().unwrap().len(), 16);
         assert_eq!(ask(json!({ "ask": "split", "text": "video " }), "en"), json!({ "keys": ["k:video"], "rest": "" }));
         assert_eq!(ask(json!({ "ask": "split", "text": "cat " }), "en"), Value::Null);
         assert_eq!(ask(json!({ "ask": "read", "keys": ["k:photo"], "text": "cat" }), "en")["filter"]["kind"], "photo");

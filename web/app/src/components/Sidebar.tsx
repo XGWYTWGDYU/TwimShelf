@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
-import { CheckCircle2, Folder, GalleryVerticalEnd, Image, Images, Layers2, Settings, SquareDashed, Star, TriangleAlert, Trash2, Video, BadgeCheck } from 'lucide-react';
+import { CheckCircle2, Folder, GalleryVerticalEnd, Image, Images, Layers2, Settings, SquareDashed, Star, Trash2, Video, BadgeCheck } from 'lucide-react';
 import { L, store } from '@twimshelf/core';
 import { useStore } from '../lib/hooks';
 import { folders, stats } from '../lib/library';
@@ -19,7 +19,7 @@ function same(a: Route, b: Route): boolean {
   return href(a) === href(b);
 }
 
-function Row({ to, icon, mascotName, label, count, tint, menu }: { to: Route; icon: ReactNode; mascotName?: MascotName; label: string; count?: number | null; tint?: string; menu?: () => MenuEntry[] }) {
+function Row({ to, icon, mascotName, label, count, menu }: { to: Route; icon: ReactNode; mascotName?: MascotName; label: string; count?: number | null; menu?: () => MenuEntry[] }) {
   // while settings float over the window, the place under them stays selected
   const r = useStore(background);
   const on = same(r, to);
@@ -35,7 +35,7 @@ function Row({ to, icon, mascotName, label, count, tint, menu }: { to: Route; ic
         activate();
       }}
       onContextMenu={menu ? (e) => openMenu(e, menu()) : undefined}>
-      <span className="side-icon" style={tint ? { color: tint } : undefined}><MascotSwap name={mascot} phase={phase} size={20}>{icon}</MascotSwap></span>
+      <span className="side-icon"><MascotSwap name={mascot} phase={phase} size={20}>{icon}</MascotSwap></span>
       <span className="side-label">{label}</span>
       {count != null && <span className="side-count">{count}</span>}
     </div>
@@ -95,7 +95,6 @@ export function Sidebar() {
           <Row to={{ page: 'grid', place: 'favorites' }} icon={<Star size={z} strokeWidth={sw} fill="currentColor" />} label={L('place.favorites')} />
           <Row to={{ page: 'grid', place: 'unreviewed' }} icon={<BadgeCheck size={z} strokeWidth={sw} className="seal-open" />} label={L('place.unreviewed')} />
           <Row to={{ page: 'grid', place: 'reviewed' }} icon={<CheckCircle2 size={z} strokeWidth={sw} />} label={L('place.reviewed')} />
-          {(s?.bad ?? 0) > 0 && <Row to={{ page: 'grid', place: 'bad' }} icon={<TriangleAlert size={z} strokeWidth={sw} />} label={L('place.bad')} count={s?.bad} tint="var(--danger)" />}
           <Row to={{ page: 'grid', place: 'trash' }} icon={<Trash2 size={z} strokeWidth={sw} />} label={L('place.trash')} count={trashed > 0 ? trashed : null} />
         </Section>
       </div>

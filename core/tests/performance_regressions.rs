@@ -25,9 +25,6 @@ fn feed_details_preserve_sources_and_aliases_across_query_chunks() {
         assert_eq!(item.tags[0].models, ["model-a", "model-b"]);
         assert_eq!(item.bad.as_deref(), if item.media_id == last { Some("decode") } else { None });
     }
-    let narrow = db.feed_filtered(&[], &[], SearchScope::Both, SearchFields::default(), &FeedFilter { bad_only: true, ..Default::default() }).unwrap();
-    assert_eq!(narrow.len(), 1);
-    assert_eq!(serde_json::to_value(&narrow[0]).unwrap(), serde_json::to_value(items.iter().find(|i| i.media_id == last).unwrap()).unwrap());
 }
 
 #[test]

@@ -184,7 +184,7 @@ public sealed partial class MainWindow : Window
         var stats = _library.Stats;
         var o = _library.Folders;
         var folders = o?.Folders ?? [];
-        var key = string.Join('|', folders.Select(f => $"{f.Name}:{f.Count}")) + $"|{o?.Photos}|{o?.Videos}|{stats?.Bad}|{stats?.Trashed}|{Prefs.Instance.AboutExtras}|{L10n.LanguageTag}|{Clawd.On}|{Theming.IsDark(this)}";
+        var key = string.Join('|', folders.Select(f => $"{f.Name}:{f.Count}")) + $"|{o?.Photos}|{o?.Videos}|{stats?.Trashed}|{L10n.LanguageTag}|{Clawd.On}|{Theming.IsDark(this)}";
         if (key == _lastSidebarKey) return;
         _lastSidebarKey = key;
         _building = true;
@@ -200,8 +200,8 @@ public sealed partial class MainWindow : Window
         items.Add(Item(Place.AllFolders, null));
         foreach (var f in folders) items.Add(Item(Place.OfFolder(f.Name), f.Count));
         Header(L("sidebar.other"));
-        foreach (var p in Place.Offered)
-            items.Add(Item(p, p == Place.Bad ? (stats?.Bad > 0 ? stats.Bad : null) : p == Place.Trash ? (stats?.Trashed > 0 ? stats.Trashed : null) : null));
+        foreach (var p in Place.Others)
+            items.Add(Item(p, p == Place.Trash ? (stats?.Trashed > 0 ? stats.Trashed : null) : null));
         // 设置 at the foot of the sidebar, always in view (Windows' place for it; the Mac's 应用 section)
         Nav.FooterMenuItems.Clear();
         Nav.FooterMenuItems.Add(Item(Place.Settings, null));
@@ -260,7 +260,6 @@ public sealed partial class MainWindow : Window
     static IconElement PlaceIcon(Place p)
     {
         var icon = new FontIcon { Glyph = p.Glyph };
-        if (p == Place.Bad) icon.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCriticalBrush"];
         return icon;
     }
 
