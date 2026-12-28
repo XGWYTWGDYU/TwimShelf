@@ -1,5 +1,5 @@
 // On-device models: run by the core (core/src/ai) with llama.cpp (tl_llama.dll beside the program:
-// CUDA or Vulkan on the GPU the core chooses, never the processor) and GGUF models from the core's
+// Vulkan, or CUDA once downloaded, on the GPU the core chooses, never the processor) and GGUF models from the core's
 // catalog and model store, kept in <data>\App\Models as the Flutter app kept them.
 using Microsoft.UI.Dispatching;
 using TwimShelf.Core;
@@ -24,6 +24,14 @@ public sealed class LocalModels
     public string? Devices { get; private set; }
     public List<ModelInfo> Installed { get; private set; } = [];
     public ModelDownloadStatus? Download { get; private set; }
+    /// CUDA on a computer with an NVIDIA card (null: nothing to say about it). State is absent,
+    /// driver (too old), ready, failed, unused or removing.
+    public sealed record CudaInfo(string State, string Card, long Bytes);
+    public CudaInfo? Cuda { get; private set; }
+    /// What its download takes; null until known.
+    public long? CudaSize { get; private set; }
+    /// The name the core gives that download (core/src/ai/cuda.rs).
+    public const string CudaLabel = "NVIDIA CUDA";
     DispatcherQueueTimer? _poll;
     bool _started;
 
@@ -35,6 +43,13 @@ public sealed class LocalModels
         Directory.CreateDirectory(dir);
         TlCore.SetModelsDirectory(dir);
         try { Catalog = TlCore.ModelCatalog(Format).ToList(); } catch { }
+        await ReadHardware();
+        await Refresh();
+    }
+
+    /// The GPUs as they are now: CUDA downloaded meanwhile adds one.
+    async Task ReadHardware()
+    {
         try
         {
             var hw = await TlCore.Run(TlCore.AiHardware);
@@ -42,8 +57,30 @@ public sealed class LocalModels
             Devices = gpus.Count == 0 ? null : string.Join(", ", gpus);
             // (Windows on ARM: never; its GPUs are Qualcomm's, see core/src/ai/engine.rs)
             Supported = hw.GetProperty("engine").GetBoolean() && gpus.Count > 0;
+            Cuda = hw.TryGetProperty("cuda", out var c) && c.ValueKind == System.Text.Json.JsonValueKind.Object
+                ? new(c.GetProperty("state").GetString() ?? "", c.GetProperty("card").GetString() ?? "NVIDIA", c.GetProperty("bytes").GetInt64()) : null;
         }
         catch { Supported = false; }
+    }
+
+    /// Asks once how large the download is, when it is offered.
+    public async Task AskCudaSize()
+    {
+        if (CudaSize != null || Cuda?.State is not ("absent" or "failed")) return;
+        try { CudaSize = await TlCore.Run(() => TlCore.CudaOffer(Updates.Repo)); } catch { return; }
+        Changed?.Invoke();
+    }
+
+    public void InstallCuda()
+    {
+        TlCore.CudaInstall(Updates.Repo);
+        Watch();
+    }
+
+    public async Task DeleteCuda()
+    {
+        await TlCore.Run(TlCore.CudaRemove);
+        await ReadHardware();
         await Refresh();
     }
 
@@ -87,11 +124,13 @@ public sealed class LocalModels
             try { Download = TlCore.ModelStatus(); } catch { }
             if (Download?.Running == true) { Changed?.Invoke(); return; }
             _poll?.Stop();
-            _ = Refresh();
+            _ = Download?.Repo == CudaLabel ? AfterCuda() : Refresh();
         };
         _poll.Start();
         _ = Refresh();
     }
+
+    async Task AfterCuda() { await ReadHardware(); await Refresh(); }
 
     public async Task Delete(string id)
     {

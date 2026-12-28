@@ -30,6 +30,7 @@ public sealed partial class AiSettings : SettingsSubpage
         Ai.Tagger.Changed += OnChanged;
         Local.Changed += OnChanged;
         _ = LoadFailures();
+        _ = Local.AskCudaSize();
     }
 
     public override void Closed()
@@ -45,7 +46,7 @@ public sealed partial class AiSettings : SettingsSubpage
         var t = Ai.Tagger;
         var d = Local.Download;
         var key = string.Join('|', Ai.Models.ActiveTaggerId, Ai.Models.AutoTag, t.Running, t.Paused, t.Done, t.Total, t.Title, t.LastError?.Text,
-            string.Join(',', Local.Installed.Select(m => m.Id)), d?.Running, d?.DoneBytes / 1_000_000, d?.Error, string.Join(',', Ai.Models.All.Select(m => m.Id + m.Title + m.Host)), _failures.Count);
+            string.Join(',', Local.Installed.Select(m => m.Id)), Local.Supported, Local.Cuda, Local.CudaSize, d?.Running, d?.DoneBytes / 1_000_000, d?.Error, string.Join(',', Ai.Models.All.Select(m => m.Id + m.Title + m.Host)), _failures.Count);
         if (key == _key) return;
         Build();
     }
@@ -69,7 +70,7 @@ public sealed partial class AiSettings : SettingsSubpage
         var t = Ai.Tagger;
         var d = Local.Download;
         _key = string.Join('|', Ai.Models.ActiveTaggerId, Ai.Models.AutoTag, t.Running, t.Paused, t.Done, t.Total, t.Title, t.LastError?.Text,
-            string.Join(',', Local.Installed.Select(m => m.Id)), d?.Running, d?.DoneBytes / 1_000_000, d?.Error, string.Join(',', Ai.Models.All.Select(m => m.Id + m.Title + m.Host)), _failures.Count);
+            string.Join(',', Local.Installed.Select(m => m.Id)), Local.Supported, Local.Cuda, Local.CudaSize, d?.Running, d?.DoneBytes / 1_000_000, d?.Error, string.Join(',', Ai.Models.All.Select(m => m.Id + m.Title + m.Host)), _failures.Count);
         Clear();
         var taggers = Local.Installed.Where(m => m.Vision).Select(m => (m.Id, Local.Title(m))).Concat(Ai.Models.All.Select(m => (m.Id, m.Title))).ToList();
         var active = Ai.Models.ActiveTaggerId;
@@ -164,6 +165,7 @@ public sealed partial class AiSettings : SettingsSubpage
     void LocalSection(string? active)
     {
         Header(L("models.local"));
+        CudaCard();
         if (!Local.Supported) { Card(L("models.local.unsupported"), null, ""); return; }
         void Installed(ModelInfo m, string title, string? note)
         {
@@ -187,16 +189,8 @@ public sealed partial class AiSettings : SettingsSubpage
         foreach (var c in Local.Catalog)
             if (Local.Find(c.Folder) is { } m) Installed(m, L(c.NameKey), L(c.NoteKey));
         foreach (var m in Local.Installed.Where(m => Local.CatalogFor(m.Id) == null)) Installed(m, Local.Title(m), null);
-        if (Local.Download is { Running: true } dl)
-        {
-            var cancel = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 } };
-            ToolTipService.SetToolTip(cancel, L("models.cancelDownload"));
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(cancel, L("models.cancelDownload"));
-            cancel.Click += (_, _) => Local.CancelDownload();
-            Card(dl.Repo.Split('/')[^1], dl.Verifying ? L("models.verifying") : dl.TotalBytes == 0 ? L("models.connecting") : $"{Size(dl.DoneBytes)} / {Size(dl.TotalBytes)}", "", cancel);
-            Add(new ProgressBar { IsIndeterminate = dl.TotalBytes == 0 || dl.Verifying, Maximum = Math.Max(1, dl.TotalBytes), Value = dl.DoneBytes, Margin = new Thickness(2, 2, 2, 4) });
-        }
-        else if (Local.Download is { Running: false, Error: { } err })
+        if (Local.Download is { Running: true } dl && dl.Repo != LocalModels.CudaLabel) DownloadCard(dl);
+        else if (Local.Download is { Running: false, Error: { } err } last && last.Repo != LocalModels.CudaLabel)
             Add(new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Error, Title = L("models.downloadFailed"), Message = err });
         Nav(L("hub.title"), L("hub.entry.detail"), "", () => new ModelHubSettings(), "local-store");
         // a drop-down, as 下载方式 in 下载帖子
@@ -205,6 +199,58 @@ public sealed partial class AiSettings : SettingsSubpage
         if (!string.IsNullOrEmpty(Local.Devices)) footer.Add(L("models.local.devices", Local.Devices));
         Footer(string.Join('\n', footer));
         TransferSection();
+    }
+
+    /// A download under way: how far it is, and its cancel.
+    void DownloadCard(ModelDownloadStatus dl)
+    {
+        var cancel = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 } };
+        ToolTipService.SetToolTip(cancel, L("models.cancelDownload"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(cancel, L("models.cancelDownload"));
+        cancel.Click += (_, _) => Local.CancelDownload();
+        Card(dl.Repo.Split('/')[^1], dl.Verifying ? L("models.verifying") : dl.TotalBytes == 0 ? L("models.connecting") : $"{Size(dl.DoneBytes)} / {Size(dl.TotalBytes)}", "", cancel);
+        Add(new ProgressBar { IsIndeterminate = dl.TotalBytes == 0 || dl.Verifying, Maximum = Math.Max(1, dl.TotalBytes), Value = dl.DoneBytes, Margin = new Thickness(2, 2, 2, 4) });
+    }
+
+    /// CUDA for the NVIDIA card: its download, what it is doing, and its removal.
+    void CudaCard()
+    {
+        if (Local.Cuda is not { } cuda) return;
+        if (Local.Download is { Running: true, Repo: LocalModels.CudaLabel } dl) { DownloadCard(dl); return; }
+        var failed = Local.Download is { Running: false, Error: { } why, Repo: LocalModels.CudaLabel } ? why : null;
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        if (cuda.State is "absent" or "failed")
+        {
+            var get = new Button
+            {
+                Content = failed != null ? L("cuda.retry") : Local.CudaSize is { } n ? L("cuda.downloadSize", Size(n)) : L("cuda.download"),
+                IsEnabled = Local.Download?.Running != true,
+            };
+            get.Click += async (_, _) =>
+            {
+                try { Local.InstallCuda(); } catch (Exception e) { await Dialogs.Alert(W, L("models.downloadFailed"), e.Message); }
+            };
+            buttons.Children.Add(get);
+        }
+        if (cuda.State is "ready" or "failed" or "unused")
+        {
+            var del = new Button { Content = L("common.delete"), IsEnabled = Local.Download?.Running != true };
+            del.Click += async (_, _) =>
+            {
+                if (!await Dialogs.Confirm(W, L("cuda.delete.title"), L("cuda.delete.message"), L("common.delete"), destructive: true)) return;
+                try { await Local.DeleteCuda(); } catch (Exception e) { await Dialogs.Alert(W, L("cuda.title"), e.Message); }
+            };
+            buttons.Children.Add(del);
+        }
+        var detail = cuda.State switch
+        {
+            "absent" => L("cuda.absent", cuda.Card),
+            "driver" => L("cuda.driver", cuda.Card),
+            "removing" => L("cuda.removing"),
+            _ => L("cuda." + cuda.State, Size(cuda.Bytes)), // i18n-keys: cuda.*
+        };
+        Card(L("cuda.title"), detail, "\uE950", buttons.Children.Count > 0 ? buttons : null);
+        if (failed != null) Add(new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Error, Title = L("models.downloadFailed"), Message = failed });
     }
 
     /// Models between devices of the same kind: pull one from another device of the account on the LAN.

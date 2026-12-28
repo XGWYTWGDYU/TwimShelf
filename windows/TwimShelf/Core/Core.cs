@@ -521,8 +521,16 @@ public static unsafe class TlCore
     public static List<string> AiServiceModels(JsonObject service) =>
         [.. OkAi(Native.tl_ai_service_models(Json(service))).EnumerateArray().Select(t => t.GetString() ?? "")];
 
-    /// What this device has for on-device AI: {engine, gpus, memory, chosen}.
+    /// What this device has for on-device AI: {engine, gpus, memory, chosen, cuda}.
     public static JsonElement AiHardware() => Ok(Native.tl_ai_hardware());
+
+    // CUDA for NVIDIA cards (core/src/ai/cuda.rs), from repo ("": the project's own)
+    /// The size of its download. Asks the network.
+    public static long CudaOffer(string repo) => Ok(Native.tl_ai_cuda_offer(repo)).GetProperty("size").GetInt64();
+    /// Starts the download; ModelStatus follows it, CancelModelDownload stops it.
+    public static void CudaInstall(string repo) => Done(Native.tl_ai_cuda_install(repo));
+    /// True: it finishes at the next start.
+    public static bool CudaRemove() => Ok(Native.tl_ai_cuda_remove()).GetBoolean();
 
     /// The default tagging prompt in a language (core/prompts/<language>.txt): {system, prompt,
     /// context, existing, vocabulary}.

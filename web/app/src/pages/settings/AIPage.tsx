@@ -5,7 +5,7 @@ import {
 } from '@twimshelf/core';
 import { ChevronDown, Network, TriangleAlert } from 'lucide-react';
 import { Button, Dialog, TextField, Toggle } from '../../components/ui';
-import { change, LoadState, useTask } from '../../components/libraryControls';
+import { change, errorText, LoadState, useTask } from '../../components/libraryControls';
 import { alertMessage, choose } from '../../components/pickers';
 import { core } from '../../lib/core';
 import { useAsync, useInterval, useStore } from '../../lib/hooks';
@@ -13,7 +13,7 @@ import { libraryVersion } from '../../lib/library';
 import {
   activeTagger, autoTag, defaultPrompt, deleteModel, endpoint, externalModels,
   checkAutoTagging, getPrompt, localAIInfo, modelTitle, promptFields, runTagging, saveModel, selectTagger,
-  setAuto, setSetting, stopTagging, tagging, testModel, unloadLocalModels, type ExternalModel, type Prompt,
+  setAuto, setSetting, stopTagging, tagging, testModel, unloadLocalModels, type CudaInfo, type ExternalModel, type Prompt,
 } from './aiTagging';
 import { MODEL_SOURCES, ModelProgress } from './ModelHubPage';
 import { readSecret, size } from './serverFiles';
@@ -45,12 +45,12 @@ export default function AIPage() {
   const selected = useStore(activeTagger);
   const automatic = useStore(autoTag);
   const activity = useStore(tagging);
-  const localAI = useAsync(localAIInfo, []);
   const models = useAsync(externalModels, [version]);
   const counts = useAsync(() => core.read<[number, number]>(core.b.tl_ai_counts()), [version, activity.done, activity.running]);
   const failures = useAsync(() => core.read<AiFailure[]>(core.b.tl_ai_failures()), [version, activity.running]);
   const status = useAsync(() => core.read<ModelDownloadStatus | null>(core.b.tl_model_status()), []);
   const source = useAsync(() => core.read<string>(core.b.tl_model_source()), []);
+  const localAI = useAsync(localAIInfo, [status.data?.repo, status.data?.running]);
   const installed = useAsync(
     () => core.read<ModelInfo[]>(core.b.tl_models_installed()),
     [version, status.data?.repo, status.data?.finished],
@@ -221,7 +221,7 @@ export default function AIPage() {
           {dl?.running && (
             <ActivityRow
               kind="model"
-              title={L('activity.downloadingModel', dl.repo)}
+              title={L(dl.repo === CUDA ? 'cuda.downloading' : 'activity.downloadingModel', dl.repo)}
               detail={
                 dl.verifying
                   ? L('models.verifying')
@@ -338,6 +338,10 @@ export default function AIPage() {
           )}
         </Card>
       </SectionGroup>
+
+      {localAI.data?.cuda && (
+        <CudaCard info={localAI.data.cuda} download={dl} onChange={() => { status.reload(); localAI.reload(); }} />
+      )}
 
       <SectionGroup
         title={L('models.installed', installed.data?.length ?? 0)}
@@ -509,6 +513,61 @@ export default function AIPage() {
         />
       )}
     </SettingsScreen>
+  );
+}
+
+/** The name the core gives the download of CUDA (core/src/ai/cuda.rs). */
+const CUDA = 'NVIDIA CUDA';
+
+/** CUDA for the NVIDIA card: its download, what it is doing, and its removal. */
+function CudaCard({ info, download, onChange }: {
+  info: CudaInfo; download: ModelDownloadStatus | null | undefined; onChange: () => void;
+}) {
+  const task = useTask();
+  const wanted = info.state === 'absent' || info.state === 'failed';
+  const offer = useAsync(
+    () => (wanted ? core.read<{ size: number }>(core.b.tl_ai_cuda_offer('')) : Promise.resolve(null)),
+    [wanted],
+  );
+  const mine = download?.repo === CUDA ? download : null;
+  const card = info.card ?? 'NVIDIA';
+  const detail = info.state === 'absent' || info.state === 'driver' ? L(`cuda.${info.state}`, card) // i18n-keys: cuda.*
+    : info.state === 'removing' ? L('cuda.removing') : L(`cuda.${info.state}`, size(info.bytes)); // i18n-keys: cuda.*
+  const error = mine?.error ?? (wanted && offer.error ? errorText(offer.error) : undefined);
+  const label = mine?.error ? L('cuda.retry') : offer.data ? L('cuda.downloadSize', size(offer.data.size)) : L('cuda.download');
+
+  async function remove() {
+    if (await choose(L('cuda.delete.title'), L('cuda.delete.message'), [L('common.delete')], { destructive: true }) == null) return;
+    await task.run(async () => {
+      stopTagging();
+      await core.read(core.b.tl_ai_cuda_remove());
+      onChange();
+    });
+  }
+
+  return (
+    <SectionGroup>
+      <Card>
+        <CardRow
+          title={L('cuda.title')}
+          detail={error ? <>{detail}<div>{error}</div></> : detail}
+          trailing={(
+            <>
+              {wanted && (
+                <Button
+                  disabled={task.busy || !!download?.running}
+                  onClick={() => void task.run(async () => { await core.read(core.b.tl_ai_cuda_install('')); onChange(); })}>
+                  {label}
+                </Button>
+              )}
+              {info.state !== 'absent' && info.state !== 'driver' && info.state !== 'removing' && (
+                <Button disabled={task.busy || !!download?.running} onClick={() => void remove()}>{L('common.delete')}</Button>
+              )}
+            </>
+          )}
+        />
+      </Card>
+    </SectionGroup>
   );
 }
 

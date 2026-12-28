@@ -2,7 +2,7 @@ import { L, store, type CatalogEntry, type MediaRef, type ModelInfo, type TagCou
 import { core } from '../../lib/core';
 import { mediaViewPath } from '../../lib/offload';
 import { libraryChanged, libraryVersion } from '../../lib/library';
-import { info as serverInfo, readSecret, serverFetch, updateSecrets } from './serverFiles';
+import { readSecret, serverFetch, updateSecrets } from './serverFiles';
 
 export interface ExternalModel { id: string; name: string; url: string; model: string }
 export interface TaggerChoice { id: string; title: string; kind: 'local' | 'external' }
@@ -38,10 +38,24 @@ export async function externalModels(): Promise<ExternalModel[]> {
   return JSON.parse(await setting(modelsKey) ?? '[]') as ExternalModel[];
 }
 
-export async function localAIInfo(): Promise<{ supported: boolean; devices: string | null }> {
+/** CUDA on the server's computer (core/src/ai/cuda.rs): downloaded when asked for. */
+export interface CudaInfo {
+  state: 'absent' | 'driver' | 'ready' | 'failed' | 'unused' | 'removing';
+  card: string | null;
+  bytes: number;
+}
+
+interface Hardware { engine: boolean; gpus: { name: string; description: string }[]; cuda: CudaInfo | null }
+
+/** On-device AI as it is now: CUDA downloaded meanwhile adds a GPU, or the first one. */
+export async function localAIInfo(): Promise<{ supported: boolean; devices: string | null; cuda?: CudaInfo | null }> {
   try {
-    const srv = await serverInfo();
-    return srv.local_ai ?? { supported: false, devices: null };
+    const h = await core.read<Hardware>(core.b.tl_ai_hardware());
+    return {
+      supported: h.engine && h.gpus.length > 0,
+      devices: h.gpus.map((g) => `${g.name} (${g.description})`).join(', ') || null,
+      cuda: h.cuda,
+    };
   } catch {
     return { supported: false, devices: null };
   }
