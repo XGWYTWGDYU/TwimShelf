@@ -119,7 +119,7 @@ docker run -d --name twimshelf --device /dev/dri -p 2778:2778 -v /path/to/data:/
 
 compose 里取消 `devices:` 那两行的注释。容器以 `PUID` 的身份运行时，会自动加入 `/dev/dri` 设备所属的用户组（render、video），不用另外设置权限。
 
-**NVIDIA**：确保你安装了 NVIDIA 驱动 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)，再加上 `--gpus all`。镜像自带 CUDA 运行库，这也是它为什么这么大。面向 RTX 20 系及以后的显卡。
+**NVIDIA**：确保你安装了 NVIDIA 驱动 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)，再加上 `--gpus all`。然后在网页的 AI 页面下载 CUDA 组件：只需下载一次，它保存在 `/data` 里，更新镜像后仍会保留。2.3.0 及更早的镜像自带 CUDA，更新后需要这样下载一次。面向 RTX 20 系及以后的显卡。
 
 ```bash
 docker run -d --name twimshelf --gpus all -p 2778:2778 -v /path/to/data:/data ghcr.io/xgwytwgdyu/twimshelf:latest

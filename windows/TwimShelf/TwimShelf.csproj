@@ -63,6 +63,8 @@
     <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
     <!-- every library there: tl_core.dll, tl_llama.dll and llama.cpp's (ggml, its CPU and Vulkan backends) -->
     <None Include="$(TlNativeDir)\*.dll" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
+    <!-- the CUDA pack this engine takes: an update keeps the CUDA files that fit (Setup/Installer.cs) -->
+    <None Include="..\..\core\engines\llama\cuda-pack.txt" CopyToOutputDirectory="PreserveNewest" Link="cuda-pack.txt" />
     <!-- what the setup installs (scripts/apply.py writes it) -->
     <None Include="product.json" Condition="Exists('product.json')" CopyToOutputDirectory="PreserveNewest" Link="payload.json" />
   </ItemGroup>

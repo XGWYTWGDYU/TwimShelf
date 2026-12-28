@@ -3,6 +3,7 @@
 #
 #   powershell -ExecutionPolicy Bypass -File build.ps1                    windows + android
 #   powershell -ExecutionPolicy Bypass -File build.ps1 windows            the native Windows app (WinUI 3)
+#   powershell -ExecutionPolicy Bypass -File build.ps1 cuda-pack          the CUDA component the app downloads
 #   … -Check     only check the tools      … -Yes     install what is missing without asking
 #
 # Each missing tool is named with what installing it takes; nothing is installed without a yes.
@@ -111,7 +112,7 @@ function Need-Vulkan {
   # the variable alone is not enough: it outlives an SDK that was removed
   if ($env:VULKAN_SDK -and (Test-Path "$env:VULKAN_SDK\Include\vulkan\vulkan.h")) { return }
   if ($env:VULKAN_SDK) { Say "VULKAN_SDK is $env:VULKAN_SDK, but no Vulkan SDK is there" }
-  Say 'Missing: Vulkan SDK (GPU support for on-device AI; about 500 MB). Without it only NVIDIA cards run local models, and only with the CUDA toolkit; models never run on the processor.'
+  Say 'Missing: Vulkan SDK (GPU support for on-device AI; about 500 MB). Without it no local models run; they never run on the processor.'
   if (Ask 'Install the Vulkan SDK with winget?') { winget install --id KhronosGroup.VulkanSDK -e --accept-source-agreements --accept-package-agreements; Refresh-Path }
 }
 
@@ -159,31 +160,27 @@ function Build-Core-Windows {
   Copy-Item "$Cache\cargo\$RustTarget\release\tl_core.dll" "$Root\windows\TwimShelf\lib\" -Force
 }
 
-# llama.cpp for on-device AI (core\engines\llama: the C interface and its build): Vulkan (AMD,
-# Intel, NVIDIA), and CUDA beside it on x64 where the CUDA toolkit is installed (NVIDIA; its runtime
-# and cuBLAS go into the app, so users need only the driver). Models never run on the processor.
-function Build-Llama-Windows {
+# llama.cpp for on-device AI (core\engines\llama: the C interface and its build), with Vulkan (AMD,
+# Intel, NVIDIA). Models never run on the processor. -Cuda builds the CUDA backend instead, for the
+# pack the app downloads on NVIDIA cards (Build-CudaPack), and puts nothing into the app's lib.
+function Build-Llama-Windows([switch]$Cuda) {
   $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
   $vsMajor = [int]((& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationVersion).Split('.')[0])
   $cmake = "$vs\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
   $ninja = "$vs\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe"
-  $build = "$Cache\llama-win-$Arch"
+  $build = if ($Cuda) { "$Cache\llama-cuda-win-$Arch" } else { "$Cache\llama-win-$Arch" }
   # TL_LLAMA_SOURCE: a local llama.cpp checkout of the tag in core/engines/llama/CMakeLists.txt (no download)
   $source = @()
   if ($env:TL_LLAMA_SOURCE) { $source += "-DTL_LLAMA_SOURCE=$($env:TL_LLAMA_SOURCE -replace '\\', '/')" }
-  $cuda = (-not $Arm) -and $env:CUDA_PATH -and (Test-Path "$env:CUDA_PATH\bin\nvcc.exe")
+  if ($Cuda -and -not ($env:CUDA_PATH -and (Test-Path "$env:CUDA_PATH\bin\nvcc.exe"))) { Fail 'The CUDA toolkit is required (CUDA_PATH)' }
   $msvc144 = if ($cuda -and $vsMajor -ge 18) {
     Get-ChildItem "$vs\VC\Tools\MSVC" -Directory -Filter '14.4*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
   }
   if ($cuda) {
-    $source += '-DTL_LLAMA_CUDA=ON'
+    $source += '-DTL_LLAMA_CUDA=ON', '-DTL_LLAMA_VULKAN=OFF'
     Say "llama.cpp: with CUDA ($env:CUDA_PATH)"
   }
-  elseif (-not $Arm) {
-    # a release always has it (TL_REQUIRE_CUDA in CI): one app for every GPU
-    if ($env:TL_REQUIRE_CUDA) { Fail 'The CUDA toolkit is required (CUDA_PATH)' }
-    Say 'llama.cpp: no CUDA toolkit (CUDA_PATH), so no CUDA backend: NVIDIA cards use Vulkan'
-  }
+  else { $source += '-DTL_LLAMA_CUDA=OFF' }
   if ($cuda -and $vsMajor -ge 18 -and $msvc144 -and (Test-Path $ninja)) {
     # CUDA 12.9's cudafe++ crashes (0xC0000005) on MSVC 14.52+ headers and CMake's VS 18 generator
     # rejects pairing v145 with version=14.44; build with Ninja under vcvars64 -vcvars_ver=14.44 instead.
@@ -224,11 +221,26 @@ function Build-Llama-Windows {
     & $cmake --build $build --config Release --target tl_llama --parallel
     if ($LASTEXITCODE) { Fail 'Building llama.cpp failed' }
   }
-  Get-ChildItem $build -Recurse -Filter *.dll | Where-Object { $_.FullName -match '\\(Release|bin)\\' -and $_.FullName -notmatch 'CMakeFiles' } | Copy-Item -Destination "$Root\windows\TwimShelf\lib\" -Force
-  if ($cuda) {
-    # CUDA's runtime and cuBLAS, which ggml-cuda.dll loads (CUDA 12: in bin, or bin\x64 from 13 on)
-    Get-ChildItem "$env:CUDA_PATH\bin" -Recurse -Include 'cudart64_*.dll', 'cublas64_*.dll', 'cublasLt64_*.dll' | Copy-Item -Destination "$Root\windows\TwimShelf\lib\" -Force
-  }
+  if ($Cuda) { return }
+  # (what an older build left there: CUDA is not a part of the app)
+  Remove-Item "$Root\windows\TwimShelf\lib\*" -Include 'ggml-cuda.dll', 'cudart64_*.dll', 'cublas*.dll' -Force -ErrorAction SilentlyContinue
+  Get-ChildItem $build -Recurse -Filter *.dll | Where-Object { $_.FullName -match '\\(Release|bin)\\' -and $_.FullName -notmatch 'CMakeFiles|ggml-cuda' } | Copy-Item -Destination "$Root\windows\TwimShelf\lib\" -Force
+}
+
+# The CUDA backend with NVIDIA's runtime and cuBLAS, so users need only the driver: what the app
+# downloads (core/src/ai/cuda.rs), named after core\engines\llama\cuda-pack.txt
+function Build-CudaPack {
+  if ($Arm) { Fail 'There is no CUDA for Windows on ARM' }
+  Need-VisualStudio
+  Build-Llama-Windows -Cuda
+  $files = "$Cache\cuda-pack"
+  Remove-Item $files -Recurse -Force -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory -Force $files | Out-Null
+  Get-ChildItem "$Cache\llama-cuda-win-$Arch" -Recurse -Filter ggml-cuda.dll | Where-Object { $_.FullName -match '\\(Release|bin)\\' } | Select-Object -First 1 | Copy-Item -Destination $files
+  # (CUDA 12: in bin, or bin\x64 from 13 on)
+  Get-ChildItem "$env:CUDA_PATH\bin" -Recurse -Include 'cudart64_*.dll', 'cublas64_*.dll', 'cublasLt64_*.dll' | Copy-Item -Destination $files -Force
+  python "$Root\scripts\cuda_pack.py" $files "windows-$Arch" $Dist
+  if ($LASTEXITCODE) { Fail 'Packing CUDA failed' }
 }
 
 function Build-Windows {
@@ -324,6 +336,7 @@ if ($Check) {
 foreach ($t in $Targets) {
   switch ($t) {
     'windows' { Build-Windows }
+    'cuda-pack' { Build-CudaPack }
     'flutter-android' { Build-Android }
     default { Fail "$t builds on macOS or Linux: build.sh" }
   }

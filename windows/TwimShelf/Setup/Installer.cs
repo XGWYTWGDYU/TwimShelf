@@ -144,6 +144,9 @@ public sealed class Installer(Product product)
                     foreach (var f in JsonNode.Parse(File.ReadAllText(previous))!["files"]!.AsArray()) old.Add((string)f!);
             }
             catch { }
+            // CUDA stays where the older version had it, when it fits this version's engine too: whoever
+            // uses it need not download it. (Every version that carried it had this first pack.)
+            var keepCuda = CudaPack(payload) is { } pack && pack == (CudaPack(folder) ?? (old.Contains(Cuda[0]) ? "v0.8.0-cuda12.9-1" : null));
             var backup = Path.Combine(folder, ".setup-backup-" + DateTime.UtcNow.Ticks);
             var movedAside = new List<string>(); // relative paths now in backup
             var added = new List<string>();      // relative paths that were not there before
@@ -171,7 +174,11 @@ public sealed class Installer(Product product)
                 }
                 // what an older version had and this one has not (only in its own folder)
                 foreach (var rel in old)
-                    if (File.Exists(Path.Combine(folder, rel))) Aside(rel);
+                {
+                    if (!File.Exists(Path.Combine(folder, rel))) continue;
+                    if (keepCuda && Cuda.Contains(rel, StringComparer.OrdinalIgnoreCase)) manifest.Add(rel);
+                    else Aside(rel);
+                }
                 // the Flutter version's separate uninstaller: the program uninstalls itself now
                 var oldUninstall = Path.Combine(folder, "uninstall");
                 if (Directory.Exists(oldUninstall))
@@ -217,6 +224,16 @@ public sealed class Installer(Product product)
             k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
         }
         progress.Report(1);
+    }
+
+    /// CUDA's files, which the versions up to 2.3.0 carried and the later ones download when asked.
+    static readonly string[] Cuda = ["ggml-cuda.dll", "cudart64_12.dll", "cublas64_12.dll", "cublasLt64_12.dll"];
+
+    /// The CUDA pack the program in folder takes (core/engines/llama/cuda-pack.txt).
+    static string? CudaPack(string folder)
+    {
+        try { return File.ReadAllText(Path.Combine(folder, "cuda-pack.txt")).Trim(); }
+        catch { return null; }
     }
 
     static void RemoveEmptyFolders(string root)

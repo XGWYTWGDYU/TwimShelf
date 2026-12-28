@@ -210,37 +210,49 @@ build_web() {
   keep_symbols "TwimShelf-$(version desktop)-web" "$maps"; rm -rf "$maps"
 }
 
-# on-device GGUF inference (llama.cpp + tl_llama) for the Linux desktop app
-build_llama_linux() {   # build_llama_linux <output directory>
+# on-device GGUF inference (llama.cpp + tl_llama) for the Linux desktop app, with Vulkan; with
+# "cuda" the CUDA backend instead, for the pack the apps download on NVIDIA cards
+build_llama_linux() {   # build_llama_linux <build folder> [cuda]
   need_tool cmake CMake cmake cmake cmake cmake
   need_tool ninja Ninja ninja ninja-build ninja-build ninja
-  local build="$CACHE/llama-linux" out=$1
-  local extra=()
+  local build=$1 extra=()
   [[ -n "${TL_LLAMA_SOURCE:-}" ]] && extra+=("-DTL_LLAMA_SOURCE=$TL_LLAMA_SOURCE")
-  local vk=OFF; have glslc && vk=ON
-  # CUDA beside Vulkan where the toolkit is installed (NVIDIA): its runtime and cuBLAS go along, so
-  # users need only the driver. A release always has it (TL_REQUIRE_CUDA in CI): one app for every GPU.
-  local cuda=OFF nvcc; nvcc=$(command -v nvcc || ls /usr/local/cuda/bin/nvcc 2>/dev/null || true)
-  if [[ -n "$nvcc" ]]; then cuda=ON; extra+=("-DCMAKE_CUDA_COMPILER=$nvcc")
-  elif [[ -n "${TL_REQUIRE_CUDA:-}" ]]; then fail "The CUDA toolkit (nvcc) is required"; fi
+  if [[ "${2:-}" == cuda ]]; then extra+=(-DTL_LLAMA_CUDA=ON -DTL_LLAMA_VULKAN=OFF "-DCMAKE_CUDA_COMPILER=$(nvcc_path)")
+  else extra+=(-DTL_LLAMA_CUDA=OFF "-DTL_LLAMA_VULKAN=$(have glslc && echo ON || echo OFF)"); fi
   # The packaged libraries sit together, so resolve them relative to each other.
   cmake -S "$ROOT/core/engines/llama" -B "$build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH='$ORIGIN' \
-    -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$build/lib" -DTL_LLAMA_VULKAN=$vk -DTL_LLAMA_VULKAN_HEADERS=ON -DTL_LLAMA_CUDA=$cuda "${extra[@]}"
+    -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$build/lib" -DTL_LLAMA_VULKAN_HEADERS=ON "${extra[@]}"
   cmake --build "$build" --target tl_llama
+}
+
+nvcc_path() { command -v nvcc || ls /usr/local/cuda/bin/nvcc 2>/dev/null || true; }
+
+# the engine's libraries for the app, together in one folder
+llama_for_app() {   # llama_for_app <output directory>
+  local build="$CACHE/llama-linux" out=$1
+  build_llama_linux "$build"
   rm -rf "$out" && mkdir -p "$out"
-  find "$build" -maxdepth 4 -type f -name 'lib*.so*' \
+  # (not CUDA's backend, which a build folder of before may hold)
+  find "$build" -maxdepth 4 \( -type f -o -type l \) \
     \( -name 'libtl_llama.so*' -o -name 'libllama.so*' -o -name 'libmtmd.so*' -o -name 'libllama-common.so*' -o -name 'libggml*.so*' \) \
-    -exec cp -P {} "$out/" \;
-  find "$build" -maxdepth 4 -type l -name 'lib*.so*' \
-    \( -name 'libtl_llama.so*' -o -name 'libllama.so*' -o -name 'libmtmd.so*' -o -name 'libllama-common.so*' -o -name 'libggml*.so*' \) \
-    -exec cp -P {} "$out/" \;
-  [[ $vk == OFF || -e "$out/libggml-vulkan.so" ]] || fail "llama.cpp's Vulkan backend was not built (see $build)"
-  if [[ $cuda == ON ]]; then
-    [[ -e "$out/libggml-cuda.so" ]] || fail "llama.cpp's CUDA backend was not built (see $build)"
-    local lib; lib="$(dirname "$(dirname "$(readlink -f "$nvcc")")")/lib64"
-    cp -P "$lib"/libcudart.so.12* "$lib"/libcublas.so.12* "$lib"/libcublasLt.so.12* "$out/"
-  fi
+    ! -name 'libggml-cuda*' -exec cp -P {} "$out/" \;
+  ! have glslc || [[ -e "$out/libggml-vulkan.so" ]] || fail "llama.cpp's Vulkan backend was not built (see $build)"
+}
+
+# the CUDA backend with NVIDIA's runtime and cuBLAS, so users need only the driver: what the apps
+# download (core/src/ai/cuda.rs), named after core/engines/llama/cuda-pack.txt
+build_cuda_pack() {
+  local nvcc; nvcc=$(nvcc_path); [[ -n "$nvcc" ]] || fail "The CUDA toolkit (nvcc) is required"
+  local build="$CACHE/llama-cuda-linux" files="$CACHE/cuda-pack" arch=x64
+  [[ $(uname -m) == aarch64 ]] && arch=arm64
+  build_llama_linux "$build" cuda
+  rm -rf "$files" && mkdir -p "$files"
+  # one file each, under the name it is loaded by
+  cp -L "$build/lib/libggml-cuda.so" "$files/" || fail "llama.cpp's CUDA backend was not built (see $build)"
+  local lib; lib="$(dirname "$(dirname "$(readlink -f "$nvcc")")")/lib64"
+  cp -L "$lib/libcudart.so.12" "$lib/libcublas.so.12" "$lib/libcublasLt.so.12" "$files/"
+  python3 "$ROOT/scripts/cuda_pack.py" "$files" "linux-$arch" "$DIST"
 }
 
 # the desktop app: React + the server binary in Electron
@@ -252,7 +264,7 @@ build_electron() {   # build_electron <linux|mac>
   local llama_dir=""
   if [[ "$1" == "linux" ]]; then
     llama_dir="$CACHE/llama-linux-out"
-    build_llama_linux "$llama_dir"
+    llama_for_app "$llama_dir"
   fi
   ELECTRON_OUT="$CACHE/electron-out"; local out=$ELECTRON_OUT; rm -rf "$out"
   (cd "$ROOT/web/electron" && TL_SERVER_BIN="$CACHE/cargo-target/release/twimshelf-server" TL_WEB_DIST="$ROOT/web/app/dist" \
@@ -319,6 +331,9 @@ build_target() {
       [[ $OS == Linux ]] || fail "electron-linux builds on Linux"
       build_electron linux
       cp "$ELECTRON_OUT"/TwimShelf-*.AppImage "$DIST/" ;;
+    cuda-pack)
+      [[ $OS == Linux ]] || fail "cuda-pack builds on Linux (Windows: build.ps1 cuda-pack)"
+      build_cuda_pack ;;
     electron-macos)
       # for testing the Linux app's UI on a Mac: not built by default, not published
       [[ $OS == Darwin ]] || fail "electron-macos builds on macOS"
@@ -327,7 +342,7 @@ build_target() {
     docker)
       # the Linux server and the web app; everything is compiled inside the image, so this
       # computer needs only Docker (its own build cache stays in Docker's storage). One image for
-      # every GPU: Vulkan (AMD, Intel) and CUDA (NVIDIA; its runtime makes the image about 1 GB larger)
+      # every GPU (Vulkan); on NVIDIA cards the web app offers CUDA as a download
       have docker || fail "Docker is needed: https://docs.docker.com/get-docker/ (or OrbStack, Colima)"
       v=$(version server)
       docker build -f "$ROOT/docker/Dockerfile" --build-arg VERSION="$v" --build-arg RUST_VERSION="$RUST_TOOLCHAIN" --build-arg NODE_VERSION="$(tr -d ' \n' < "$ROOT/.node-version")" -t "twimshelf:$v" -t "twimshelf:latest" "$ROOT"
@@ -350,6 +365,7 @@ native-ios       the native iPhone/iPad app (unsigned .ipa) macOS with Xcode
 flutter-ios      the Flutter iPhone/iPad app (.ipa)        macOS with Xcode
 flutter-android  the Flutter Android app (arm64 .apk)       macOS or Linux (Windows: build.ps1)
 electron-linux   the Linux desktop app, React + Electron (.AppImage)  Linux
+cuda-pack        CUDA for the Linux apps and the Docker image, downloaded inside them  Linux with the CUDA toolkit (Windows: build.ps1)
 windows          the native Windows app (setup .exe)       Windows: build.ps1
 docker           the Linux server + web app (image, .tar.gz) any computer with Docker (not built by default)
 This computer builds by default: $(all_targets)

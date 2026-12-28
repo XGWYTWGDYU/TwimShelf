@@ -124,7 +124,7 @@ Windows 上运行 `powershell -ExecutionPolicy Bypass -File build.ps1`。详细�
 
 对于安卓端未提到的处理器平台，都使用 Vulkan 模式，但未经验证。对于 Windows 和 Linux，应用程序不在 NVIDIA、AMD、Intel 之外的 GPU 上进行推理；如果存在多个 GPU，程序会自动使用真实任务进行基准测试，当 GPU 被移除时，会自动 fallback 到剩余 GPU 中最快的一块。所有版本的程序都拒绝 fallback 到 CPU，经测试，即便是数十个核心的服务器 CPU，体验也不佳。验证时使用的所有操作系统版本都是当下最新的大版本。WOA 设备由于硬件特殊且我没有对应设备，本地 AI 功能已被关闭。应用程序也不对老设备的运行效率和可靠性作出保证。
 
-对于 NVIDIA GPU，应用程序将直接使用 CUDA 加速，这能获得更好的速度。所有 Apple 设备都被限定为仅使用 GPU，这对 M6 设备而言可能是体验降级。
+对于 NVIDIA GPU，可以在 AI 页面下载 CUDA 组件来加速，这能获得更好的速度；不下载时使用 Vulkan。所有 Apple 设备都被限定为仅使用 GPU，这对 M6 设备而言可能是体验降级。
 
 Apple 设备之间可以互传模型，GGUF 设备之间也可以。
 

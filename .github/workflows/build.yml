@@ -54,6 +54,7 @@ jobs:
       releases: ${{ steps.plan.outputs.releases }}
       server-version: ${{ steps.plan.outputs.server-version }}
       server-release: ${{ steps.plan.outputs.server-release }}
+      cuda-pack: ${{ steps.plan.outputs.cuda-pack }}
     steps:
       - uses: actions/checkout@v4
       - id: plan
@@ -85,6 +86,9 @@ jobs:
                   print(f'server-version={version}')
                   print(f'server-release={"true" if release else "false"}')
           print('releases=' + json.dumps(releases))
+          # CUDA, which the apps download: built once per pack (cuda-pack.txt), not with every version
+          pack = open('core/engines/llama/cuda-pack.txt').read().strip()
+          print('cuda-pack=' + (pack if publish and not released(f'cuda-{pack}') else ''))
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
               f.write('| Front end | Version | Release |\n|---|---|---|\n' + '\n'.join(summary) + '\n')
           PY
@@ -229,13 +233,9 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-24.04
-            cuda: x86_64
           - arch: arm64
             runner: ubuntu-24.04-arm
-            cuda: sbsa
     runs-on: ${{ matrix.runner }}
-    env:
-      TL_REQUIRE_CUDA: '1'
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install   # the one in rust-toolchain.toml
@@ -254,14 +254,11 @@ jobs:
             build/cache/electron
           key: deps-electron-linux-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'web/package-lock.json') }}
           restore-keys: deps-electron-linux-${{ matrix.arch }}-
-      # the on-device AI's GPU backends: Vulkan (AMD, Intel) and CUDA (NVIDIA, NVIDIA's own repository)
-      - name: Vulkan headers and shader compiler, CUDA toolkit
+      # the on-device AI's GPU backend (CUDA is a download of its own: the cuda jobs)
+      - name: Vulkan headers and shader compiler
         run: |
-          curl -fsSLo /tmp/cuda-keyring.deb https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/${{ matrix.cuda }}/cuda-keyring_1.1-1_all.deb
-          sudo dpkg -i /tmp/cuda-keyring.deb
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends glslc libvulkan-dev spirv-headers cuda-nvcc-12-9 cuda-cudart-dev-12-9 libcublas-dev-12-9
-          echo /usr/local/cuda-12.9/bin >> "$GITHUB_PATH"
+          sudo apt-get install -y --no-install-recommends glslc libvulkan-dev spirv-headers
       - name: Build
         run: ./build.sh --yes electron-linux
       - uses: actions/upload-artifact@v4
@@ -312,17 +309,7 @@ jobs:
           Start-Process "$env:RUNNER_TEMP\vulkan_sdk.exe" -Wait -ArgumentList '--root','C:\VulkanSDK','--accept-licenses','--default-answer','--confirm-command','install'
           "VULKAN_SDK=C:\VulkanSDK" >> $env:GITHUB_ENV
           "C:\VulkanSDK\Bin" >> $env:GITHUB_PATH
-      # NVIDIA's CUDA (x64; no CUDA for Windows on ARM): its runtime and cuBLAS go into the app
-      - name: CUDA toolkit
-        if: matrix.arch == 'x64'
-        uses: Jimver/cuda-toolkit@v0.2.36
-        with:
-          cuda: '12.9.1'
-          method: network
-          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "visual_studio_integration"]'
       - name: Build
-        env:
-          TL_REQUIRE_CUDA: ${{ matrix.arch == 'x64' && '1' || '' }}
         run: powershell -ExecutionPolicy Bypass -File build.ps1 -Yes windows
       - name: Smoke test (install, first start, install again, uninstall)
         shell: pwsh
@@ -373,6 +360,80 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+  # CUDA for NVIDIA cards, which the apps and the Docker image download when asked: only when this
+  # engine's pack is not published yet. NVIDIA's own repository; the driver is the user's.
+  cuda-linux:
+    needs: plan
+    if: needs.plan.outputs.cuda-pack != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-24.04, repo: x86_64 }
+          - { arch: arm64, runner: ubuntu-24.04-arm, repo: sbsa }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: CUDA toolkit
+        run: |
+          curl -fsSLo /tmp/cuda-keyring.deb https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/${{ matrix.repo }}/cuda-keyring_1.1-1_all.deb
+          sudo dpkg -i /tmp/cuda-keyring.deb
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build cuda-nvcc-12-9 cuda-cudart-dev-12-9 libcublas-dev-12-9
+          echo /usr/local/cuda-12.9/bin >> "$GITHUB_PATH"
+      - run: ./build.sh --yes cuda-pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cuda-linux-${{ matrix.arch }}
+          path: build/apps/TwimShelf-cuda-*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  cuda-windows:
+    needs: plan
+    if: needs.plan.outputs.cuda-pack != ''
+    runs-on: windows-2025
+    steps:
+      - run: git config --system core.longpaths true
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: Jimver/cuda-toolkit@v0.2.36
+        with:
+          cuda: '12.9.1'
+          method: network
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "visual_studio_integration"]'
+      - run: powershell -ExecutionPolicy Bypass -File build.ps1 -Yes cuda-pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cuda-windows-x64
+          path: build/apps/TwimShelf-cuda-*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  cuda-publish:
+    needs: [plan, cuda-linux, cuda-windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PACK: ${{ needs.plan.outputs.cuda-pack }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cuda-*
+          path: packs
+          merge-multiple: true
+      - run: |
+          [[ $(ls packs/*.zip | wc -l) == 3 && $(ls packs/*.json | wc -l) == 3 ]] || { echo '::error::a pack is missing'; exit 1; }
+          gh release create "cuda-$PACK" packs/* --target "$GITHUB_SHA" --title "CUDA component $PACK" --latest=false \
+            --notes "Downloaded by the Windows and Linux apps and the Docker image on computers with an NVIDIA card. Nothing to install by hand."
+
   docker:
     needs: plan
     strategy:
@@ -414,8 +475,11 @@ jobs:
           echo "Docker image $image:$VERSION-${{ matrix.arch }} ($output)" >> "$GITHUB_STEP_SUMMARY"
 
   docker-publish:
-    needs: [plan, docker]
-    if: needs.plan.outputs.server-release == 'true'
+    # (an image without CUDA goes out only once CUDA can be downloaded)
+    needs: [plan, docker, cuda-publish]
+    if: >-
+      always() && needs.plan.outputs.server-release == 'true' && needs.docker.result == 'success' &&
+      (needs.plan.outputs.cuda-pack == '' || needs.cuda-publish.result == 'success')
     runs-on: ubuntu-24.04
     permissions:
       packages: write
@@ -439,7 +503,7 @@ jobs:
     # only its own packages. It waits for every build, then each front end checks that its own
     # packages were made (a front end whose build failed is not released; the others are). The
     # server's waits for its image to be published: a release without it would leave it unmade.
-    needs: [plan, test-core, apple, android, electron-linux, windows, docker-publish]
+    needs: [plan, test-core, apple, android, electron-linux, windows, docker-publish, cuda-publish]
     if: >-
       always() && needs.plan.result == 'success' && needs.test-core.result == 'success' &&
       needs.plan.outputs.releases != '[]' && needs.plan.outputs.releases != ''
@@ -455,6 +519,8 @@ jobs:
       VERSION: ${{ matrix.version }}
       ARTIFACTS: ${{ matrix.artifacts }}
       DOCKER_PUBLISHED: ${{ needs.docker-publish.result }}
+      # the pack that was still to be published, when that failed
+      CUDA_MISSING: ${{ needs.plan.outputs.cuda-pack != '' && needs.cuda-publish.result != 'success' && needs.plan.outputs.cuda-pack || '' }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -468,6 +534,9 @@ jobs:
             [[ -d "artifacts/$a" ]] || { echo "::error::$a was not built: $PRODUCT $VERSION is not released"; exit 1; }
             cp artifacts/"$a"/* packages/
           done
+          if [[ -n $CUDA_MISSING && $PRODUCT =~ ^(windows|desktop|server)$ ]]; then
+            echo "::error::CUDA ($CUDA_MISSING) was not published: $PRODUCT $VERSION is not released"; exit 1
+          fi
           if [[ $PRODUCT == server && $DOCKER_PUBLISHED != success ]]; then
             echo "::error::the image was not published: server $VERSION is not released"; exit 1
           fi
