@@ -21,6 +21,10 @@ typedef struct tl_llama tl_llama;
 // per process; later calls do nothing.
 TL_LLAMA_API void tl_llama_init(const char *dir);
 
+// Loads the backends in another folder too (the CUDA pack, downloaded later), which holds none that
+// is loaded already. 1: one was loaded. Not while a model is being loaded or used.
+TL_LLAMA_API int32_t tl_llama_add_backends(const char *dir);
+
 // The devices llama.cpp found, as JSON: [{"name": "Vulkan0", "backend": "Vulkan", "description":
 // "NVIDIA GeForce RTX 5090", "type": "gpu" | "igpu" | "cpu" | "accel", "free": bytes, "total": bytes,
 // "id": "PCI bus id or empty"}]. The memory is as of this call.

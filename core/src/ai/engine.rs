@@ -19,7 +19,7 @@ const LIB_NAME: &str = "libtl_llama.dylib";
 const LIB_NAME: &str = "libtl_llama.so";
 
 #[cfg(unix)]
-mod sys {
+pub(super) mod sys {
     use std::ffi::{c_char, c_int, c_void};
     extern "C" {
         fn dlopen(filename: *const c_char, flag: c_int) -> *mut c_void;
@@ -33,7 +33,7 @@ mod sys {
 }
 
 #[cfg(windows)]
-mod sys {
+pub(super) mod sys {
     use std::ffi::c_void;
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
@@ -46,11 +46,16 @@ mod sys {
     const LOAD_LIBRARY_SEARCH_DEFAULT_DIRS: u32 = 0x1000;
     pub unsafe fn open(path: &std::path::Path) -> *mut c_void {
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-        LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)
+        // (Windows refuses that flag for a bare name, such as the graphics driver's: those are searched
+        // for beside the app and in System32)
+        let own = if path.is_absolute() { LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR } else { 0 };
+        LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), own | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)
     }
     pub unsafe fn symbol(lib: *mut c_void, name: &std::ffi::CStr) -> *mut c_void { GetProcAddress(lib, name.as_ptr()) }
 }
 
+/// Loads the backends in another folder (`tl_llama_add_backends`).
+type AddFn = unsafe extern "C" fn(*const c_char) -> i32;
 type InitFn = unsafe extern "C" fn(*const c_char);
 type DevicesFn = unsafe extern "C" fn() -> *mut c_char;
 type LoadFn = unsafe extern "C" fn(*const c_char, *const c_char, *const c_char, i32, i32, *mut *mut c_char) -> *mut c_void;
@@ -60,7 +65,7 @@ type DescribeExFn = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_ch
 type UnloadFn = unsafe extern "C" fn(*mut c_void);
 type FreeFn = unsafe extern "C" fn(*mut c_char);
 
-struct Llama { devices: DevicesFn, load: LoadFn, describe: DescribeFn, describe_ex: Option<DescribeExFn>, unload: UnloadFn, free: FreeFn }
+struct Llama { add: Option<AddFn>, devices: DevicesFn, load: LoadFn, describe: DescribeFn, describe_ex: Option<DescribeExFn>, unload: UnloadFn, free: FreeFn }
 
 /// The function the Apple apps register: MLX's answer about the picture at `image` from the model in
 /// `model_dir`, or null with `*error` set. Strings it returns are freed with the second function.
@@ -131,7 +136,7 @@ unsafe fn load_llama() -> Option<Llama> {
             init(dir.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()));
             eprintln!("local ai: loaded {}", path.display());
             let describe_ex = sym!(b"tl_llama_describe_ex\0", DescribeExFn);
-            return Some(Llama { devices, load, describe, describe_ex, unload, free });
+            return Some(Llama { add: sym!(b"tl_llama_add_backends\0", AddFn), devices, load, describe, describe_ex, unload, free });
         }
         None
     }
@@ -168,8 +173,28 @@ pub fn available() -> bool { llama().is_some() }
 /// The devices llama.cpp found, with their memory as of now.
 pub fn devices() -> Vec<Device> {
     let Some(l) = llama() else { return Vec::new() };
+    add_cuda(l);
     let raw = unsafe { take(l, (l.devices)()) }.unwrap_or_default();
     serde_json::from_str(&raw).unwrap_or_default()
+}
+
+/// The CUDA pack, when one is here (also one that has just been downloaded). Not while a model
+/// runs: the engine's list of devices changes.
+fn add_cuda(l: &Llama) {
+    let Some(add) = l.add else { return };
+    let Some((needs, backend)) = super::cuda::to_load() else { return };
+    let _idle = state().lock().unwrap_or_else(|e| e.into_inner());
+    let ok = super::cuda::guarded(&backend, || unsafe {
+        // by their paths: found then by name when the backend asks for them, as the system does not
+        // look in its folder
+        needs.iter().all(|n| !sys::open(n).is_null()) && !sys::open(&backend).is_null() && backend.parent().is_some_and(|d| add(cpath(d).as_ptr()) != 0)
+    });
+    eprintln!("local ai: CUDA {}", if ok { "loaded" } else { "did not load" });
+}
+
+/// The folder the engine is in, loaded or not.
+pub fn folder() -> Option<PathBuf> {
+    candidates().into_iter().find(|p| p.components().count() > 1 && p.exists()).and_then(|p| p.parent().map(Path::to_path_buf))
 }
 
 struct Loaded { key: String, handle: *mut c_void }

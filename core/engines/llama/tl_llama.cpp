@@ -109,6 +109,17 @@ extern "C" void tl_llama_init(const char *dir) {
   });
 }
 
+extern "C" int32_t tl_llama_add_backends(const char *dir) {
+  try {
+    // (ggml_backend_load reads a path in Windows' code page, this one as UTF-8)
+    const size_t before = ggml_backend_reg_count();
+    if (dir && *dir) ggml_backend_load_all_from_path(dir);
+    return ggml_backend_reg_count() > before ? 1 : 0;
+  } catch (...) {
+    return 0;
+  }
+}
+
 extern "C" char *tl_llama_devices(void) {
   std::string out = "[";
   for (size_t i = 0; i < ggml_backend_dev_count(); i++) {

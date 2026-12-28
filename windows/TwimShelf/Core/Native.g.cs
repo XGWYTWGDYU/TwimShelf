@@ -541,5 +541,14 @@ internal static unsafe partial class Native
     internal static partial nint tl_ai_hardware();
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_ai_cuda_offer(string? @repo);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_ai_cuda_install(string? @repo);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_ai_cuda_remove();
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial void tl_ai_unload();
 }

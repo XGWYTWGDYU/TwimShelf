@@ -79,6 +79,7 @@ fn claim(s: ModelDownloadStatus) -> anyhow::Result<ModelOperation> {
 /// A private staging folder name (two operations never share or delete each other's).
 pub(crate) fn staging_name(prefix: &str) -> String { format!(".{prefix}-{}", hex::encode(rand::random::<[u8; 6]>())) }
 pub(crate) fn external_progress(done: u64, file: &str) { update(|s| { s.done_bytes = done; s.file = file.into(); }) }
+pub(super) fn external_total(total: u64) { update(|s| s.total_bytes = total) }
 pub(crate) fn external_cancelled() -> bool { CANCEL.load(Ordering::SeqCst) }
 pub(crate) struct ModelOperation { running: bool }
 
@@ -114,7 +115,7 @@ pub(crate) fn checked_id(id: &str) -> anyhow::Result<&str> { safe_id(id) }
 pub fn cancel() { CANCEL.store(true, Ordering::SeqCst) }
 /// Waits for `f`, or stops at once when the user cancels (a stalled connection sends nothing that
 /// would otherwise let the download notice).
-async fn or_cancel<F: std::future::Future>(f: F) -> anyhow::Result<F::Output> {
+pub(super) async fn or_cancel<F: std::future::Future>(f: F) -> anyhow::Result<F::Output> {
     let cancelled = async { while !CANCEL.load(Ordering::SeqCst) { tokio::time::sleep(std::time::Duration::from_millis(200)).await; } };
     tokio::select! { r = f => Ok(r), _ = cancelled => bail!(tr!("common.cancelled")) }
 }
@@ -133,7 +134,11 @@ pub fn hf_endpoint() -> String {
 /// The client for Hugging Face: the shared one (HTTPS only), or for a mirror that `HF_ENDPOINT`
 /// sets to a plain-HTTP address (a server on the LAN), one that allows that.
 pub fn hf_client() -> reqwest::Client {
-    if !hf_endpoint().starts_with("http://") { return client(); }
+    if hf_endpoint().starts_with("http://") { plain_client() } else { client() }
+}
+
+/// One that allows plain HTTP (a server on the LAN or on this computer).
+pub(super) fn plain_client() -> reqwest::Client {
     static PLAIN: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     PLAIN.get_or_init(|| reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(15))
@@ -237,6 +242,11 @@ async fn download(src: Source, repo: &str, revision: &str, models_dir: &Path) ->
 
 /// Downloads one file with HTTP Range resume, then verifies size (and sha256 for LFS files).
 async fn fetch_file(src: Source, repo: &str, revision: &str, dir: &Path, f: &ModelFile, base: u64) -> anyhow::Result<()> {
+    fetch_url(&src.client(), &src.file_url(repo, revision, &f.name), dir, f, base).await
+}
+
+/// The file at `url` into `dir`, going on from what an earlier run left, its size and digest checked.
+pub(super) async fn fetch_url(client: &reqwest::Client, url: &str, dir: &Path, f: &ModelFile, base: u64) -> anyhow::Result<()> {
     let dst = dir.join(&f.name);
     if dst.exists() && fs::metadata(&dst)?.len() == f.size {
         // a file of the right length left by an earlier run is checked, when it can be
@@ -257,7 +267,7 @@ async fn fetch_file(src: Source, repo: &str, revision: &str, dir: &Path, f: &Mod
         let have = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
         if have < f.size || f.size == 0 {
             update(|s| s.done_bytes = base + have);
-            let mut rq = src.client().get(src.file_url(repo, revision, &f.name));
+            let mut rq = client.get(url);
             if have > 0 { rq = rq.header("Range", format!("bytes={have}-")); }
             let resp = match or_cancel(rq.send()).await?.and_then(|r| r.error_for_status()) {
                 Ok(r) => r,
@@ -482,6 +492,7 @@ pub fn tidy(models_dir: &Path) {
         if n.starts_with(".import-") || n.starts_with(".pull-") { let _ = fs::remove_dir_all(e.path()); }
     }
     prune_embedders(models_dir);
+    super::cuda::tidy(models_dir);
 }
 
 /// Removes the embedding models earlier versions downloaded for search by meaning (and their
@@ -518,7 +529,7 @@ pub fn delete(models_dir: &Path, id: &str) -> anyhow::Result<()> {
 
 /// Runs a change to the models folder as a model operation: not beside a download, a pull or
 /// another change (each would pull the folder from under the other).
-fn claimed<T>(label: &str, f: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
+pub(super) fn claimed<T>(label: &str, f: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
     let operation = claim(ModelDownloadStatus { repo: label.into(), running: true, ..Default::default() })?;
     let r = f();
     operation.finish(&r);
@@ -629,6 +640,7 @@ mod tests {
     /// folder they chose) is kept, though not listed.
     #[test]
     fn only_the_retired_embedders_are_removed() {
+        let _turn = IMPORTS.lock().unwrap_or_else(|e| e.into_inner());
         let d = std::env::temp_dir().join(format!("tl-prune-{:016x}", rand::random::<u64>()));
         let mk = |name: &str, vision: bool| {
             let m = d.join(name);

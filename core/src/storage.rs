@@ -124,7 +124,7 @@ pub fn usage(lib: &Library, extra: &[ExtraPlace]) -> anyhow::Result<StorageUsage
     let mut groups = vec![photos, videos, bin, database, other, StorageGroup { key: "models".into(), bytes: b, files: f }];
     if pf > 0 { groups.insert(2, StorageGroup { key: "previews".into(), bytes: pb, files: pf }); }
     for e in extra {
-        let (b, f) = size_of(Path::new(&e.path));
+        let (b, f) = place_size(e, extra);
         match groups.iter_mut().find(|g| g.key == e.key) {
             Some(g) => { g.bytes += b; g.files += f }
             None => groups.push(StorageGroup { key: e.key.clone(), bytes: b, files: f }),
@@ -197,17 +197,42 @@ pub fn usage_group(lib: &Library, extra: &[ExtraPlace], key: &str) -> anyhow::Re
         _ => {}
     }
     for e in extra.iter().filter(|e| e.key == key) {
-        let (b, f) = size_of(Path::new(&e.path));
+        let (b, f) = place_size(e, extra);
         g.bytes += b;
         g.files += f;
     }
     Ok(g)
 }
 
+/// A place's size without the places of other groups inside it, which are counted there.
+fn place_size(place: &ExtraPlace, all: &[ExtraPlace]) -> (u64, u64) {
+    let path = Path::new(&place.path);
+    let (mut bytes, mut files) = size_of(path);
+    for inner in all.iter().filter(|o| o.key != place.key && o.path != place.path && Path::new(&o.path).starts_with(path)) {
+        let (b, f) = size_of(Path::new(&inner.path));
+        bytes = bytes.saturating_sub(b);
+        files = files.saturating_sub(f);
+    }
+    (bytes, files)
+}
+
 fn group(key: &str) -> StorageGroup { StorageGroup { key: key.into(), bytes: 0, files: 0 } }
 
 #[cfg(test)]
 mod free_space_tests {
+    #[test]
+    fn a_place_inside_another_counts_only_as_its_own() {
+        let d = std::env::temp_dir().join(format!("tl-places-{:016x}", rand::random::<u64>()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("program"), [0; 10]).unwrap();
+        std::fs::write(d.join("cuda"), [0; 100]).unwrap();
+        let place = |key: &str, p: &std::path::Path| super::ExtraPlace { key: key.into(), path: p.to_string_lossy().into_owned() };
+        let all = [place("app", &d), place("models", &d.join("cuda"))];
+        assert_eq!(super::place_size(&all[0], &all), (10, 1));
+        assert_eq!(super::place_size(&all[1], &all), (100, 1));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
     #[test]
     fn free_space_of_a_real_folder_and_of_nothing() {
         assert!(super::free_space(&std::env::temp_dir()).unwrap() > 0);

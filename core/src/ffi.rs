@@ -321,8 +321,14 @@ pub extern "C" fn tl_secret_open(key: *const c_char, blob: *const c_char) -> *mu
 pub extern "C" fn tl_storage_usage(extra_json: *const c_char) -> *mut c_char {
     with(|l| {
         let extra: Vec<crate::storage::ExtraPlace> = serde_json::from_str(&s(extra_json)).unwrap_or_default();
-        crate::storage::usage(&l, &extra)
+        crate::storage::usage(&l, &with_cuda(extra))
     })
+}
+
+/// CUDA's files beside the program count as the models' space, not the app's.
+fn with_cuda(mut extra: Vec<crate::storage::ExtraPlace>) -> Vec<crate::storage::ExtraPlace> {
+    extra.extend(crate::ai::cuda::bundled().into_iter().map(|p| crate::storage::ExtraPlace { key: "models".into(), path: p.to_string_lossy().into_owned() }));
+    extra
 }
 
 /// 存储空间, one group at a time (`storage::GROUP_ORDER`, quickest first, then the front end's own
@@ -333,7 +339,7 @@ pub extern "C" fn tl_storage_group(key: *const c_char, extra_json: *const c_char
     let key = s(key);
     with(|l| {
         let extra: Vec<crate::storage::ExtraPlace> = serde_json::from_str(&s(extra_json)).unwrap_or_default();
-        crate::storage::usage_group(&l, &extra, &key)
+        crate::storage::usage_group(&l, &with_cuda(extra), &key)
     })
 }
 
@@ -1302,6 +1308,19 @@ pub extern "C" fn tl_ai_default_prompt(lang: *const c_char) -> *mut c_char {
 /// What this device has for on-device AI: `{"ok": {engine, gpus, memory, chosen}}`.
 #[no_mangle]
 pub extern "C" fn tl_ai_hardware() -> *mut c_char { respond(|| Ok(crate::ai::hardware(&models_dir()))) }
+
+/// How large the CUDA pack for this device is: `{"ok": {file, size, unpacked, sha256}}`. Asks the
+/// network: off the main thread.
+#[no_mangle]
+pub extern "C" fn tl_ai_cuda_offer(repo: *const c_char) -> *mut c_char { respond(|| crate::ai::cuda::offer(&s(repo))) }
+
+/// Starts the download of CUDA; its progress is `tl_model_status`'s.
+#[no_mangle]
+pub extern "C" fn tl_ai_cuda_install(repo: *const c_char) -> *mut c_char { respond(|| crate::ai::cuda::install(&models_dir(), &s(repo))) }
+
+/// Removes CUDA: `{"ok": true}` when that finishes at the next start.
+#[no_mangle]
+pub extern "C" fn tl_ai_cuda_remove() -> *mut c_char { respond(|| crate::ai::cuda::remove(&models_dir())) }
 
 /// Frees the on-device model now.
 #[no_mangle]

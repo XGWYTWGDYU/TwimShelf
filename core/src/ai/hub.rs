@@ -568,14 +568,20 @@ pub fn install(models_dir: &Path, r: InstallRequest) -> anyhow::Result<()> {
     if !valid_repo(&r.repo) { bail!(tr!("models.badName")); }
     if r.revision.as_deref().map_or(false, |v| !valid_revision(v)) { bail!(tr!("models.badName")); }
     let have = r.folder.as_deref().filter(|f| super::models::checked_id(f).is_ok()).map_or(0, |f| crate::storage::size_of(&models_dir.join(f)).0);
-    let needed = r.bytes.saturating_sub(have).saturating_add(SPARE_BYTES);
-    if let Some(free) = crate::storage::free_space(models_dir) {
-        if r.bytes > 0 && free < needed { bail!(tr!("hub.err.noSpace", need = gb(needed), free = gb(free))); }
-    }
+    if r.bytes > 0 { check_space(models_dir, r.bytes.saturating_sub(have))?; }
     match (r.format.as_str(), r.weights) {
         ("gguf", Some(w)) => super::models::start_download_gguf(r.repo, r.revision, w, r.projector, models_dir.to_path_buf()),
         ("mlx", None) => super::models::start_download(r.repo, r.revision, models_dir.to_path_buf()),
         _ => bail!(tr!("models.badName")),
+    }
+}
+
+/// Whether `bytes` more fit on the models folder's disk, with some to spare.
+pub(super) fn check_space(models_dir: &Path, bytes: u64) -> anyhow::Result<()> {
+    let needed = bytes.saturating_add(SPARE_BYTES);
+    match crate::storage::free_space(models_dir) {
+        Some(free) if free < needed => bail!(tr!("hub.err.noSpace", need = gb(needed), free = gb(free))),
+        _ => Ok(()),
     }
 }
 

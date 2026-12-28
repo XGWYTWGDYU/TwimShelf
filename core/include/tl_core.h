@@ -198,4 +198,10 @@ void tl_ai_cancel(const char *job);
 char *tl_ai_service_models(const char *service_json);
 char *tl_ai_default_prompt(const char *lang);
 char *tl_ai_hardware(void);
+/// CUDA for NVIDIA cards (core/src/ai/cuda.rs), from `repo` ("": the project's own). offer: how
+/// large the download is; install: starts it (tl_model_status, tl_model_cancel); remove: true when
+/// it finishes at the next start.
+char *tl_ai_cuda_offer(const char *repo);
+char *tl_ai_cuda_install(const char *repo);
+char *tl_ai_cuda_remove(void);
 void tl_ai_unload(void);

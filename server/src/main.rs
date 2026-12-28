@@ -240,6 +240,8 @@ async fn call(State(cfg): State<Shared>, UrlPath(name): UrlPath<String>, body: a
         let mut args = args;
         // the data folders are the server's: a client cannot point the core elsewhere
         if name == "tl_set_models_dir" { args = vec![Value::String(models)]; }
+        // CUDA is code this server loads: from its own build's repository, never one a client names
+        if matches!(name.as_str(), "tl_ai_cuda_offer" | "tl_ai_cuda_install") { args = vec![json!(option_env!("TL_UPDATE_REPO").unwrap_or_default())]; }
         if name == "tl_delete_import_reports" {
             let mut options: serde_json::Map<String, Value> = serde_json::from_str(args.first().and_then(Value::as_str).unwrap_or_default())?;
             let uploads = data_subpath(&cfg, "uploads", &cfg.dir("uploads"), true);

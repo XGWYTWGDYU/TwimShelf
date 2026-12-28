@@ -7,6 +7,7 @@
 //! `modelscope` (finding them), `catalog` (the recommended ones). The library only knows the folder
 //! they are in.
 pub mod catalog;
+pub mod cuda;
 pub mod devices;
 pub mod engine;
 pub mod error;
@@ -196,6 +197,8 @@ pub struct Hardware {
     /// Android: who made the chip and which it is (`ro.soc.manufacturer`, `ro.soc.model`, e.g.
     /// "QTI", "SM8975"), for what the app says about on-device AI there.
     pub soc: Option<Soc>,
+    /// CUDA on a computer with an NVIDIA card: whether it is here, or could be downloaded.
+    pub cuda: Option<cuda::Cuda>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -224,14 +227,15 @@ fn soc() -> Option<Soc> { None }
 
 pub fn hardware(models_dir: &Path) -> Hardware {
     if engine::has_mlx() {
-        return Hardware { engine: true, gpus: Vec::new(), memory: devices::memory(), chosen: None, soc: None };
+        return Hardware { engine: true, gpus: Vec::new(), memory: devices::memory(), chosen: None, soc: None, cuda: None };
     }
     let gpus = devices::gpus();
     let chosen = if devices::chooses() && gpus.len() > 1 { devices::remembered(models_dir, &gpus) }
         else if devices::chooses() { gpus.first().map(|d| d.name.clone()) }
         else { devices::mobile_gpu(&gpus).map(|d| d.name.clone()) };
     let memory = devices::memory();
-    Hardware { engine: engine::available(), gpus, memory, chosen, soc: soc() }
+    let cuda = cuda::status(models_dir, &gpus);
+    Hardware { engine: engine::available(), gpus, memory, chosen, soc: soc(), cuda }
 }
 
 #[cfg(test)]

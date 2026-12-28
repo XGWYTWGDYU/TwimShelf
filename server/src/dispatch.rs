@@ -173,6 +173,9 @@ pub fn call(name: &str, args: &Args) -> anyhow::Result<Value> {
         "tl_ai_service_models" => { let a0 = args.c_str(0)?; take(ffi::tl_ai_service_models(args.ptr(&a0))) },
         "tl_ai_default_prompt" => { let a0 = args.c_str(0)?; take(ffi::tl_ai_default_prompt(args.ptr(&a0))) },
         "tl_ai_hardware" => {  take(ffi::tl_ai_hardware()) },
+        "tl_ai_cuda_offer" => { let a0 = args.c_str(0)?; take(ffi::tl_ai_cuda_offer(args.ptr(&a0))) },
+        "tl_ai_cuda_install" => { let a0 = args.c_str(0)?; take(ffi::tl_ai_cuda_install(args.ptr(&a0))) },
+        "tl_ai_cuda_remove" => {  take(ffi::tl_ai_cuda_remove()) },
         "tl_ai_unload" => {  ffi::tl_ai_unload(); Value::Null },
         _ => anyhow::bail!("no such function: {name}"),
     })
@@ -346,5 +349,8 @@ pub const NAMES: &[&str] = &[
     "tl_ai_service_models",
     "tl_ai_default_prompt",
     "tl_ai_hardware",
+    "tl_ai_cuda_offer",
+    "tl_ai_cuda_install",
+    "tl_ai_cuda_remove",
     "tl_ai_unload",
 ];

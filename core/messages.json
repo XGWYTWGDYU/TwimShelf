@@ -35,6 +35,24 @@
   "zh-Hans": "已取消",
   "zh-Hant": "已取消"
  },
+ "cuda.err.load": {
+  "en": "CUDA was downloaded but could not be loaded. Models keep running through Vulkan",
+  "ja": "CUDA はダウンロードされましたが、読み込めませんでした。モデルは引き続き Vulkan で実行されます",
+  "zh-Hans": "CUDA 已下载，但无法加载，模型会继续用 Vulkan 运行",
+  "zh-Hant": "CUDA 已下載，但無法載入，模型會繼續用 Vulkan 執行"
+ },
+ "cuda.err.restart": {
+  "en": "Restart the app first, then try again",
+  "ja": "アプリを再起動してから、もう一度お試しください",
+  "zh-Hans": "请先重启应用再试",
+  "zh-Hant": "請先重新啟動應用程式再試"
+ },
+ "cuda.err.unavailable": {
+  "en": "The CUDA component is not available for this version",
+  "ja": "このバージョン用の CUDA コンポーネントは入手できません",
+  "zh-Hans": "暂时没有适合这个版本的 CUDA 组件",
+  "zh-Hant": "暫時沒有適合這個版本的 CUDA 元件"
+ },
  "diag.file": {
   "en": "<file>",
   "ja": "<ファイル名>",
