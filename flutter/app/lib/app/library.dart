@@ -90,7 +90,7 @@ class LibraryModel extends ChangeNotifier {
     m.thumbs.onFailed = (id) => unawaited(coreRunAsync(() => Core.reportThumbnailFailed(id)).catchError((Object _) {}));
     // shares from other apps (Android today): files are imported, links wait in the queue for
     // the download flow (they are acknowledged there, so none is lost)
-    m.shares = ShareInbox(asks: !OS.isIOS);
+    m.shares = ShareInbox(asks: true);
     m._shareEvents = m.shares.events.listen((e) {
       if (e is ShareFilesImported) m.refresh();
     });

@@ -60,15 +60,8 @@ public final class TlNativePlugin: NSObject, FlutterPlugin {
         DispatchQueue.main.async { result(ok) }
       }
     case "sharesRoot":
-      // as ShareCollector in the extension: a debug Mac build shares into its own folder
-      #if DEBUG && os(macOS)
-      let folder = "Shares-Debug"
-      #else
-      let folder = "Shares"
-      #endif
-      let group = Bundle.main.object(forInfoDictionaryKey: "TLAppGroup") as? String ?? ""
-      // this build has no share extension
-      result(group.isEmpty ? nil : FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appendingPathComponent(folder, isDirectory: true).path)
+      // the app's own folder for what is dropped on its window
+      result(URL.applicationSupportDirectory.appendingPathComponent("Shares", isDirectory: true).path)
     case "appPaths":
       // the app itself (存储空间)
       result([Bundle.main.bundlePath])

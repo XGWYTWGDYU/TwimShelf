@@ -43,10 +43,10 @@ void main() {
     inbox = ShareInbox(root: root, asks: true)..events.listen(events.add);
   });
 
-  testWidgets('the app group the extension writes to is reachable', (t) async {
+  testWidgets('iOS: the folder for dropped media can be written', (t) async {
     if (!Platform.isIOS) return;
     final shares = await t.runAsync(TlNative.sharesRoot);
-    expect(shares, isNotNull, reason: 'no app group: the extension and the app share nothing');
+    expect(shares, isNotNull);
     final probe = File('$shares/probe');
     await t.runAsync(() async {
       await probe.parent.create(recursive: true);

@@ -42,8 +42,7 @@ if product == 'apple':
                    'signing': 'unsigned; re-sign to install', 'share_extension': share}
 elif product == 'flutter':
     path = 'flutter/app/ios/Flutter/Identity.xcconfig'
-    info['iOS'] = {'bundle_id': value(path, r'^TL_FLUTTER_BUNDLE_ID = (\S+)$'), 'signing': 'unsigned; re-sign to install',
-                   'share_extension': value(path, r'^TL_SHARE = (YES|NO)$') == 'YES'}
+    info['iOS'] = {'bundle_id': value(path, r'^TL_FLUTTER_BUNDLE_ID = (\S+)$'), 'signing': 'unsigned; re-sign to install'}
     info['android'] = {'package': value('flutter/app/android/app/build.gradle.kts', r'^ +applicationId = "([^"]+)"$')}
 elif product == 'windows':
     info['windows'] = {'minimum_version': '10.0.22000', 'architecture': 'x64', 'signing': 'unsigned',

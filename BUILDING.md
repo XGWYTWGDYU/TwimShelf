@@ -215,7 +215,7 @@ $env:TL_LLAMA_SOURCE = 'D:\src\llama.cpp-0.8.0'
 | 前端 | 位置 | 内容 |
 | --- | --- | --- |
 | 原生苹果版 | `Apple/Identity.xcconfig` | `TL_BUNDLE_ID`：Bundle ID 前缀，iOS 用 `<前缀>.ios`，Mac 用 `<前缀>.mac`；签名和分享扩展的默认值 |
-| Flutter 版 iOS / iPadOS | `flutter/app/ios/Flutter/Identity.xcconfig` | `TL_FLUTTER_BUNDLE_ID`；签名和分享扩展的默认值 |
+| Flutter 版 iOS / iPadOS | `flutter/app/ios/Flutter/Identity.xcconfig` | `TL_FLUTTER_BUNDLE_ID`；签名的默认值 |
 | Android | `flutter/app/android/app/build.gradle.kts` | `applicationId` |
 | Linux 桌面版 | `web/electron/package.json` | `appId` |
 
@@ -238,7 +238,7 @@ TL_FLUTTER_BUNDLE_ID = com.example.twimshelf.flutter
 ```
 
 - `TL_TEAM`：10 位 Team ID。
-- `TL_SHARE`：分享扩展，`YES` 或 `NO`（默认）。只想开其中一个平台时，用 `TL_SHARE_IOS` 或 `TL_SHARE_MAC`。
+- `TL_SHARE`：原生版的分享扩展，`YES` 或 `NO`（默认）。只想开其中一个平台时，用 `TL_SHARE_IOS` 或 `TL_SHARE_MAC`。
 - `TL_MAC_SIGN_IDENTITY`：Mac 版的签名身份，默认 `-`（临时签名）。想让 Xcode 自动管理签名，再加一行 `TL_MAC_SIGN_STYLE = Automatic`。
 
 改完重新构建即可，不需要运行别的命令。
@@ -271,7 +271,7 @@ ln -s /其他磁盘上的文件夹 build
 
 ## 开启苹果平台的分享扩展
 
-iOS 和 Mac 的「分享到 TwimShelf」默认关闭。扩展通过 App Group 把文件交给主应用，而 App Group 必须有开发团队的签名才能使用：临时签名的 Mac 版连共享目录都写不进去。因此 GitHub Actions 构建的 Mac 版也不带分享扩展。
+原生 iOS 和 Mac 版的「分享到 TwimShelf」默认关闭（Flutter 的 iOS 版没有分享扩展）。扩展通过 App Group 把文件交给主应用，而 App Group 必须有开发团队的签名才能使用：临时签名的 Mac 版连共享目录都写不进去。因此 GitHub Actions 构建的 Mac 版也不带分享扩展。
 
 | 平台 | 需要的账号 |
 | --- | --- |
@@ -282,7 +282,7 @@ iOS 和 Mac 的「分享到 TwimShelf」默认关闭。扩展通过 App Group �
 
 1. 在 [`Local.xcconfig`](#本机设置localxcconfig) 里写上 `TL_SHARE = YES`（免费账号只开 Mac：`TL_SHARE_MAC = YES`）和 `TL_TEAM`（只在 Xcode 里选 Team 不够）；Mac 版还要写 `TL_MAC_SIGN_IDENTITY = Apple Development`。
 2. 共享组由 Bundle ID 决定：iOS 使用 `group.<Bundle ID>`，Mac 使用 `<Team ID>.<Bundle ID>`，不用单独配置。
-3. 重新构建即可。各个工程里一直带着分享扩展：开关只决定它签不签名、嵌不嵌进应用，所以开关时工程文件不会变。
+3. 重新构建即可。工程里一直带着分享扩展：开关只决定它签不签名、嵌不嵌进应用，所以开关时工程文件不会变。
 
 不开分享扩展时，主应用自己的导入功能不受影响。Android「分享到」和 Windows「发送到」不需要 App Group，默认开启。
 
@@ -300,7 +300,7 @@ cargo test -p tl-core --locked --features heif
 scripts/checks/run.sh
 ```
 
-每个前端有自己的界面文字目录，互不导出：原生苹果版 `Apple/Resources/Localizable.xcstrings`，Flutter 版 `flutter/app/assets/l10n/*.json`（iOS 分享扩展另有 `flutter/app/ios/ShareExtension/Localizable.xcstrings`），网页版和 Linux 桌面版 `web/packages/core/src/strings/*.json`，Windows 版 `windows/TwimShelf/Strings/*.json`。改哪个前端就改它自己的目录；同一条文字要在几个前端都加时，可以用 `python3 scripts/catalog.py add 条目.json --to apple,flutter,web,windows` 一次写进去。`scripts/catalog.py check` 分别检查每个前端：四种语言是否齐全、参数是否一致、代码用到的键在不在它自己的目录里、有没有写死在代码里的文字。
+每个前端有自己的界面文字目录，互不导出：原生苹果版 `Apple/Resources/Localizable.xcstrings`，Flutter 版 `flutter/app/assets/l10n/*.json`，网页版和 Linux 桌面版 `web/packages/core/src/strings/*.json`，Windows 版 `windows/TwimShelf/Strings/*.json`。改哪个前端就改它自己的目录；同一条文字要在几个前端都加时，可以用 `python3 scripts/catalog.py add 条目.json --to apple,flutter,web,windows` 一次写进去。`scripts/catalog.py check` 分别检查每个前端：四种语言是否齐全、参数是否一致、代码用到的键在不在它自己的目录里、有没有写死在代码里的文字。
 
 Flutter 版：
 

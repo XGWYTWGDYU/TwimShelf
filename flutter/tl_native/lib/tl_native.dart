@@ -47,7 +47,7 @@ class TlNative {
     }
   }
 
-  /// iOS: the shares folder in the app group, shared with the share extension.
+  /// iOS: the app's own folder for media dropped on its window, until it is imported.
   static Future<String?> sharesRoot() async {
     return _channel.invokeMethod<String>('sharesRoot');
   }

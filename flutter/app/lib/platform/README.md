@@ -18,7 +18,7 @@ Import platform/secrets.dart (use an import prefix if your UI also has a Session
 
 ## Shares
 
-`share_inbox.dart` receives what Android's share sheet and the iOS share extension hand over.
+`share_inbox.dart` receives what Android's share sheet hands over, and media dropped on the window (Android, iOS).
 Create one ShareInbox after the core library is opened, subscribe first, then await inbox.start(). It observes resume automatically. Dispose the subscription and inbox at shutdown.
 
 ```dart

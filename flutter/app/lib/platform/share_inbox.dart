@@ -63,8 +63,7 @@ typedef ShareImporter = Future<ImportReport> Function(
 class ShareInbox with WidgetsBindingObserver {
   ShareInbox({this.root, ShareImporter? importer, this.asks = false})
     : _importer = importer ?? _import;
-  /// A share without the person's choice in it waits for the share page. (Apple's share extensions
-  /// are that page themselves; what they hand over has been confirmed.)
+  /// A share without the person's choice in it waits for the share page.
   final bool asks;
   final _asked = <String>{};
   /// Shares waiting for the page: one that came in before the page's listener was there is here.
@@ -147,6 +146,8 @@ class ShareInbox with WidgetsBindingObserver {
     return ready;
   }
 
+  /// How the ids of what was dropped on the window begin.
+  static const _dropped = 'drop-';
   static bool _safeId(String id) => RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id);
 
   Future<void> _drain() async {
@@ -164,7 +165,7 @@ class ShareInbox with WidgetsBindingObserver {
         for (final b in await _pending(inbox)) {
           final bid = b.uri.pathSegments.where((s) => s.isNotEmpty).last;
           if (imported.contains(bid)) continue;
-          if ((!asks && !_alwaysAsk.contains(bid)) || await File('${b.path}/_share.json').exists()) {
+          if (!asks || await File('${b.path}/_share.json').exists()) {
             ready.add(b);
           } else if (_asked.add(bid)) {
             await _announce(bid, b);
@@ -268,7 +269,7 @@ class ShareInbox with WidgetsBindingObserver {
   Future<void> importDropped(List<String> paths) async {
     final root = await _shares();
     if (root == null || paths.isEmpty) return;
-    final id = 'drop-${DateTime.now().microsecondsSinceEpoch}';
+    final id = '$_dropped${DateTime.now().microsecondsSinceEpoch}';
     final inbox = await Directory('${root.path}/Inbox').create(recursive: true);
     final partial = await Directory('${inbox.path}/$id.partial').create();
     var n = 0;
@@ -292,13 +293,8 @@ class ShareInbox with WidgetsBindingObserver {
       rethrow;
     }
     await partial.rename('${inbox.path}/$id');
-    _alwaysAsk.add(id);
     await drain();
   }
-
-  /// Dropped on a window: the page is shown here on every platform, even where shares have
-  /// their own page (iOS, the Mac).
-  final _alwaysAsk = <String>{};
 
   /// Acknowledge only after the download flow has durably queued the event.
   Future<void> acknowledgeLinks(String id) async {
@@ -383,7 +379,7 @@ class ShareInbox with WidgetsBindingObserver {
     if (staged) await coreRunAsync(() => Core.sharePack(staging, out));
     final links = File('${batch.directory}/_links.json');
     if (await links.exists()) await links.delete();
-    await File('${batch.directory}/_share.json').writeAsString(jsonEncode({'version': 1, 'folder': folder ?? '', 'dropped': _alwaysAsk.remove(batch.id), 'links': const <String>[]}));
+    await File('${batch.directory}/_share.json').writeAsString(jsonEncode({'version': 1, 'folder': folder ?? '', 'dropped': batch.id.startsWith(_dropped), 'links': const <String>[]}));
     final stage = Directory(staging);
     if (await stage.exists()) await stage.delete(recursive: true);
   }

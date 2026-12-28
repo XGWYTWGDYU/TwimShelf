@@ -36,8 +36,6 @@
 	<string>Used to unlock the app when the app lock is on.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Used to find your other devices on the local network and sync the library with them directly.</string>
-	<key>TLAppGroup</key>
-	<string>$(TL_APP_GROUP)</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

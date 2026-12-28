@@ -4,8 +4,6 @@ from one app to another:
 
   apple          Apple/Resources/Localizable.xcstrings            (Apple/: Swift)
   flutter        flutter/app/assets/l10n/<language>.json          (flutter/app/lib: Dart)
-  flutter-share  flutter/app/ios/ShareExtension/Localizable.xcstrings
-                                                                  (the Flutter iOS share extension)
   web            web/packages/core/src/strings/<language>.json    (web/: TypeScript)
   windows        windows/TwimShelf/Strings/<language>.json        (windows/: C#, XAML)
   core           core/messages.json                               (core/: Rust, {name} placeholders)
@@ -338,9 +336,6 @@ APPS = {
     "apple": (XcCatalog("Apple/Resources/Localizable.xcstrings"),
               lambda: walk(["Apple/Shared", "Apple/iOS", "Apple/macOS", "Apple/ShareExtension"], (".swift",)),
               scan_swift),
-    "flutter-share": (XcCatalog("flutter/app/ios/ShareExtension/Localizable.xcstrings"),
-                      lambda: walk(["flutter/app/ios/ShareExtension"], (".swift",)),
-                      scan_swift),
     "flutter": (JsonCatalog("flutter/app/assets/l10n"),
                 lambda: walk(["flutter/app/lib"], (".dart",)),
                 scan_dart),

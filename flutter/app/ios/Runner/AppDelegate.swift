@@ -27,10 +27,7 @@ enum SystemBackup {
         let fm = FileManager.default
         // (not there yet at the very first launch, and the library goes into it)
         try? fm.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
-        var roots = [URL.libraryDirectory, URL.documentsDirectory]
-        if let group = Bundle.main.object(forInfoDictionaryKey: "TLAppGroup") as? String, !group.isEmpty,
-            let shared = fm.containerURL(forSecurityApplicationGroupIdentifier: group) { roots += [shared, shared.appendingPathComponent("Library", isDirectory: true)] }
-        for root in roots where fm.fileExists(atPath: root.path) {
+        for root in [URL.libraryDirectory, URL.documentsDirectory] where fm.fileExists(atPath: root.path) {
             // (the folders inside too, so nothing rests on one mark alone)
             let inside = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
             for url in [root] + inside {
