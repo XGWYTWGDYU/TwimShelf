@@ -244,6 +244,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        reloadIfChangedWhileCovered()
         updateInlinePlayback()
         if answersRequests { answerQuickDownloadRequest() }
     }
@@ -841,6 +842,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         if waitsForFirstLoad { return }
         // every change of the search comes here: the bar folds or stays with what is searched
         if isViewLoaded { syncSearchFold(animated: true) }
+        changedWhileCovered = false
         reloadGeneration += 1
         let gen = reloadGeneration
         let fields = query.searchFields
@@ -1082,12 +1084,24 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     }
 
     private var pendingReload: DispatchWorkItem?
+    /// The library changed while the viewer (or an alert) was over the cards: an original it
+    /// fetched, for one, whose card would keep its cloud and never play.
+    private var changedWhileCovered = false
+    private func reloadIfChangedWhileCovered() {
+        guard changedWhileCovered else { return }
+        reload(keepPosition: true)
+    }
 
     @objc private func libraryChanged(_ n: Notification) {
         if n.object as AnyObject? === self { return }   // our own change, already applied
         pendingReload?.cancel()
         let w = DispatchWorkItem { [weak self] in
-            guard let self, self.presentedViewController == nil || self.presentedViewController is UINavigationController else { return }
+            guard let self else { return }
+            // not under the viewer (it closes into these cards): read again once it has gone
+            guard self.presentedViewController == nil || self.presentedViewController is UINavigationController else {
+                self.changedWhileCovered = true
+                return
+            }
             self.reload(keepPosition: true)
         }
         pendingReload = w
@@ -1301,7 +1315,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
             setHiddenBrowseMedia(nil)
             guard let self else { return }
             self.showingMediaViewer = false
-            if vc?.didMutate == true { self.reload(keepPosition: true) }
+            if vc?.didMutate == true { self.reload(keepPosition: true) } else { self.reloadIfChangedWhileCovered() }
             if self.pendingViewerOpen != nil {
                 self.flushPendingViewerOpen()
             } else {

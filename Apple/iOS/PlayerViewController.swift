@@ -2332,10 +2332,14 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         if let id {
             Core.mediaHold(id, held: true)
             Core.mediaUsed(id)
+            // back already (fetched for something else): the list does not know yet
+            if let i = items.firstIndex(where: { $0.mediaId == id }), items[i].isOffloaded, Core.mediaViewPath(id)?.original == true {
+                markOriginalArrived(at: i)
+            }
         }
     }
     private func markOriginalArrived(at i: Int) {
-        guard items.indices.contains(i) else { return }
+        guard items.indices.contains(i), items[i].isOffloaded else { return }
         items[i].offloaded = false
         NotificationCenter.default.post(name: .libraryChanged, object: nil)
     }
@@ -3230,6 +3234,7 @@ final class ZoomPage: UIViewController, UIScrollViewDelegate, ViewerPage {
         ensureTask = nil
         if let vp = Core.mediaViewPath(item.mediaId), vp.original {
             onOffloadStatus?(nil)
+            if item.isOffloaded { onOriginalArrived?() }
             return
         }
         onOffloadStatus?(OffloadBannerState(text: nil, progress: 0.05, retry: nil))

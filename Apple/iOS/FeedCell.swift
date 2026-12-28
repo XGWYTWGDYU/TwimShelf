@@ -92,9 +92,19 @@ final class MediaPageView: UIView {
         if playerLayer.player == nil { playBadge.isHidden = true }
     }
 
-    /// New data for the same media (tags, damage state): badges only.
+    /// New data for the same media (tags, damage state): badges only, and the picture itself when
+    /// the original has come back in place of its preview.
     func update(_ item: FeedItem) {
+        let cameBack = self.item?.isOffloaded == true && !item.isOffloaded
         self.item = item
+        if cameBack {
+            cancelImage()
+            let id = item.mediaId
+            imageToken = MediaLoader.shared.load(item, maxPixel: Self.pixelSize) { [weak self] img in
+                guard let img, self?.item?.mediaId == id else { return }
+                self?.imageView.image = img
+            }
+        }
         badBadge.isHidden = item.bad == nil
         badBadge.text = item.badText
         cloudBadge.isHidden = !item.isOffloaded

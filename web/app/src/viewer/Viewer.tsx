@@ -410,6 +410,8 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
       if (!active || ac.signal.aborted) return;
       if (vp?.original) {
         setEnsuredPaths((m) => (m[id] === vp.path ? m : { ...m, [id]: vp.path }));
+        // back already (fetched for something else): its card does not know yet
+        if (items[index].offloaded) libraryChanged();
         return;
       }
       if (vp?.path) setPreviewPaths((m) => (m[id] === vp.path ? m : { ...m, [id]: vp.path }));

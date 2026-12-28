@@ -243,9 +243,19 @@ final class FeedCard: NSCollectionViewItem {
 
     func refresh(_ items: [FeedItem]) {
         guard !items.isEmpty, items.map(\.mediaId) == self.items.map(\.mediaId) else { return configure(items) }
+        let cameBack = current?.isOffloaded == true
         self.items = items
         base = nil
         view.needsLayout = true
+        if cameBack, let it = current, !it.isOffloaded {
+            // the original in place of its preview, once it is decoded
+            MacMediaLoader.shared.cancel(imageToken)
+            imageToken = MacMediaLoader.shared.load(it, maxPixel: Self.decodePixels) { [weak self] img in
+                guard let self, let img, self.current?.mediaId == it.mediaId else { return }
+                self.mediaImage.image = self.resumeImage ?? img
+                self.imageToken = nil
+            }
+        }
         if let it = current { badBadge.isHidden = it.bad == nil; badBadge.stringValue = " \(it.badText ?? "") "; cloudBadge.isHidden = !it.isOffloaded }
         showCaption()
     }

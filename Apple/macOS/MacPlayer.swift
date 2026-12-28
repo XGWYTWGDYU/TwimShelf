@@ -1601,6 +1601,8 @@ final class MacViewerPage: NSView {
         guard item.kind == .photo else { return }
         if let vp = Core.mediaViewPath(item.mediaId), vp.original {
             onOffloadStatus?(nil)
+            // back already (fetched for something else): its card does not know yet
+            if item.isOffloaded { NotificationCenter.default.post(name: .libraryChanged, object: nil) }
             return
         }
         ensureTask?.cancel()
@@ -1723,6 +1725,7 @@ final class MacViewerPage: NSView {
             onControlsVisible?(true)
         }
         if let vp = Core.mediaViewPath(item.mediaId), vp.original {
+            if item.isOffloaded { NotificationCenter.default.post(name: .libraryChanged, object: nil) }
             startPlayer(vp.url)
             return
         }

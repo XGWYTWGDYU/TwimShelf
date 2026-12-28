@@ -432,16 +432,19 @@ public sealed partial class PostCard : UserControl
     /// The file this card shows (or is loading): bound again to the same (a library change, new
     /// marks), it keeps its picture instead of going blank while it loads again, which made every
     /// card flash.
-    string? _shownPath;
+    (string Path, bool Here)? _shown;
 
     void LoadMedia()
     {
         var item = Media[Page];
-        if (item.Path == _shownPath) return;
-        _shownPath = item.Path;
+        // the same file, unless its original has come back in place of its preview
+        var now = (item.Path, Offload.OriginalHere(item));
+        if (now == _shown) return;
+        var cameBack = _shown is { } was && was.Path == item.Path;
+        _shown = now;
         _loading?.Cancel();
         var cancel = _loading = new CancellationTokenSource();
-        _image.Source = null;
+        if (!cameBack) _image.Source = null;
         _video.Stop();
         // an offloaded video (its file is on other devices) shows its poster and does not play here
         _video.BindPath(Plays(item) ? item.Path : null, OnScreen);
@@ -574,7 +577,7 @@ public sealed partial class PostCard : UserControl
     public void Recycle()
     {
         _loading?.Cancel();
-        _shownPath = null;
+        _shown = null;
         _swipe.Reset();
         _hovering = false;
         ShowArrows(false);

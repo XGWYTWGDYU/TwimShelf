@@ -202,19 +202,22 @@ function Picture({ item, width }: { item: FeedItem; width: number }) {
   const [url, setUrl] = useState(() => cachedThumb(item, side, 'whole'));
   const [fade, setFade] = useState(false);
   const [failed, setFailed] = useState(false);
+  const shown = useRef('');
   useEffect(() => {
     let live = true;
     setFailed(false);
     const hit = cachedThumb(item, side, 'whole');
-    if (hit) { setUrl(hit); return; }
-    setUrl(undefined);
+    if (hit) { setUrl(hit); shown.current = item.media_id; return; }
+    // (the original back in place of its preview: the preview stays until it is decoded)
+    if (shown.current !== item.media_id) setUrl(undefined);
+    shown.current = item.media_id;
     // a picture decoded later fades in, instead of popping onto an empty card
     thumb(item, side, 0, 'whole').then((u) => { if (live) { setFade(true); setUrl(u); } }, () => live && setFailed(true));
     return () => { live = false; };
     // the media, not the object: a library change (a sync) brings the same media as new objects,
     // and a picture then loaded again (blank meanwhile) made the card flash
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.media_id, item.path, side]);
+  }, [item.media_id, item.path, item.offloaded, side]);
   if (failed) return <div className="card-missing" />;
   return url ? <img className={fade ? 'fade-in' : undefined} src={url} alt="" draggable={false} decoding="async" /> : null;
 }

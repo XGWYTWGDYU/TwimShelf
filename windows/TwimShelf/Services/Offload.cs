@@ -35,12 +35,23 @@ public static class Offload
     /// Whether the original is here (an offloaded one is not, until fetched).
     public static bool OriginalHere(FeedItem item) => File.Exists(item.Path);
 
-    /// Fetches the original of `mediaId` from another device; it lands at its usual path.
+    /// Fetches the original of `mediaId` from another device; it lands at its usual path, and the
+    /// pages read the library again (its card shows it, and plays a video, from then on).
     public static async Task<EnsureOutcome> Ensure(string mediaId, Action<double>? progress, CancellationToken ct)
+    {
+        var fetched = false;
+        var outcome = await Fetch(mediaId, progress, () => fetched = true, ct).ConfigureAwait(false);
+        if (outcome == EnsureOutcome.Done && fetched)
+            MainWindow.Current?.DispatcherQueue.TryEnqueue(() => _ = Models.LibraryModel.Current.Refresh());
+        return outcome;
+    }
+
+    static async Task<EnsureOutcome> Fetch(string mediaId, Action<double>? progress, Action started, CancellationToken ct)
     {
         try
         {
             if (await TlCore.Run(() => TlCore.MediaViewPath(mediaId)) is { Original: true }) return EnsureOutcome.Done;
+            started();
             await TlCore.Run(() => TlCore.MediaEnsure(mediaId));
         }
         catch { return EnsureOutcome.Failed; }

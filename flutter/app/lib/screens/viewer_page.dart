@@ -280,6 +280,8 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
     final vp = OffloadSupport.viewPath(item.media_id);
     if (vp != null && vp.original) {
       _ensuredPaths[item.media_id] = vp.path;
+      // back already (fetched for something else): its card does not know yet
+      if (item.offloaded) unawaited(widget.library.refresh());
       if (mounted) setState(() { _ensureRunning = false; _ensureError = null; _ensureProgress = null; });
       return;
     }

@@ -64,13 +64,18 @@ const lane = (item: FeedItem): 'photo' | 'video' => (item.kind === 'photo' ? 'ph
 
 export type PictureKind = 'square' | 'whole';
 
+/** A card's whole picture of an offloaded media is made from its preview: another one is made once
+ *  the original is back. (A square tile is the same either way.) */
+const keyOf = (item: FeedItem, side: number, kind: PictureKind) =>
+  `${item.media_id}@${side}${kind === 'whole' ? (item.offloaded ? 'p' : 'w') : ''}`;
+
 export function cachedThumb(item: FeedItem, side: number, kind: PictureKind = 'square'): string | undefined {
-  return done.get(`${item.media_id}@${side}${kind === 'whole' ? 'w' : ''}`);
+  return done.get(keyOf(item, side, kind));
 }
 
 /** The picture's URL; `priority` lower = sooner (the distance from the visible area). */
 export function thumb(item: FeedItem, side: number, priority = 0, kind: PictureKind = 'square'): Promise<string> {
-  const key = `${item.media_id}@${side}${kind === 'whole' ? 'w' : ''}`;
+  const key = keyOf(item, side, kind);
   const hit = done.get(key);
   if (hit) return Promise.resolve(hit);
   const lastTry = failed.get(key);
