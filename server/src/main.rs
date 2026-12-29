@@ -374,6 +374,7 @@ fn paths_allowed(cfg: &Config, name: &str, args: &[Value]) -> bool {
                 core_path_allowed(cfg, dir)
             }
         }
+        "tl_outbox_ask" => { let ask = json(0); ask["do"] != "bookmarks" || ask["path"].as_str().is_some_and(|p| core_path_allowed(cfg, p)) }
         "tl_ai_tag" => json(0)["image"].as_str().is_some_and(|p| core_path_allowed(cfg, p)),
         "tl_storage_usage" => json(0).as_array().is_none_or(|a| a.iter().all(|e|
             e["path"].as_str().filter(|p| !p.is_empty()).is_none_or(|p| core_path_allowed(cfg, p)))),
@@ -755,6 +756,13 @@ pub(crate) mod tests {
         assert!(!paths_allowed(&cfg, "tl_share_stage", &[json!(p("library"))]));
         assert!(!paths_allowed(&cfg, "tl_import_loose_dir", &[json!(json!({ "dir": p("library/blobs"), "consume": true }).to_string())]));
         assert!(paths_allowed(&cfg, "tl_import_loose_dir", &[json!(json!({ "dir": p("uploads/share"), "consume": true }).to_string())]));
+        // the download queue reads a file of bookmarks too
+        std::fs::write(dir.join("uploads/b.json"), "[]").unwrap();
+        let bookmarks = |path: String| [json!(json!({ "do": "bookmarks", "path": path }).to_string())];
+        assert!(paths_allowed(&cfg, "tl_outbox_ask", &bookmarks(p("uploads/b.json"))));
+        assert!(!paths_allowed(&cfg, "tl_outbox_ask", &bookmarks("/etc/passwd".into())));
+        assert!(!paths_allowed(&cfg, "tl_outbox_ask", &bookmarks(p("app/secrets.json"))));
+        assert!(paths_allowed(&cfg, "tl_outbox_ask", &[json!(json!({ "do": "start" }).to_string())]));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
