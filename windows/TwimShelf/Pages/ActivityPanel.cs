@@ -19,20 +19,50 @@ public enum ActivityKind { Download, Model, Tagging, Sync, Importing }
 
 public sealed record Activity(ActivityKind Kind, string Title, string Detail, double? Progress = null, string? PreviewPath = null, bool PreviewIsVideo = false)
 {
-    /// A stopped worker is no proof of success: only an explicit success fills the bar.
-    public Activity Ended(string outcome, string? detail = null, double? progress = null)
+    /// A card of the core (core/src/activity.rs: when it comes and goes, how far it is, how it ended)
+    /// in the app's words.
+    public static Activity FromCore(ActivityCard c)
     {
-        var prefix = outcome switch
+        var running = c.State == "running";
+        var (kind, title, detail) = c.Kind switch
         {
-            "succeeded" => L("activity.done"),
-            "partial" => L("activity.partial"),
-            "failed" => L("activity.failed"),
-            "cancelled" => L("models.cancelled"),
-            "paused" => L("activity.paused"),
-            _ => L("activity.stopped"),
+            "download" => (ActivityKind.Download, L("activity.downloadingPosts"), running
+                ? $"{c.Done + c.Skipped + c.Failed} / {c.Total}" + (c.Failed > 0 ? L("settings.failedSuffix", c.Failed) : "") + (c.Active == 0 ? "" : L("activity.activeSuffix", c.Active))
+                : L("activity.downloadSummary", c.Done, c.Skipped, c.Failed, c.Total)),
+            "model" => (ActivityKind.Model, L("activity.downloadingModel", c.Repo.Split('/')[^1]), c.Error ?? $"{Format.Bytes(c.DoneBytes)} / {Format.Bytes(c.TotalBytes)}"),
+            "tagging" => (ActivityKind.Tagging, c.Title, $"{c.Done} / {c.Total}"),
+            "importing" => (ActivityKind.Importing, c.Waiting ? L("activity.importWaiting") : L("activity.importing"), running
+                ? L("activity.importProgress", c.FoldersDone, c.FoldersTotal, c.FilesDone) + (c.Issues > 0 ? L("activity.importIssues", c.Issues) : "")
+                : L("activity.importSummary", c.FoldersDone, c.FoldersTotal, c.FilesDone, c.Issues)),
+            // no overall success signal for a sync session: its state
+            _ when !running => (ActivityKind.Sync, SyncState(c), L("activity.syncSeePage")),
+            _ => (ActivityKind.Sync, c.Receiving == null ? L("activity.syncing") : L("activity.receiving"), c.Receiving is { } r ? Received(r) : L("activity.syncDetail")),
         };
-        return this with { Title = $"{prefix} · {Title.Replace(L("activity.running"), "")}", Detail = detail ?? Detail, Progress = outcome == "succeeded" ? 1 : progress ?? Progress };
+        if (!running && kind != ActivityKind.Sync)
+        {
+            var ended = c.State switch
+            {
+                "succeeded" => L("activity.done"),
+                "partial" => L("activity.partial"),
+                "failed" => L("activity.failed"),
+                "cancelled" => L("models.cancelled"),
+                "paused" => L("activity.paused"),
+                _ => L("activity.stopped"),
+            };
+            title = $"{ended} · {title.Replace(L("activity.running"), "")}";
+        }
+        return new(kind, title, detail, c.Progress, c.Preview, c.PreviewIsVideo);
     }
+
+    static string SyncState(ActivityCard c) => c.Trouble ? L("sync.state.failed")
+        : c.LastSync > 0 ? L("sync.state.lastOK") + DateTimeOffset.FromUnixTimeSeconds(c.LastSync).LocalDateTime.ToString("HH:mm")
+        : L("sync.state.waiting");
+
+    static string Received(ReceivingFiles r) => L("activity.filesLeft", r.Left)
+        + (r.TotalBytes > 0
+            ? " · " + Format.Bytes(r.LeftBytes) + L("activity.received", r.Received, r.Total, Format.Bytes(r.Bytes), Format.Bytes(r.TotalBytes))
+            : L("activity.receivedShort", r.Received, r.Total, Format.Bytes(r.Bytes)))
+        + (r.CurrentPercent is { } percent ? L("activity.currentFile", percent) : "");
 }
 
 public sealed partial class ActivityPanel : UserControl
@@ -40,12 +70,9 @@ public sealed partial class ActivityPanel : UserControl
     LibraryModel? _library;
     readonly StackPanel _cards = new() { Spacing = 10 };
     readonly Border _panel;
-    ImportProgress? _import;
-    bool _polling;
+    bool _asking, _again;
     List<Activity> _shown = [];
-    readonly Dictionary<ActivityKind, DateTime> _since = [], _until = [];
-    readonly Dictionary<ActivityKind, Activity> _last = [];
-    Microsoft.UI.Dispatching.DispatcherQueueTimer? _poll, _expire;
+    Microsoft.UI.Dispatching.DispatcherQueueTimer? _poll;
 
     public ActivityPanel()
     {
@@ -79,144 +106,32 @@ public sealed partial class ActivityPanel : UserControl
         Viewer.Closed += Rebuild;
         _poll = DispatcherQueue.CreateTimer();
         _poll.Interval = TimeSpan.FromSeconds(1);
-        _poll.Tick += (_, _) => _ = PollCore();
+        _poll.Tick += (_, _) => Rebuild();
         _poll.Start();
     }
 
-    async Task PollCore()
-    {
-        if (_polling) return;
-        _polling = true;
-        try
-        {
-            _import = await TlCore.Run(TlCore.ImportStatus);
-            Rebuild();
-        }
-        catch { }
-        finally { _polling = false; }
-    }
-
-    static bool IsVideoPath(string p) => p.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) || p.EndsWith(".mov", StringComparison.OrdinalIgnoreCase) || p.EndsWith(".m4v", StringComparison.OrdinalIgnoreCase);
-
-    List<Activity> Running()
-    {
-        var list = new List<Activity>();
-        var lib = _library!;
-        if (lib.Downloads?.Status is { Running: true } d)
-        {
-            var recent = d.Recent.Count == 0 ? null : d.Recent[^1];
-            var handled = d.Done + d.Skipped + d.Failed;
-            list.Add(new(ActivityKind.Download, L("activity.downloadingPosts"),
-                $"{handled} / {d.Total}" + (d.Failed > 0 ? L("settings.failedSuffix", d.Failed) : "") + (d.Active.Count == 0 ? "" : L("activity.activeSuffix", d.Active.Count)),
-                d.Total > 0 ? (double)handled / d.Total : null, recent, recent != null && IsVideoPath(recent)));
-        }
-        if (LocalModels.Instance.Download is { Running: true } m)
-            list.Add(new(ActivityKind.Model, L("activity.downloadingModel", m.Repo.Split('/')[^1]), $"{Format.Bytes(m.DoneBytes)} / {Format.Bytes(m.TotalBytes)}",
-                m.TotalBytes > 0 && !m.Verifying ? (double)m.DoneBytes / m.TotalBytes : null));
-        var t = lib.Ai.Tagger;
-        if (t.Running && !t.Paused)
-            list.Add(new(ActivityKind.Tagging, t.Title, $"{t.Done} / {Math.Max(t.Total, t.Done)}", t.Total > 0 ? (double)t.Done / t.Total : null, t.CurrentPath, t.CurrentKind == "video"));
-        if (lib.Sync.Status is { Syncing: > 0 } s)
-        {
-            if (s.Receiving is { Total: > 0 } r)
-            {
-                var inFlight = r.CurrentSize > 0 ? (double)r.CurrentDone / r.CurrentSize : 0;
-                var detail = L("activity.filesLeft", Math.Max(0, r.Total - r.Received));
-                if (r.TotalBytes > 0)
-                {
-                    detail += " · " + Format.Bytes(Math.Max(0, r.TotalBytes - r.Bytes));
-                    detail += L("activity.received", r.Received, r.Total, Format.Bytes(r.Bytes), Format.Bytes(r.TotalBytes));
-                }
-                else detail += L("activity.receivedShort", r.Received, r.Total, Format.Bytes(r.Bytes));
-                if (r.CurrentSize > 8_000_000) detail += L("activity.currentFile", (int)Math.Round(inFlight * 100));
-                list.Add(new(ActivityKind.Sync, L("activity.receiving"), detail, Math.Clamp(r.TotalBytes > 0 ? (double)r.Bytes / r.TotalBytes : (r.Received + inFlight) / r.Total, 0, 1)));
-            }
-            else list.Add(new(ActivityKind.Sync, L("activity.syncing"), L("activity.syncDetail")));
-        }
-        if (_import is { Running: true } i)
-            list.Add(new(ActivityKind.Importing, i.Waiting ? L("activity.importWaiting") : L("activity.importing"),
-                L("activity.importProgress", i.FoldersDone, i.FoldersTotal, i.FilesDone) + (i.Issues > 0 ? L("activity.importIssues", i.Issues) : ""),
-                i.FoldersTotal > 0 ? (double)i.FoldersDone / i.FoldersTotal : null, i.Current, i.Current != null && IsVideoPath(i.Current)));
-        return list;
-    }
-
-    void Rebuild()
+    /// The core's cards, asked for off the UI thread: every second, twice a second while there are
+    /// any, and at once when something of it starts or changes.
+    async void Rebuild()
     {
         if (_library == null) return;
-        var now = DateTime.Now;
-        var running = Running();
-        var o = running.ToList();
-        var live = running.Select(a => a.Kind).ToHashSet();
-        foreach (var a in running)
+        if (_asking) { _again = true; return; }
+        _asking = true;
+        try
         {
-            if (!_since.ContainsKey(a.Kind) || _until.ContainsKey(a.Kind)) _since[a.Kind] = now;
-            _until.Remove(a.Kind);
-            _last[a.Kind] = a;
-        }
-        foreach (var kind in _last.Keys.ToList())
-        {
-            if (live.Contains(kind)) continue;
-            if (!_until.ContainsKey(kind))
+            do
             {
-                var hold = _since.GetValueOrDefault(kind, now) + TimeSpan.FromSeconds(2);
-                var moment = now + TimeSpan.FromMilliseconds(1200);
-                _until[kind] = hold > moment ? hold : moment;
-            }
-            if (now < _until[kind]) o.Add(Completed(_last[kind]));
-            else { _last.Remove(kind); _until.Remove(kind); _since.Remove(kind); }
+                _again = false;
+                var cards = await TlCore.Run(TlCore.Activity);
+                List<Activity> now = Viewer.IsOpen ? [] : [.. cards.Select(Activity.FromCore)];
+                if (_poll != null) _poll.Interval = TimeSpan.FromMilliseconds(cards.Count == 0 ? 1000 : 500);
+                if (now.SequenceEqual(_shown)) continue;
+                _shown = now;
+                Draw();
+            } while (_again);
         }
-        _expire?.Stop();
-        if (_until.Count > 0)
-        {
-            _expire ??= DispatcherQueue.CreateTimer();
-            _expire.IsRepeating = false;
-            _expire.Interval = (_until.Values.Min() - now) + TimeSpan.FromMilliseconds(20);
-            _expire.Tick -= OnExpire;
-            _expire.Tick += OnExpire;
-            _expire.Start();
-        }
-        if (Viewer.IsOpen) o = [];
-        if (o.SequenceEqual(_shown)) return;
-        _shown = o;
-        Draw();
-    }
-
-    void OnExpire(Microsoft.UI.Dispatching.DispatcherQueueTimer s, object e) => Rebuild();
-
-    Activity Completed(Activity last)
-    {
-        var lib = _library!;
-        switch (last.Kind)
-        {
-            case ActivityKind.Download:
-                var d = lib.Downloads?.Status;
-                if (d == null) return last.Ended("stopped");
-                return last.Ended(lib.Downloads!.Phase == DownloadPhase.Paused ? "paused" : d.Outcome, L("activity.downloadSummary", d.Done, d.Skipped, d.Failed, d.Total),
-                    d.Total > 0 ? (double)(d.Done + d.Skipped + d.Failed) / d.Total : null);
-            case ActivityKind.Model:
-                var m = LocalModels.Instance.Download;
-                if (m == null) return last.Ended("stopped");
-                return last.Ended(m.Finished ? "succeeded" : m.Error == L("models.cancelled") ? "cancelled" : "failed", m.Error, m.TotalBytes > 0 ? (double)m.DoneBytes / m.TotalBytes : null);
-            case ActivityKind.Tagging:
-                var t = lib.Ai.Tagger;
-                return last.Ended(t.Paused ? "paused" : t.Outcome, $"{t.Done} / {t.Total}", t.Total > 0 ? (double)t.Done / t.Total : null);
-            case ActivityKind.Importing:
-                if (_import is not { } i) return last.Ended("stopped");
-                return last.Ended(i.Outcome, L("activity.importSummary", i.FoldersDone, i.FoldersTotal, i.FilesDone, i.Issues), i.FoldersTotal > 0 ? (double)i.FoldersDone / i.FoldersTotal : null);
-            default:
-                // no overall success signal for a sync session: its state
-                return new(ActivityKind.Sync, SyncState(), L("activity.syncSeePage"));
-        }
-    }
-
-    string SyncState()
-    {
-        var s = _library!.Sync.Status;
-        if (s == null) return L("sync.state.reading");
-        if (s.Failed.Count > 0 || s.Peers.Any(p => p.LastError != null)) return L("sync.state.failed");
-        var last = s.Peers.Select(p => p.LastSync).DefaultIfEmpty(0).Max();
-        if (last > 0) return L("sync.state.lastOK") + DateTimeOffset.FromUnixTimeSeconds(last).LocalDateTime.ToString("HH:mm");
-        return L("sync.state.waiting");
+        catch { }
+        finally { _asking = false; }
     }
 
     static string Glyph(ActivityKind k) => k switch

@@ -86,38 +86,6 @@ enum ShareInbox {
         return ready.sorted { $0.1 < $1.1 }.map(\.0)
     }
 
-    /// What the person chose on the share page, in `_share.json`.
-    private struct Choice: Decodable { var folder: String?; var links: [String]?; var dropped: Bool?; var album: Bool? }
-
-    /// One confirmed share: its downloaded post (a pack), its files, into the folder chosen. Links
-    /// the page could not download go to the download queue, with the same folder.
-    private static func importShare(_ dir: URL) throws -> [ImportReport] {
-        let fm = FileManager.default
-        let file = dir.appendingPathComponent("_share.json")
-        let choice = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Choice.self, from: $0) }
-        let folder = choice?.folder.flatMap { $0.isEmpty ? nil : $0 }
-        if let folder { _ = try? Core.createFolder(folder) }
-        var reports: [ImportReport] = []
-        let pack = dir.appendingPathComponent("post.tlpack")
-        if fm.fileExists(atPath: pack.path) {
-            let report = try Core.importPack(pack, folder: folder)
-            // what did not come in yet stays possible: the share stays in the inbox and the reason is shown
-            if let why = report.incomplete { throw CoreError(message: why) }
-            reports.append(report)
-            try fm.removeItem(at: pack)
-        }
-        if let links = choice?.links, !links.isEmpty {
-            _ = try Core.startDownload(DownloadRequest(urls: links, revive: true, folder: folder))
-        }
-        try? fm.removeItem(at: file)
-        if (try? fm.contentsOfDirectory(atPath: dir.path))?.isEmpty == true {
-            try fm.removeItem(at: dir)
-            return reports
-        }
-        reports.append(try Core.importLooseDir(dir, folder: folder, consume: true, keep: true, album: choice?.album ?? (choice?.dropped != true)))
-        return reports
-    }
-
     /// The library's folders for the share extension, which cannot open the library.
     static func publishFolders() {
         guard let shares else { return }
@@ -140,7 +108,11 @@ enum ShareInbox {
             var failure: String?
             // repeat: a share completing while we import is picked up in the same run
             while let next = pending().first {
-                do { reports += try importShare(next) }
+                do {
+                    let taken = try Core.shareTakeIn(next)
+                    reports += taken.reports
+                    if let why = taken.failed { throw CoreError(message: why) }
+                }
                 catch {
                     // never set a share aside without a record: it stays in the inbox, the reason
                     // is shown, and it is tried again next time (no retry loop within this run)

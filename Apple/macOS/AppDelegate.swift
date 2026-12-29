@@ -633,7 +633,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             ExternalModels.save(grok); grok.apiKey = "xai-TESTKEY123"
             var local = ExternalModel.new(); local.url = base + "/local"
             ExternalModels.save(local)
-            ModelPrompts.save(AIEngine.Prompt(prompt: "PROMPT-SET-B：给出标签"), forModel: grok.id)
+            var prompt = AIEngine.Prompt.defaults; prompt.prompt = "PROMPT-SET-B：给出标签"
+            ModelPrompts.save(prompt, forModel: grok.id)
             log.append("models: \(ModelStore.shared.taggerIds.filter(ExternalModels.isExternal).map { ModelStore.shared.displayName($0) })")
             do { log.append("grok test: \(try await ExternalAI.test(grok))") } catch { log.append("grok test FAILED: \(error.localizedDescription)") }
             do { log.append("local test: \(try await ExternalAI.test(local))") } catch { log.append("local test FAILED: \(error.localizedDescription)") }
@@ -731,7 +732,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
                 self.tourSnap = self.settings.window }),
             ("M2c-models-open", {
                 ModelsModel.debugOpenAll = true
-                ExternalModels.save(ExternalModel(id: "tour", name: "测试模型", url: "http://127.0.0.1:9/v1", model: "demo"))
+                ExternalModels.save(ExternalModel(id: "ext:tour", name: "测试模型", url: "http://127.0.0.1:9/v1", model: "demo"))
                 self.settings.open(L("common.aiModels")); self.tourSnap = self.settings.window }),
             ("M2d-model-hub", { self.settings.open(L("common.aiModels"), then: SettingsRoute(title: L("hub.title"), pane: .modelHub)); self.tourSnap = self.settings.window }),
             ("M2e-model-hub-repo", { self.settings.open(L("common.aiModels"), then: SettingsRoute(title: "Qwen3-VL 4B", pane: .modelHubRepo("EZCon/Huihui-Qwen3-VL-4B-Instruct-abliterated-4bit-mlx"))); self.tourSnap = self.settings.window }),

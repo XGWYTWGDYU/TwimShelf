@@ -1,16 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tl_core/tl_core.dart';
 import 'package:twimshelf/ai/external_models.dart';
 import 'package:twimshelf/l10n/l10n.dart';
 import 'package:twimshelf/platform/secrets.dart';
 
-const prompt = AiPrompt(
-  system: 'S',
-  prompt: 'Q',
-  context: 'Context: {text}',
-  existing: 'Existing: {existing}',
-  vocabulary: 'Vocabulary: {tags}',
-);
 const model = ExternalModel(
   id: 'ext:test',
   url: 'https://synthetic.invalid',
@@ -19,14 +15,8 @@ const model = ExternalModel(
 Matcher failure(ExternalFailureKind kind) =>
     isA<ExternalFailure>().having((e) => e.kind, 'kind', kind);
 
-/// What the core answers for the default prompt (tl_ai_default_prompt), without the core.
-Map<String, dynamic> corePrompt(String language) => {
-  'system': 'Native system',
-  'prompt': 'Native question',
-  'existing': 'Reuse {existing}',
-  'vocabulary': 'Use {tags}',
-  'context': 'Post {text}',
-};
+// The list, the prompts and the addresses are the core's, tested there (core/src/ai/services.rs):
+// here, what the app adds to them, over the real core with a library of its own.
 
 class BrokenSecrets implements SecretBackend {
   @override
@@ -41,8 +31,7 @@ class BrokenSecrets implements SecretBackend {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late SharedPreferences preferences;
-  late Map<String, String> shared;
-  late SharedSettings settings;
+  late Directory root;
   late SecretStore secrets;
   late ExternalModels models;
   setUp(() async {
@@ -50,34 +39,18 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     preferences = await SharedPreferences.getInstance();
     secrets = SecretStore(MemorySecretBackend());
-    shared = {};
-    settings = SharedSettings((k) => shared[k], (k, v) => v == null ? shared.remove(k) : shared[k] = v);
-    models = ExternalModels(preferences, secrets: secrets, defaults: prompt, shared: settings);
+    root = await Directory.systemTemp.createTemp('twim-models-test-');
+    expect(Core.open(root.path), isTrue);
+    models = ExternalModels(preferences, secrets: secrets);
     await models.save(model);
   });
-  test('without the core, the defaults are the catalog\'s texts', () async {
-    final defaults = await AiPrompt.coreDefaults(language: 'en', read: (_) => throw StateError('no core'));
-    expect(defaults.prompt, L('prompt.default.prompt'));
-    expect(defaults.system, L('prompt.default.system'));
+  tearDown(() async {
+    await root.delete(recursive: true);
   });
-  test('partial saved prompts use native catalog fallbacks and bundled tag templates', () async {
-    shared['ai.prompt'] = '{"prompt":"Custom"}';
-    final p = models.promptFor('m');
-    expect(p.prompt, 'Custom');
-    expect(p.system, L('prompt.default.system'));
-    expect(p.existing, prompt.existing);
-    expect(p.vocabulary, prompt.vocabulary);
+  test('a model without a prompt of its own has the default', () {
+    expect(models.promptFor('m').toJson(), AiPrompt.defaults().toJson());
+    expect(AiPrompt.defaults().prompt, isNotEmpty);
   });
-  test(
-    'the core\'s sections and a locale reload override catalog fallbacks',
-    () async {
-      final native = await AiPrompt.coreDefaults(language: 'en', read: corePrompt);
-      expect(native.system, 'Native system');
-      expect(native.prompt, 'Native question');
-      await models.reloadDefaults(read: corePrompt);
-      expect(models.promptFor('m').prompt, 'Native question');
-    },
-  );
   test('credential-bearing URL cannot enter model preferences', () async {
     await expectLater(
       models.save(
@@ -89,7 +62,7 @@ void main() {
       throwsA(failure(ExternalFailureKind.badUrl)),
     );
     expect(
-      shared['ai.external'],
+      Core.setting('ai.external'),
       isNot(contains('querySecret')),
     );
   });
@@ -100,10 +73,10 @@ void main() {
       const custom = AiPrompt(system: 'S2', prompt: 'custom', context: 'C', existing: 'E', vocabulary: 'V');
       await models.savePromptFor(model.id, custom);
       expect(models.promptFor(model.id).prompt, 'custom');
-      expect(models.promptFor('other').prompt, 'Q');
-      expect(shared['ai.external'], contains('ext:test'));
-      expect(shared['ai.modelPrompt.${model.id}'], contains('custom'));
-      expect(shared.values.join(), isNot(contains('synthetic-key')));
+      expect(models.promptFor('other').prompt, AiPrompt.defaults().prompt);
+      expect(Core.setting('ai.external'), contains('ext:test'));
+      expect(Core.setting('ai.modelPrompt.${model.id}'), contains('custom'));
+      expect('${Core.setting('ai.external')}${Core.setting('ai.modelPrompt.${model.id}')}', isNot(contains('synthetic-key')));
       expect(preferences.getKeys().map(preferences.get).join(), isNot(contains('synthetic-key')));
       expect(await models.apiKey(model), 'synthetic-key');
       await models.remove(model.id);
@@ -153,7 +126,6 @@ void main() {
     final broken = ExternalModels(
       preferences,
       secrets: SecretStore(BrokenSecrets()),
-      shared: settings,
     );
     await expectLater(
       broken.apiKey(model),
@@ -165,30 +137,11 @@ void main() {
     );
   });
   test(
-    'corrupt stored data recover',
-    () async {
-      expect(models.promptFor('m').prompt, 'Q');
-      shared['ai.external'] = '[{"id":"ext:a","name":"","url":"http://x","model":""}]';
-      expect(models.all.single.id, 'ext:a');
-      shared['ai.prompts'] = 'not json';
-      shared['ai.modelPrompts'] = '{"x":2}';
-      expect(models.promptFor('x').prompt, 'Q');
-      shared['ai.external'] = '[{}]';
-      expect(models.all, isEmpty);
-      // an old assigned prompt set still holds, until the model gets its own
-      shared['ai.prompts'] = '[{"id":"s","name":"n","prompt":{"prompt":"from set"}}]';
-      shared['ai.modelPrompts'] = '{"x":"s"}';
-      expect(models.promptFor('x').prompt, 'from set');
-      await models.savePromptFor('x', prompt);
-      expect(models.promptFor('x').prompt, 'Q');
-    },
-  );
-  test(
     'serial preference saves retain concurrent updates and native settings',
     () async {
       await Future.wait([
-        models.save(const ExternalModel(id: 'ext:a')),
-        models.save(const ExternalModel(id: 'ext:b')),
+        models.save(const ExternalModel(id: 'ext:a', url: 'http://a.invalid')),
+        models.save(const ExternalModel(id: 'ext:b', url: 'http://b.invalid')),
       ]);
       expect(models.all.map((m) => m.id), ['ext:test', 'ext:a', 'ext:b']);
       await models.setAutoTag(false);
@@ -206,38 +159,4 @@ void main() {
       );
     },
   );
-  test('endpoint normalization matches native supported forms', () {
-    for (final url in [
-      'https://synthetic.invalid',
-      'https://synthetic.invalid/v1/',
-      'https://synthetic.invalid/v1/chat/completions',
-      'https://synthetic.invalid/v1/models',
-    ]) {
-      expect(
-        ExternalAI.endpoint(url, 'models').toString(),
-        'https://synthetic.invalid/v1/models',
-      );
-    }
-    expect(
-      ExternalAI.endpoint('localhost:11434', 'chat/completions').toString(),
-      'http://localhost:11434/v1/chat/completions',
-    );
-    // a base with its own path (OpenAI-compatible services that are not at /v1) is kept
-    expect(
-      ExternalAI.endpoint('https://synthetic.invalid/v1beta/openai/', 'models').toString(),
-      'https://synthetic.invalid/v1beta/openai/models',
-    );
-    for (final url in [
-      'file:///tmp/a',
-      'https://',
-      'https://user:secret@synthetic.invalid',
-      'https://synthetic.invalid?key=a',
-      'https://synthetic.invalid#part',
-    ]) {
-      expect(
-        () => ExternalAI.endpoint(url, 'models'),
-        throwsA(failure(ExternalFailureKind.badUrl)),
-      );
-    }
-  });
 }

@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart';
 import 'package:tl_core/tl_core.dart';
 import 'package:tl_native/tl_native.dart';
 
-import '../app/jobs.dart';
 import 'shared_links.dart';
 import 'os.dart';
 export 'shared_links.dart';
@@ -49,13 +48,9 @@ final class ShareInboxFailure extends ShareInboxEvent {
   String get messageKey => 'shareInbox.failed';
 }
 
-/// Imports a share's folder; what could not be imported stays with the import record (in the
-/// library, out of the inbox), and the folder is gone afterwards.
-typedef ShareImporter = Future<ImportReport> Function(
-  String directory, {
-  String? folder,
-  bool album,
-});
+/// Brings a share into the library with the choice in it (the core's `share::take_in`); what could
+/// not be imported stays with the import record, and the folder is gone afterwards.
+typedef ShareImporter = Future<({List<ImportReport> reports, String? failed})> Function(String directory);
 
 /// Subscribe to events, then start AFTER Core.open. Keep one instance for the
 /// application lifetime, and dispose it on shutdown. Imports are serialized;
@@ -79,10 +74,8 @@ class ShareInbox with WidgetsBindingObserver {
   bool _disposed = false;
   bool _again = false;
 
-  // problem files are kept with the record in the library: the inbox (an app group's container on
-  // iOS) is not the app's own place to keep them
-  static Future<ImportReport> _import(String source, {String? folder, bool album = true}) =>
-      Core.importLooseDirAsync(source, folder: folder, consume: true, keep: true, album: album);
+  static Future<({List<ImportReport> reports, String? failed})> _import(String directory) =>
+      coreRunAsync(() => Core.shareTakeIn(directory));
 
   Future<void> start() async {
     if (_started || _disposed) return;
@@ -176,59 +169,22 @@ class ShareInbox with WidgetsBindingObserver {
         final batch = ready.first;
         final id = batch.uri.pathSegments.where((s) => s.isNotEmpty).last;
         imported.add(id);
-        // Native collector publishes only regular files. Never follow injected
-        // symlinks, even inside otherwise private test/inbox directories.
-        await for (final entity in batch.list(
-          recursive: true,
-          followLinks: false,
-        )) {
-          if (entity is Link) {
-            throw const FileSystemException('shareInbox.symlink');
-          }
-        }
-        // what the person chose on the share page
-        String? folder;
-        // dropped on a window: only loose, not 从相册导入
-        var album = true;
-        final choice = File('${batch.path}/_share.json');
-        if (await choice.exists()) {
-          final chosen = jsonDecode(await choice.readAsString()) as Map;
-          final name = chosen['folder'] as String? ?? '';
-          folder = name.isEmpty ? null : name;
-          album = chosen['dropped'] != true;
-          final left = (chosen['links'] as List? ?? const []).cast<String>();
-          if (left.isNotEmpty) {
-            await links.create(recursive: true);
-            await File('${links.path}/$id.json').writeAsString(jsonEncode(left));
-            if (folder != null) await File('${links.path}/$id.folder').writeAsString(folder);
-          }
-          await choice.delete();
-        }
-        final pack = File('${batch.path}/post.tlpack');
-        if (await pack.exists()) {
-          if (folder != null) await _ensureFolder(folder);
-          final report = await Core.importPackAsync(pack.path, folder ?? '');
-          // what did not come in yet stays possible: the share stays in the inbox and is tried again
-          if (report.incomplete != null) throw CoreError(report.incomplete!);
-          await pack.delete();
-          _emit(ShareFilesImported(id, report));
-        }
+        // links alone (from a page without a choice) go to the download queue
         final metadata = File('${batch.path}/_links.json');
         if (await metadata.exists()) {
           await links.create(recursive: true);
           await metadata.rename('${links.path}/$id.json');
-        }
-        if (await batch.list(followLinks: false).isEmpty) {
-          await batch.delete();
-        } else {
-          if (folder != null) await _ensureFolder(folder);
-          final report = await _importer(batch.path, folder: folder, album: album);
-          _emit(ShareFilesImported(id, report));
-          // A custom importer must obey the same consume/keep contract.
-          if (await batch.exists()) {
-            throw const FileSystemException('shareInbox.notConsumed');
+          if (await batch.list(followLinks: false).isEmpty) {
+            await batch.delete();
+            continue;
           }
         }
+        final taken = await _importer(batch.path);
+        for (final r in taken.reports) {
+          _emit(ShareFilesImported(id, r));
+        }
+        // it stays in the inbox and is tried again at the next resume
+        if (taken.failed != null) throw CoreError(taken.failed!);
       }
       if (await links.exists()) {
         final files = await links
@@ -303,14 +259,6 @@ class ShareInbox with WidgetsBindingObserver {
     if (root == null) return;
     for (final file in [File('${root.path}/Links/$id.json'), File('${root.path}/Links/$id.folder')]) {
       if (await file.exists()) await file.delete();
-    }
-  }
-
-  static Future<void> _ensureFolder(String name) async {
-    try {
-      await createFolder(name);
-    } on CoreError {
-      // it is there already; a real problem shows when the import uses it
     }
   }
 

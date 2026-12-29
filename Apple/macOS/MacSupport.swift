@@ -514,10 +514,12 @@ func macPrompt(_ window: NSWindow?, title: String, message: String = "", placeho
 }
 
 /// Asks a question with several choices; `done` receives the chosen index (or nil when cancelled).
-func macChoose(_ window: NSWindow?, title: String, message: String = "", options: [String], done: @escaping (Int) -> Void) {
+/// `details`: a longer text under the message, in a box that scrolls (a release's notes).
+func macChoose(_ window: NSWindow?, title: String, message: String = "", details: String = "", options: [String], done: @escaping (Int) -> Void) {
     let a = NSAlert()
     a.messageText = title
     a.informativeText = message
+    if !details.isEmpty { a.accessoryView = macTextBox(details, width: 320, maxHeight: 220) }
     for o in options { a.addButton(withTitle: o) }
     a.addButton(withTitle: L("common.cancel"))
     let handle: (NSApplication.ModalResponse) -> Void = { r in
@@ -525,6 +527,28 @@ func macChoose(_ window: NSWindow?, title: String, message: String = "", options
         if i >= 0 && i < options.count { done(i) }
     }
     if let window { a.beginSheetModal(for: window, completionHandler: handle) } else { handle(a.runModal()) }
+}
+
+/// Text that can be read and copied, as high as it needs up to `maxHeight`, scrolling beyond.
+private func macTextBox(_ text: String, width: CGFloat, maxHeight: CGFloat) -> NSView {
+    let scroll = NSTextView.scrollableTextView()
+    guard let view = scroll.documentView as? NSTextView else { return scroll }
+    view.string = text
+    view.isEditable = false
+    view.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+    view.textColor = .labelColor
+    view.drawsBackground = false
+    view.textContainerInset = NSSize(width: 4, height: 6)
+    scroll.drawsBackground = false
+    scroll.borderType = .noBorder
+    scroll.hasVerticalScroller = true
+    scroll.autohidesScrollers = true
+    scroll.frame = NSRect(x: 0, y: 0, width: width, height: maxHeight)
+    if let container = view.textContainer, let layout = view.layoutManager {
+        layout.ensureLayout(for: container)
+        scroll.frame.size.height = min(maxHeight, ceil(layout.usedRect(for: container).height) + 14)
+    }
+    return scroll
 }
 
 /// Asks for a new backup's password, typed twice. `done(nil)`: a backup without one; not called

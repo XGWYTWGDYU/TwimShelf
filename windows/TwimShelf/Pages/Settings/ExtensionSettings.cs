@@ -221,7 +221,7 @@ public sealed partial class ExtensionSettings(LibraryModel library, bool autoChe
         Build();
         try
         {
-            var info = await TlCore.Run(() => TlCore.ExtensionManagedCheck(Updates.Repo));
+            var info = await TlCore.Run(() => TlCore.ExtensionManagedCheck(Updates.Repo, manual: true));
             _updateCheck = info;
             _busy = false;
             Build();

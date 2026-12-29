@@ -15,7 +15,7 @@ enum MacUpdate {
         case .success(nil): if manual { macAlert(window, L("update.current", UpdateCheck.current)) }
         case .success(let info?):
             let hasInstaller = info.assetUrl != nil
-            macChoose(window, title: L("update.available.title", info.version), message: L("update.available.message", UpdateCheck.current),
+            macChoose(window, title: L("update.available.title", info.version), message: L("update.available.message", UpdateCheck.current), details: info.notes,
                       options: [hasInstaller ? L("update.install") : L("update.openPage"), L("update.later"), L("update.skip")]) { i in
                 if i == 2 { UpdateCheck.skip(info.version); return }
                 guard i == 0 else { return }
@@ -24,13 +24,16 @@ enum MacUpdate {
         }
     }
 
+    /// Where disk images are downloaded to.
+    static let downloads = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("TwimShelf-updates", isDirectory: true)
+
     /// The new version waiting beside this app (put in place when the app quits).
     private static var staged: URL?
 
     private static func install(_ info: Core.UpdateInfo, window: NSWindow?) {
         let progress = ProgressSheet(on: window, text: L("update.downloading"))
         let target = replaceableBundle()
-        let downloads = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("TwimShelf-updates", isDirectory: true)
+        let downloads = downloads
         DispatchQueue.global(qos: .userInitiated).async {
             let r = Result { () -> URL in
                 let dmg = try Core.downloadUpdate(info, into: downloads)
@@ -160,11 +163,14 @@ enum MacUpdate {
     static func applyOnQuit() { apply(relaunch: false) }
 
     /// At launch: what a run left behind when it ended halfway (a crash, a force quit) goes —
-    /// staged copies beside the app, and disk images still mounted while one was being staged.
+    /// staged copies beside the app, disk images still mounted while one was being staged, and
+    /// images (or parts of one) in the download folder.
     static func removeLeftovers() {
         let app = Bundle.main.bundleURL, dir = app.deletingLastPathComponent()
         let prefix = ".\(app.deletingPathExtension().lastPathComponent)-update-"
+        let downloads = downloads
         DispatchQueue.global(qos: .utility).async {
+            Core.tidyUpdates(in: downloads)
             let fm = FileManager.default
             for name in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where name.hasPrefix(prefix) && name.hasSuffix(".app") {
                 try? fm.removeItem(at: dir.appendingPathComponent(name))

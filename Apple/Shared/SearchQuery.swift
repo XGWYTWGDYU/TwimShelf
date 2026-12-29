@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 /// A condition word of the search field, as the core lists it for the app's language
-/// (core/src/search.rs).
+/// (core/src/search/mod.rs).
 struct SearchKeyword: Decodable, Hashable {
     let id: String
     /// The key of its capsule.
@@ -42,7 +42,7 @@ struct SearchKeyword: Decodable, Hashable {
     }
 }
 
-/// A question about a search for the core (`Question` in core/src/search.rs).
+/// A question about a search for the core (`Question` in core/src/search/mod.rs).
 struct SearchQuestion: Encodable {
     let ask: String
     var keys: [String]?
@@ -58,7 +58,7 @@ struct SearchQuestion: Encodable {
 
 /// What a token search field asks for: its capsules (only conditions: 标签, 视频, 文件夹 旅行 …)
 /// and the words typed beside them. What they mean is decided by the core, the same for every app
-/// (core/src/search.rs); this is its answer.
+/// (core/src/search/mod.rs); this is its answer.
 struct TokenQuery: Equatable {
     /// One word of the text: as written, what it searches for, whether it has a minus.
     struct Word: Decodable, Equatable { var written = "", term = "", negated = false }
@@ -230,10 +230,12 @@ enum SearchHighlight {
     }
 }
 
-/// One row of the list under the search field (iOS and Mac draw the same rows).
+/// One row of the list under the search field (iOS and Mac draw the same rows). The core says which
+/// there are, in which order, and what the field holds once one is chosen
+/// (core/src/search/suggest.rs); the words are the app's.
 struct SearchSuggestion {
-    /// `key`: a condition capsule; `word`: a word into the text, in place of the one being typed.
-    enum Action { case key(String), word(String), folder(String, excluded: Bool), clearHistory }
+    /// `field`: the capsules and the text it leaves; `remember`: the word it searches for.
+    enum Action { case field(keys: [String], text: String, remember: String?), clearHistory }
     enum Tint { case accent, folder, secondary, exclude }
     var id: String
     var title: String
@@ -245,78 +247,76 @@ struct SearchSuggestion {
 }
 struct SearchSuggestionSection { var title: String?; var rows: [SearchSuggestion] }
 
-/// The list under the search field: the conditions still available (completing what is typed),
-/// what to search for, matching tags and folders, recent searches. Typed with a minus ("-", "-猫"),
-/// the same as exclusions: conditions to take away, the word to leave out, folders to leave out.
 enum SearchSuggestions {
+    struct Ask: Encodable { var keys: [String] = [], text = "", history: [String] = [], reload = false }
+    struct Section: Decodable { let id: String; let rows: [Row] }
+    struct Row: Decodable {
+        struct Field: Decodable { let keys: [String]; let text: String }
+        let id, kind, name: String
+        let count: Int?
+        let excluded: Bool
+        let then: Field?
+    }
+
+    /// The library's tags and folders, read again (as the field opens; off the main thread).
+    static func reload() { _ = Core.searchSuggest(Ask(reload: true)) }
+
     /// `text` is all the text beside the capsules; the suggestions are for its word being typed.
-    static func sections(text: String, keys: [String], tags: [TagCount], folders: [(name: String, count: Int)]) -> [SearchSuggestionSection] {
-        let search = TokenQuery(keys: keys, text: text), typed = search.typed.term
-        let present = Set(keys)
-        // the words searched already (beside the one being typed)
-        let terms = search.words.filter { !$0.negated }.map { $0.term.lowercased() }
-        let negative = search.typed.negated
-        let q = typed.lowercased()
-        // 损坏 is offered with the maintenance rows of 关于 (typed, it always works)
-        func matches(_ kw: SearchKeyword) -> Bool { (q.isEmpty || ([kw.word] + kw.aliases).contains { $0.lowercased().hasPrefix(q) }) }
-        // right after "文件夹" / "-文件夹": the folders (matching what is typed)
-        if let last = keys.last, TokenQuery.isPendingFolder(last) {
-            let excluded = TokenQuery.isExcluded(last)
-            let shown = q.isEmpty ? folders : folders.filter { $0.name.lowercased().contains(q) }
-            let rows = shown.isEmpty
-                ? [SearchSuggestion(id: "noFolder", title: folders.isEmpty ? L("search.noFolders") : L("search.noMatchingFolders"), symbol: "folder")]
-                : shown.map { f in SearchSuggestion(id: "folder-" + f.name, title: f.name, subtitle: L("search.row.mediaCount", f.count), symbol: excluded ? "minus.circle" : "folder", tint: excluded ? .exclude : .folder, action: .folder(f.name, excluded: excluded)) }
-            return [SearchSuggestionSection(title: excluded ? L("search.section.pickExcludedFolder") : L("search.section.pickFolder"), rows: rows)]
+    static func sections(text: String, keys: [String]) -> [SearchSuggestionSection] {
+        Core.searchSuggest(Ask(keys: keys, text: text, history: SearchHistory.items)).map { s in
+            SearchSuggestionSection(title: title(s.id), rows: s.rows.map { row($0, in: s.id) })
         }
-        var out: [SearchSuggestionSection] = []
-        if negative {
-            let kws = SearchKeyword.all.filter { $0.excludable && !present.contains(TokenQuery.minus + $0.key) && matches($0) }
-            if !kws.isEmpty {
-                out.append(.init(title: L("search.section.exclude"), rows: kws.map { kw in
-                    SearchSuggestion(id: "kw-minus-" + kw.id, title: "−" + kw.word, subtitle: kw.excludeHint, symbol: "minus.circle", tint: .exclude, action: .key(TokenQuery.minus + kw.key))
-                }))
-            }
-            if !q.isEmpty {
-                var rows = [SearchSuggestion(id: "term-minus", title: L("search.row.exclude", q), symbol: "minus.circle", tint: .exclude, action: .word("-" + q))]
-                rows += tags.filter { $0.label.lowercased().contains(q) && $0.label != q }.sorted { $0.count > $1.count }.prefix(6).map { t in
-                    SearchSuggestion(id: "tag-minus-" + t.label, title: L("search.row.excludeTag", t.label), subtitle: L("search.row.mediaCount", t.count), symbol: "tag", tint: .exclude, action: .word("-" + t.label.lowercased()))
-                }
-                out.append(.init(title: L("search.section.content"), rows: rows))
-                let fs = folders.filter { $0.name.lowercased().contains(q) && !present.contains(TokenQuery.minus + TokenQuery.folderKey($0.name)) }
-                if !fs.isEmpty {
-                    out.append(.init(title: L("search.section.folders"), rows: fs.map { f in
-                        SearchSuggestion(id: "folder-minus-" + f.name, title: f.name, subtitle: L("search.row.mediaCount", f.count), symbol: "minus.circle", tint: .exclude, action: .folder(f.name, excluded: true))
-                    }))
-                }
-            }
-            return out
+    }
+
+    private static func title(_ section: String) -> String {
+        switch section {
+        case "conditions": L("search.section.conditions")
+        case "exclude": L("search.section.exclude")
+        case "content": L("search.section.content")
+        case "folders": L("search.section.folders")
+        case "recent": L("search.section.recent")
+        case "pick_folder": L("search.section.pickFolder")
+        default: L("search.section.pickExcludedFolder")
         }
-        let kws = SearchKeyword.all.filter { !present.contains($0.key) && matches($0) }
-        if !kws.isEmpty {
-            out.append(.init(title: L("search.section.conditions"), rows: kws.map { kw in
-                SearchSuggestion(id: "kw-" + kw.id, title: kw.word, subtitle: kw.hint, symbol: kw.symbol, action: .key(kw.key))
-            }))
+    }
+
+    private static func row(_ r: Row, in section: String) -> SearchSuggestion {
+        let x = r.excluded
+        var out = SearchSuggestion(id: r.id, title: r.name)
+        var remember: String?
+        switch r.kind {
+        case "keyword":
+            guard let kw = SearchKeyword.all.first(where: { $0.id == r.name }) else { return out }
+            out.title = x ? "−" + kw.word : kw.word
+            out.subtitle = x ? kw.excludeHint : kw.hint
+            out.symbol = kw.symbol
+        case "term":
+            out.title = L(x ? "search.row.exclude" : "search.row.searchFor", r.name)
+            out.symbol = "magnifyingglass"
+            remember = r.name.lowercased()
+        case "tag":
+            if x { out.title = L("search.row.excludeTag", r.name) }
+            out.subtitle = L("search.row.mediaCount", r.count ?? 0)
+            out.symbol = "tag"
+            remember = r.name.lowercased()
+        case "folder":
+            out.subtitle = L(section == "folders" && !x ? "search.row.onlyFolder" : "search.row.mediaCount", r.count ?? 0)
+            out.symbol = "folder"
+            out.tint = .folder
+        case "history":
+            out.symbol = "clock.arrow.circlepath"
+            out.tint = .secondary
+            remember = r.name
+        case "clear_history":
+            return SearchSuggestion(id: r.id, title: L("search.clearHistory"), destructive: true, action: .clearHistory)
+        default:
+            return SearchSuggestion(id: r.id, title: r.kind == "no_folders" ? L("search.noFolders") : L("search.noMatchingFolders"), symbol: "folder")
         }
-        if !typed.isEmpty {
-            var rows = [SearchSuggestion(id: "term", title: L("search.row.searchFor", typed), symbol: "magnifyingglass", action: .word(q))]
-            rows += tags.filter { $0.label.lowercased().contains(q) && !terms.contains($0.label) }.sorted { $0.count > $1.count }.prefix(8).map { t in
-                SearchSuggestion(id: "tag-" + t.label, title: t.label, subtitle: L("search.row.mediaCount", t.count), symbol: "tag", action: .word(t.label.lowercased()))
-            }
-            out.append(.init(title: L("search.section.content"), rows: rows))
-            let fs = folders.filter { $0.name.lowercased().contains(q) }
-            if !fs.isEmpty {
-                out.append(.init(title: L("search.section.folders"), rows: fs.map { f in
-                    SearchSuggestion(id: "folder-" + f.name, title: f.name, subtitle: L("search.row.onlyFolder", f.count), symbol: "folder", tint: .folder, action: .folder(f.name, excluded: false))
-                }))
-            }
-        } else {
-            let recent = SearchHistory.items.filter { !terms.contains($0) }.prefix(6)
-            if !recent.isEmpty {
-                out.append(.init(title: L("search.section.recent"), rows: recent.map { t in
-                    SearchSuggestion(id: "recent-" + t, title: t, symbol: "clock.arrow.circlepath", tint: .secondary, action: .word(t))
-                } + [SearchSuggestion(id: "clearHistory", title: L("search.clearHistory"), destructive: true, action: .clearHistory)]))
-            }
+        if x {
+            out.tint = .exclude
+            if r.kind != "tag" { out.symbol = "minus.circle" }
         }
+        out.action = r.then.map { .field(keys: $0.keys, text: $0.text, remember: x ? nil : remember) }
         return out
     }
 }

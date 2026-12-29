@@ -391,7 +391,7 @@
   "ext.managed.update": "Update to %@",
   "ext.managed.updateNow": "Update Now",
   "ext.managed.updateReady": "Version %@ available",
-  "ext.managed.updated.message": "The managed extension files have been updated in place. No need to quit the browser — just click Reload on TwimShelf in chrome://extensions.",
+  "ext.managed.updated.message": "The managed extension files have been updated in place. The extension reloads by itself.",
   "ext.managed.updated.title": "Extension Updated to %@",
   "ext.managed.updating": "Updating extension…",
   "ext.managed.version": "Managed version %@",

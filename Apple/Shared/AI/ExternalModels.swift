@@ -28,7 +28,7 @@ struct ExternalModel: Codable, Hashable, Identifiable {
     var apiKey: String? {
         get {
             guard let key = Keychain.get("ai.key." + id).flatMap({ $0.isEmpty ? nil : $0 }) else { return nil }
-            let here = Self.origin(url)
+            guard let here = origin else { return nil }
             if let bound = Keychain.get("ai.keyorigin." + id), !bound.isEmpty { return bound == here ? key : nil }
             Keychain.set("ai.keyorigin." + id, here)    // a key saved before keys were bound: bound to where it points now
             return key
@@ -36,96 +36,59 @@ struct ExternalModel: Codable, Hashable, Identifiable {
         nonmutating set {
             let key = (newValue?.isEmpty ?? true) ? nil : newValue
             Keychain.set("ai.key." + id, key)
-            Keychain.set("ai.keyorigin." + id, key == nil ? nil : Self.origin(url))
+            Keychain.set("ai.keyorigin." + id, key == nil ? nil : origin)
         }
     }
 
-    /// "scheme://host:port" of a model's URL, as `ExternalAI.endpoint` reads it (no scheme: http).
-    static func origin(_ url: String) -> String {
-        var s = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !s.contains("://") { s = "http://" + s }
-        guard let c = URLComponents(string: s), let host = c.host?.lowercased() else { return s.lowercased() }
-        let scheme = (c.scheme ?? "http").lowercased()
-        return "\(scheme)://\(host):\(c.port ?? (scheme == "https" ? 443 : 80))"
-    }
+    /// "scheme://host:port" of its URL, as the core reads it; nil: it cannot be asked there.
+    var origin: String? { Core.aiServiceOrigin(self) }
     var isLocal: Bool { apiKey == nil }
     var kindLabel: String { isLocal ? L("models.external.local") : L("models.external.cloud") }
     var title: String { name.isEmpty ? (model.isEmpty ? host : model) : name }
     var host: String { URL(string: url)?.host ?? url }
 }
 
-/// The external models (a synced setting: every device of the account sees the same list).
+/// The external models: the core's list (core/src/ai/services.rs), the same on every device of the
+/// account.
 enum ExternalModels {
     static let changed = Notification.Name("ExternalModelsChanged")
-    private static let key = "ai.external"
 
     static func isExternal(_ id: String) -> Bool { id.hasPrefix("ext:") }
 
-    static var all: [ExternalModel] {
-        guard let s = Core.setting(key), let v = try? JSONDecoder().decode([ExternalModel].self, from: Data(s.utf8)) else { return [] }
-        return v
-    }
+    static var all: [ExternalModel] { Core.aiServices() }
     static func find(_ id: String) -> ExternalModel? { all.first { $0.id == id } }
 
     static func save(_ m: ExternalModel) {
-        var list = all
-        if let i = list.firstIndex(where: { $0.id == m.id }) { list[i] = m } else { list.append(m) }
-        store(list)
+        do { try Core.aiServiceSave(m) } catch { AppLog.error("ai", "\(error)") }
+        notify()
     }
     static func remove(_ id: String) {
         find(id)?.apiKey = nil
-        store(all.filter { $0.id != id })
-        ModelPrompts.forget(id)
+        Core.aiServiceRemove(id)
+        notify()
     }
-    private static func store(_ list: [ExternalModel]) {
-        if list.isEmpty { Core.setSetting(key, nil) }
-        else if let d = try? JSONEncoder().encode(list) { Core.setSetting(key, String(decoding: d, as: UTF8.self)) }
+    private static func notify() {
         NotificationCenter.default.post(name: changed, object: nil)
         NotificationCenter.default.post(name: ModelStore.changed, object: nil)
     }
 }
 
-/// Each model's prompt: shared by every device of the account, whenever a device gets that model.
-/// A model that never had one starts from the default. Before models had their own, a prompt set
-/// could be assigned to one, and that one still holds.
+/// Each model's prompt, kept by the core: shared by every device of the account, whenever a device
+/// gets that model. A model that never had one starts from the default.
 enum ModelPrompts {
     static let changed = AIEngine.Prompt.changed
-    private static func key(_ model: String) -> String { "ai.modelPrompt." + model }
 
-    private struct OldSet: Decodable { let id: String; let prompt: AIEngine.Prompt }
-    private static func assigned(_ model: String) -> AIEngine.Prompt? {
-        guard let a = Core.setting("ai.modelPrompts"), let map = try? JSONDecoder().decode([String: String].self, from: Data(a.utf8)), let id = map[model],
-              let s = Core.setting("ai.prompts"), let sets = try? JSONDecoder().decode([OldSet].self, from: Data(s.utf8)) else { return nil }
-        return sets.first { $0.id == id }?.prompt
-    }
-
-    static func prompt(forModel model: String) -> AIEngine.Prompt {
-        if let s = Core.setting(key(model)), let p = try? JSONDecoder().decode(AIEngine.Prompt.self, from: Data(s.utf8)) { return p }
-        return assigned(model) ?? AIEngine.Prompt.load()
-    }
+    static func prompt(forModel model: String) -> AIEngine.Prompt { Core.aiPrompt(model) ?? AIEngine.Prompt.defaults }
 
     /// Also when it is the default: this model then stays on it, whatever an old setting says.
     static func save(_ p: AIEngine.Prompt, forModel model: String) {
-        if let d = try? JSONEncoder().encode(p) { Core.setSetting(key(model), String(decoding: d, as: UTF8.self)) }
+        Core.aiPromptSave(p, forModel: model)
         NotificationCenter.default.post(name: changed, object: nil)
     }
-
-    static func forget(_ model: String) { Core.setSetting(key(model), nil) }
 }
 
 /// Services as the core reaches them (core/src/ai/external.rs): the app keeps their list and keys.
 enum ExternalAI {
-    /// "https://api.x.ai" / ".../v1" / ".../v1/chat/completions" all lead to the endpoint (as the core).
-    static func endpoint(_ base: String, _ path: String) -> URL? {
-        var s = base.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !s.contains("://") { s = "http://" + s }
-        while s.hasSuffix("/") { s.removeLast() }
-        for tail in ["/chat/completions", "/models"] where s.hasSuffix(tail) { s.removeLast(tail.count) }
-        // a bare host gets /v1; a base with its own path is kept (/v1beta/openai, /api/paas/v4)
-        if let rest = s.components(separatedBy: "://").last, !rest.contains("/") { s += "/v1" }
-        return URL(string: s + "/" + path)
-    }
-
     /// The server's models.
     static func models(_ m: ExternalModel) async throws -> [String] {
         let service: [String: Any] = ["id": m.id, "url": m.url, "model": m.model, "key": m.apiKey as Any]

@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tl_core/tl_core.dart';
 
 import '../l10n/l10n.dart';
 import '../mascot/mascot.dart';
@@ -78,7 +77,6 @@ class CapsuleSearchState extends State<CapsuleSearch> {
   final _scroll = ScrollController();
   /// The capsules (conditions only; the words are the field's text).
   late List<String> _keys = TokenQuery.separate(widget.initialKeys).keys;
-  List<TagCount> _tags = const [];
   SearchHistory? _history;
   bool _editing = false;
 
@@ -151,6 +149,12 @@ class CapsuleSearchState extends State<CapsuleSearch> {
     widget.onChanged(query);
   }
 
+  /// [key] added once; after 「文件夹」 waiting for its name, it takes that place.
+  static List<String> _appendKey(List<String> keys, String key) {
+    if (TokenQuery.isPendingFolder(keys.lastOrNull) && key.contains('d:')) return [...keys.sublist(0, keys.length - 1), key];
+    return keys.contains(key) ? keys : [...keys, key];
+  }
+
   void _external() {
     final k = widget.addKey?.value;
     if (k == null) return;
@@ -174,8 +178,8 @@ class CapsuleSearchState extends State<CapsuleSearch> {
   /// tag takes a while, and on iOS the UI thread is the app's main thread).
   Future<void> _loadTags() async {
     try {
-      final tags = await coreRunAsync(Core.allTags);
-      if (mounted) setState(() => _tags = tags);
+      await reloadSuggestions();
+      if (mounted) setState(() {});
     } catch (_) {}
   }
 
@@ -250,37 +254,20 @@ class CapsuleSearchState extends State<CapsuleSearch> {
     return '${ex ? '-' : ''}${TokenQuery.folderKey(name)}';
   }
 
-  static List<String> _appendKey(List<String> keys, String key) {
-    final last = keys.isEmpty ? null : keys.last;
-    if (TokenQuery.isPendingFolder(last) && key.contains('d:')) {
-      return [...keys.sublist(0, keys.length - 1), key];
-    }
-    if (keys.contains(key)) return keys;
-    return [...keys, key];
-  }
-
   void _pick(SearchSuggestion row) {
-    final text = _typedText;
-    // the other words stay; the one being typed gives way to what was picked
-    final others = TokenQuery.appending(const [], text, keepTyped: false);
     switch (row.kind) {
       case SuggestionKind.clearHistory:
         _history?.clear().catchError((_) {});
       case SuggestionKind.history:
-        final s = TokenQuery.split('${row.label} ', existing: const []);
+        // (a whole search is remembered here, not a word)
+        final s = TokenQuery.split('${row.name} ', existing: const []);
         _keys = s?.keys.toList() ?? const [];
-        _setText(s?.rest ?? '${row.label} ');
-      case SuggestionKind.empty:
-        return;
+        _setText(s?.rest ?? '${row.name} ');
       default:
-        if (row.word case final w?) {
-          _setText(TokenQuery.appending([w], text, keepTyped: false));
-        } else {
-          final key = row.key;
-          if (key == null) return;
-          _keys = _appendKey(_keys, key);
-          _setText(others);
-        }
+        final then = row.then;
+        if (then == null) return;
+        _keys = then.keys;
+        _setText(then.text);
     }
     setState(() {});
     widget.onChanged(query);
@@ -344,7 +331,7 @@ class CapsuleSearchState extends State<CapsuleSearch> {
 
   List<Widget> _rows(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final sections = suggestionSections(_typedText, _keys, _tags, widget.folders(), history: _history?.items ?? const []);
+    final sections = suggestionSections(_typedText, _keys, history: _history?.items ?? const []);
     final rows = <Widget>[];
     for (final s in sections) {
       if (s.rows.isEmpty) continue;
@@ -392,7 +379,7 @@ class CapsuleSearchState extends State<CapsuleSearch> {
   /// Grouped M3 cards for the full-page inline filter/suggestion list (matching iOS insetGrouped style).
   List<Widget> _groupedSections(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final sections = suggestionSections(_typedText, _keys, _tags, widget.folders(), history: _history?.items ?? const []);
+    final sections = suggestionSections(_typedText, _keys, history: _history?.items ?? const []);
     final out = <Widget>[];
     for (final s in sections) {
       if (s.rows.isEmpty) continue;

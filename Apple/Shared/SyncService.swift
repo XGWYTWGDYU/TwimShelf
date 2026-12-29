@@ -128,11 +128,8 @@ final class SyncService: NSObject, NetServiceDelegate {
     private var lastChanges: UInt64 = 0
     private var pendingLocalSync: DispatchWorkItem?
     private let queue = DispatchQueue(label: "sync.bonjour")
-    /// The result of the last "立即同步", shown under the button (nil = nothing to say).
+    /// What went wrong with this device's own sync, shown on the sync page (nil = nothing to say).
     private(set) var note: String?
-    private var noteStarted: Date?
-    /// Devices to sync with as soon as their address is known (a manual sync looks every device up again).
-    private var syncWhenResolved = Set<String>()
     /// Failures already acted on, so one failure triggers one new lookup.
     private var handledFailures = Set<String>()
     private var lifecycleObservers: [NSObjectProtocol] = []
@@ -253,7 +250,7 @@ final class SyncService: NSObject, NetServiceDelegate {
     func stopNetworking() {
         timer?.invalidate(); pollTimer?.invalidate()
         pauseBonjour()
-        peers.removeAll(); endpoints.removeAll(); advertisementRevisions.removeAll(); syncWhenResolved.removeAll(); noteStarted = nil
+        peers.removeAll(); endpoints.removeAll(); advertisementRevisions.removeAll();
     }
 
     /// Called by "清除所有数据": forget the account locally; nothing is sent to other devices.
@@ -398,58 +395,11 @@ final class SyncService: NSObject, NetServiceDelegate {
         }
     }
 
-    /// "立即同步": looks every device of the account up again (a restarted app has a new port)
-    /// and syncs with each as soon as it is found, whichever side would normally start. Says
-    /// what happened in `note`.
-    func syncNow() {
-        guard hasAccount, let mine = status?.accountId else { setNote(L("sync.err.noAccount")); return }
-        let targets = peers.values.filter { $0.account == mine }
-        if localNetworkDenied { setNote(L("sync.err.noLocalNetwork")); return }
-        guard !targets.isEmpty else {
-            setNote(L("sync.err.noneOnline"))
-            rediscover()
-            return
-        }
-        cancelResolvers()
-        syncWhenResolved.removeAll()
-        noteStarted = Date()
-        setNote(L("sync.connecting") + targets.map(\.name).joined(separator: L("list.separator")) + "…")
-        for p in targets {
-            syncWhenResolved.insert(p.device)
-            peers[p.device]?.host = nil; peers[p.device]?.port = nil
-            if let ep = endpoints[p.device] { resolve(ep, device: p.device) }
-        }
-    }
-
     private func setNote(_ t: String?) { note = t; post() }
 
     /// Bonjour endpoints by device (to look a device up again without waiting for the browser).
     private var endpoints: [String: NWEndpoint] = [:]
     private var advertisementRevisions: [String: String] = [:]
-
-    /// After a manual sync: report success or the reason once the sessions have ended.
-    private func updateNote(_ s: Status) {
-        guard let started = noteStarted else { return }
-        if Date().timeIntervalSince(started) > 20, s.syncing == 0 {
-            for device in syncWhenResolved {
-                cancelResolver(device)
-                resolveErrors[device] = L("sync.err.timeoutForeground")
-            }
-            syncWhenResolved.removeAll()
-        }
-        guard s.syncing == 0, syncWhenResolved.isEmpty else { return }
-        let since = UInt64(started.timeIntervalSince1970)
-        let mine = peers.values.filter { $0.account == s.accountId }
-        let ok = mine.filter { p in (s.peers.first { $0.device == p.device }?.lastSync ?? 0) >= since }
-        let errors = mine.compactMap { p -> String? in
-            if let error = resolveErrors[p.device] { return L("format.labelValue", p.name, error) }
-            guard let h = p.host, let port = p.port, let e = s.failed?["\(h):\(port)"] else { return nil }
-            return L("format.labelValue", p.name, e)
-        }
-        if !ok.isEmpty && errors.isEmpty { noteStarted = nil; setNote(L("sync.done") + ok.map(\.name).joined(separator: L("list.separator"))) }
-        else if !errors.isEmpty { noteStarted = nil; setNote(L("sync.failedPrefix") + errors.joined(separator: L("list.semicolon"))) }
-        else if Date().timeIntervalSince(started) > 15 { noteStarted = nil; setNote(L("sync.err.noConnection")) }
-    }
 
     @objc private func localChange() {
         pendingLocalSync?.cancel()
@@ -462,7 +412,7 @@ final class SyncService: NSObject, NetServiceDelegate {
         guard let s = Core.syncStatus() else { return }
         let grew = s.changes > lastChanges
         lastChanges = s.changes
-        guard s != status else { updateNote(s); return }   // only notify on real changes
+        guard s != status else { return }   // only notify on real changes
         // the identity was renewed (another install had the same one): published under the new one
         let renewed = status != nil && status?.deviceId != s.deviceId
         status = s
@@ -479,7 +429,6 @@ final class SyncService: NSObject, NetServiceDelegate {
                 if let ep = endpoints[p.device] { resolve(ep, device: p.device) }
             }
         }
-        updateNote(s)
         for p in s.peers where p.clockWarning == true && !warnedSkew.contains(p.device) {
             warnedSkew.insert(p.device)
             let text = L("sync.clock.warning", p.name, p.skewText ?? L("sync.clock.mismatch"))
@@ -652,7 +601,7 @@ final class SyncService: NSObject, NetServiceDelegate {
             advertisementRevisions[dev] = txt["rev"]
             if peer.host == nil { resolve(r.endpoint, device: dev) }
         }
-        for k in Array(peers.keys) where !seen.contains(k) { cancelResolver(k); peers.removeValue(forKey: k); endpoints.removeValue(forKey: k); alternateEndpoints.removeValue(forKey: k); advertisementRevisions.removeValue(forKey: k); syncWhenResolved.remove(k) }
+        for k in Array(peers.keys) where !seen.contains(k) { cancelResolver(k); peers.removeValue(forKey: k); endpoints.removeValue(forKey: k); alternateEndpoints.removeValue(forKey: k); advertisementRevisions.removeValue(forKey: k) }
         post()
     }
 
@@ -694,8 +643,7 @@ final class SyncService: NSObject, NetServiceDelegate {
                     self.alternatesTried[device] = nil
                     peer.host = h; peer.port = port.rawValue; self.peers[device] = peer
                     self.post()
-                    if self.syncWhenResolved.remove(device) != nil { Core.syncWith(host: h, port: port.rawValue) }
-                    else { self.syncAll() }
+                    self.syncAll()
                 case .failed(let error):
                     self.resolveFailed(device, endpoint: endpoint, attempt: attempt, message: error.localizedDescription)
                 case .cancelled:
@@ -733,9 +681,7 @@ final class SyncService: NSObject, NetServiceDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: retry)
         } else {
             alternatesTried[device] = nil
-            syncWhenResolved.remove(device)
             AppLog.warn("sync", L("sync.err.connectPeer") + message)
-            if let status { updateNote(status) }
         }
         post()
     }

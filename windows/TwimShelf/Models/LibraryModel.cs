@@ -55,7 +55,7 @@ public sealed class LibraryModel
         m.Shares.Events += e => { if (e is ShareFilesImported) _ = m.Refresh(); };
         m.Ai = await AI.AiTagging.Create(m);
         await m.Refresh(local: false);
-        m.Downloads = await DownloadService.Create(dir, finished => { Thumbnails.ForgetFailures(); _ = m.Refresh(); });
+        m.Downloads = await DownloadService.Create(finished => { Thumbnails.ForgetFailures(); _ = m.Refresh(); });
         Extension.Receiver.Start(m.Downloads);
         m.Downloads.Attach(m.Shares);
         m.Shares.Start();

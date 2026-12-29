@@ -384,7 +384,7 @@
   "ext.managed.update": "更新至 %@",
   "ext.managed.updateNow": "立即更新",
   "ext.managed.updateReady": "有新版本 %@ 可用",
-  "ext.managed.updated.message": "已直接覆蓋更新應用程式託管的擴充功能資料夾。無需關閉瀏覽器，開啟 chrome://extensions 點擊 TwimShelf 卡片上的重新載入按鈕即可生效。",
+  "ext.managed.updated.message": "已直接覆蓋更新應用程式託管的擴充功能資料夾，擴充功能會自己重新載入。",
   "ext.managed.updated.title": "擴充功能已更新至 %@",
   "ext.managed.updating": "正在更新擴充功能…",
   "ext.managed.version": "已託管版本 %@",

@@ -27,45 +27,6 @@ public sealed record ShareFilesImported(string Id, ImportReport Report) : ShareE
 /// Shares that could not be taken in now (they stay, and are tried again); Message says why.
 public sealed record ShareInboxFailure(int Pending, string? Message = null) : ShareEvent;
 
-public static partial class SharedLinks
-{
-    static readonly HashSet<string> Hosts = ["twitter.com", "x.com", "fxtwitter.com", "fixupx.com", "vxtwitter.com", "fixvx.com"];
-
-    [GeneratedRegex(@"(?<![a-z0-9_.@/])(?:https?://)?(?:(?:www|mobile|m)\.)?(?:twitter\.com|x\.com|fxtwitter\.com|fixupx\.com|vxtwitter\.com|fixvx\.com)/[^\s<>()]+", RegexOptions.IgnoreCase)]
-    private static partial Regex Candidates();
-    [GeneratedRegex(@"^(www|mobile|m)\.")]
-    private static partial Regex Prefix();
-    [GeneratedRegex(@"^[A-Za-z0-9_]+$")]
-    private static partial Regex User();
-    [GeneratedRegex(@"^[0-9]+")]
-    private static partial Regex Digits();
-
-    /// Post links in a text, normalized to https://x.com/<user>/status/<id> (tracking dropped).
-    public static List<string> Parse(string text)
-    {
-        var result = new List<string>();
-        foreach (Match m in Candidates().Matches(text))
-        {
-            var value = m.Value;
-            if (!Uri.TryCreate(value.Contains("://") ? value : "https://" + value, UriKind.Absolute, out var uri)) continue;
-            if (uri.UserInfo.Length > 0 || !uri.IsDefaultPort) continue;
-            var host = Prefix().Replace(uri.Host.ToLowerInvariant(), "");
-            if (!Hosts.Contains(host)) continue;
-            var parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToArray();
-            string? user = null, rawId = null;
-            if (parts.Length >= 4 && string.Join('/', parts.Take(3)) == "i/web/status") { user = "i"; rawId = parts[3]; }
-            else if (parts.Length >= 3 && parts[0] == "i" && parts[1] == "status") { user = "i"; rawId = parts[2]; }
-            else if (parts.Length >= 3 && parts[1].ToLowerInvariant() is "status" or "statuses") { user = parts[0]; rawId = parts[2]; }
-            if (user == null || !User().IsMatch(user)) continue;
-            var id = Digits().Match(rawId!).Value;
-            if (id.Length == 0 || id.Length > 20) continue;
-            var link = $"https://x.com/{user}/status/{id}";
-            if (!result.Contains(link)) result.Add(link);
-        }
-        return result;
-    }
-}
-
 public sealed partial class ShareInbox
 {
     public static string Root
@@ -85,7 +46,6 @@ public sealed partial class ShareInbox
     /// Shares waiting for the page: one that came in before the page's listener was there is here.
     public List<ShareNeedsChoice> PendingChoices { get; } = [];
     readonly HashSet<string> _asked = [];
-    readonly HashSet<string> _dropped = [];
     readonly List<FileSystemWatcher> _watchers = [];
     readonly SemaphoreSlim _gate = new(1, 1);
     bool _again, _disposed;
@@ -234,63 +194,24 @@ public sealed partial class ShareInbox
                 var batch = ready[0];
                 var id = Path.GetFileName(batch);
                 imported.Add(id);
-                // the choice is read (and taken out of the batch, which is imported as files); if the
-                // import fails it goes back, so the batch is tried again, and the dialog hears why
-                var choice = Path.Combine(batch, "_share.json");
-                string? choiceText = null;
                 try
                 {
-                    foreach (var e in Directory.EnumerateFileSystemEntries(batch, "*", SearchOption.AllDirectories))
-                        if (File.GetAttributes(e).HasFlag(FileAttributes.ReparsePoint)) throw new IOException("shareInbox.symlink");
-                    string? folder = null;
-                    // 从相册导入 is for pictures that come from a photo library (Photos on the Mac, the
-                    // iOS share sheet); what Windows hands over (发送到, a drop) is files: never marked
-                    const bool album = false;
-                    if (File.Exists(choice))
-                    {
-                        choiceText = File.ReadAllText(choice);
-                        var chosen = JsonNode.Parse(choiceText)!;
-                        var name = (string?)chosen["folder"] ?? "";
-                        folder = name.Length == 0 ? null : name;
-                        var left = chosen["links"]?.AsArray().Select(n => (string?)n ?? "").Where(s => s.Length > 0).ToList() ?? [];
-                        if (left.Count > 0)
-                        {
-                            Directory.CreateDirectory(links);
-                            File.WriteAllText(Path.Combine(links, id + ".json"), new JsonArray([.. left.Select(s => (JsonNode?)JsonValue.Create(s))]).ToJsonString());
-                            if (folder != null) File.WriteAllText(Path.Combine(links, id + ".folder"), folder);
-                        }
-                        File.Delete(choice);
-                    }
-                    var pack = Path.Combine(batch, "post.tlpack");
-                    if (File.Exists(pack))
-                    {
-                        if (folder != null) EnsureFolder(folder);
-                        var report = TlCore.ImportPack(pack, folder ?? "");
-                        if (report.Incomplete != null) throw new CoreException(report.Incomplete);
-                        File.Delete(pack);
-                        Emit(new ShareFilesImported(id, report));
-                    }
+                    // links alone (from an earlier version) go to the download queue
                     var metadata = Path.Combine(batch, "_links.json");
                     if (File.Exists(metadata))
                     {
                         Directory.CreateDirectory(links);
                         File.Move(metadata, Path.Combine(links, id + ".json"), true);
                     }
-                    if (!Directory.EnumerateFileSystemEntries(batch).Any()) Directory.Delete(batch);
-                    else
-                    {
-                        if (folder != null) EnsureFolder(folder);
-                        // problem files are kept with the import record in the library
-                        var report = TlCore.ImportLooseDir(batch, folder, consume: true, keep: true, album: album);
-                        Emit(new ShareFilesImported(id, report));
-                        if (Directory.Exists(batch)) throw new IOException("shareInbox.notConsumed");
-                    }
+                    var taken = TlCore.ShareTakeIn(batch);
+                    foreach (var r in taken.Reports) Emit(new ShareFilesImported(id, r));
+                    // it stays in the inbox with its choice, and is tried again
+                    if (taken.Failed != null) throw new CoreException(taken.Failed);
                     lock (_batchErrors) _batchErrors.Remove(id);
                 }
                 catch (Exception e)
                 {
                     lock (_batchErrors) _batchErrors[id] = e.Message;
-                    try { if (choiceText != null && Directory.Exists(batch) && !File.Exists(choice)) File.WriteAllText(choice, choiceText); } catch { }
                     // said at the end: the shares behind this one still come in
                     failed ??= e.Message;
                 }
@@ -304,7 +225,7 @@ public sealed partial class ShareInbox
                     if (new FileInfo(file).Length > 1024 * 1024) throw new FormatException("shareInbox.linksTooLarge");
                     var urls = new List<string>();
                     foreach (var v in JsonNode.Parse(File.ReadAllText(file))!.AsArray())
-                        foreach (var u in SharedLinks.Parse((string?)v ?? throw new FormatException("shareInbox.invalidLinks")))
+                        foreach (var u in TlCore.PostLinks((string?)v ?? throw new FormatException("shareInbox.invalidLinks")))
                             if (!urls.Contains(u)) urls.Add(u);
                     if (urls.Count == 0) throw new FormatException("shareInbox.invalidLinks");
                     var named = Path.Combine(links, id + ".folder");
@@ -317,11 +238,6 @@ public sealed partial class ShareInbox
         {
             Emit(new ShareInboxFailure(Math.Max(1, pending), e.Message));
         }
-    }
-
-    static void EnsureFolder(string name)
-    {
-        try { TlCore.CreateFolder(name); } catch { /* it is there already */ }
     }
 
     /// The links of a share went into the durable download queue: they are no longer waiting here.
@@ -407,7 +323,7 @@ public sealed partial class ShareInbox
                 var index = 0;
                 foreach (var item in items)
                 {
-                    var urls = SharedLinks.Parse(item);
+                    var urls = TlCore.PostLinks(item);
                     if (urls.Count > 0 && !item.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) { links.AddRange(urls); continue; }
                     var source = item.StartsWith("file:", StringComparison.OrdinalIgnoreCase) ? new Uri(item).LocalPath : Path.GetFullPath(item, cwd);
                     var info = new FileInfo(source);
@@ -449,7 +365,7 @@ public sealed partial class ShareInbox
             if (name == "_links.json")
             {
                 foreach (var v in JsonNode.Parse(File.ReadAllText(e))!.AsArray())
-                    links.AddRange(SharedLinks.Parse((string?)v ?? ""));
+                    links.AddRange(TlCore.PostLinks((string?)v ?? ""));
             }
             else if (name != "_share.json") files.Add(e);
         }
@@ -486,7 +402,6 @@ public sealed partial class ShareInbox
             }
             Directory.Move(partial, Path.Combine(inbox, id));
         });
-        lock (_dropped) _dropped.Add(id);
         await Drain();
     }
 
@@ -510,11 +425,11 @@ public sealed partial class ShareInbox
             if (staged) TlCore.SharePack(staging, Path.Combine(batch.Directory, "post.tlpack"));
             var links = Path.Combine(batch.Directory, "_links.json");
             if (File.Exists(links)) File.Delete(links);
-            bool dropped;
-            lock (_dropped) dropped = _dropped.Remove(batch.Id);
+            // 从相册导入 is for pictures that come from a photo library (Photos on the Mac, the iOS
+            // share sheet); what Windows hands over (发送到, a drop) is files: never marked
             File.WriteAllText(Path.Combine(batch.Directory, "_share.json"), new JsonObject
             {
-                ["version"] = 1, ["folder"] = folder ?? "", ["dropped"] = dropped, ["links"] = new JsonArray(),
+                ["version"] = 1, ["folder"] = folder ?? "", ["album"] = false, ["links"] = new JsonArray(),
             }.ToJsonString());
             if (Directory.Exists(staging)) Directory.Delete(staging, true);
         });

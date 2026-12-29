@@ -17,80 +17,55 @@ public sealed record ExternalModel(string Id, string Name = "", string Url = "",
     public string Host => Uri.TryCreate(Url, UriKind.Absolute, out var u) && u.Host.Length > 0 ? u.Host : Url;
     public string Title => Name.Length > 0 ? Name : Model.Length > 0 ? Model : Host;
 
-    /// scheme://host:port of the service: an API key is only ever sent there.
+    /// What its key is bound to (scheme://host:port), as the core reads the address: an API key is
+    /// only ever sent there. An address that cannot be asked is an ExternalFailure.
     public string Origin
     {
         get
         {
-            var value = Url.Trim();
-            if (!Uri.TryCreate(value.Contains("://") ? value : "http://" + value, UriKind.Absolute, out var u) || u.Host.Length == 0) return value.ToLowerInvariant();
-            var scheme = u.Scheme.ToLowerInvariant();
-            var host = u.Host.ToLowerInvariant();
-            if (host.Contains(':') && !host.StartsWith('[')) host = $"[{host}]";
-            return $"{scheme}://{host}:{u.Port}";
+            try { return TlCore.AiServiceCheck(ToJson()).GetProperty("origin").GetString() ?? ""; }
+            catch (AiException e) { throw ExternalFailure.FromCore(e); }
         }
     }
 
     public JsonObject ToJson() => new() { ["id"] = Id, ["name"] = Name, ["url"] = Url, ["model"] = Model };
-    public static ExternalModel FromJson(JsonNode j) => new((string)j["id"]!, (string?)j["name"] ?? "", (string?)j["url"] ?? "", (string?)j["model"] ?? "");
+    public static ExternalModel FromJson(JsonElement j)
+    {
+        string Text(string key) => j.GetProperty(key).GetString() ?? "";
+        return new(Text("id"), Text("name"), Text("url"), Text("model"));
+    }
 }
 
 public sealed record AiPrompt(string System, string Prompt, string Context, string Existing, string Vocabulary)
 {
-    public static AiPrompt CatalogDefaults() => new(L("prompt.default.system"), L("prompt.default.prompt"), L("prompt.default.context"), L("prompt.default.existing"), L("prompt.default.vocabulary"));
+    /// The core's default prompt (core/prompts) in the app's language.
+    public static AiPrompt Default => FromJson(TlCore.AiDefaultPrompt(L10n.LanguageTag));
 
-    /// The core's defaults (core/prompts) in the app's language; the catalog's texts when the
-    /// core cannot answer.
-    public static AiPrompt CoreDefaults()
+    public static AiPrompt FromJson(JsonElement j)
     {
-        var fallback = CatalogDefaults();
-        try { return FromJson(JsonNode.Parse(TlCore.AiDefaultPrompt(L10n.LanguageTag).GetRawText()), fallback) ?? fallback; }
-        catch { return fallback; }
-    }
-
-    public static AiPrompt FromJson(IReadOnlyDictionary<string, string> d, AiPrompt? defaults)
-    {
-        var catalog = CatalogDefaults();
-        var b = defaults ?? catalog;
-        return new(d.GetValueOrDefault("system") ?? catalog.System, d.GetValueOrDefault("prompt") ?? catalog.Prompt,
-            d.GetValueOrDefault("context") ?? catalog.Context, d.GetValueOrDefault("existing") ?? b.Existing, d.GetValueOrDefault("vocabulary") ?? b.Vocabulary);
-    }
-
-    public static AiPrompt? FromJson(JsonNode? j, AiPrompt? defaults)
-    {
-        if (j is not JsonObject o) return null;
-        var d = new Dictionary<string, string>();
-        foreach (var (k, v) in o) if (v is JsonValue jv && jv.TryGetValue<string>(out var s)) d[k] = s;
-        return FromJson(d, defaults);
+        string Text(string key) => j.GetProperty(key).GetString() ?? "";
+        return new(Text("system"), Text("prompt"), Text("context"), Text("existing"), Text("vocabulary"));
     }
 
     public JsonObject ToJson() => new() { ["system"] = System, ["prompt"] = Prompt, ["context"] = Context, ["existing"] = Existing, ["vocabulary"] = Vocabulary };
 }
 
+/// The services and prompts are the core's (core/src/ai/services.rs), shared by every device of the
+/// account; here is what stays on this device: their keys, which model is the default, automatic
+/// tagging.
 public sealed class ExternalModels
 {
     public event Action? Changed;
-    public AiPrompt Defaults { get; private set; } = AiPrompt.CoreDefaults();
     readonly SemaphoreSlim _writes = new(1, 1);
-    const string PromptKey = "ai.modelPrompt.";
 
     public static bool IsExternal(string id) => id.StartsWith("ext:");
-
-    static string? Shared(string key) { try { return TlCore.Setting(key); } catch { return null; } }
-    static void SetShared(string key, string? value) => TlCore.SetSetting(key, value);
-
-    JsonArray Array(string key)
-    {
-        try { return JsonNode.Parse(Shared(key) ?? "[]") as JsonArray ?? []; }
-        catch { return []; }
-    }
 
     public IReadOnlyList<ExternalModel> All
     {
         get
         {
-            try { return Array("ai.external").Select(v => ExternalModel.FromJson(v!)).ToList(); }
-            catch { return new List<ExternalModel>(); }
+            try { return TlCore.AiServices().EnumerateArray().Select(ExternalModel.FromJson).ToList(); }
+            catch { return []; }
         }
     }
 
@@ -114,20 +89,15 @@ public sealed class ExternalModels
     public Task Save(ExternalModel model) => Serial(() =>
     {
         if (!IsExternal(model.Id)) throw new ArgumentException(model.Id);
-        if (model.Url.Trim().Length > 0) ExternalAI.Endpoint(model.Url, "models");
-        var list = All.ToList();
-        var i = list.FindIndex(m => m.Id == model.Id);
-        if (i < 0) list.Add(model); else list[i] = model;
-        SetShared("ai.external", new JsonArray([.. list.Select(m => (JsonNode)m.ToJson())]).ToJsonString());
+        try { TlCore.AiServiceSave(model.ToJson()); }
+        catch (AiException e) { throw ExternalFailure.FromCore(e); }
         return Task.CompletedTask;
     });
 
     public Task Remove(string id) => Serial(async () =>
     {
         await SaveKey(id, null, null);
-        var list = All.Where(m => m.Id != id).ToList();
-        SetShared("ai.external", list.Count == 0 ? null : new JsonArray([.. list.Select(m => (JsonNode)m.ToJson())]).ToJsonString());
-        SetShared(PromptKey + id, null);
+        TlCore.AiServiceRemove(id);
     });
 
     static async Task SaveKey(string id, string? key, string? origin)
@@ -149,10 +119,7 @@ public sealed class ExternalModels
     }
 
     public Task SetApiKey(ExternalModel model, string? key) => Serial(() =>
-    {
-        if (!string.IsNullOrEmpty(key)) ExternalAI.Endpoint(model.Url, "models");
-        return SaveKey(model.Id, key, model.Origin);
-    });
+        SaveKey(model.Id, key, string.IsNullOrEmpty(key) ? null : model.Origin));
 
     public Task<string?> ApiKey(ExternalModel model) => Serial(async () =>
     {
@@ -173,33 +140,12 @@ public sealed class ExternalModels
         return bound == model.Origin ? key : null;
     });
 
-    AiPrompt? Decoded(string? raw)
-    {
-        if (raw == null) return null;
-        try { return AiPrompt.FromJson(JsonNode.Parse(raw), Defaults); }
-        catch { return null; }
-    }
-
-    /// The prompt a model tags with: its own (shared by every device of the account), an old
-    /// assigned set, the old common one, or the default.
-    public AiPrompt PromptFor(string model) => Decoded(Shared(PromptKey + model)) ?? Assigned(model) ?? Decoded(Shared("ai.prompt")) ?? Defaults;
-
-    AiPrompt? Assigned(string model)
-    {
-        try
-        {
-            var set = (JsonNode.Parse(Shared("ai.modelPrompts") ?? "{}") as JsonObject)?[model];
-            if (set == null) return null;
-            foreach (var v in Array("ai.prompts"))
-                if ((string?)v?["id"] == (string?)set) return AiPrompt.FromJson(v!["prompt"], Defaults);
-        }
-        catch { }
-        return null;
-    }
+    /// The prompt a model tags with: its own (shared by every device of the account), or the default.
+    public AiPrompt PromptFor(string model) => AiPrompt.FromJson(TlCore.AiPrompt(model, L10n.LanguageTag));
 
     public Task SavePromptFor(string model, AiPrompt prompt) => Serial(() =>
     {
-        SetShared(PromptKey + model, prompt.ToJson().ToJsonString());
+        TlCore.AiPromptSave(model, prompt.ToJson());
         return Task.CompletedTask;
     });
 
@@ -217,19 +163,12 @@ public sealed class ExternalModels
         }
     });
 
-    /// A tagger when there is none or the chosen one has gone: the installed vision model that asks least.
-    public async Task AdoptInstalled(LocalModels local)
+    /// A tagger when there is none or the chosen one has gone: the installed one the core gives.
+    public async Task AdoptInstalled()
     {
         var id = ActiveTaggerId;
-        var vision = local.Installed.Where(m => m.Vision).ToList();
-        if (id != null && (IsExternal(id) ? Find(id) != null : local.Find(id) != null)) return;
-        if (vision.Count == 0)
-        {
-            if (id != null) await SetActiveTagger(null);
-            return;
-        }
-        vision.Sort((a, b) => (local.CatalogFor(a.Id)?.RecommendGb ?? 1 << 30).CompareTo(local.CatalogFor(b.Id)?.RecommendGb ?? 1 << 30));
-        await SetActiveTagger(vision[0].Id);
+        var best = await TlCore.Run(() => TlCore.AiTagger(id));
+        if (best != id) await SetActiveTagger(best);
     }
 
     public bool AutoTag => Prefs.Instance.Raw("ai.autotag") is JsonValue v && v.TryGetValue<bool>(out var b) ? b : true;
@@ -242,27 +181,10 @@ public sealed class ExternalModels
 /// the core sends the requests.
 public sealed class ExternalAI(ExternalModels models)
 {
-    /// The address of `path` at the service `baseUrl`, as the core forms it: for checking what the
-    /// user typed, and for binding a key to its origin.
-    public static Uri Endpoint(string baseUrl, string path)
-    {
-        var v = baseUrl.Trim();
-        if (!v.Contains("://")) v = "http://" + v;
-        v = v.TrimEnd('/');
-        foreach (var tail in new[] { "/chat/completions", "/models" })
-            if (v.EndsWith(tail)) v = v[..^tail.Length];
-        // a bare host gets /v1; a base with its own path is kept (/v1beta/openai, /api/paas/v4)
-        if (!v[(v.IndexOf("://") + 3)..].Contains('/')) v += "/v1";
-        if (!Uri.TryCreate($"{v}/{path}", UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")
-            || uri.Host.Length == 0 || uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0)
-            throw new ExternalFailure(ExternalFailureKind.BadUrl);
-        return uri;
-    }
-
     /// `model` as the core takes it, with its key from this device's credential store.
     public async Task<JsonObject> Service(ExternalModel model)
     {
-        Endpoint(model.Url, "models");
+        _ = model.Origin; // (an address that cannot be asked is told so)
         var key = await models.ApiKey(model);
         return new JsonObject { ["kind"] = "external", ["id"] = model.Id, ["url"] = model.Url, ["model"] = model.Model, ["key"] = key };
     }

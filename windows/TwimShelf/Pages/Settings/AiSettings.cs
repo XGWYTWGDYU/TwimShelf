@@ -443,7 +443,7 @@ public sealed partial class PromptEditor : StackPanel
         Children.Add(_field);
         Children.Add(_note);
         var reset = new Button { Content = L("mac.prompt.reset") };
-        reset.Click += (_, _) => { Fill(library.Ai.Models.Defaults); Show(); };
+        reset.Click += (_, _) => { Fill(AiPrompt.Default); Show(); };
         var save = new Button { Content = L("mac.prompt.save"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(save, "promptSave-" + model);
         save.Click += async (_, _) => await Save();

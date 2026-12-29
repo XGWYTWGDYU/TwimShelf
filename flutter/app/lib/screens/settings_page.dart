@@ -25,6 +25,7 @@ import '../app/jobs.dart';
 import '../widgets/text_menu.dart';
 import '../platform/os.dart';
 import '../widgets/haptics.dart';
+import '../services/format.dart';
 
 /// 设置, in the native app's sections: the library's counts, content (import and backup, tags,
 /// the account cookies) and clearing everything. Checking the library and the diagnostics
@@ -814,17 +815,6 @@ class _SyncCardState extends State<_SyncCard> with SingleTickerProviderStateMixi
     super.dispose();
   }
 
-  static String _bytes(int b) {
-    const units = ['B', 'KB', 'MB', 'GB', 'TB']; // i18n-exempt: unit symbols
-    var v = b.toDouble();
-    var u = 0;
-    while (v >= 1000 && u < units.length - 1) {
-      v /= 1000;
-      u++;
-    }
-    return '${u == 0 ? v.toStringAsFixed(0) : v.toStringAsFixed(v < 10 ? 1 : 0)} ${units[u]}';
-  }
-
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -838,10 +828,10 @@ class _SyncCardState extends State<_SyncCard> with SingleTickerProviderStateMixi
       final left = t.total > t.received ? t.total - t.received : 0;
       var d = L('activity.filesLeft', [left]);
       if (t.total_bytes > 0) {
-        d += ' · ${_bytes(t.total_bytes > t.bytes ? t.total_bytes - t.bytes : 0)}';
-        d += L('activity.received', [t.received, t.total, _bytes(t.bytes), _bytes(t.total_bytes)]);
+        d += ' · ${formatBytes(t.total_bytes > t.bytes ? t.total_bytes - t.bytes : 0)}';
+        d += L('activity.received', [t.received, t.total, formatBytes(t.bytes), formatBytes(t.total_bytes)]);
       } else {
-        d += L('activity.receivedShort', [t.received, t.total, _bytes(t.bytes)]);
+        d += L('activity.receivedShort', [t.received, t.total, formatBytes(t.bytes)]);
       }
       if (t.current_size > 8000000) d += L('activity.currentFile', [(inFlight * 100).round()]);
       title = L('activity.receiving');

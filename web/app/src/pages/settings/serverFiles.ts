@@ -1,4 +1,4 @@
-import { L, RemoteError } from '@twimshelf/core';
+import { L, RemoteError, type ExportReport } from '@twimshelf/core';
 import { core } from '../../lib/core';
 import { saveFile } from '../../lib/saveFile';
 
@@ -144,4 +144,12 @@ export async function copyText(text: string): Promise<void> {
     field.remove();
     if (focused instanceof HTMLElement) focused.focus();
   }
+}
+
+/** What an export left out and why (the first 15, then how many more), for its summary. */
+export function skippedText(report: ExportReport): string {
+  const left = report.skipped;
+  const lines = left.slice(0, 15).map((s) =>
+    L('export.skip.line', s.post_id.startsWith('loose:') ? L('card.loose') : L('common.post', s.post_id), s.media_id.slice(0, 10), L(s.reason)));
+  return L('export.skipped', left.length) + lines.join('') + (left.length > 15 ? L('export.skip.more', left.length - 15) : '');
 }

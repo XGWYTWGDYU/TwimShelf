@@ -20,22 +20,25 @@ public static class Updates
     public static string Display => Current + " Preview";
 
     public static string Current => typeof(Updates).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0";
+    /// Where setups are downloaded to. What an earlier update left there goes when the app opens
+    /// (the setup that installed this version, a download cut off by closing the app) and before
+    /// the next download.
+    public static string Folder => Path.Combine(Path.GetTempPath(), "TwimShelf-updates");
     static string Arch => RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "arm64" : "x64";
 
     public static async Task<UpdateInfo?> Check(bool manual)
     {
         var p = Prefs.Instance;
-        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        if (!manual && now - p.UpdateLastCheck < 86_400_000) return null;
-        var info = await TlCore.Run(() => TlCore.CheckUpdate(Repo, Current, [".exe"], Arch));
-        p.UpdateLastCheck = now;
-        if (info != null && !manual && p.UpdateSkipped == info.Version) return null;
-        return info;
+        var (last, skipped) = (p.UpdateLastCheck, p.UpdateSkipped);
+        var r = await TlCore.Run(() => TlCore.CheckUpdate(Repo, Current, [".exe"], Arch, manual, last, skipped));
+        if (r.Checked) p.UpdateLastCheck = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        return r.Info;
     }
 
     public static async Task CheckOnLaunch(Window w)
     {
         if (!Enabled) return;
+        try { await TlCore.Run(() => { TlCore.TidyUpdates(Folder); return true; }); } catch { }
         try { if (await Check(false) is { } info) await Offer(w, info); } catch { }
     }
 
@@ -54,7 +57,7 @@ public static class Updates
     static async Task Offer(Window w, UpdateInfo info)
     {
         var installs = info.AssetUrl != null;
-        var choice = await Dialogs.Choose(w, L("update.available.title", info.Version), L("update.available.message", Display),
+        var choice = await Dialogs.Offer(w, L("update.available.title", info.Version), L("update.available.message", Display), info.Notes,
             installs ? L("update.install") : L("update.openPage"), L("update.skip"));
         if (choice == 1) { Prefs.Instance.UpdateSkipped = info.Version; return; }
         if (choice != 0) return;
@@ -65,8 +68,7 @@ public static class Updates
         }
         try
         {
-            var dir = Path.Combine(Path.GetTempPath(), "TwimShelf-updates");
-            var file = await Dialogs.Progress(w, L("update.downloading"), () => TlCore.DownloadUpdate(info, dir));
+            var file = await Dialogs.Progress(w, L("update.downloading"), () => TlCore.DownloadUpdate(info, Folder));
             Process.Start(new ProcessStartInfo(file, "--update") { UseShellExecute = true });
             Application.Current.Exit();
         }

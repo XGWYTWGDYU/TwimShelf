@@ -29,17 +29,17 @@ public sealed partial class OptimizeStorageSettings(LibraryModel library) : Sett
 
     static OffloadStatus? Status() { try { return TlCore.OffloadStatus(); } catch { return null; } }
 
-    /// Too few devices keeping every original were seen in the last 10 days: nothing more is
-    /// removed here (the core asks for 2 such apps or a server), and what was removed is only on them.
+    /// Too few devices keeping every original were seen: nothing more is removed here, and what was
+    /// removed is only on them.
     public static string? FewFullWarning(OffloadStatus? st) =>
-        st is { Offloading: true, FullServer: false } && st.FullApps < 2 ? L("offload.fewFull.warning", st.FullApps) : null;
+        st is { FewFull: true } ? L("offload.fewFull.warning", st.FullApps) : null;
 
     /// For the leave-account question: originals that are only on the account's other devices.
     public static string? LeaveWarning() =>
         Status() is { Offloaded: > 0 } st ? L("offload.leave.warning", st.Offloaded, Format.Bytes((long)st.OffloadedBytes)) : null;
 
     /// Outside an account Optimize Storage is shown only while it matters (on, or originals elsewhere).
-    public static bool MattersOutsideAccount => Status() is { } st && (st.Offloading || st.Offloaded > 0);
+    public static bool MattersOutsideAccount => Status() is { Matters: true };
 
     /// The 局域网同步 card's description: off, on, or what was saved.
     public static string EntryDetail()
@@ -47,7 +47,7 @@ public sealed partial class OptimizeStorageSettings(LibraryModel library) : Sett
         var st = Status();
         if (st is not { Offloading: true }) return L("offload.status.off");
         var text = st.Offloaded > 0 ? Format.Bytes((long)st.OffloadedBytes) : L("offload.status.on");
-        return FewFullWarning(st) != null ? "⚠ " + text : text;
+        return st.FewFull ? "⚠ " + text : text;
     }
 
     static string RoleText(PeerInfo p)

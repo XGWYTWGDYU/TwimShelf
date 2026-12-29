@@ -384,7 +384,7 @@
   "ext.managed.update": "%@ に更新",
   "ext.managed.updateNow": "今すぐ更新",
   "ext.managed.updateReady": "新しいバージョン %@ が利用可能です",
-  "ext.managed.updated.message": "管理中の拡張機能ファイルを上書き更新しました。ブラウザを終了する必要はありません。chrome://extensions で TwimShelf の再読み込みボタンをクリックしてください。",
+  "ext.managed.updated.message": "管理中の拡張機能ファイルを上書き更新しました。拡張機能は自動的に再読み込みされます。",
   "ext.managed.updated.title": "拡張機能を %@ に更新しました",
   "ext.managed.updating": "拡張機能を更新中…",
   "ext.managed.version": "管理中のバージョン %@",

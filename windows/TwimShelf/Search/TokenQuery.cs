@@ -1,6 +1,6 @@
 // The search field as a query: condition capsules (视频, 标签, 我的 …, a folder; "-用户" to take one
 // away) and the words typed beside them ("-word" to leave out, "long hair" in quotes as one). What
-// they mean is decided by the core, the same for every app (core/src/search.rs); these are its
+// they mean is decided by the core, the same for every app (core/src/search/mod.rs); these are its
 // answers. Keys carry both, the words as "t:" keys, so a search is handed around as one list.
 using System.Globalization;
 using System.Text;
@@ -21,7 +21,6 @@ public sealed record SearchKeyword(string Id, string Key, bool Excludable, strin
     // i18n-keys: search.kw.*
     public string Hint => L($"search.kw.{Id}.hint");
     public string ExcludeHint => L($"search.kw.{Id}.exclude");
-    public bool MatchesPrefix(string q) => Aliases.Prepend(Word).Any(s => s.ToLowerInvariant().StartsWith(q));
 
     public string Glyph => Id switch
     {
@@ -53,7 +52,7 @@ public sealed class SearchWord
     public bool Negated { get; init; }
 }
 
-/// What the core reads in a search (`Reading` in core/src/search.rs).
+/// What the core reads in a search (`Reading` in core/src/search/mod.rs).
 public sealed class SearchReading
 {
     public List<string> Keys { get; init; } = [];

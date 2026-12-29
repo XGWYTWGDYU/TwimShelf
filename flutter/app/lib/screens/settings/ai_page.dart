@@ -511,7 +511,7 @@ class _PromptEditorState extends State<_PromptEditor> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
           child: Row(children: [
-            TextButton(key: const ValueKey('promptReset'), onPressed: () => setState(() => _fill(widget.models.defaults)), child: Text(L('mac.prompt.reset'))),
+            TextButton(key: const ValueKey('promptReset'), onPressed: () => setState(() => _fill(AiPrompt.defaults())), child: Text(L('mac.prompt.reset'))),
             const Spacer(),
             FilledButton(key: const ValueKey('promptSave'), onPressed: _save, child: Text(L('mac.prompt.save'))),
           ]),

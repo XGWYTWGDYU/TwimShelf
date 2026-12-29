@@ -31,7 +31,6 @@ public sealed partial class CapsuleSearch : UserControl
     readonly Popup _popup = new() { IsLightDismissEnabled = false };
     readonly StackPanel _rows = new();
     readonly Border _panel;
-    List<TagCount> _tags = [];
     string? _setText; // what SetText put in, until its TextChanged arrives
 
     public IReadOnlyList<string> Keys => _keys;
@@ -153,7 +152,7 @@ public sealed partial class CapsuleSearch : UserControl
             if (_text.FocusState == FocusState.Programmatic && !_ownFocus) return;
             _ownFocus = false;
             ShowPanel();
-            _tags = await TlCore.Run(TlCore.AllTags);
+            await Suggestions.Reload();
             BuildRows();
         };
         // the chips may take most of the field: kept to its width as it grows and shrinks (浏览's bar)
@@ -387,7 +386,7 @@ public sealed partial class CapsuleSearch : UserControl
     void BuildRows()
     {
         _rows.Children.Clear();
-        var sections = Suggestions.Sections(_text.Text, _keys, _tags, Folders(), SearchHistory.Items);
+        var sections = Suggestions.Sections(_text.Text, _keys, SearchHistory.Items);
         foreach (var s in sections.Where(s => s.Rows.Count > 0))
         {
             _rows.Children.Add(new TextBlock { Text = s.Title, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"], Margin = new Thickness(16, 10, 16, 4) });
@@ -437,22 +436,15 @@ public sealed partial class CapsuleSearch : UserControl
         {
             case SuggestionKind.ClearHistory: SearchHistory.Clear(); break;
             case SuggestionKind.History:
-                var s = TokenQuery.Split(r.Label + " ", []);
+                var s = TokenQuery.Split(r.Name + " ", []);
                 _keys = s?.Keys ?? [];
-                SetText(s?.Rest ?? r.Label + " ");
+                SetText(s?.Rest ?? r.Name + " ");
                 break;
             case SuggestionKind.Empty: return;
             default:
-                var text = _text.Text;
-                if (r.Word is { } w)
-                {
-                    SetText(TokenQuery.Appending([w], text, keepTyped: false));
-                    break;
-                }
-                if (r.Key == null) return;
-                _keys = Append(_keys, r.Key);
-                // the other words stay; the one being typed gives way to what was picked
-                SetText(TokenQuery.Appending([], text, keepTyped: false));
+                if (r.Then is not { } then) return;
+                _keys = then.Keys;
+                SetText(then.Text);
                 break;
         }
         BuildChips();

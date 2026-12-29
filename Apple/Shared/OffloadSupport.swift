@@ -33,10 +33,10 @@ enum OffloadSupport {
         }
     }
 
-    /// Too few devices keeping every original were seen in the last 10 days: nothing more is
-    /// removed here (the core asks for 2 such apps or a server), and what was removed is only on them.
+    /// Too few devices keeping every original were seen: nothing more is removed here, and what was
+    /// removed is only on them.
     static func fewFullWarning(_ st: Core.OffloadStatus?) -> String? {
-        guard let st, st.offloading, !st.fullServer, st.fullApps < 2 else { return nil }
+        guard let st, st.fewFull else { return nil }
         return L("offload.fewFull.warning", st.fullApps)
     }
 
@@ -44,9 +44,11 @@ enum OffloadSupport {
     /// back after switching off. A backup holds every original.
     static func backupBlocked() -> String? {
         guard let st = Core.offloadStatus() else { return nil }
-        if st.offloading { return L("settings.backup.offloading") }
-        if let away = st.away, away > 0 { return L("settings.backup.comingBack", away) }
-        return nil
+        switch st.noBackup {
+        case "offloading": return L("settings.backup.offloading")
+        case "coming_back": return L("settings.backup.comingBack", st.away ?? 0)
+        default: return nil
+        }
     }
 
     /// Fetches the originals of `ids` from the account's other devices, one after another
@@ -81,16 +83,12 @@ enum OffloadSupport {
 
     /// Optimize Storage is reached from 局域网同步; outside an account only while it matters
     /// (switched on, or originals still elsewhere).
-    static var mattersOutsideAccount: Bool {
-        guard let st = Core.offloadStatus() else { return false }
-        return st.offloading || st.offloaded > 0
-    }
+    static var mattersOutsideAccount: Bool { Core.offloadStatus()?.matters ?? false }
 
     /// The 局域网同步 row's detail: off, on, or what was saved.
     static var entryDetail: String {
         guard let st = Core.offloadStatus(), st.offloading else { return L("offload.status.off") }
-        if fewFullWarning(st) != nil { return "⚠︎ " + (st.offloaded > 0 ? formatBytes(st.offloadedBytes) : L("offload.status.on")) }
-        return st.offloaded > 0 ? formatBytes(st.offloadedBytes) : L("offload.status.on")
+        return (st.fewFull ? "⚠︎ " : "") + (st.offloaded > 0 ? formatBytes(st.offloadedBytes) : L("offload.status.on"))
     }
 
     static func roleText(keepsOriginals: Bool?, server: Bool?) -> String {

@@ -8,6 +8,7 @@ import '../../l10n/l10n.dart';
 import '../../services/offload_support.dart';
 import '../../widgets/choice_menu.dart';
 import '../settings_page.dart';
+import '../../services/format.dart';
 
 class OptimizeStoragePage extends StatefulWidget {
   const OptimizeStoragePage({super.key, required this.library});
@@ -160,7 +161,7 @@ class _OptimizeStoragePageState extends State<OptimizeStoragePage> {
                   title: Text(L('offload.policy.maxBytes')),
                   trailing: ChoiceMenu<int>(
                     value: OffloadSupport.targetPresets.contains(st.policy.value) ? st.policy.value : OffloadSupport.targetPresets[2],
-                    items: [for (final b in OffloadSupport.targetPresets) (b, OffloadSupport.formatBytes(b))],
+                    items: [for (final b in OffloadSupport.targetPresets) (b, formatBytes(b))],
                     onChanged: (b) => _setPolicy(OffloadPolicy.target(b)),
                   ),
                 ),

@@ -10,7 +10,7 @@ import 'package:twimshelf/l10n/l10n.dart';
 import 'package:twimshelf/screens/settings/downloads_page.dart';
 import 'package:twimshelf/services/downloads.dart';
 
-import '../services/downloads_test.dart' show FakeCore, MemoryStore;
+import '../services/downloads_test.dart' show FakeCore;
 
 const _link = 'https://x.com/synthetic/status/1';
 const _links = ValueKey('quickDownloadLinks');
@@ -29,7 +29,7 @@ void main() {
   Future<void> pump(WidgetTester t) async {
     await t.runAsync(() async {
       core = FakeCore();
-      service = DownloadService(core: core, store: MemoryStore(), pollInterval: const Duration(days: 1));
+      service = DownloadService(core: core, pollInterval: const Duration(days: 1));
       await service.initialize();
     });
     await t.pumpWidget(MaterialApp(
@@ -81,8 +81,8 @@ void main() {
     await t.tap(find.byKey(_start));
     await settle(t);
     expect(find.byType(QuickDownloadCard), findsNothing);
-    expect(core.starts.single.urls, [_link]);
-    expect(core.starts.single.revive, isTrue);
+    expect(core.asked.first['links'], [_link]);
+    expect(core.steps, ['add', 'start']);
     await open(t);
     expect(t.widget<TextField>(find.byKey(_links)).controller!.text, isEmpty);
     await finish(t);
@@ -97,7 +97,7 @@ void main() {
     await settle(t);
     expect(find.byType(QuickDownloadCard), findsOneWidget);
     expect(find.text(L('settings.links.unrecognized')), findsOneWidget);
-    expect(core.starts, isEmpty);
+    expect(core.steps, isNot(contains('start')));
     await t.enterText(find.byKey(_links), '');
     await t.pump();
     await finish(t);
@@ -117,7 +117,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byType(QuickDownloadCard), findsNothing);
     expect(find.byType(DownloadsPage), findsOneWidget);
-    expect(core.starts, isEmpty);
+    expect(core.steps, isNot(contains('start')));
     await t.pageBack();
     await t.pumpAndSettle();
     await open(t);
@@ -136,7 +136,8 @@ void main() {
     await t.sendKeyEvent(LogicalKeyboardKey.enter);
     await t.sendKeyUpEvent(modifier);
     await settle(t);
-    expect(core.starts.single.urls, [_link]);
+    expect(core.asked.first['links'], [_link]);
+    expect(core.steps, ['add', 'start']);
     await finish(t);
   });
 

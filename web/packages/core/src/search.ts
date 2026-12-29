@@ -1,4 +1,4 @@
-// The search field's vocabulary. What a search means is the core's to say (core/src/search.rs):
+// The search field's vocabulary. What a search means is the core's to say (core/src/search/mod.rs):
 // `Core.search` asks it. A search is a list of capsule keys (f:author, k:video, d:Trips,
 // -r:recent), which do not depend on the language, and the text typed beside them.
 import { L } from './i18n';
@@ -10,7 +10,7 @@ export interface SearchKeyword { id: string; key: string; excludable: boolean; w
 /** A word of the text: as written, what it searches for, and whether it has a minus. */
 export interface SearchWord { written: string; term: string; negated: boolean }
 
-/** What a search asks for (`Reading` in core/src/search.rs). */
+/** What a search asks for (`Reading` in core/src/search/mod.rs). */
 export interface SearchReading {
   keys: string[];
   words: SearchWord[];
@@ -27,7 +27,22 @@ export interface SearchReading {
 
 export interface SearchText { keys: string[]; rest: string }
 
-/** The core's questions (`Question` in core/src/search.rs) and their answers. */
+/** A row under the search field (core/src/search/suggest.rs): what it is about, and what the field
+ *  holds once it is chosen. */
+export interface SuggestedRow {
+  id: string;
+  kind: 'keyword' | 'term' | 'tag' | 'folder' | 'history' | 'clear_history' | 'no_folders' | 'no_match';
+  name: string;
+  count: number | null;
+  excluded: boolean;
+  then: { keys: string[]; text: string } | null;
+}
+export interface SuggestedSection {
+  id: 'conditions' | 'exclude' | 'content' | 'folders' | 'recent' | 'pick_folder' | 'pick_excluded_folder';
+  rows: SuggestedRow[];
+}
+
+/** The core's questions (`Question` in core/src/search/mod.rs) and their answers. */
 export interface SearchAnswers {
   conditions: { ask: 'conditions'; answer: SearchKeyword[] };
   read: { ask: 'read'; keys: string[]; text: string; base?: Partial<FeedFilter>; answer: SearchReading };
@@ -53,7 +68,6 @@ export const termKey = (t: string) => `t:${t}`;
 export const folderKey = (n: string) => `d:${n}`;
 export const isExcluded = (k: string) => k.startsWith('-');
 /** "文件夹" (or "-文件夹") still waiting for its name. */
-export const isPendingFolder = (k: string | undefined) => k === PENDING_FOLDER || k === `-${PENDING_FOLDER}`;
 
 /** A key as shown in its capsule. */
 export function keyTitle(key: string): string {

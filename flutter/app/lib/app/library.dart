@@ -106,7 +106,7 @@ class LibraryModel extends ChangeNotifier {
         await LocalModels.instance.start();
         // a tagger is chosen when one is installed and none is, or the chosen one has gone
         // and a model that came in (downloaded, imported, pulled) tags what waits, when tagging is on
-        void adopt() => unawaited(m.aiModels.adoptInstalled(LocalModels.instance).then((_) => m.tagger.startIfEnabled()).catchError((Object _) {}));
+        void adopt() => unawaited(m.aiModels.adoptInstalled().then((_) => m.tagger.startIfEnabled()).catchError((Object _) {}));
         LocalModels.instance.addListener(adopt);
         adopt();
       } catch (_) {}
@@ -117,7 +117,7 @@ class LibraryModel extends ChangeNotifier {
     Timer(const Duration(seconds: 2), m._loadFirstCounts);
     // (the wipe counter now: the poll below must not take the counts' later arrival for a wipe)
     m._epoch = Core.epoch();
-    m.downloads = await DownloadService.create(libraryDirectory: Directory(dir), libraryPath: dir, onFinished: (_) => m.refresh());
+    m.downloads = await DownloadService.create(onFinished: (_) => m.refresh());
     // shared links go into the download queue durably before the share is acknowledged
     await m.downloads.attachShareInbox(m.shares);
     unawaited(m.shares.start());

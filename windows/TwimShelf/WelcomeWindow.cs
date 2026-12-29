@@ -160,12 +160,14 @@ public sealed partial class WelcomeWindow : Window
         _ = InitWebView();
     }
 
+    /// Where the page's browser keeps its files.
+    public static string BrowserFolder => Path.Combine(Path.GetTempPath(), "TwimShelf-WebView2");
+
     async Task InitWebView()
     {
         try
         {
-            var udf = Path.Combine(Path.GetTempPath(), "TwimShelf-WebView2");
-            var env = await CoreWebView2Environment.CreateWithOptionsAsync(null, udf, null);
+            var env = await CoreWebView2Environment.CreateWithOptionsAsync(null, BrowserFolder, null);
             await _webView.EnsureCoreWebView2Async(env);
             if (_webView.CoreWebView2 is { } core)
             {

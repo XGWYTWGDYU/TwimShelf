@@ -102,40 +102,19 @@ actor AIEngine {
     }
     #endif
 
-    /// The tagging prompt is an in-app setting (Settings → AI 模型 → 提示词). The core supplies
-    /// the defaults (tl_ai_default_prompt).
+    /// The tagging prompt is an in-app setting (Settings → AI 模型 → 提示词), kept by the core
+    /// (`ModelPrompts`), as are the defaults (tl_ai_default_prompt).
     struct Prompt: Codable, Equatable {
-        var system = L("prompt.default.system")
-        var prompt = L("prompt.default.prompt")
-        var context = L("prompt.default.context")
+        var system = ""
+        var prompt = ""
+        /// The post's text ({text}).
+        var context = ""
         /// This media's current tags ({existing}).
-        var existing = L("prompt.default.existing")
+        var existing = ""
         /// The library's tags ({tags}), so the model reuses names instead of inventing synonyms.
-        var vocabulary = L("prompt.default.vocabulary")
+        var vocabulary = ""
 
-        init(system: String? = nil, prompt: String? = nil, context: String? = nil, existing: String? = nil, vocabulary: String? = nil) {
-            if let system { self.system = system }; if let prompt { self.prompt = prompt }; if let context { self.context = context }
-            if let existing { self.existing = existing }; if let vocabulary { self.vocabulary = vocabulary }
-        }
-        init(from d: Decoder) throws {
-            let c = try d.container(keyedBy: CodingKeys.self)
-            let def = Prompt()
-            system = try c.decodeIfPresent(String.self, forKey: .system) ?? def.system
-            prompt = try c.decodeIfPresent(String.self, forKey: .prompt) ?? def.prompt
-            context = try c.decodeIfPresent(String.self, forKey: .context) ?? def.context
-            existing = try c.decodeIfPresent(String.self, forKey: .existing) ?? Prompt.defaults.existing
-            vocabulary = try c.decodeIfPresent(String.self, forKey: .vocabulary) ?? Prompt.defaults.vocabulary
-        }
-
-        private static let key = "ai.prompt"
         static let changed = Notification.Name("AIPromptChanged")
-
-        /// The prompt in use: the shared setting (the same on every device of the sync account),
-        /// or the defaults.
-        static func load() -> Prompt {
-            if let s = Core.setting(key), let p = try? JSONDecoder().decode(Prompt.self, from: Data(s.utf8)) { return p }
-            return defaults
-        }
 
         /// The core's defaults (core/prompts) in the app's language.
         static var defaults: Prompt { Core.aiDefaultPrompt(L10n.coreLanguage) ?? Prompt() }

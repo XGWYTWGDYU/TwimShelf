@@ -3,16 +3,12 @@
 // does in the native app: one card per kind of work, gone a moment after the work ends, and out of
 // the way while the media viewer covers the window.
 import { useEffect, useRef, useState } from 'react';
-import {
-  L,
-  type DownloadStatus, type ImportProgress, type LibraryStats,
-  type ModelDownloadStatus, type SyncStatus,
-} from '@twimshelf/core';
+import { L, type DownloadStatus, type LibraryStats } from '@twimshelf/core';
 import { core } from '../lib/core';
 import { useStore } from '../lib/hooks';
 import { libraryChanged, refreshLibrary } from '../lib/library';
 import { viewerState } from '../viewer/Viewer';
-import { tagging, type TaggingState } from '../pages/settings/aiTagging';
+import { tagging } from '../pages/settings/aiTagging';
 import { size } from '../pages/settings/serverFiles';
 import { ActivityRow, type ActivityKind } from '../pages/settings/settingsControls';
 import './ActivityPanel.css';
@@ -26,157 +22,81 @@ type Activity = {
   previewIsVideo?: boolean;
 };
 
-interface Snap {
-  dl: DownloadStatus | null;
-  modelDl: ModelDownloadStatus | null;
-  sync: SyncStatus | null;
-  imp: ImportProgress | null;
-  list: Activity[];
-}
+/** A card as the core gives it (core/src/activity.rs: when it comes and goes, how far it is, how it ended). */
+type Card = { state: string; progress: number | null; preview: string | null; preview_is_video: boolean } & (
+  | { kind: 'download'; done: number; skipped: number; failed: number; total: number; active: number }
+  | { kind: 'model'; repo: string; done_bytes: number; total_bytes: number; verifying: boolean; error: string | null }
+  | { kind: 'tagging'; title: string; done: number; total: number }
+  | { kind: 'sync'; receiving: { received: number; total: number; left: number; bytes: number; total_bytes: number; left_bytes: number; current_percent: number | null } | null; trouble: boolean; last_sync: number }
+  | { kind: 'importing'; waiting: boolean; folders_done: number; folders_total: number; files_done: number; issues: number }
+);
 
-const isVideoPath = (p?: string | null) => !!p && /\.(mp4|mov|m4v|webm)$/i.test(p);
-
-function outcomeTitle(outcome: string | null | undefined): { prefix: string; ok: boolean } {
-  switch (outcome) {
-    case 'failed': return { prefix: L('activity.failed'), ok: false };
-    case 'paused': return { prefix: L('activity.paused'), ok: false };
-    case 'cancelled':
-    case 'stopped': return { prefix: L('activity.stopped'), ok: false };
-    case 'partial': return { prefix: L('activity.partial'), ok: false };
-    default: return { prefix: L('activity.done'), ok: true };
-  }
-}
-
-/** Everything running now, read from the core (and the page's own AI tagging). */
-async function pollSnapshot(tag: TaggingState): Promise<Snap> {
-  const [dl, modelDl, sync, imp] = await Promise.all([
-    core.read<DownloadStatus>(core.b.tl_download_status()).catch(() => null),
-    core.read<ModelDownloadStatus | null>(core.b.tl_model_status()).catch(() => null),
-    core.read<SyncStatus>(core.b.tl_sync_status()).catch(() => null),
-    core.read<ImportProgress | null>(core.b.tl_import_status()).catch(() => null),
-  ]);
-  const list: Activity[] = [];
-  if (dl?.running) {
-    const finished = dl.done + dl.skipped + dl.failed;
-    const recent = dl.recent.at(-1);
-    list.push({
-      kind: 'download',
+function words(c: Card): { title: string; detail: string } {
+  const running = c.state === 'running';
+  switch (c.kind) {
+    case 'download': return {
       title: L('activity.downloadingPosts'),
-      detail: `${finished} / ${dl.total}${dl.failed > 0 ? L('settings.failedSuffix', dl.failed) : ''}${dl.active.length ? L('activity.activeSuffix', dl.active.length) : ''}`,
-      progress: dl.total > 0 ? finished / dl.total : undefined,
-      previewPath: recent,
-      previewIsVideo: isVideoPath(recent),
-    });
-  }
-  if (modelDl?.running) {
-    list.push({
-      kind: 'model',
-      title: L('activity.downloadingModel', modelDl.repo),
-      detail: modelDl.verifying ? L('models.verifying') : modelDl.total_bytes > 0 ? `${size(modelDl.done_bytes)} / ${size(modelDl.total_bytes)}` : L('models.connecting'),
-      progress: modelDl.total_bytes > 0 ? modelDl.done_bytes / modelDl.total_bytes : undefined,
-    });
-  }
-  if (tag.running) {
-    const total = Math.max(tag.total, tag.done);
-    list.push({
-      kind: 'tagging',
-      title: L('ai.activity.new', tag.modelName || L('models.tagging')),
-      detail: total > 0 ? `${tag.done} / ${total}` : L('web.ai.processed', tag.done),
-      progress: total > 0 ? tag.done / total : undefined,
-      previewPath: tag.currentPath,
-      previewIsVideo: tag.currentKind === 'video',
-    });
-  }
-  if ((sync?.syncing ?? 0) > 0) {
-    const r = sync?.receiving;
-    list.push(r && r.total > 0
-      ? {
-        kind: 'sync',
+      detail: running
+        ? `${c.done + c.skipped + c.failed} / ${c.total}${c.failed > 0 ? L('settings.failedSuffix', c.failed) : ''}${c.active ? L('activity.activeSuffix', c.active) : ''}`
+        : L('activity.downloadSummary', c.done, c.skipped, c.failed, c.total),
+    };
+    case 'model': return {
+      title: L('activity.downloadingModel', c.repo),
+      detail: c.error ? L(c.error) : running && c.verifying ? L('models.verifying')
+        : c.total_bytes > 0 ? `${size(c.done_bytes)} / ${size(c.total_bytes)}` : L('models.connecting'),
+    };
+    case 'tagging': return {
+      title: c.title,
+      detail: !running && tagging.get().error ? L(tagging.get().error ?? '') : `${c.done} / ${c.total}`,
+    };
+    case 'importing': return {
+      title: c.waiting ? L('activity.importWaiting') : L('activity.importing'),
+      detail: running
+        ? L('activity.importProgress', c.folders_done, c.folders_total, c.files_done) + (c.issues > 0 ? L('activity.importIssues', c.issues) : '')
+        : L('activity.importSummary', c.folders_done, c.folders_total, c.files_done, c.issues),
+    };
+    case 'sync': {
+      const r = c.receiving;
+      if (!r) return { title: L('activity.syncing'), detail: L('activity.syncDetail') };
+      return {
         title: L('activity.receiving'),
-        detail: L('activity.filesLeft', Math.max(0, r.total - r.received))
+        detail: L('activity.filesLeft', r.left)
           + (r.total_bytes > 0
-            ? L('activity.received', r.received, r.total, size(r.bytes), size(r.total_bytes))
-            : L('activity.receivedShort', r.received, r.total, size(r.bytes))),
-        progress: r.total_bytes > 0 ? r.bytes / r.total_bytes : r.received / r.total,
-        previewPath: r.last_path,
-        previewIsVideo: isVideoPath(r.last_path),
-      }
-      : { kind: 'sync', title: L('activity.syncing'), detail: L('activity.syncDetail') });
+            ? ` · ${size(r.left_bytes)}${L('activity.received', r.received, r.total, size(r.bytes), size(r.total_bytes))}`
+            : L('activity.receivedShort', r.received, r.total, size(r.bytes)))
+          + (r.current_percent == null ? '' : L('activity.currentFile', r.current_percent)),
+      };
+    }
   }
-  if (imp?.running) {
-    list.push({
-      kind: 'importing',
-      title: imp.waiting ? L('activity.importWaiting') : L('activity.importing'),
-      detail: L('activity.importProgress', imp.folders_done, imp.folders_total, imp.files_done)
-        + (imp.issues > 0 ? L('activity.importIssues', imp.issues) : ''),
-      progress: imp.folders_total > 0 ? imp.folders_done / imp.folders_total : undefined,
-      previewPath: imp.current,
-      previewIsVideo: isVideoPath(imp.current),
-    });
-  }
-  return { dl, modelDl, sync, imp, list };
 }
 
-function completedCard(kind: ActivityKind, last: Activity, snap: Snap, tag: TaggingState): Activity {
-  if (kind === 'download' && snap.dl) {
-    const dl = snap.dl;
-    const outcome = dl.paused > 0 ? 'paused' : dl.failed > 0 ? (dl.done > 0 ? 'partial' : 'failed') : 'succeeded';
-    const { prefix, ok } = outcomeTitle(outcome);
-    return {
-      ...last,
-      title: `${prefix} · ${last.title}`,
-      detail: L('activity.downloadSummary', dl.done, dl.skipped, dl.failed, dl.total),
-      progress: ok ? 1 : last.progress,
-    };
-  }
-  if (kind === 'model' && snap.modelDl) {
-    const m = snap.modelDl;
-    const outcome = m.error ? 'failed' : m.finished ? 'succeeded' : 'stopped';
-    const { prefix, ok } = outcomeTitle(outcome);
-    return {
-      ...last,
-      title: `${prefix} · ${last.title}`,
-      detail: m.error ? L(m.error) : last.detail,
-      progress: ok ? 1 : last.progress,
-    };
-  }
-  if (kind === 'tagging') {
-    const outcome = tag.error ? 'failed' : 'succeeded';
-    const { prefix, ok } = outcomeTitle(outcome);
-    return {
-      ...last,
-      title: `${prefix} · ${last.title}`,
-      detail: tag.error ? L(tag.error) : last.detail,
-      progress: ok ? 1 : last.progress,
-    };
-  }
-  if (kind === 'importing' && snap.imp) {
-    const imp = snap.imp;
-    const outcome = imp.issues > 0 ? 'partial' : 'succeeded';
-    const { prefix, ok } = outcomeTitle(outcome);
-    return {
-      ...last,
-      title: `${prefix} · ${last.title}`,
-      detail: L('activity.importSummary', imp.folders_done, imp.folders_total, imp.files_done, imp.issues),
-      progress: ok ? 1 : last.progress,
-    };
-  }
-  return { ...last, title: `${L('activity.done')} · ${last.title}`, progress: 1 };
+const endings: Record<string, string> = {
+  succeeded: 'activity.done', partial: 'activity.partial', failed: 'activity.failed', cancelled: 'models.cancelled', paused: 'activity.paused',
+};
+
+function syncState(c: { trouble: boolean; last_sync: number }): string {
+  if (c.trouble) return L('sync.state.failed');
+  if (!c.last_sync) return L('sync.state.waiting');
+  return L('sync.state.lastOK') + new Date(c.last_sync * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 }
 
-/** A card stays at least two seconds (ActivityCenter.minimumShown), and a moment after its work
- *  ends it shows its final outcome. */
-const MINIMUM_SHOWN_MS = 2000;
-const DONE_FOR_MS = 1600;
+function activity(c: Card): Activity {
+  const { title, detail } = words(c);
+  // no success signal for a sync session as a whole: its page says how each device went
+  const over = c.kind === 'sync'
+    ? { title: syncState(c), detail: L('activity.syncSeePage') }
+    : { title: `${L(endings[c.state] ?? 'activity.stopped')} · ${title.replace(L('activity.running'), '')}`, detail };
+  return {
+    kind: c.kind, ...(c.state === 'running' ? { title, detail } : over),
+    progress: c.progress ?? undefined, previewPath: c.preview, previewIsVideo: c.preview_is_video,
+  };
+}
 
 export function ActivityPanel() {
-  const tag = useStore(tagging);
   const viewer = useStore(viewerState);
   const [list, setList] = useState<Activity[]>([]);
-  const memory = useRef(new Map<ActivityKind, { since: number; last: Activity; doneCard?: Activity; until?: number }>());
-  const lastDlRecent = useRef<string | undefined>(undefined);
-  const tagNow = useRef(tag);
-  tagNow.current = tag;
+  const lastDlRecent = useRef<string | null>(null);
+  const wasRunning = useRef(new Set<ActivityKind>());
 
   // Resume interrupted downloads 3s after startup (matching ActivityCenter.resumeInterruptedDownloads)
   useEffect(() => {
@@ -198,34 +118,17 @@ export function ActivityPanel() {
     const tick = async () => {
       // a hidden window asks for nothing (it is read again as soon as it is shown)
       if (!document.hidden) {
-        const now = Date.now();
-        const snap = await pollSnapshot(tagNow.current);
+        const cards = await core.read<Card[]>(core.b.tl_activity()).catch(() => []);
         if (!live) return;
-        const recent = snap.dl?.recent.at(-1);
+        const recent = cards.find((c) => c.kind === 'download' && c.state === 'running')?.preview;
         if (recent && recent !== lastDlRecent.current) {
           lastDlRecent.current = recent;
           void refreshLibrary();
         }
-        const kept = memory.current;
-        const out = [...snap.list];
-        const seen = new Set(snap.list.map((a) => a.kind));
-        for (const a of snap.list) {
-          const m = kept.get(a.kind);
-          kept.set(a.kind, { since: m && m.until === undefined ? m.since : now, last: a });
-        }
-        for (const [kind, m] of kept) {
-          if (seen.has(kind)) continue;
-          if (m.until === undefined) {
-            m.until = Math.max(m.since + MINIMUM_SHOWN_MS, now + DONE_FOR_MS);
-            m.doneCard = completedCard(kind, m.last, snap, tagNow.current);
-            if (kind === 'download' || kind === 'importing' || kind === 'model' || kind === 'sync') {
-              libraryChanged();
-            }
-          }
-          if (now < m.until) out.push(m.doneCard ?? m.last);
-          else kept.delete(kind);
-        }
-        setList(out);
+        const running = new Set(cards.filter((c) => c.state === 'running').map((c) => c.kind));
+        if ([...wasRunning.current].some((kind) => kind !== 'tagging' && !running.has(kind))) libraryChanged();
+        wasRunning.current = running;
+        setList(cards.map(activity));
       }
       if (live) timer = window.setTimeout(tick, 500);
     };

@@ -79,11 +79,11 @@ public sealed partial class TransferSettings(LibraryModel library) : SettingsSub
         try
         {
             report = await Dialogs.Progress(W, L("common.importing"), () => run(path, folder, password),
-                () => TlCore.ImportStatus() is { FoldersTotal: > 0 } p ? L("activity.importProgress", p.FoldersDone, p.FoldersTotal, p.FilesDone) : null, TlCore.CancelImport);
+                () => TlCore.ImportStatus() is { FoldersTotal: > 0 } p ? L("activity.importProgress", p.FoldersDone, p.FoldersTotal, p.FilesDone) : null);
         }
         catch (Exception e) { await Dialogs.Alert(W, L("common.notDone"), e.Message); return; }
         await library.Refresh();
-        // stopped part way (cancelled, a disk that filled up): said so, with what did arrive
+        // stopped part way (a disk that filled up): said so, with what did arrive
         if (report.Incomplete is { } why) await Dialogs.Alert(W, L("common.notDone"), why + "\n\n" + report.Summary());
         else await Dialogs.Alert(W, L("import.done"), report.Summary());
     }

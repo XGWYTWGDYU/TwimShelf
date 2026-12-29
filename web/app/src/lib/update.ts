@@ -18,7 +18,9 @@ export interface UpdateInfo {
   asset_digest?: string | null;
 }
 
-const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+/** The core's answer: whether it really looked (once a day unless asked), and the newer release to
+ *  offer (not one that was skipped). */
+interface UpdateCheck { checked: boolean; info: UpdateInfo | null }
 
 export function updateRepo(): string {
   return window.twimshelf?.desktop ? (window.twimshelf.updateRepo ?? '') : '';
@@ -34,17 +36,16 @@ async function checkServerUpdate(manual: boolean): Promise<void> {
   let prefs: { lastCheck?: number; skipped?: string } = {};
   try { prefs = JSON.parse(localStorage.getItem(SERVER_PREFS) ?? '{}'); } catch { /* none kept */ }
   const save = (p: typeof prefs) => { try { localStorage.setItem(SERVER_PREFS, JSON.stringify(p)); } catch { /* not kept */ } };
-  if (!manual && prefs.lastCheck && Date.now() - prefs.lastCheck < ONE_DAY_MS) return;
   try {
     // the server's own releases (server-v<version>, the image's version: server/Cargo.toml)
-    const query = { repo, current: srv.version, suffixes: [], flutter: false, product: 'server' };
-    const update = await core.read<UpdateInfo | null>(core.b.tl_update_check(JSON.stringify(query)));
+    const query = { repo, current: srv.version, suffixes: [], flutter: false, product: 'server', manual, last_check: prefs.lastCheck ?? 0, skipped: prefs.skipped };
+    const { checked, info: update } = await core.read<UpdateCheck>(core.b.tl_update_check(JSON.stringify(query)));
+    if (!checked) return;
     save({ ...prefs, lastCheck: Date.now() });
     if (!update) {
       if (manual) await alertMessage(L('update.check'), L('update.current', srv.version));
       return;
     }
-    if (!manual && prefs.skipped === update.version) return;
     const image = `ghcr.io/${repo.toLowerCase().split('/')[0]}/twimshelf:latest`;
     const msg = [L('update.available.message', srv.version), L('update.docker', image), update.notes.trim()].filter(Boolean).join('\n\n');
     const choice = await choose(L('update.available.title', update.version), msg, [L('update.skip'), L('update.later'), L('update.openPage')], { cancel: false });
@@ -58,6 +59,11 @@ async function checkServerUpdate(manual: boolean): Promise<void> {
   }
 }
 
+/** At launch (the desktop app): what earlier updates left in the download folder goes. */
+export async function tidyUpdates(): Promise<void> {
+  try { await core.read(core.b.tl_update_tidy((await serverInfo()).exports)); } catch { /* next time */ }
+}
+
 export async function checkForUpdate(manual: boolean): Promise<void> {
   const tw = window.twimshelf;
   if (!tw?.desktop) return checkServerUpdate(manual);
@@ -66,7 +72,6 @@ export async function checkForUpdate(manual: boolean): Promise<void> {
 
   const current = tw.appVersion || (await serverInfo()).version;
   const prefs = (await tw.getUpdatePrefs?.()) ?? {};
-  if (!manual && prefs.lastCheck && Date.now() - prefs.lastCheck < ONE_DAY_MS) return;
 
   try {
     const query = {
@@ -77,15 +82,18 @@ export async function checkForUpdate(manual: boolean): Promise<void> {
       arch: tw.arch || 'x64',
       // the desktop app's own releases (desktop-v<version>, web/electron/package.json)
       product: 'desktop',
+      manual,
+      last_check: prefs.lastCheck ?? 0,
+      skipped: prefs.skipped,
     };
-    const update = await core.read<UpdateInfo | null>(core.b.tl_update_check(JSON.stringify(query)));
+    const { checked, info: update } = await core.read<UpdateCheck>(core.b.tl_update_check(JSON.stringify(query)));
+    if (!checked) return;
     await tw.setUpdatePrefs?.({ ...prefs, lastCheck: Date.now() });
 
     if (!update) {
       if (manual) await alertMessage(L('update.check'), L('update.current', current));
       return;
     }
-    if (!manual && prefs.skipped === update.version) return;
 
     const msg = [L('update.available.message', current), update.notes.trim()].filter(Boolean).join('\n\n');
     const actionLabel = update.asset_url ? L('update.install') : L('update.openPage');
@@ -133,6 +141,10 @@ export interface ExtensionManagedStatus {
 }
 
 export interface ExtensionUpdateCheck {
+  /** It really looked: once a day unless asked. */
+  checked: boolean;
+  /** The newer version is to be shown (not one that was skipped). */
+  offer: boolean;
   installed: boolean;
   current: string | null;
   latest: string;
@@ -191,16 +203,16 @@ export async function checkExtensionUpdate(manual: boolean): Promise<ExtensionUp
     const status = await core.read<ExtensionManagedStatus>(core.b.tl_ext_managed_status());
     if (!status.installed) return null;
     const prefs = (await tw.getUpdatePrefs?.()) ?? {};
-    if (!manual && prefs.extLastCheck && Date.now() - prefs.extLastCheck < ONE_DAY_MS) return null;
-
-    const info = await core.read<ExtensionUpdateCheck>(core.b.tl_ext_managed_check(updateRepo()));
+    const query = { repo: updateRepo(), manual, last_check: prefs.extLastCheck ?? 0, skipped: prefs.extSkipped };
+    const info = await core.read<ExtensionUpdateCheck>(core.b.tl_ext_managed_check(JSON.stringify(query)));
+    if (!info.checked) return null;
     await tw.setUpdatePrefs?.({ ...prefs, extLastCheck: Date.now() });
     if (!info.installed) return info;
     if (!info.has_update) {
       if (manual) await alertMessage(L('ext.managed.title'), L('ext.managed.upToDate', info.current ?? info.latest));
       return info;
     }
-    if (!manual && prefs.extSkipped === info.latest) return info;
+    if (!info.offer) return info;
 
     const buttons = manual
       ? [L('update.later'), L('ext.managed.updateNow')]

@@ -392,7 +392,6 @@ final class MacTokenSearch: NSObject {
     }
 
     private(set) var isActive = false
-    private var tagCache: [TagCount] = []
     private var folderCache: [(name: String, count: Int)] = []
     private var tagsLoading = false
     private var tagsLoaded = false
@@ -554,9 +553,9 @@ final class MacTokenSearch: NSObject {
             // when the field has not shown it yet), and AppKit ends the app for a window made on
             // any other thread
             Task { @MainActor [weak self] in
-                let (tags, folders) = await Task.detached { (Core.allTags(), Core.folders()) }.value
+                let folders = await Task.detached { SearchSuggestions.reload(); return Core.folders() }.value
                 guard let self else { return }
-                self.tagCache = tags; self.folderCache = folders; self.tagsLoading = false; self.tagsLoaded = true
+                self.folderCache = folders; self.tagsLoading = false; self.tagsLoaded = true
                 if self.dropdown.isVisible { self.showSuggestions() }
             }
         }
@@ -577,7 +576,7 @@ final class MacTokenSearch: NSObject {
             MacSuggestionList.Row(id: "run", title: L("search.runRow", typed), subtitle: "↵", symbol: "return", tint: .secondaryLabelColor, closes: true,
                                   action: { [weak self] in self?.field.submit() }),
         ])]
-        return run + SearchSuggestions.sections(text: field.typedText, keys: tokens.map(\.key), tags: tagCache, folders: folderCache).map { sec in
+        return run + SearchSuggestions.sections(text: field.typedText, keys: tokens.map(\.key)).map { sec in
             .init(title: sec.title, rows: sec.rows.map { r in
                 let tint: NSColor = switch r.tint {
                 case .accent: .controlAccentColor
@@ -592,21 +591,11 @@ final class MacTokenSearch: NSObject {
     }
 
     private func perform(_ a: SearchSuggestion.Action) {
-        let keep = tokens
-        // the other words stay; the one being typed gives way to what was picked
-        let text = field.typedText
-        let others = TokenQuery.appending([], to: text, keepTyped: false)
         switch a {
-        case .key(let k):
-            field.setContent(tokens: keep.contains { $0.key == k } ? keep : keep + [MacSearchToken(k)], typed: others)
-        case .word(let w):
-            if !TokenQuery.isExcluded(w) { SearchHistory.add(w) }
-            field.setContent(tokens: keep, typed: TokenQuery.appending([w], to: text, keepTyped: false))
-        case .folder(let name, let excluded):
-            var t = keep
-            if TokenQuery.isPendingFolder(t.last?.key) { t.removeLast() }
-            if !excluded { t.removeAll { $0.key.hasPrefix("d:") } }
-            field.setContent(tokens: t + [MacSearchToken((excluded ? TokenQuery.minus : "") + TokenQuery.folderKey(name))], typed: others)
+        case .field(let keys, let text, let remember):
+            if let remember { SearchHistory.add(remember) }
+            let keep = tokens
+            field.setContent(tokens: keys.map { k in keep.first { $0.key == k } ?? MacSearchToken(k) }, typed: text)
         case .clearHistory:
             SearchHistory.clear()
         }

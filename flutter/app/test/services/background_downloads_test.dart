@@ -3,7 +3,7 @@ import 'package:tl_core/tl_core.dart';
 import 'package:twimshelf/platform/background_work.dart';
 import 'package:twimshelf/services/downloads.dart';
 
-import 'downloads_test.dart' show FakeCore, MemoryStore, snapshot;
+import 'downloads_test.dart' show FakeCore, snapshot;
 
 class RecordingWork implements BackgroundWork {
   @override
@@ -45,18 +45,17 @@ void main() {
   test(
     'foreground ownership precedes core handoff and ends on completion',
     () async {
-      final core = FakeCore(), store = MemoryStore(), work = RecordingWork();
+      final core = FakeCore(), work = RecordingWork();
       core.afterStart = () => expect(work.active, true);
       final service = DownloadService(
         core: core,
-        store: store,
         backgroundWork: work,
       );
       await service.initialize();
       await service.enqueueLinks(['https://x.com/seed/status/1']);
       await service.start();
       expect(work.events.first, 'start');
-      expect(service.queue, isEmpty);
+      expect(service.waiting, 0);
       core.current = snapshot(outcome: 'succeeded', total: 1, done: 1);
       await service.poll();
       expect(work.events.last, 'stop');
@@ -66,11 +65,9 @@ void main() {
   );
   test('foreground rejection and core failure keep the outbox and release ownership', () async {
     final core = FakeCore(),
-        store = MemoryStore(),
         work = RecordingWork()..reject = true;
     final service = DownloadService(
       core: core,
-      store: store,
       backgroundWork: work,
     );
     await service.initialize();
@@ -79,20 +76,19 @@ void main() {
       service.start(),
       throwsA(isA<DownloadServiceException>()),
     );
-    expect(core.starts, isEmpty);
-    expect(service.queue, hasLength(1));
+    expect(core.steps, ['add']);
+    expect(service.waiting, 1);
     work.reject = false;
     core.failStart = true;
     await expectLater(service.start(), throwsStateError);
-    expect(service.queue, hasLength(1));
+    expect(service.waiting, 1);
     expect(work.active, false);
     await service.close();
   });
   test('Android quota timeout durably pauses native jobs and explicit resume reacquires', () async {
-    final core = FakeCore(), store = MemoryStore(), work = RecordingWork();
+    final core = FakeCore(), work = RecordingWork();
     final service = DownloadService(
       core: core,
-      store: store,
       backgroundWork: work,
     );
     await service.initialize();
@@ -100,8 +96,7 @@ void main() {
     await service.start();
     work.expire();
     await service.flush();
-    expect(core.stops, [true]);
-    expect(store.saved!['mode'], 'paused');
+    expect(core.steps.last, 'pause');
     expect(work.active, false);
     await service.resume();
     expect(work.events.where((e) => e == 'start'), hasLength(2));

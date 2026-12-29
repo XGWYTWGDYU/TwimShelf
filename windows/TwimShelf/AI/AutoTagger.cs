@@ -205,7 +205,7 @@ public sealed class AiTagging
 
     static async Task AdoptAndStart(AiTagging a)
     {
-        try { await a.Models.AdoptInstalled(a.Local); await a.Tagger.StartIfEnabled(); } catch { }
+        try { await a.Models.AdoptInstalled(); await a.Tagger.StartIfEnabled(); } catch { }
     }
 
     public Task StartIfEnabled() => Tagger.StartIfEnabled();

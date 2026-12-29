@@ -56,7 +56,11 @@ void main() {
       await File('${source.path}/_links.json')
           .writeAsString(jsonEncode(['https://x.com/a/status/1']));
       final events = <ShareInboxEvent>[];
-      var inbox = ShareInbox(root: root);
+      Future<({List<ImportReport> reports, String? failed})> empty(String path) async {
+        await Directory(path).delete();
+        return (reports: <ImportReport>[], failed: null);
+      }
+      var inbox = ShareInbox(root: root, importer: empty);
       var subscription = inbox.events.listen(events.add);
       await inbox.start();
       await Future<void>.delayed(Duration.zero);
@@ -65,7 +69,7 @@ void main() {
       await subscription.cancel();
       await inbox.dispose();
       events.clear();
-      inbox = ShareInbox(root: root);
+      inbox = ShareInbox(root: root, importer: empty);
       subscription = inbox.events.listen(events.add);
       await inbox.start();
       await Future<void>.delayed(Duration.zero);
@@ -95,13 +99,13 @@ void main() {
       final events = <ShareInboxEvent>[];
       final inbox = ShareInbox(
         root: root,
-        importer: (path, {folder, album = true}) async {
+        importer: (path) async {
           calls++;
           // Windows lists with its own separator
           expect(path.replaceAll(r'\', '/'), source.path.replaceAll(r'\', '/'));
           await Future<void>.delayed(const Duration(milliseconds: 10));
           await Directory(path).delete(recursive: true);
-          return ImportReport(posts: 0, media: 1);
+          return (reports: [ImportReport(posts: 0, media: 1)], failed: null);
         },
       );
       final subscription = inbox.events.listen(events.add);
@@ -121,11 +125,11 @@ void main() {
     final events = <ShareInboxEvent>[];
     final inbox = ShareInbox(
       root: root,
-      importer: (path, {folder, album = true}) async {
+      importer: (path) async {
         calls++;
-        if (calls == 1) throw StateError('synthetic failure');
+        if (calls == 1) return (reports: <ImportReport>[], failed: 'synthetic failure');
         await Directory(path).delete(recursive: true);
-        return ImportReport(posts: 0, media: 1);
+        return (reports: [ImportReport(posts: 0, media: 1)], failed: null);
       },
     );
     final subscription = inbox.events.listen(events.add);
@@ -140,29 +144,6 @@ void main() {
     expect(calls, 2);
     expect(await source.exists(), isFalse);
     expect(events.last, isA<ShareFilesImported>());
-    await subscription.cancel();
-    await inbox.dispose();
-  });
-  test('symlinks cannot import files outside the inbox', () async {
-    final source = await batch('share-5');
-    final outside = File('${root.path}/outside.png');
-    await outside.writeAsBytes([1]);
-    await Link('${source.path}/photo.png').create(outside.path);
-    var calls = 0;
-    final events = <ShareInboxEvent>[];
-    final inbox = ShareInbox(
-      root: root,
-      importer: (path, {folder, album = true}) async {
-        calls++;
-        return ImportReport(posts: 0, media: 0);
-      },
-    );
-    final subscription = inbox.events.listen(events.add);
-    await inbox.start();
-    await Future<void>.delayed(Duration.zero);
-    expect(calls, 0);
-    expect(events.single, isA<ShareInboxFailure>());
-    expect(await outside.readAsBytes(), [1]);
     await subscription.cancel();
     await inbox.dispose();
   });

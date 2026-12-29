@@ -58,7 +58,7 @@ public sealed partial class DownloadsSettings : SettingsSubpage
         var busy = phase is DownloadPhase.Running or DownloadPhase.Queued or DownloadPhase.Pausing;
         // links waiting with nothing running (it could not start): a way to start them
         // (also after a failure: the queued links stay, and can go again or be dropped)
-        var waiting = (phase == DownloadPhase.Queued || (phase == DownloadPhase.Failed && D.Queue.Count > 0)) && s?.Running != true;
+        var waiting = (phase == DownloadPhase.Queued || (phase == DownloadPhase.Failed && D.Waiting > 0)) && s?.Running != true;
         // only while a download runs, waits or is paused, as on the Mac (no status panel of its own)
         if (busy || waiting || phase == DownloadPhase.Paused)
         {

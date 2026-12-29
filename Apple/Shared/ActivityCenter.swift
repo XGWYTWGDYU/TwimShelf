@@ -1,5 +1,20 @@
 import Foundation
 
+/// A card as the core gives it; the numbers depend on the kind.
+struct CoreActivity: Decodable {
+    struct Receiving: Decodable { let received, total, left, bytes, totalBytes, leftBytes: UInt64; let currentPercent: Int? }
+    let kind, state: String
+    let progress: Double?
+    let preview: String?
+    let previewIsVideo: Bool
+    let done, skipped, failed, total, active: Int?
+    let repo, error, title: String?
+    let doneBytes, totalBytes: UInt64?
+    let receiving: Receiving?
+    let waiting: Bool?
+    let foldersDone, foldersTotal, filesDone, issues: Int?
+}
+
 /// One running task the UI should show progress for.
 struct Activity: Equatable, Identifiable {
     enum Kind: String { case download, model, tagging, sync, importing }
@@ -13,22 +28,63 @@ struct Activity: Equatable, Identifiable {
     var previewPath: String?
     var previewIsVideo: Bool
 
-    /// A stopped worker is not proof of success. Only an explicit success fills the bar.
-    func ended(outcome: String, detail: String? = nil, progress: Double? = nil) -> Activity {
-        var result = self
-        let prefix: String
-        switch outcome {
-        case "succeeded": prefix = L("activity.done")
-        case "partial": prefix = L("activity.partial")
-        case "failed": prefix = L("activity.failed")
-        case "cancelled": prefix = L("models.cancelled")
-        case "paused": prefix = L("activity.paused")
-        default: prefix = L("activity.stopped")
+    /// A card of the core (core/src/activity.rs: when it comes and goes, how far it is, how it
+    /// ended) in the app's words.
+    @MainActor init?(_ c: CoreActivity) {
+        guard let kind = Kind(rawValue: c.kind) else { return nil }
+        let running = c.state == "running"
+        var title: String, detail: String
+        func bytes(_ b: UInt64?) -> String { ActivityCenter.bytes(b ?? 0) }
+        let done = c.done ?? 0, total = c.total ?? 0
+        switch kind {
+        case .download:
+            let skipped = c.skipped ?? 0, failed = c.failed ?? 0, active = c.active ?? 0
+            title = L("activity.downloadingPosts")
+            detail = running ? "\(done + skipped + failed) / \(total)" + (failed > 0 ? L("settings.failedSuffix", failed) : "") + (active == 0 ? "" : L("activity.activeSuffix", active))
+                             : L("activity.downloadSummary", done, skipped, failed, total)
+        case .model:
+            let repo = c.repo ?? ""
+            title = L("activity.downloadingModel", ModelCatalog.find(repo)?.displayName ?? repo)
+            detail = c.error ?? "\(bytes(c.doneBytes)) / \(bytes(c.totalBytes))"
+        case .tagging:
+            title = c.title ?? ""
+            detail = (running ? nil : AutoTagger.shared.lastError) ?? "\(done) / \(total)"
+        case .importing:
+            let folders = (c.foldersDone ?? 0, c.foldersTotal ?? 0), files = c.filesDone ?? 0, issues = c.issues ?? 0
+            title = c.waiting == true ? L("activity.importWaiting") : L("activity.importing")
+            detail = running ? L("activity.importProgress", folders.0, folders.1, files) + (issues > 0 ? L("activity.importIssues", issues) : "")
+                             : L("activity.importSummary", folders.0, folders.1, files, issues)
+        case .sync:
+            if let r = c.receiving, running {
+                title = L("activity.receiving")
+                detail = L("activity.filesLeft", r.left)
+                    + (r.totalBytes > 0 ? " · \(bytes(r.leftBytes))" + L("activity.received", r.received, r.total, bytes(r.bytes), bytes(r.totalBytes))
+                                        : L("activity.receivedShort", r.received, r.total, bytes(r.bytes)))
+                if let percent = r.currentPercent { detail += L("activity.currentFile", percent) }
+            } else {
+                // (no success signal for a sync session: its state, without claiming every device or
+                // file has arrived)
+                title = running ? L("activity.syncing") : SyncService.shared.stateText
+                detail = running ? L("activity.syncDetail") : L("activity.syncSeePage")
+            }
         }
-        result.title = prefix + " · " + title.replacingOccurrences(of: L("activity.running"), with: "")
-        if let detail { result.detail = detail }
-        result.progress = outcome == "succeeded" ? 1 : (progress ?? self.progress)
-        return result
+        if !running, kind != .sync {
+            let ended = switch c.state {
+            case "succeeded": L("activity.done")
+            case "partial": L("activity.partial")
+            case "failed": L("activity.failed")
+            case "cancelled": L("models.cancelled")
+            case "paused": L("activity.paused")
+            default: L("activity.stopped")
+            }
+            title = ended + " · " + title.replacingOccurrences(of: L("activity.running"), with: "")
+        }
+        self.init(kind: kind, title: title, detail: detail, progress: c.progress, previewPath: c.preview, previewIsVideo: c.previewIsVideo)
+    }
+
+    init(kind: Kind, title: String, detail: String, progress: Double?, previewPath: String?, previewIsVideo: Bool) {
+        self.kind = kind; self.title = title; self.detail = detail
+        self.progress = progress; self.previewPath = previewPath; self.previewIsVideo = previewIsVideo
     }
 }
 
@@ -100,20 +156,23 @@ final class ActivityCenter {
         }
     }
 
+    /// The AI's work for the settings: what runs, and tagging that is paused (its card is gone from
+    /// the other pages, and here is the way to go on).
+    var aiWork: [Activity] {
+        let tagger = AutoTagger.shared
+        guard tagger.paused else { return activities.filter { $0.kind == .tagging || $0.kind == .model } }
+        let rest = Activity(kind: .tagging, title: L("activity.paused") + " · " + tagger.title.replacingOccurrences(of: L("activity.running"), with: ""),
+                            detail: "\(tagger.done) / \(tagger.total)", progress: tagger.total > 0 ? Double(tagger.done) / Double(tagger.total) : 0,
+                            previewPath: nil, previewIsVideo: false)
+        return [rest] + activities.filter { $0.kind == .model }
+    }
+
     /// Re-reads the running work now (after starting a download: its progress appears at once).
     func refreshNow() { tick() }
 
     private func tick() {
-        var list: [Activity] = []
         let download = Core.downloadStatus()
-        if let d = download, d.running {
-            let recent = d.recent.last
-            list.append(Activity(kind: .download, title: L("activity.downloadingPosts"),
-                                 detail: "\(d.finished) / \(d.total)" + (d.failed > 0 ? L("settings.failedSuffix", d.failed) : "") + (d.active.isEmpty ? "" : L("activity.activeSuffix", d.active.count)),
-                                 progress: d.total > 0 ? Double(d.finished) / Double(d.total) : nil,
-                                 previewPath: recent, previewIsVideo: recent.map(isVideoPath) ?? false))
-            if recent != lastDownloadRecent { lastDownloadRecent = recent; refreshStats() }
-        }
+        if let d = download, d.running, d.recent.last != lastDownloadRecent { lastDownloadRecent = d.recent.last; refreshStats() }
         if lastDownloadRunning, download?.running != true {
             NotificationCenter.default.post(name: .libraryChanged, object: nil)
         }
@@ -127,109 +186,16 @@ final class ActivityCenter {
             else if let e = m.error, e != L("models.cancelled") { AppLog.error("model", L("activity.modelFailed", m.repo, e)) }
         }
         lastModelRunning = modelRunning
-        if let m = model, m.running {
-            list.append(Activity(kind: .model, title: L("activity.downloadingModel", ModelCatalog.find(m.repo)?.displayName ?? m.repo),
-                                 detail: "\(Self.bytes(m.doneBytes)) / \(Self.bytes(m.totalBytes))",
-                                 progress: m.totalBytes > 0 ? Double(m.doneBytes) / Double(m.totalBytes) : nil, previewPath: nil, previewIsVideo: false))
-        }
-        let t = AutoTagger.shared
-        if t.running {
-            list.append(Activity(kind: .tagging, title: t.title, detail: "\(t.done) / \(max(t.total, t.done))",
-                                 progress: t.total > 0 ? Double(t.done) / Double(t.total) : nil,
-                                 previewPath: t.currentPath, previewIsVideo: t.currentKind == "video"))
-        }
-        if let s = SyncService.shared.status, s.syncing > 0 {
-            if let t = s.receiving, t.total > 0 {
-                let inFlight = t.currentSize > 0 ? Double(t.currentDone) / Double(t.currentSize) : 0
-                let leftFiles = t.total > t.received ? t.total - t.received : 0
-                var detail = L("activity.filesLeft", leftFiles)
-                if t.totalBytes > 0 {
-                    detail += " · \(Self.bytes(t.totalBytes > t.bytes ? t.totalBytes - t.bytes : 0))"
-                    detail += L("activity.received", t.received, t.total, Self.bytes(t.bytes), Self.bytes(t.totalBytes))
-                } else {
-                    detail += L("activity.receivedShort", t.received, t.total, Self.bytes(t.bytes))
-                }
-                if t.currentSize > 8_000_000 { detail += L("activity.currentFile", Int(inFlight * 100)) }
-                let progress = t.totalBytes > 0 ? Double(t.bytes) / Double(t.totalBytes) : (Double(t.received) + inFlight) / Double(t.total)
-                list.append(Activity(kind: .sync, title: L("activity.receiving"), detail: detail,
-                                     progress: progress,
-                                     previewPath: t.lastPath, previewIsVideo: t.lastPath.map(isVideoPath) ?? false))
-            } else {
-                list.append(Activity(kind: .sync, title: L("activity.syncing"), detail: L("activity.syncDetail"), progress: nil, previewPath: nil, previewIsVideo: false))
-            }
-        }
+        var list = Core.activity().compactMap(Activity.init)
         #if DEBUG
         // tests: a sync that never ends, to see where live work shows (TL_FAKE_ACTIVITY=1)
         if ProcessInfo.processInfo.environment["TL_FAKE_ACTIVITY"] != nil, !list.contains(where: { $0.kind == .sync }) {
             list.append(Activity(kind: .sync, title: L("activity.syncing"), detail: L("activity.syncDetail"), progress: nil, previewPath: nil, previewIsVideo: false))
         }
         #endif
-        if let i = Core.importStatus(), i.running {
-            list.append(Activity(kind: .importing, title: i.waiting == true ? L("activity.importWaiting") : L("activity.importing"),
-                                 detail: L("activity.importProgress", i.foldersDone, i.foldersTotal, i.filesDone) + (i.issues > 0 ? L("activity.importIssues", i.issues) : ""),
-                                 progress: i.foldersTotal > 0 ? Double(i.foldersDone) / Double(i.foldersTotal) : nil,
-                                 previewPath: i.current, previewIsVideo: i.current.map(isVideoPath) ?? false))
-        }
-        list = holdBriefly(list)
         if list != activities {
             activities = list
             NotificationCenter.default.post(name: Self.changed, object: nil)
-        }
-    }
-
-    /// When each card first appeared, and the last state of each running one.
-    private var shownSince: [Activity.Kind: Date] = [:]
-    private var lastRunning: [Activity.Kind: Activity] = [:]
-    private var finishedUntil: [Activity.Kind: Date] = [:]
-    static let minimumShown: TimeInterval = 2
-
-    /// A card stays at least two seconds, so it is never gone before it can be read: work that
-    /// ends sooner retains its actual terminal outcome and progress for the rest of that time, and at least a moment.
-    private func holdBriefly(_ running: [Activity]) -> [Activity] {
-        let now = Date()
-        var out = running
-        let live = Set(running.map(\.kind))
-        for a in running {
-            if shownSince[a.kind] == nil || finishedUntil[a.kind] != nil { shownSince[a.kind] = now }
-            finishedUntil[a.kind] = nil
-            lastRunning[a.kind] = a
-        }
-        for (kind, last) in lastRunning where !live.contains(kind) {
-            if finishedUntil[kind] == nil {
-                let since = shownSince[kind] ?? now
-                finishedUntil[kind] = max(since.addingTimeInterval(Self.minimumShown), now.addingTimeInterval(1.2))
-            }
-            if let until = finishedUntil[kind], now < until {
-                out.append(completed(last))
-            } else {
-                lastRunning[kind] = nil; finishedUntil[kind] = nil; shownSince[kind] = nil
-            }
-        }
-        return out
-    }
-
-    private func completed(_ last: Activity) -> Activity {
-        switch last.kind {
-        case .download:
-            guard let d = Core.downloadStatus() else { return last.ended(outcome: "stopped") }
-            return last.ended(outcome: d.outcome, detail: L("activity.downloadSummary", d.done, d.skipped, d.failed, d.total), progress: d.total > 0 ? Double(d.finished) / Double(d.total) : nil)
-        case .model:
-            guard let m = Core.modelStatus() else { return last.ended(outcome: "stopped") }
-            return last.ended(outcome: m.finished ? "succeeded" : (m.error == L("models.cancelled") ? "cancelled" : "failed"), detail: m.error, progress: m.totalBytes > 0 ? Double(m.doneBytes) / Double(m.totalBytes) : nil)
-        case .tagging:
-            let t = AutoTagger.shared
-            return last.ended(outcome: t.outcome, detail: t.lastError ?? "\(t.done) / \(t.total)", progress: t.total > 0 ? Double(t.done) / Double(t.total) : nil)
-        case .importing:
-            guard let i = Core.importStatus() else { return last.ended(outcome: "stopped") }
-            return last.ended(outcome: i.outcome, detail: L("activity.importSummary", i.foldersDone, i.foldersTotal, i.filesDone, i.issues), progress: i.foldersTotal > 0 ? Double(i.foldersDone) / Double(i.foldersTotal) : nil)
-        case .sync:
-            // No aggregate session-success signal: report the observed state without
-            // claiming all peers or every file have converged.
-            var result = last
-            result.title = SyncService.shared.stateText
-            result.progress = nil
-            result.detail = L("activity.syncSeePage")
-            return result
         }
     }
 

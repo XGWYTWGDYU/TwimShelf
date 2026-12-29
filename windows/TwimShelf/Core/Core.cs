@@ -92,7 +92,7 @@ public static unsafe class TlCore
 
     static string Json<T>(T value, JsonTypeInfo<T> type) => JsonSerializer.Serialize(value, type);
     static string Json(JsonNode node) => node.ToJsonString();
-    static JsonArray Strings(IEnumerable<string> v) => new(v.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray());
+    public static JsonArray Strings(IEnumerable<string> v) => new(v.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray());
 
     public static Task<T> Run<T>(Func<T> work) => Task.Run(work);
     public static Task Run(Action work) => Task.Run(work);
@@ -106,13 +106,16 @@ public static unsafe class TlCore
     /// The feed, read in the core's compact form (PackedFeed in core/src/library.rs).
     public static List<FeedItem> Feed(FeedRequest request) => UnpackFeed(Ok(Native.tl_feed_packed(Json(request, J.FeedRequest))));
 
-    // ---- search (core/src/search.rs): what the search field's capsules and words mean ----------
+    // ---- search (core/src/search/mod.rs): what the search field's capsules and words mean ----------
 
     static nint Search(string ask, JsonObject question)
     {
         question["ask"] = ask;
         return Native.tl_search(Json(question), Services.L10n.LanguageTag);
     }
+    /// The list under the search field (core/src/search/suggest.rs).
+    public static List<SuggestedSection> SearchSuggest(SuggestAsk ask) =>
+        Ok(Native.tl_search_suggest(JsonSerializer.Serialize(ask, J.SuggestAsk), Services.L10n.LanguageTag), J.ListSuggestedSection);
     static T? SearchOr<T>(nint p, JsonTypeInfo<T> type) where T : class => Ok(p) is { ValueKind: not JsonValueKind.Null } e ? e.Deserialize(type) : null;
 
     public static List<global::TwimShelf.Search.SearchKeyword> SearchConditions() => Ok(Search("conditions", []), J.ListSearchKeyword);
@@ -208,12 +211,16 @@ public static unsafe class TlCore
     public static void SetSetting(string key, string? value) => Done(Native.tl_set_setting(key, value));
     public static void DbSnapshot(string outPath) => Done(Native.tl_db_snapshot(outPath));
     public static void Wipe(bool includeModels) => Done(Native.tl_wipe(includeModels));
-    public static StorageUsage StorageUsage(Dictionary<string, List<string>> extra)
+    public static StorageUsage StorageUsage(Dictionary<string, List<string>> extra) => Ok(Native.tl_storage_usage(Places(extra)), J.StorageUsage);
+    /// Clears groups of 存储空间 (thumbnails, cache, bin) among the app's own places; what stayed and why.
+    public static List<StorageKept> StorageClear(IEnumerable<string> keys, Dictionary<string, List<string>> extra) =>
+        Ok(Native.tl_storage_clear(Json(new JsonArray([.. keys.Select(k => (JsonNode?)JsonValue.Create(k))])), Places(extra)), J.ListStorageKept);
+    static string Places(Dictionary<string, List<string>> extra)
     {
         var places = new JsonArray();
         foreach (var (key, paths) in extra)
             foreach (var p in paths) places.Add((JsonNode)new JsonObject { ["key"] = key, ["path"] = p });
-        return Ok(Native.tl_storage_usage(Json(places)), J.StorageUsage);
+        return Json(places);
     }
 
     // ---- tags -------------------------------------------------------------------------------
@@ -224,7 +231,6 @@ public static unsafe class TlCore
     public static string RenameTag(string from, string to) => OkString(Native.tl_rename_tag(from, to));
     public static long DeleteTag(string label) => OkLong(Native.tl_delete_tag(label));
     public static long RemoveAiTags() => OkLong(Native.tl_remove_ai_tags());
-    public static List<string> MediaTags(string mediaId) => [.. Ok(Native.tl_media_tags(mediaId)).EnumerateArray().Select(r => r[0].GetString() ?? "")];
     public static long TagToFolder(string label, string folder) => OkLong(Native.tl_tag_to_folder(Json(new JsonObject { ["label"] = label, ["folder"] = folder })));
 
     // ---- folders ----------------------------------------------------------------------------
@@ -237,8 +243,6 @@ public static unsafe class TlCore
     public static long RenameFolder(string old, string to) => OkLong(Native.tl_rename_folder(Json(new JsonObject { ["old"] = old, ["new"] = to })));
     public static long AddToFolder(string name, IEnumerable<string>? media = null, IEnumerable<string>? posts = null) =>
         OkLong(Native.tl_folder_add(Json(new JsonObject { ["name"] = name, ["media"] = Strings(media ?? []), ["posts"] = Strings(posts ?? []) })));
-    public static long RemoveFromFolder(string name, IEnumerable<string>? media = null, IEnumerable<string>? posts = null) =>
-        OkLong(Native.tl_folder_remove(Json(new JsonObject { ["name"] = name, ["media"] = Strings(media ?? []), ["posts"] = Strings(posts ?? []) })));
     public static List<string> MediaIds(string folder) => [.. Feed(new FeedRequest { Filter = new FeedFilter { Folder = folder } }).Select(i => i.MediaId)];
 
     // ---- actions, trash ------------------------------------------------------------------------
@@ -278,11 +282,17 @@ public static unsafe class TlCore
     // ---- downloads ----------------------------------------------------------------------------
 
     public static List<string> BookmarkUrls(string path) => Ok(Native.tl_parse_bookmarks(path), J.ListString);
-    public static long StartDownload(DownloadRequest r) => OkLong(Native.tl_download_start(Json(r, J.DownloadRequest)));
+    /// The post links in a text, each once, as https://x.com/<user>/status/<id>. Needs no library.
+    public static List<string> PostLinks(string text) => Ok(Native.tl_post_links(text), J.ListString);
+    /// What runs in the background, a card per kind of work (core/src/activity.rs).
+    public static List<ActivityCard> Activity() => Ok(Native.tl_activity(), J.ListActivityCard);
+    /// The links waiting to be downloaded, the options they go with and the download itself: {route,
+    /// concurrency, intervalMs, folder, queue, phase, damaged, status}.
+    public static JsonElement Outbox() => Ok(Native.tl_outbox());
+    /// Changes them (core/src/download/outbox.rs, Ask); answers as Outbox.
+    public static JsonElement OutboxAsk(JsonObject what) => Ok(Native.tl_outbox_ask(Json(what)));
     public static DownloadStatus? DownloadStatus() => OkOrNull(Native.tl_download_status(), J.DownloadStatus);
     public static void CancelDownload() => Native.tl_download_cancel();
-    public static long StopDownload(bool pause) => OkLong(Native.tl_download_stop(pause));
-    public static long ResumeDownload(DownloadRequest r) => OkLong(Native.tl_download_resume(Json(r, J.DownloadRequest)));
     public static List<FailedLink> DownloadFailures() => Ok(Native.tl_download_failures(), J.ListFailedLink);
     /// Downloads failed links again (all when urls is null), each with the options it was asked with.
     public static long RetryDownloads(IReadOnlyList<string>? urls, int concurrency, int intervalMs) =>
@@ -314,6 +324,9 @@ public static unsafe class TlCore
         return new ShareStaged { Items = items, Failed = failed };
     }
     public static void SharePack(string dir, string outPath) => Done(Native.tl_share_pack(dir, outPath));
+
+    /// Imports one share of the inbox and removes its folder.
+    public static ShareTaken ShareTakeIn(string dir) => Ok(Native.tl_share_take_in(dir), J.ShareTaken);
 
     static FeedItem FeedItemFromJson(JsonElement j)
     {
@@ -354,7 +367,6 @@ public static unsafe class TlCore
 
     // ---- import, export ----------------------------------------------------------------------
 
-    public static ImportReport ImportLegacyDirectory(string dir) => Ok(Native.tl_import_legacy_dir(dir), J.ImportReport);
     public static ImportReport ImportPack(string path, string folder = "", string password = "") => Ok(Native.tl_import_pack_sealed(path, folder, password), J.ImportReport);
     /// Whether a pack's password (if it has one) is this one ("" = none).
     public static bool PackOpens(string path, string password) => Ok(Native.tl_pack_lock(path, password)).GetProperty("opens").GetBoolean();
@@ -363,7 +375,6 @@ public static unsafe class TlCore
     public static ImportReport ImportLooseDir(string dir, string? folder, bool consume, bool keep = false, bool album = true) =>
         Ok(Native.tl_import_loose_dir(Json(new JsonObject { ["dir"] = dir, ["folder"] = folder, ["consume"] = consume, ["keep"] = keep, ["album"] = album })), J.ImportReport);
     public static ImportProgress? ImportStatus() => OkOrNull(Native.tl_import_status(), J.ImportProgress);
-    public static void CancelImport() => Native.tl_import_cancel();
     public static List<(string File, DateTime Date, string Source, long Issues)> ImportReports() =>
         [.. Ok(Native.tl_import_reports()).EnumerateArray().Select(r => (r[0].GetString() ?? "", DateTimeOffset.FromUnixTimeMilliseconds(r[1].GetInt64()).LocalDateTime, r[2].GetString() ?? "", r[3].GetInt64()))];
     public static ImportReport ImportReport(string path) => Ok(Native.tl_import_report(path), J.ImportReport);
@@ -404,7 +415,6 @@ public static unsafe class TlCore
 
     // ---- integrity ----------------------------------------------------------------------------
 
-    public static string? ReportBad(string mediaId) => OkStringOrNull(Native.tl_report_bad(mediaId));
     public static RepairResult Repair(string mediaId) => OkString(Native.tl_repair(mediaId)) switch
     {
         "replaced_new" => RepairResult.ReplacedNew,
@@ -432,20 +442,15 @@ public static unsafe class TlCore
     public static string SyncNewAccount() => OkString(Native.tl_sync_new_account());
     public static long SyncStart(string accountKeyHex, string deviceName) => OkLong(Native.tl_sync_start(accountKeyHex, deviceName));
     public static SyncStatus SyncStatus() => Ok(Native.tl_sync_status(), J.SyncStatus);
-    public static long SyncRestartListener() => OkLong(Native.tl_sync_restart_listener());
     public static string SyncPairBegin() => OkString(Native.tl_sync_pair_begin());
     public static void SyncPairCancel() => Native.tl_sync_pair_cancel();
     public static void SyncJoin(string host, int port, string code) => Done(Native.tl_sync_join(host, (ushort)port, code));
     public static void SyncReset() => Native.tl_sync_reset();
-    public static ulong ModelExportZip(string id, string outPath) => (ulong)OkLong(Native.tl_model_export_zip(id, outPath));
-    public static ModelInfo ModelImport(string path) => Ok(Native.tl_model_import(path), J.ModelInfo);
     public static List<ModelInfo> SyncPeerModels(string host, int port) => Ok(Native.tl_sync_peer_models(host, (ushort)port), J.ListModelInfo);
     public static void SyncPullModel(string host, int port, string id, string label, ulong total) => Done(Native.tl_sync_pull_model(host, (ushort)port, id, label, total));
     public static void DiscoveryStart(string serviceType, string deviceName, string deviceKind = "") => Done(Native.tl_discovery_start(serviceType, deviceName, deviceKind));
     public static DiscoveryStatus DiscoveryStatus() => Ok(Native.tl_discovery_status(), J.DiscoveryStatus);
     public static void DiscoveryChanged() => Native.tl_discovery_changed();
-    public static void DiscoverySyncNow() => Native.tl_discovery_sync_now();
-    public static void DiscoveryRediscover() => Native.tl_discovery_rediscover();
     public static void DiscoveryStop() => Native.tl_discovery_stop();
 
     // ---- browser extension ------------------------------------------------------------------------
@@ -463,7 +468,8 @@ public static unsafe class TlCore
     public static ExtensionClients ExtensionClients() => Ok(Native.tl_ext_clients(), J.ExtensionClients);
     public static bool ExtensionRemove(string id) => OkBool(Native.tl_ext_remove(id));
     public static ExtensionManagedStatus ExtensionManagedStatus() => Ok(Native.tl_ext_managed_status(), J.ExtensionManagedStatus);
-    public static ExtensionUpdateCheck ExtensionManagedCheck(string repo) => Ok(Native.tl_ext_managed_check(repo), J.ExtensionUpdateCheck);
+    public static ExtensionUpdateCheck ExtensionManagedCheck(string repo, bool manual, long lastCheck = 0, string? skipped = null) =>
+        Ok(Native.tl_ext_managed_check(Json(new JsonObject { ["repo"] = repo, ["manual"] = manual, ["last_check"] = lastCheck, ["skipped"] = skipped })), J.ExtensionUpdateCheck);
     public static ExtensionManagedStatus ExtensionManagedInstall(string repo) => Ok(Native.tl_ext_managed_install(repo), J.ExtensionManagedStatus);
     public static bool ExtensionTakeOpenSettings() => Native.tl_ext_take_open_settings();
 
@@ -475,13 +481,18 @@ public static unsafe class TlCore
 
     // ---- updates ----------------------------------------------------------------------------
 
-    /// The newer release (GitHub builds), null when this build is current. Blocks on the network.
-    public static UpdateInfo? CheckUpdate(string repo, string current, IEnumerable<string> suffixes, string? arch) =>
-        OkOrNull(Native.tl_update_check(Json(new JsonObject
+    /// The newer release to offer (GitHub builds). The core decides whether it is time to look
+    /// (once a day unless `manual`) and whether the version is shown (not a skipped one). Blocks
+    /// on the network.
+    public static UpdateCheck CheckUpdate(string repo, string current, IEnumerable<string> suffixes, string? arch, bool manual, long lastCheck, string? skipped) =>
+        Ok(Native.tl_update_check(Json(new JsonObject
         {
             // the Windows app's own releases (windows-v<version>), as the version in TwimShelf.csproj
             ["repo"] = repo, ["current"] = current, ["suffixes"] = Strings(suffixes), ["flutter"] = false, ["arch"] = arch, ["product"] = "windows",
-        })), J.UpdateInfo);
+            ["manual"] = manual, ["last_check"] = lastCheck, ["skipped"] = skipped,
+        })), J.UpdateCheck);
+    /// At launch: removes what earlier updates left in dir (cut-off downloads, used installers).
+    public static void TidyUpdates(string dir) => Done(Native.tl_update_tidy(dir));
     /// Downloads and checks the release's installer into dir; its path. Blocks.
     public static string DownloadUpdate(UpdateInfo info, string dir) => OkString(Native.tl_update_download(Json(info, J.UpdateInfo), dir));
 
@@ -503,9 +514,10 @@ public static unsafe class TlCore
         })));
     public static ModelDownloadStatus? ModelStatus() => OkOrNull(Native.tl_model_status(), J.ModelDownloadStatus);
     public static void CancelModelDownload() => Native.tl_model_cancel();
+    /// What interrupted downloads left: downloading one again goes on from there.
+    public static List<InterruptedModel> InterruptedModels() => Ok(Native.tl_models_interrupted(), J.ListInterruptedModel);
     public static List<ModelInfo> InstalledModels() => Ok(Native.tl_models_installed(), J.ListModelInfo);
     public static void DeleteModel(string id) => Done(Native.tl_model_delete(id));
-    public static List<MediaRef> AiPending(long limit) => Ok(Native.tl_ai_pending(limit), J.ListMediaRef);
     public static List<AiFailure> AiFailures() => Ok(Native.tl_ai_failures(), J.ListAiFailure);
     public static long AiFailuresClear() => OkLong(Native.tl_ai_failures_clear());
     public static (long Done, long Total) AiCounts()
@@ -513,11 +525,6 @@ public static unsafe class TlCore
         var c = Ok(Native.tl_ai_counts(), J.ListInt64);
         return (c[0], c[1]);
     }
-    public static void AiApply(string mediaId, string model, IEnumerable<string> labels, bool replaceOld = false, long? atEpoch = null) =>
-        Done(Native.tl_ai_apply(Json(new JsonObject
-        {
-            ["media_id"] = mediaId, ["model"] = model, ["labels"] = Strings(labels), ["replace_old"] = replaceOld, ["epoch"] = atEpoch ?? Epoch(),
-        })));
     // ---- the tagging queue (core/src/tagging.rs)
 
     /// A Start: {model, title, scope: new | media | all, media, replace_old, auto}. Reads the library.
@@ -532,7 +539,6 @@ public static unsafe class TlCore
     // ---- tagging with a vision model (core/src/ai): the core prepares the picture, asks the model
     // (this device's GPU, or a service) and reads the tags out of its reply
 
-    public static void AiSetEngineDirectory(string dir) => Native.tl_ai_set_engine_dir(dir);
 
     /// The tags for one picture (a TagRequest, core/src/ai/mod.rs). Blocks: never on the UI thread.
     public static List<string> AiTag(JsonObject request) =>
@@ -542,6 +548,25 @@ public static unsafe class TlCore
 
     public static List<string> AiServiceModels(JsonObject service) =>
         [.. OkAi(Native.tl_ai_service_models(Json(service))).EnumerateArray().Select(t => t.GetString() ?? "")];
+
+    /// The services the person added, the same on every device of the account: {id, name, url,
+    /// model, title, host, origin}.
+    public static JsonElement AiServices() => Ok(Native.tl_ai_services());
+    /// Adds or changes one; an address that cannot be asked is an AiException badUrl.
+    public static JsonElement AiServiceSave(JsonObject service) => OkAi(Native.tl_ai_service_save(Json(service)));
+    /// One being typed, as AiServiceSave would give it back; nothing is kept.
+    public static JsonElement AiServiceCheck(JsonObject service) => OkAi(Native.tl_ai_service_check(Json(service)));
+    /// Removes one and its prompt (the app removes its key first).
+    public static void AiServiceRemove(string id) => Done(Native.tl_ai_service_remove(id));
+    /// The prompt a model tags with, as AiDefaultPrompt.
+    public static JsonElement AiPrompt(string model, string language) => Ok(Native.tl_ai_prompt(model, language));
+    public static void AiPromptSave(string model, JsonObject prompt) => Done(Native.tl_ai_prompt_save(model, Json(prompt)));
+    /// The tagger to use here: `current` while it is there, else one of the installed (null: none).
+    public static string? AiTagger(string? current)
+    {
+        var r = Ok(Native.tl_ai_tagger(current ?? "", 0));
+        return r.ValueKind == JsonValueKind.String ? r.GetString() : null;
+    }
 
     /// What this device has for on-device AI: {engine, gpus, memory, chosen, cuda}.
     public static JsonElement AiHardware() => Ok(Native.tl_ai_hardware());

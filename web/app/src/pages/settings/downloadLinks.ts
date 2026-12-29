@@ -3,7 +3,7 @@
 // the saved download options.
 import { store } from '@twimshelf/core';
 import type { DownloadRoute } from '@twimshelf/core';
-import { info, readText } from './serverFiles';
+import { core } from '../../lib/core';
 
 /** The links being typed, one per line: the same text on the card and on the page. */
 export const downloadLinks = store('');
@@ -34,24 +34,9 @@ export function withPastedLinks(current: string, clipboard: string): string {
 }
 
 export type DownloadOptions = { route: DownloadRoute; concurrency: number; intervalMs: number; folder: string | null };
-export const defaultDownloadOptions: DownloadOptions = { route: 'auto', concurrency: 3, intervalMs: 500, folder: null };
-export const downloadRoutes = ['auto', 'fx', 'cookie'] as const;
-
-export async function downloadOptionFile(): Promise<string> {
-  return `${(await info()).library}/downloads.queue.json`;
-}
-
-export async function readDownloadOptionFile(path: string): Promise<Record<string, unknown>> {
-  return JSON.parse((await readText(path)) ?? '{}') as Record<string, unknown>;
-}
-
-/** The options saved on the 下载帖子 page. */
+/** The options saved on the 下载帖子 page: the core keeps them (core/src/download/outbox.rs). */
 export async function savedDownloadOptions(): Promise<DownloadOptions> {
-  const saved = await readDownloadOptionFile(await downloadOptionFile());
-  return {
-    route: downloadRoutes.find((route) => route === saved.route) ?? defaultDownloadOptions.route,
-    concurrency: Number(saved.concurrency) || defaultDownloadOptions.concurrency,
-    intervalMs: saved.intervalMs == null ? defaultDownloadOptions.intervalMs : Number(saved.intervalMs),
-    folder: typeof saved.folder === 'string' && saved.folder ? saved.folder : null,
-  };
+  const { route, concurrency, intervalMs, folder } = await core.read<DownloadOptions>(core.b.tl_outbox());
+  return { route, concurrency, intervalMs, folder };
 }
+export const saveDownloadOptions = (options: DownloadOptions) => core.read(core.b.tl_outbox_ask(JSON.stringify({ do: 'options', options })));

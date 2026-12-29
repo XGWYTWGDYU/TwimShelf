@@ -91,6 +91,26 @@ public static class Dialogs
         return chosen;
     }
 
+    /// Something new to take, skip or leave: 0, 1 or -1 (cancelled). All three are buttons in the
+    /// dialog's own row; `details` (a release's text) is under the message and scrolls.
+    public static async Task<int> Offer(Window w, string title, string message, string details, string take, string skip)
+    {
+        var panel = new StackPanel { Spacing = 12, MinWidth = 400 };
+        panel.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
+        if (details.Length > 0)
+            panel.Children.Add(new ScrollViewer
+            {
+                MaxHeight = 320,
+                Content = new TextBlock { Text = details, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, Margin = new Thickness(0, 0, 14, 0) },
+            });
+        var d = new ContentDialog
+        {
+            Title = title, Content = panel, PrimaryButtonText = take, SecondaryButtonText = skip,
+            CloseButtonText = L("common.cancel"), DefaultButton = ContentDialogButton.Primary,
+        };
+        return await ShowAsync(w, d) switch { ContentDialogResult.Primary => 0, ContentDialogResult.Secondary => 1, _ => -1 };
+    }
+
     public static async Task Alert(Window w, string title, string? message = null)
     {
         var d = new ContentDialog

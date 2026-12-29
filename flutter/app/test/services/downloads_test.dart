@@ -6,27 +6,8 @@ import 'package:tl_core/tl_core.dart';
 import 'package:twimshelf/services/downloads.dart';
 import 'package:twimshelf/platform/share_inbox.dart';
 
-class MemoryStore implements DownloadQueueStore {
-  Map<String, dynamic>? saved;
-  bool fail = false;
-  int writes = 0;
-  @override
-  Future<Map<String, dynamic>?> read() async => saved == null
-      ? null
-      : jsonDecode(jsonEncode(saved)) as Map<String, dynamic>;
-  @override
-  Future<String?> setAside() async {
-    saved = null;
-    return 'set aside';
-  }
-
-  @override
-  Future<void> write(Map<String, dynamic> value) async {
-    writes++;
-    if (fail) throw const FileSystemException('synthetic storage failure');
-    saved = jsonDecode(jsonEncode(value)) as Map<String, dynamic>;
-  }
-}
+// The links, their file and what goes to the download are the core's, tested there
+// (core/src/download/outbox.rs): here, what the app adds.
 
 DownloadStatus snapshot({
   bool running = false,
@@ -49,49 +30,55 @@ DownloadStatus snapshot({
   recent: const [],
 );
 
+/// The core's outbox, as far as the service sees it.
 class FakeCore implements DownloadCore {
-  final starts = <DownloadRequest>[];
-  final resumes = <DownloadRequest>[];
-  final stops = <bool>[];
-  List<String> bookmarkLinks = ['https://twitter.com/seed/status/2'];
+  final asked = <Map<String, Object?>>[];
+  final queue = <String>[];
+  Map<String, Object?> options = {'route': 'auto', 'concurrency': 3, 'intervalMs': 500, 'folder': null};
   DownloadStatus? current;
-  bool failStart = false;
+  String phase = 'idle';
+  String? damaged;
+  bool fail = false, failStart = false;
   void Function()? afterStart;
-  int polls = 0, cookies = 0;
+  int cookies = 0;
+  List<Object?> get steps => [for (final a in asked) a['do']];
   @override
-  Future<int> start(DownloadRequest request) async {
-    if (failStart) throw StateError('synthetic start failure');
-    starts.add(request);
-    current = snapshot(running: true, total: request.urls.length);
-    afterStart?.call();
-    return request.urls.length;
+  Future<Map<String, dynamic>> view() async => jsonDecode(jsonEncode({
+    ...options,
+    'queue': [for (final u in queue) {'url': u}],
+    'phase': phase,
+    'damaged': damaged,
+    'status': (current ?? snapshot(generation: 0, total: 0, outcome: '')).toJson(),
+  })) as Map<String, dynamic>;
+  @override
+  Future<Map<String, dynamic>> ask(Map<String, Object?> what) async {
+    asked.add(what);
+    if (fail) throw const CoreError('synthetic storage failure');
+    switch (what['do']) {
+      case 'options':
+        options = what['options']! as Map<String, Object?>;
+      case 'add':
+        final links = what['links']! as List<String>;
+        if (links.any((l) => !l.contains('/status/'))) throw const CoreError('downloads.unrecognized');
+        queue.addAll(links);
+        phase = 'queued';
+      case 'start' || 'resume':
+        if (failStart) throw StateError('synthetic start failure');
+        current = snapshot(running: true, total: queue.length);
+        queue.clear();
+        phase = 'running';
+        afterStart?.call();
+      case 'pause' || 'hold':
+        current = snapshot(outcome: 'paused', paused: 1);
+        phase = 'paused';
+      case 'cancel' || 'discard':
+        queue.clear();
+        current = snapshot(outcome: 'cancelled');
+        phase = 'cancelled';
+    }
+    return view();
   }
 
-  @override
-  Future<int> stop(bool pause) async {
-    stops.add(pause);
-    current = snapshot(
-      outcome: pause ? 'paused' : 'cancelled',
-      paused: pause ? 1 : 0,
-    );
-    return 1;
-  }
-
-  @override
-  Future<int> resume(DownloadRequest request) async {
-    resumes.add(request);
-    current = snapshot(running: true);
-    return 1;
-  }
-
-  @override
-  Future<DownloadStatus?> status() async {
-    polls++;
-    return current;
-  }
-
-  @override
-  Future<List<String>> bookmarks(String path) async => bookmarkLinks;
   @override
   Future<void> applyCookies(DownloadRoute route) async {
     cookies++;
@@ -101,163 +88,79 @@ class FakeCore implements DownloadCore {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late FakeCore core;
-  late MemoryStore store;
   late DownloadService service;
   setUp(() async {
     core = FakeCore();
-    store = MemoryStore();
-    service = DownloadService(
-      core: core,
-      store: store,
-      pollInterval: const Duration(days: 1),
-    );
+    service = DownloadService(core: core, pollInterval: const Duration(days: 1));
     await service.initialize();
   });
   tearDown(() async {
     await service.close();
   });
-  test(
-    'durable canonical queue survives restart and deduplicates post identities',
-    () async {
-      await service.enqueueLinks([
-        'https://X.COM/seed/status/1?s=20',
-        'https://fxtwitter.com/other/status/1',
-        'Text https://x.com/seed/status/2',
-      ]);
-      expect(service.queue.map((e) => e.url), [
-        'https://x.com/seed/status/1',
-        'https://x.com/seed/status/2',
-      ]);
-      service.route = DownloadRoute.fx;
-      service.concurrency = 5;
-      service.intervalMs = 1200;
-      service.folder = 'synthetic';
-      await service.flush();
-      await service.close();
-      service = DownloadService(
-        core: core,
-        store: store,
-        pollInterval: const Duration(days: 1),
-      );
-      await service.initialize();
-      expect(service.queue.length, 2);
-      expect(service.route, DownloadRoute.fx);
-      expect(service.concurrency, 5);
-      expect(service.intervalMs, 1200);
-      expect(service.folder, 'synthetic');
-      expect(core.starts, isEmpty);
-      await service.start();
-      expect(core.starts.single.route, DownloadRoute.fx);
-      expect(service.queue, isEmpty);
-      expect(service.status?.running, isTrue);
-      expect(service.isPolling, isTrue);
-    },
-  );
-  test('invalid batch fails before persisting any new link', () async {
-    await expectLater(
-      service.enqueueLinks(['https://x.com/s/status/1', 'https://evil.org/a']),
-      throwsA(isA<DownloadServiceException>()),
-    );
-    expect(service.queue, isEmpty);
-    expect(store.saved, isNull);
+  test('options are saved as they change, and a slow answer undoes none of them', () async {
+    service.route = DownloadRoute.fx;
+    service.concurrency = 5;
+    service.intervalMs = 1200;
+    service.folder = 'synthetic';
+    expect((service.route, service.concurrency, service.folder), (DownloadRoute.fx, 5, 'synthetic'));
+    await service.flush();
+    expect(core.options, {'route': 'fx', 'concurrency': 5, 'intervalMs': 1200, 'folder': 'synthetic'});
+    expect((service.route, service.concurrency, service.intervalMs, service.folder), (DownloadRoute.fx, 5, 1200, 'synthetic'));
   });
-  test('core start failure never removes links from the outbox', () async {
+  test('links go with the cookies set first, and are polled while they run', () async {
+    await service.startLinks(['https://x.com/s/status/1']);
+    expect(core.steps, ['add', 'start']);
+    expect(core.cookies, 1);
+    expect(service.waiting, 0);
+    expect(service.phase, DownloadPhase.running);
+    expect(service.isPolling, isTrue);
+  });
+  test('a text without a post link says so', () async {
+    await expectLater(
+      service.startLinks(['https://evil.org/a']),
+      throwsA(isA<DownloadServiceException>().having((e) => e.messageKey, 'key', 'settings.links.unrecognized')),
+    );
+    expect(core.steps, ['add']);
+    expect(service.errorKey, 'settings.links.unrecognized');
+    expect(service.phase, DownloadPhase.failed);
+  });
+  test('a failed start shows as failed, its links still waiting', () async {
     await service.enqueueLinks(['https://x.com/s/status/1']);
     core.failStart = true;
     await expectLater(service.start(), throwsStateError);
-    expect(service.queue.length, 1);
-    expect((store.saved!['queue'] as List).length, 1);
+    expect((service.waiting, service.phase, service.errorKey), (1, DownloadPhase.failed, 'common.couldNotStartDownload'));
     core.failStart = false;
     await service.start();
-    expect(service.queue, isEmpty);
+    expect((service.waiting, service.phase), (0, DownloadPhase.running));
   });
-  test(
-    'failed post-handoff persistence retains outbox while core keeps ownership',
-    () async {
-      await service.enqueueLinks(['https://x.com/s/status/1']);
-      core.afterStart = () => store.fail = true;
-      await expectLater(service.start(), throwsA(isA<FileSystemException>()));
-      expect(core.starts.length, 1);
-      expect(service.queue.length, 1);
-      expect((store.saved!['queue'] as List).length, 1);
-      expect(service.isPolling, isTrue);
-      store.fail = false;
-      core.afterStart = null;
-    },
-  );
-  test('bookmarks keep native no-revive/recent options distinct from explicit links', () async {
-    await service.enqueueLinks(['https://x.com/s/status/1']);
-    await service.importBookmarks('/synthetic/bookmarks.json');
-    await service.start();
-    expect(core.starts.length, 2);
-    expect(core.starts[0].revive, isTrue);
-    expect(core.starts[0].mark_recent, isFalse);
-    expect(core.starts[1].revive, isFalse);
-    expect(core.starts[1].mark_recent, isTrue);
+  test('a file set aside is said, and the library opens', () async {
+    final other = DownloadService(core: core..damaged = '/library/downloads.queue.json.damaged-1');
+    await other.initialize();
+    expect((other.damagedQueue, other.errorKey), ('/library/downloads.queue.json.damaged-1', 'common.couldNotStartDownload'));
+    await other.close();
   });
-  test('shared id is acknowledged only after durable commit, including restart redelivery', () async {
+  test('a share is acknowledged only once the core has it', () async {
     final event = ShareLinksReady('share-1', ['https://x.com/s/status/1']);
     var acknowledgments = 0;
-    Future<void> ack(String id) async {
-      expect((store.saved!['acceptedShares'] as List), contains(id));
-      acknowledgments++;
-    }
-
-    store.fail = true;
-    await expectLater(
-      service.acceptSharedLinks(event, acknowledge: ack),
-      throwsA(isA<FileSystemException>()),
-    );
+    Future<void> ack(String id) async => acknowledgments++;
+    core.fail = true;
+    await expectLater(service.acceptSharedLinks(event, acknowledge: ack), throwsA(isA<CoreError>()));
     expect(acknowledgments, 0);
-    store.fail = false;
+    core.fail = false;
     await service.acceptSharedLinks(event, acknowledge: ack);
     expect(acknowledgments, 1);
-    await service.start();
-    expect(service.queue, isEmpty);
-    await service.close();
-    service = DownloadService(
-      core: core,
-      store: store,
-      pollInterval: const Duration(days: 1),
-    );
-    await service.initialize();
-    await service.acceptSharedLinks(event, acknowledge: ack);
-    expect(acknowledgments, 2);
-    expect(service.queue, isEmpty);
-    expect(core.starts.length, 1);
+    expect(core.asked.last['share'], 'share-1');
   });
-  test(
-    'pause/resume/cancel preserve queue controls and idle stops polling',
-    () async {
-      await service.enqueueLinks(['https://x.com/s/status/1']);
-      await service.start();
-      expect(service.phase, DownloadPhase.running);
-      await service.pause();
-      expect(service.phase, DownloadPhase.paused);
-      expect(service.isPolling, isFalse);
-      await expectLater(
-        service.start(),
-        throwsA(isA<DownloadServiceException>()),
-      );
-      await service.enqueueLinks(['https://x.com/s/status/2']);
-      expect(service.queue.length, 1);
-      await service.resume();
-      expect(core.resumes.length, 1);
-      expect(service.queue, isEmpty);
-      await service.cancel();
-      expect(core.stops, [true, false]);
-      expect(service.phase, DownloadPhase.cancelled);
-      expect(service.isPolling, isFalse);
-    },
-  );
-  test('starting fresh links leaves older paused core jobs paused', () async {
-    await service.enqueueLinks(['https://x.com/s/status/1']);
-    await service.start();
+  test('pause, resume and cancel; nothing is polled while nothing runs', () async {
+    await service.startLinks(['https://x.com/s/status/1']);
     await service.pause();
-    await service.enqueueLinks(['https://x.com/s/status/2']);
-    await service.start();
-    expect(core.resumes, isEmpty);
-    expect(core.starts.last.urls, ['https://x.com/s/status/2']);
+    expect((service.phase, service.isPolling), (DownloadPhase.paused, false));
+    await expectLater(service.start(), throwsA(isA<DownloadServiceException>().having((e) => e.messageKey, 'key', 'settings.resume')));
+    await service.resume();
+    expect((service.phase, service.isPolling), (DownloadPhase.running, true));
+    await service.cancel();
+    expect((service.phase, service.isPolling), (DownloadPhase.cancelled, false));
+    expect(core.steps, ['add', 'start', 'pause', 'resume', 'cancel']);
   });
   test(
     'finished reports emit once per generation, with no paused report',
@@ -285,12 +188,12 @@ void main() {
     await links.writeAsString(jsonEncode(['https://x.com/s/status/1']));
     final inbox = ShareInbox(root: root);
     await service.attachShareInbox(inbox);
-    store.fail = true;
+    core.fail = true;
     await inbox.start();
     await Future<void>.delayed(Duration.zero);
     await service.flush();
     expect(await File('${root.path}/Links/share-test.json').exists(), isTrue);
-    store.fail = false;
+    core.fail = false;
     await inbox.drain();
     for (
       var i = 0;
@@ -300,23 +203,9 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 5));
     }
     expect(await File('${root.path}/Links/share-test.json').exists(), isFalse);
-    expect(service.queue.length, 1);
+    expect(core.queue, ['https://x.com/s/status/1']);
+    expect(service.waiting, 1);
     await inbox.dispose();
     await root.delete(recursive: true);
   });
-  test(
-    'atomic file store persists replacement and refuses corrupt data',
-    () async {
-      final root = await Directory.systemTemp.createTemp('d1-store-');
-      final file = File('${root.path}/outbox.json');
-      final store = FileDownloadQueueStore(file);
-      await store.write({'version': 1});
-      await store.write({'version': 2});
-      expect((await store.read())!['version'], 2);
-      expect((await root.list().toList()).length, 1);
-      await file.writeAsString('not-json');
-      await expectLater(store.read(), throwsFormatException);
-      await root.delete(recursive: true);
-    },
-  );
 }

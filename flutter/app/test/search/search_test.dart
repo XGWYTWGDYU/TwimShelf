@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -265,52 +266,31 @@ void main() {
     expect(highlightRanges(['カ'], 'ｶﾞ'), [const HighlightRange(0, 1)]);
     expect(highlightRanges(['ana'], 'banana'), [const HighlightRange(1, 4)]);
   });
-  test(
-    'negative and pending-folder suggestions preserve native groups/order',
-    () {
-      final sections = suggestionSections('-', [], [], []);
-      expect(sections.map((s) => s.titleKey), ['search.section.exclude']);
-      expect(sections.single.rows.any((r) => r.key == '-s:both'), isFalse);
-      final pending = suggestionSections(
-        '旅',
-        ['-p:folder'],
-        [],
-        [(name: '旅行', count: 3)],
-      );
-      expect(pending.single.titleKey, 'search.section.pickExcludedFolder');
-      expect(pending.single.rows.single.key, '-d:旅行');
-      expect(pending.single.rows.single.excluded, isTrue);
-      final tags = [
-        TagCount(label: '猫咪', count: 2, user: 2, ai: 0),
-        TagCount(label: '小猫', count: 8, user: 0, ai: 8),
-      ];
-      final result = suggestionSections('-猫', [], tags, [
-        (name: '猫相册', count: 4),
-      ]);
-      expect(result.map((s) => s.titleKey), [
-        'search.section.content',
-        'search.section.folders',
-      ]);
-      // words go into the text (no capsule)
-      expect(result.first.rows.map((r) => r.word), ['-猫', '-小猫', '-猫咪']);
-      expect(result.first.rows.map((r) => r.key), [null, null, null]);
-    },
-  );
-  test('recent suggestions exclude present terms and expose clear action', () {
-    // "cat" searched already, as a word in the text
-    final sections = suggestionSections(
-      'cat ',
-      [],
-      [],
-      [],
-      history: ['cat', 'dog'],
-    );
-    expect(sections.map((s) => s.titleKey), [
-      'search.section.conditions',
-      'search.section.recent',
-    ]);
-    expect(sections.last.rows.first.label, 'dog');
-    expect(sections.last.rows.last.kind, SuggestionKind.clearHistory);
+  // which rows there are is the core's (core/src/search/suggest.rs, tested there); here, their words
+  test('suggestions read as the app says them', () async {
+    final root = await Directory.systemTemp.createTemp('suggestions');
+    addTearDown(() => root.delete(recursive: true));
+    expect(Core.open(root.path), isTrue);
+    Core.createFolder('旅行');
+    await reloadSuggestions();
+    final typed = suggestionSections('旅', []);
+    expect(typed.map((s) => s.title), [L('search.section.content'), L('search.section.folders')]);
+    expect(typed.first.rows.single.label, L('search.row.searchFor', ['旅']));
+    expect(typed.last.rows.single.detail, L('search.row.onlyFolder', [0]));
+    expect(typed.last.rows.single.then?.keys, ['d:旅行']);
+    final minus = suggestionSections('-旅', []);
+    expect(minus.first.rows.single.label, L('search.row.exclude', ['旅']));
+    expect(minus.first.rows.single.then?.text, '-旅 ');
+    expect(minus.last.rows.single.tint, SuggestionTint.exclude);
+    expect(minus.last.rows.single.detail, L('search.row.mediaCount', [0]));
+    final pending = suggestionSections('x', ['p:folder']).single;
+    expect(pending.title, L('search.section.pickFolder'));
+    expect(pending.rows.single.label, L('search.noMatchingFolders'));
+    expect(pending.rows.single.kind, SuggestionKind.empty);
+    final recent = suggestionSections('cat ', [], history: ['cat', 'dog']).last;
+    expect(recent.rows.map((r) => r.label), ['dog', L('search.clearHistory')]);
+    expect(recent.rows.last.kind, SuggestionKind.clearHistory);
+    expect(suggestionSections('', []).first.rows.every((r) => r.detail != null && r.symbol != null), isTrue);
   });
   test(
     'history persists a 12-item MRU, trims, deduplicates and clears',

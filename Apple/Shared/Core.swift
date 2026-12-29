@@ -469,7 +469,7 @@ enum Core {
     struct ExtensionPairing: Decodable { let code: String; let link: String; let expiresIn: Int }
     struct ExtensionState: Decodable { let clients: [ExtensionClient]; let pairing: ExtensionPairing?; let port: Int? }
     struct ExtensionManagedStatus: Decodable, Equatable { let installed: Bool; let version: String?; let dir: String }
-    struct ExtensionUpdateCheck: Decodable, Equatable { let installed: Bool; let current: String?; let latest: String; let hasUpdate: Bool; let pageUrl: String; let dir: String }
+    struct ExtensionUpdateCheck: Decodable, Equatable { let checked: Bool; let offer: Bool; let installed: Bool; let current: String?; let latest: String; let hasUpdate: Bool; let pageUrl: String; let dir: String }
 
     /// This device for the browser extension (name, platform, download settings); with `listen`
     /// the listener starts once. Its port.
@@ -488,7 +488,10 @@ enum Core {
     static func extensionState() throws -> ExtensionState { try call(tl_ext_clients(), as: ExtensionState.self) }
     @discardableResult static func extensionRemove(_ id: String) throws -> Bool { try call(tl_ext_remove(id), as: Bool.self) }
     static func extensionManagedStatus() throws -> ExtensionManagedStatus { try call(tl_ext_managed_status(), as: ExtensionManagedStatus.self) }
-    static func extensionManagedCheck(repo: String) throws -> ExtensionUpdateCheck { try call(tl_ext_managed_check(repo), as: ExtensionUpdateCheck.self) }
+    static func extensionManagedCheck(repo: String, ask: UpdateAsk) throws -> ExtensionUpdateCheck {
+        struct Q: Encodable { let repo: String; let manual: Bool; let lastCheck: Int64; let skipped: String? }
+        return try call(tl_ext_managed_check(json(Q(repo: repo, manual: ask.manual, lastCheck: ask.lastCheck, skipped: ask.skipped))), as: ExtensionUpdateCheck.self)
+    }
     static func extensionManagedInstall(repo: String) throws -> ExtensionManagedStatus { try call(tl_ext_managed_install(repo), as: ExtensionManagedStatus.self) }
     static func extensionTakeOpenSettings() -> Bool { tl_ext_take_open_settings() }
 
@@ -545,10 +548,16 @@ enum Core {
     static func importPack(_ url: URL, folder: String? = nil, password: String = "") throws -> ImportReport { try call(tl_import_pack_sealed(url.path, folder ?? "", password), as: ImportReport.self) }
     /// Whether a pack has a password, and whether this one ("" = none) opens it.
     struct PackLock: Decodable, Sendable { let sealed: Bool; let opens: Bool }
-    /// Asks the core what a search means (core/src/search.rs). nil: the answer is "nothing".
+    /// Asks the core what a search means (core/src/search/mod.rs). nil: the answer is "nothing".
     static func search<T: Decodable>(_ q: SearchQuestion) -> T? {
         guard let json = try? encoder.encode(q) else { return nil }
         return (try? call(tl_search(String(decoding: json, as: UTF8.self), ""), as: T?.self)) ?? nil
+    }
+
+    /// The list under the search field, its condition words in the app's language.
+    static func searchSuggest(_ ask: SearchSuggestions.Ask) -> [SearchSuggestions.Section] {
+        guard let json = try? encoder.encode(ask) else { return [] }
+        return (try? call(tl_search_suggest(String(decoding: json, as: UTF8.self), ""), as: [SearchSuggestions.Section].self)) ?? []
     }
 
     static func packLock(_ url: URL, password: String = "") throws -> PackLock { try call(tl_pack_lock(url.path, password), as: PackLock.self) }
@@ -573,9 +582,6 @@ enum Core {
     /// Adds media (and every live media of the given posts) to a folder, created if needed.
     @discardableResult static func addToFolder(_ name: String, media: [String] = [], posts: [String] = []) throws -> Int {
         try call(tl_folder_add(json(FolderArgs(name: name, media: media, posts: posts))), as: Int.self)
-    }
-    @discardableResult static func removeFromFolder(_ name: String, media: [String] = [], posts: [String] = []) throws -> Int {
-        try call(tl_folder_remove(json(FolderArgs(name: name, media: media, posts: posts))), as: Int.self)
     }
 
     /// Exports exactly these media (the result of a search) as a .tlpack, or with
@@ -610,6 +616,10 @@ enum Core {
         struct A: Encodable { let dir: String; let folder: String?; let consume: Bool; let keep: Bool; let album: Bool }
         return try call(tl_import_loose_dir(json(A(dir: dir.path, folder: folder, consume: consume, keep: keep, album: album))), as: ImportReport.self)
     }
+
+    /// Imports one share of the inbox and removes its folder; `failed` says why the rest stayed.
+    struct ShareTaken: Decodable { let reports: [ImportReport]; let failed: String? }
+    static func shareTakeIn(_ dir: URL) throws -> ShareTaken { try call(tl_share_take_in(dir.path), as: ShareTaken.self) }
 
     struct DeletedReports: Codable { let reports: Int; let sources: Int; let bytes: UInt64 }
     /// Deletes import records; a record's source is deleted too when it is one of the app's own
@@ -819,11 +829,17 @@ enum Core {
     /// 检查更新 (GitHub builds): the newer release, nil when this build is current. Network: off
     /// the main thread.
     struct UpdateInfo: Codable, Equatable { let version: String; let pageUrl: String; let notes: String; let assetName: String?; let assetUrl: String?; let assetSize: UInt64; let assetDigest: String? }
-    static func checkUpdate(repo: String, current: String, suffixes: [String]) throws -> UpdateInfo? {
+    /// Who asks, and what this device remembers of earlier checks: the core decides whether it is
+    /// time to look and whether the version is offered (`update::Ask`). Times in Unix ms.
+    struct UpdateAsk { let manual: Bool; let lastCheck: Int64; let skipped: String? }
+    struct UpdateCheckResult: Decodable { let checked: Bool; let info: UpdateInfo? }
+    static func checkUpdate(repo: String, current: String, suffixes: [String], ask: UpdateAsk) throws -> UpdateCheckResult {
         // the native apps' own releases (apple-v<version>), as the version in project.yml
-        struct Q: Encodable { let repo: String; let current: String; let suffixes: [String]; let flutter = false; let product = "apple" }
-        return try call(tl_update_check(json(Q(repo: repo, current: current, suffixes: suffixes))), as: UpdateInfo?.self)
+        struct Q: Encodable { let repo: String; let current: String; let suffixes: [String]; let flutter = false; let product = "apple"; let manual: Bool; let lastCheck: Int64; let skipped: String? }
+        return try call(tl_update_check(json(Q(repo: repo, current: current, suffixes: suffixes, manual: ask.manual, lastCheck: ask.lastCheck, skipped: ask.skipped))), as: UpdateCheckResult.self)
     }
+    /// At launch: what earlier updates left in the download folder goes. Off the main thread.
+    static func tidyUpdates(in dir: URL) { try? callUnit(tl_update_tidy(dir.path)) }
     /// Downloads and checks the release's installer; its file.
     static func downloadUpdate(_ info: UpdateInfo, into dir: URL) throws -> URL {
         URL(fileURLWithPath: try call(tl_update_download(json(info), dir.path), as: String.self))
@@ -840,6 +856,13 @@ enum Core {
     static func storageGroup(_ key: String, extra: [(key: String, url: URL)]) throws -> StorageGroup {
         struct P: Encodable { let key: String; let path: String }
         return try call(tl_storage_group(key, json(extra.map { P(key: $0.key, path: $0.url.path) })), as: StorageGroup.self)
+    }
+    /// Clears groups of 存储空间 (thumbnails, cache, bin) among the app's own places; what stayed and
+    /// why (`reason` nil: used within the last hour; the bin has no path).
+    struct StorageKept: Decodable { let path: String; let reason: String? }
+    static func storageClear(_ keys: Set<String>, extra: [(key: String, url: URL)]) throws -> [StorageKept] {
+        struct P: Encodable { let key: String; let path: String }
+        return try call(tl_storage_clear(json(Array(keys)), json(extra.map { P(key: $0.key, path: $0.url.path) })), as: [StorageKept].self)
     }
     /// Deletes posts, media, tags and sync state; AI models only when `includeModels`.
     static func wipe(includeModels: Bool) throws { try callUnit(tl_wipe(includeModels)) }
@@ -872,8 +895,6 @@ enum Core {
     static func interruptedModels() -> [InterruptedModel] { (try? call(tl_models_interrupted(), as: [InterruptedModel].self)) ?? [] }
     static func installedModels() -> [ModelInfo] { (try? call(tl_models_installed(), as: [ModelInfo].self)) ?? [] }
     static func deleteModel(_ id: String) throws { try callUnit(tl_model_delete(id)) }
-    static func exportModelZip(_ id: String, to url: URL) throws { _ = try call(tl_model_export_zip(id, url.path), as: UInt64.self) }
-    static func importModel(_ url: URL) throws -> ModelInfo { try call(tl_model_import(url.path), as: ModelInfo.self) }
 
     // MARK: Model store (Hugging Face, through the core)
 
@@ -987,6 +1008,25 @@ enum Core {
     }
 
     /// The default tagging prompt in a language (the core's core/prompts/<language>.txt).
+    /// What runs in the background, a card per kind of work (core/src/activity.rs).
+    static func activity() -> [CoreActivity] { (try? call(tl_activity(), as: [CoreActivity].self)) ?? [] }
+
+    /// The services the person added, the same on every device of the account (core/src/ai/services.rs).
+    static func aiServices() -> [ExternalModel] { (try? call(tl_ai_services(), as: [ExternalModel].self)) ?? [] }
+    static func aiServiceSave(_ m: ExternalModel) throws { try callUnit(tl_ai_service_save(json(m))) }
+    /// What a service's key is bound to; nil: its address cannot be asked.
+    static func aiServiceOrigin(_ m: ExternalModel) -> String? {
+        struct Checked: Decodable { let origin: String }
+        guard let p = tl_ai_service_check(json(m)) else { return nil }
+        defer { tl_string_free(p) }
+        return (try? decoder.decode(Envelope<Checked>.self, from: Data(bytes: p, count: strlen(p))))?.ok?.origin
+    }
+    /// Removes a service and its prompt (its key goes first).
+    static func aiServiceRemove(_ id: String) { try? callUnit(tl_ai_service_remove(id)) }
+    static func aiPrompt(_ model: String) -> AIEngine.Prompt? { try? call(tl_ai_prompt(model, L10n.coreLanguage), as: AIEngine.Prompt.self) }
+    static func aiPromptSave(_ p: AIEngine.Prompt, forModel model: String) { try? callUnit(tl_ai_prompt_save(model, json(p))) }
+    /// The tagger to use here: `current` while it is there, else one of the installed (nil: none).
+    static func aiTagger(_ current: String?, memoryGB: UInt32) -> String? { (try? decodeOk(tl_ai_tagger(current ?? "", memoryGB), as: String?.self)) ?? nil }
     static func aiDefaultPrompt(_ lang: String) -> AIEngine.Prompt? { try? call(tl_ai_default_prompt(lang), as: AIEngine.Prompt.self) }
     static func aiCounts() -> (done: Int, total: Int) {
         let v = (try? call(tl_ai_counts(), as: [Int].self)) ?? [0, 0]
@@ -1045,6 +1085,12 @@ enum Core {
         let canSwitchOn: Bool
         /// Originals not here (offloaded, or still coming back after switching off): no backup then.
         var away: Int? = nil
+        /// Too few devices that keep every original were seen: nothing more is removed here.
+        var fewFull = false
+        /// Why no backup can be made here now: offloading, coming_back.
+        var noBackup: String? = nil
+        /// Worth showing outside an account: it is on, or originals are elsewhere.
+        var matters = false
     }
 
     struct OffloadSwitchResult: Decodable, Equatable {

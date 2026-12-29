@@ -232,6 +232,13 @@ public sealed class TagCount
 }
 
 /// A model offered for download (core catalog.rs); names and notes are catalog keys.
+/// What an interrupted download left on the disk.
+public sealed class InterruptedModel
+{
+    public string Repo { get; init; } = "";
+    public long Bytes { get; init; }
+}
+
 public sealed class CatalogEntry
 {
     public string Repo { get; init; } = "";
@@ -316,6 +323,13 @@ public sealed class HubDetail
     public string? Problem { get; init; }
 }
 
+/// Whether the check really looked (once a day unless asked), and the newer release to offer.
+public sealed class UpdateCheck
+{
+    public bool Checked { get; init; }
+    public UpdateInfo? Info { get; init; }
+}
+
 public sealed class UpdateInfo
 {
     public string Version { get; init; } = "";
@@ -374,15 +388,78 @@ public sealed class TrashItem
     public bool Offloaded { get; init; }
 }
 
-public sealed class DownloadRequest
+/// Something 存储空间 did not clear, and why (no reason: used within the last hour; the bin has no path).
+public sealed class StorageKept
 {
-    public List<string> Urls { get; set; } = [];
-    public int Concurrency { get; set; } = 3;
-    public long IntervalMs { get; set; } = 500;
-    public DownloadRoute Route { get; set; } = DownloadRoute.Auto;
-    public bool Revive { get; set; }
-    public string? Folder { get; set; }
-    public bool MarkRecent { get; set; }
+    public string Path { get; init; } = "";
+    public string? Reason { get; init; }
+}
+
+/// A question to tl_search_suggest, and the list it answers with.
+public sealed class SuggestAsk
+{
+    public List<string> Keys { get; init; } = [];
+    public string Text { get; init; } = "";
+    public List<string> History { get; init; } = [];
+    public bool Reload { get; init; }
+}
+public sealed class SuggestedSection
+{
+    public string Id { get; init; } = "";
+    public List<SuggestedRow> Rows { get; init; } = [];
+}
+public sealed class SuggestedRow
+{
+    public string Id { get; init; } = "";
+    public string Kind { get; init; } = "";
+    public string Name { get; init; } = "";
+    public long? Count { get; init; }
+    public bool Excluded { get; init; }
+    public SuggestedField? Then { get; init; }
+}
+/// What the search field holds: its capsules and its text.
+public sealed class SuggestedField
+{
+    public List<string> Keys { get; init; } = [];
+    public string Text { get; init; } = "";
+}
+
+/// A card of the progress panel (tl_activity); the numbers depend on the kind.
+public sealed class ActivityCard
+{
+    public string Kind { get; init; } = "";
+    public string State { get; init; } = "";
+    public double? Progress { get; init; }
+    public string? Preview { get; init; }
+    public bool PreviewIsVideo { get; init; }
+    public long Done { get; init; }
+    public long Skipped { get; init; }
+    public long Failed { get; init; }
+    public long Total { get; init; }
+    public long Active { get; init; }
+    public string Repo { get; init; } = "";
+    public string? Error { get; init; }
+    public string Title { get; init; } = "";
+    public long DoneBytes { get; init; }
+    public long TotalBytes { get; init; }
+    public ReceivingFiles? Receiving { get; init; }
+    public bool Trouble { get; init; }
+    public long LastSync { get; init; }
+    public bool Waiting { get; init; }
+    public long FoldersDone { get; init; }
+    public long FoldersTotal { get; init; }
+    public long FilesDone { get; init; }
+    public long Issues { get; init; }
+}
+public sealed class ReceivingFiles
+{
+    public long Received { get; init; }
+    public long Total { get; init; }
+    public long Left { get; init; }
+    public long Bytes { get; init; }
+    public long TotalBytes { get; init; }
+    public long LeftBytes { get; init; }
+    public int? CurrentPercent { get; init; }
 }
 
 public sealed class DownloadStatus
@@ -598,6 +675,13 @@ public sealed class ThumbnailResult
     public bool Video { get; init; }
 }
 
+public sealed class ShareTaken
+{
+    public List<ImportReport> Reports { get; init; } = [];
+    /// Why the rest did not come in (it stays in the inbox).
+    public string? Failed { get; init; }
+}
+
 public sealed class ShareStaged
 {
     public required List<FeedItem> Items { get; init; }
@@ -636,6 +720,10 @@ public sealed class ExtensionManagedStatus
 
 public sealed class ExtensionUpdateCheck
 {
+    /// It really looked (not every call does: once a day unless asked).
+    public bool Checked { get; init; }
+    /// The newer version is to be shown (not one that was skipped).
+    public bool Offer { get; init; }
     public bool Installed { get; init; }
     public string? Current { get; init; }
     public string Latest { get; init; } = "";
@@ -678,6 +766,12 @@ public sealed class OffloadStatus
     public bool CanSwitchOn { get; init; }
     /// Originals not here (offloaded, or still coming back after switching off): no backup then.
     public long Away { get; init; }
+    /// Too few devices that keep every original were seen: nothing more is removed here.
+    public bool FewFull { get; init; }
+    /// Why no backup can be made here now: offloading, coming_back.
+    public string? NoBackup { get; init; }
+    /// Worth showing outside an account: it is on, or originals are elsewhere.
+    public bool Matters { get; init; }
 }
 
 public sealed class OffloadSwitchResult
@@ -737,17 +831,23 @@ public sealed class MediaViewPath
 [JsonSerializable(typeof(HubPage))]
 [JsonSerializable(typeof(HubDetail))]
 [JsonSerializable(typeof(UpdateInfo))]
+[JsonSerializable(typeof(UpdateCheck))]
 [JsonSerializable(typeof(StorageUsage))]
 [JsonSerializable(typeof(LibraryStats))]
 [JsonSerializable(typeof(List<TrashItem>))]
-[JsonSerializable(typeof(DownloadRequest))]
 [JsonSerializable(typeof(DownloadStatus))]
+[JsonSerializable(typeof(List<ActivityCard>))]
+[JsonSerializable(typeof(List<StorageKept>))]
+[JsonSerializable(typeof(ShareTaken))]
+[JsonSerializable(typeof(SuggestAsk))]
+[JsonSerializable(typeof(List<SuggestedSection>))]
 [JsonSerializable(typeof(List<FailedLink>))]
 [JsonSerializable(typeof(DeletedReports))]
 [JsonSerializable(typeof(ActionReceipt))]
 [JsonSerializable(typeof(BinSnapshot))]
 [JsonSerializable(typeof(MediaScope))]
 [JsonSerializable(typeof(List<ModelInfo>))]
+[JsonSerializable(typeof(List<InterruptedModel>))]
 [JsonSerializable(typeof(ModelInfo))]
 [JsonSerializable(typeof(ModelDownloadStatus))]
 [JsonSerializable(typeof(List<MediaRef>))]

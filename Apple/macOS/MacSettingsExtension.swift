@@ -57,15 +57,15 @@ final class ExtensionReceiver {
     static func checkUpdateOnLaunch(window: NSWindow?) {
         guard let status = try? Core.extensionManagedStatus(), status.installed else { return }
         let ud = UserDefaults.standard
-        if Date().timeIntervalSince1970 - ud.double(forKey: lastCheckKey) < 86_400 { return }
+        let ask = UpdateCheck.ask(manual: false, last: lastCheckKey, skipped: skippedKey)
         let repo = UpdateCheck.repo ?? ""
         DispatchQueue.global(qos: .utility).async {
-            let r = Result { try Core.extensionManagedCheck(repo: repo) }
+            let r = Result { try Core.extensionManagedCheck(repo: repo, ask: ask) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    guard case .success(let info) = r else { return }
+                    guard case .success(let info) = r, info.checked else { return }
                     ud.set(Date().timeIntervalSince1970, forKey: lastCheckKey)
-                    guard info.installed, info.hasUpdate, ud.string(forKey: skippedKey) != info.latest else { return }
+                    guard info.installed, info.offer else { return }
                     macChoose(window, title: L("ext.managed.prompt.title", info.latest),
                               message: L("ext.managed.prompt.message", info.current ?? ""),
                               options: [L("ext.managed.updateNow"), L("update.later"), L("update.skip")]) { i in
@@ -286,7 +286,7 @@ struct ExtensionPageView: View {
         error = nil
         let repo = UpdateCheck.repo ?? ""
         DispatchQueue.global(qos: .userInitiated).async {
-            let r = Result { try Core.extensionManagedCheck(repo: repo) }
+            let r = Result { try Core.extensionManagedCheck(repo: repo, ask: Core.UpdateAsk(manual: true, lastCheck: 0, skipped: nil)) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     busyText = nil

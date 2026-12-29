@@ -6,9 +6,18 @@ import Foundation
 import CoreImage
 
 enum Core {
-    static var settings: [String:String] = [:]
-    static func setting(_ k:String)->String? { settings[k] }
-    static func setSetting(_ k:String,_ v:String?) {settings[k]=v}
+    /// the core's list (core/src/ai/services.rs)
+    nonisolated(unsafe) static var services: [ExternalModel] = []
+    static func aiServices() -> [ExternalModel] { services }
+    static func aiServiceSave(_ m: ExternalModel) throws { aiServiceRemove(m.id); services.append(m) }
+    static func aiServiceRemove(_ id: String) { services.removeAll { $0.id == id } }
+    /// as the core reads an address (its own tests: `keys_are_bound_to_scheme_host_and_port`)
+    static func aiServiceOrigin(_ m: ExternalModel) -> String? {
+        guard let u = URL(string: m.url), let scheme = u.scheme?.lowercased(), let host = u.host?.lowercased() else { return nil }
+        return "\(scheme)://\(host):\(u.port ?? (scheme == "https" ? 443 : 80))"
+    }
+    static func aiPrompt(_ model: String) -> AIEngine.Prompt? { nil }
+    static func aiPromptSave(_ p: AIEngine.Prompt, forModel model: String) {}
     /// what the app hands the core for a service (the core sends the request)
     nonisolated(unsafe) static var captured: [String: Any]?
     static func aiServiceModels(_ service: [String: Any]) throws -> [String] { captured = service; return ["audit-model"] }
@@ -19,14 +28,13 @@ enum Keychain {
     static func get(_ k:String)->String? {items[k]}
     @discardableResult static func set(_ k:String,_ v:String?)->Bool {items[k]=v;return true}
 }
+enum AppLog { static func error(_ area: String, _ text: String) { print("FAIL ", text); exit(1) } }
 enum ModelStore {static let changed=Notification.Name("test-models")}
 enum AIEngine {
     struct Prompt: Codable, Equatable {
         var system=""; var prompt=""; var context=""; var existing=""; var vocabulary=""
         static let changed=Notification.Name("test-prompt")
         static let defaults=Prompt()
-        static func load()->Prompt {defaults}
-        static func save(_ p:Prompt) {}
     }
     static func cleanContext(_ s:String?)->String? {s}
     static func parseTags(_ s:String)->[String] {[]}
@@ -37,7 +45,7 @@ struct BoundaryHarness {
         m.apiKey="SYNTHETIC_TEST_KEY_ONLY"
         ExternalModels.save(m)
         m.url="https://changed-by-peer.example/v1"
-        Core.setSetting("ai.external",String(decoding:try JSONEncoder().encode([m]),as:UTF8.self))
+        Core.services=[m]
         _ = try await ExternalAI.models(ExternalModels.find(m.id)!)
         let service=Core.captured ?? [:]
         let key=service["key"] as? String

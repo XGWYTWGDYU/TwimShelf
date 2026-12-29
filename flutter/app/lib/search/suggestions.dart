@@ -7,248 +7,102 @@ enum SuggestionKind { keyword, term, tag, folder, history, clearHistory, empty }
 
 enum SuggestionTint { accent, folder, secondary, exclude }
 
+/// One row under the search field: the core says which there are, in which order, and what the
+/// field holds once one is chosen (core/src/search/suggest.rs); the words are the app's.
 class SearchSuggestion {
   const SearchSuggestion({
     required this.id,
     required this.kind,
+    required this.name,
     required this.label,
     this.detail,
-    this.key,
-    this.word,
     this.symbol,
     this.tint = SuggestionTint.accent,
-    this.destructive = false,
-    this.folderName,
     this.excluded = false,
+    this.then,
   });
+
+  factory SearchSuggestion._(Map<String, dynamic> j, String section) {
+    final name = j['name'] as String;
+    final excluded = j['excluded'] as bool;
+    final then = j['then'] as Map<String, dynamic>?;
+    final count = L('search.row.mediaCount', [j['count'] ?? 0]);
+    final keyword = SearchKeyword.values.where((k) => j['kind'] == 'keyword' && k.id == name).firstOrNull;
+    final (kind, label, detail, symbol, tint) = switch (j['kind']) {
+      'keyword' => (
+          SuggestionKind.keyword,
+          excluded ? '−${keyword?.word}' : keyword?.word ?? name,
+          excluded ? keyword?.excludeHint : keyword?.hint,
+          keyword?.symbol,
+          SuggestionTint.accent,
+        ),
+      'term' => (SuggestionKind.term, L(excluded ? 'search.row.exclude' : 'search.row.searchFor', [name]), null, 'magnifyingglass', SuggestionTint.accent),
+      'tag' => (SuggestionKind.tag, excluded ? L('search.row.excludeTag', [name]) : name, count, 'tag', SuggestionTint.accent),
+      'folder' => (
+          SuggestionKind.folder,
+          name,
+          section == 'folders' && !excluded ? L('search.row.onlyFolder', [j['count']]) : count,
+          'folder',
+          SuggestionTint.folder,
+        ),
+      'history' => (SuggestionKind.history, name, null, 'clock.arrow.circlepath', SuggestionTint.secondary),
+      'clear_history' => (SuggestionKind.clearHistory, L('search.clearHistory'), null, null, SuggestionTint.accent),
+      'no_folders' => (SuggestionKind.empty, L('search.noFolders'), null, 'folder', SuggestionTint.accent),
+      _ => (SuggestionKind.empty, L('search.noMatchingFolders'), null, 'folder', SuggestionTint.accent),
+    };
+    final minus = excluded && kind != SuggestionKind.empty;
+    return SearchSuggestion(
+      id: j['id'] as String,
+      kind: kind,
+      name: name,
+      label: label,
+      detail: detail,
+      symbol: minus && kind != SuggestionKind.tag ? 'minus.circle' : symbol,
+      tint: minus ? SuggestionTint.exclude : tint,
+      excluded: excluded,
+      then: then == null ? null : (keys: [for (final k in then['keys'] as List) k as String], text: then['text'] as String),
+    );
+  }
+
   final String id, label;
+
+  /// The tag, folder or recent search it is about.
+  final String name;
   final SuggestionKind kind;
-  /// [key]: a condition capsule; [word]: a word into the text in place of the one being typed.
-  final String? detail, key, word, symbol, folderName;
+  final String? detail, symbol;
   final SuggestionTint tint;
-  final bool destructive, excluded;
+  final bool excluded;
+
+  /// The field once this is chosen: its capsules and its text.
+  final ({List<String> keys, String text})? then;
+  bool get destructive => kind == SuggestionKind.clearHistory;
 }
 
 class SearchSuggestionSection {
-  SearchSuggestionSection(this.titleKey, List<SearchSuggestion> rows)
-    : rows = List.unmodifiable(rows);
-  final String titleKey;
-  String get title => L(titleKey);
+  SearchSuggestionSection(this.id, List<SearchSuggestion> rows) : rows = List.unmodifiable(rows);
+  final String id;
+  String get title => switch (id) {
+        'conditions' => L('search.section.conditions'),
+        'exclude' => L('search.section.exclude'),
+        'content' => L('search.section.content'),
+        'folders' => L('search.section.folders'),
+        'recent' => L('search.section.recent'),
+        'pick_folder' => L('search.section.pickFolder'),
+        _ => L('search.section.pickExcludedFolder'),
+      };
   final List<SearchSuggestion> rows;
 }
 
 typedef SearchFolder = ({String name, int count});
 
-/// [raw] is all the text beside the capsules; the suggestions are for its word being typed.
-List<SearchSuggestionSection> suggestionSections(
-  String raw,
-  List<String> keys,
-  List<TagCount> tags,
-  List<SearchFolder> folders, {
-  List<String> history = const [],
-}) {
-  final search = TokenQuery(keys: keys, text: raw);
-  final typed = search.typed.term;
-  final present = keys.toSet();
-  // the words searched already (beside the one being typed)
-  final terms = {for (final w in search.words) if (!w.negated) w.term.toLowerCase()};
-  final negative = search.typed.negated;
-  final q = typed.toLowerCase();
-  List<TagCount> matchingTags(bool excluding) {
-    final list = tags
-        .where(
-          (t) =>
-              t.label.toLowerCase().contains(q) &&
-              (excluding ? t.label != q : !terms.contains(t.label)),
-        )
-        .toList();
-    list.sort((a, b) => b.count.compareTo(a.count));
-    return list.take(excluding ? 6 : 8).toList();
-  }
-
-  SearchSuggestion folderRow(
-    SearchFolder f, {
-    required bool excluding,
-    bool picking = false,
-  }) => SearchSuggestion(
-    id: '${excluding && !picking ? 'folder-minus-' : 'folder-'}${f.name}',
-    kind: SuggestionKind.folder,
-    label: f.name,
-    detail: L(
-      picking || excluding ? 'search.row.mediaCount' : 'search.row.onlyFolder',
-      [f.count],
-    ),
-    symbol: excluding ? 'minus.circle' : 'folder',
-    tint: excluding ? SuggestionTint.exclude : SuggestionTint.folder,
-    key: '${excluding ? '-' : ''}${TokenQuery.folderKey(f.name)}',
-    folderName: f.name,
-    excluded: excluding,
-  );
-  if (keys.isNotEmpty &&
-      [
-        TokenQuery.pendingFolder,
-        '-${TokenQuery.pendingFolder}',
-      ].contains(keys.last)) {
-    final excluding = keys.last != TokenQuery.pendingFolder;
-    final shown = folders
-        .where((f) => q.isEmpty || f.name.toLowerCase().contains(q))
-        .toList();
-    return [
-      SearchSuggestionSection(
-        excluding
-            ? 'search.section.pickExcludedFolder'
-            : 'search.section.pickFolder',
-        shown.isEmpty
-            ? [
-                SearchSuggestion(
-                  id: 'noFolder',
-                  kind: SuggestionKind.empty,
-                  label: L(
-                    folders.isEmpty
-                        ? 'search.noFolders'
-                        : 'search.noMatchingFolders',
-                  ),
-                  symbol: 'folder',
-                ),
-              ]
-            : shown
-                  .map((f) => folderRow(f, excluding: excluding, picking: true))
-                  .toList(),
-      ),
+/// [text] is all the text beside the capsules; the suggestions are for its word being typed.
+List<SearchSuggestionSection> suggestionSections(String text, List<String> keys, {List<String> history = const []}) => [
+      for (final s in Core.searchSuggest({'keys': keys, 'text': text, 'history': history}, L10n.languageTag))
+        SearchSuggestionSection(s['id'] as String, [for (final r in s['rows'] as List) SearchSuggestion._(r as Map<String, dynamic>, s['id'] as String)]),
     ];
-  }
-  final out = <SearchSuggestionSection>[];
-  final keywords = SearchKeyword.values
-      .where(
-        (kw) =>
-            (!negative || kw.excludable) &&
-            !present.contains('${negative ? '-' : ''}${kw.key}') &&
-            kw.matchesPrefix(q),
-      )
-      .toList();
-  if (keywords.isNotEmpty) {
-    out.add(
-      SearchSuggestionSection(
-        negative ? 'search.section.exclude' : 'search.section.conditions',
-        keywords
-            .map(
-              (kw) => SearchSuggestion(
-                id: 'kw-${negative ? 'minus-' : ''}${kw.id}',
-                kind: SuggestionKind.keyword,
-                label: negative ? '−${kw.word}' : kw.word,
-                detail: negative ? kw.excludeHint : kw.hint,
-                key: '${negative ? '-' : ''}${kw.key}',
-                symbol: negative ? 'minus.circle' : kw.symbol,
-                tint: negative ? SuggestionTint.exclude : SuggestionTint.accent,
-                excluded: negative,
-              ),
-            )
-            .toList(),
-      ),
-    );
-  }
-  if (negative) {
-    if (q.isNotEmpty) {
-      out.add(
-        SearchSuggestionSection('search.section.content', [
-          SearchSuggestion(
-            id: 'term-minus',
-            kind: SuggestionKind.term,
-            label: L('search.row.exclude', [q]),
-            symbol: 'minus.circle',
-            tint: SuggestionTint.exclude,
-            word: '-$q',
-            excluded: true,
-          ),
-          ...matchingTags(true).map(
-            (t) => SearchSuggestion(
-              id: 'tag-minus-${t.label}',
-              kind: SuggestionKind.tag,
-              label: L('search.row.excludeTag', [t.label]),
-              detail: L('search.row.mediaCount', [t.count]),
-              symbol: 'tag',
-              tint: SuggestionTint.exclude,
-              word: '-${t.label.toLowerCase()}',
-              excluded: true,
-            ),
-          ),
-        ]),
-      );
-      final shown = folders
-          .where(
-            (f) =>
-                f.name.toLowerCase().contains(q) &&
-                !present.contains('-${TokenQuery.folderKey(f.name)}'),
-          )
-          .toList();
-      if (shown.isNotEmpty) {
-        out.add(
-          SearchSuggestionSection(
-            'search.section.folders',
-            shown.map((f) => folderRow(f, excluding: true)).toList(),
-          ),
-        );
-      }
-    }
-    return List.unmodifiable(out);
-  }
-  if (typed.isNotEmpty) {
-    out.add(
-      SearchSuggestionSection('search.section.content', [
-        SearchSuggestion(
-          id: 'term',
-          kind: SuggestionKind.term,
-          label: L('search.row.searchFor', [typed]),
-          symbol: 'magnifyingglass',
-          word: q,
-        ),
-        ...matchingTags(false).map(
-          (t) => SearchSuggestion(
-            id: 'tag-${t.label}',
-            kind: SuggestionKind.tag,
-            label: t.label,
-            detail: L('search.row.mediaCount', [t.count]),
-            symbol: 'tag',
-            word: t.label.toLowerCase(),
-          ),
-        ),
-      ]),
-    );
-    final shown = folders
-        .where((f) => f.name.toLowerCase().contains(q))
-        .toList();
-    if (shown.isNotEmpty) {
-      out.add(
-        SearchSuggestionSection(
-          'search.section.folders',
-          shown.map((f) => folderRow(f, excluding: false)).toList(),
-        ),
-      );
-    }
-  } else {
-    final recent = history.where((t) => !terms.contains(t)).take(6).toList();
-    if (recent.isNotEmpty) {
-      out.add(
-        SearchSuggestionSection('search.section.recent', [
-          ...recent.map(
-            (t) => SearchSuggestion(
-              id: 'recent-$t',
-              kind: SuggestionKind.history,
-              label: t,
-              symbol: 'clock.arrow.circlepath',
-              tint: SuggestionTint.secondary,
-              word: t,
-            ),
-          ),
-          SearchSuggestion(
-            id: 'clearHistory',
-            kind: SuggestionKind.clearHistory,
-            label: L('search.clearHistory'),
-            destructive: true,
-          ),
-        ]),
-      );
-    }
-  }
-  return List.unmodifiable(out);
+
+/// The library's tags and folders, read again for the suggestions (as the field opens).
+Future<void> reloadSuggestions() async {
+  final language = L10n.languageTag;
+  await coreRunAsync(() => Core.searchSuggest({'reload': true}, language));
 }

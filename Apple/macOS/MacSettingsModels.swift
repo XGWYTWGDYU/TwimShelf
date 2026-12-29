@@ -22,7 +22,7 @@ private struct ModelPromptEditor: View {
         texts = [.system: p.system, .question: p.prompt, .existing: p.existing, .vocabulary: p.vocabulary, .context: p.context]
     }
     private var edited: AIEngine.Prompt {
-        AIEngine.Prompt(system: texts[.system], prompt: texts[.question], context: texts[.context], existing: texts[.existing], vocabulary: texts[.vocabulary])
+        AIEngine.Prompt(system: texts[.system] ?? "", prompt: texts[.question] ?? "", context: texts[.context] ?? "", existing: texts[.existing] ?? "", vocabulary: texts[.vocabulary] ?? "")
     }
 
     var body: some View {
@@ -259,7 +259,7 @@ struct ModelsPageView: View {
 
     /// What is running (tagging, a model download), with the rows that stop it.
     @ViewBuilder private var running: some View {
-        let acts = ActivityCenter.shared.activities.filter { $0.kind == .tagging || $0.kind == .model }
+        let acts = ActivityCenter.shared.aiWork
         if !acts.isEmpty {
             section(L("models.inProgress")) {
                 ForEach(acts) { a in
@@ -267,6 +267,11 @@ struct ModelsPageView: View {
                     RowDivider(inset: 0)
                 }
                 if acts.contains(where: { $0.kind == .tagging }) {
+                    let paused = AutoTagger.shared.paused
+                    ButtonRow(symbol: paused ? "play" : "pause", title: L(paused ? "models.tagging.continue" : "mac.pause")) {
+                        paused ? AutoTagger.shared.resume() : AutoTagger.shared.pause()
+                    }
+                    RowDivider(inset: 38)
                     ButtonRow(symbol: "stop", title: L("models.stopTagging"), destructive: true) { AutoTagger.shared.stop() }
                 }
                 if acts.contains(where: { $0.kind == .tagging }), acts.contains(where: { $0.kind == .model }) { RowDivider(inset: 38) }
@@ -501,7 +506,7 @@ private struct ExternalEditor: View {
         m.url = url.trimmingCharacters(in: .whitespaces)
         m.model = model.trimmingCharacters(in: .whitespaces)
         let k = key.trimmingCharacters(in: .whitespaces)
-        guard !m.url.isEmpty, ExternalAI.endpoint(m.url, "models") != nil else { error = L("models.external.needURL"); return }
+        guard !m.url.isEmpty, m.origin != nil else { error = L("models.external.needURL"); return }
         if !k.isEmpty, m.model.isEmpty { error = L("models.external.needModel"); return }
         m.apiKey = k.isEmpty ? nil : k
         ExternalModels.save(m)

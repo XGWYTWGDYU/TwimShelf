@@ -5,8 +5,8 @@ import 'package:tl_core/tl_core.dart';
 
 import '../ai/local_models.dart';
 import '../l10n/l10n.dart';
-import '../services/downloads.dart';
 import 'library.dart';
+import '../services/format.dart';
 
 /// What the progress card is about (as the native apps' `Activity.Kind`).
 enum ActivityKind { download, model, tagging, sync, importing }
@@ -24,24 +24,84 @@ class Activity {
   final String? previewPath;
   final bool previewIsVideo;
 
-  /// A stopped worker is no proof of success: only an explicit success fills the bar.
-  Activity ended(String outcome, {String? detail, double? progress}) {
-    final prefix = switch (outcome) {
-      'succeeded' => L('activity.done'),
-      'partial' => L('activity.partial'),
-      'failed' => L('activity.failed'),
-      'cancelled' => L('models.cancelled'),
-      'paused' => L('activity.paused'),
-      _ => L('activity.stopped'),
-    };
+  /// A card of the core (core/src/activity.rs: when it comes and goes, how far it is, how it ended)
+  /// in the app's words.
+  factory Activity.fromCore(Map<String, dynamic> c) {
+    final kind = ActivityKind.values.byName(c['kind'] as String);
+    final state = c['state'] as String;
+    final running = state == 'running';
+    int n(String key) => (c[key] as num? ?? 0).toInt();
+    String title, detail;
+    switch (kind) {
+      case ActivityKind.download:
+        final (done, skipped, failed, total, active) = (n('done'), n('skipped'), n('failed'), n('total'), n('active'));
+        title = L('activity.downloadingPosts');
+        detail = running
+            ? '${done + skipped + failed} / $total'
+                '${failed > 0 ? L('settings.failedSuffix', [failed]) : ''}'
+                '${active == 0 ? '' : L('activity.activeSuffix', [active])}'
+            : L('activity.downloadSummary', [done, skipped, failed, total]);
+      case ActivityKind.model:
+        title = L('activity.downloadingModel', [(c['repo'] as String).split('/').last]);
+        detail = c['error'] as String? ?? '${formatBytes(n('done_bytes'))} / ${formatBytes(n('total_bytes'))}';
+      case ActivityKind.tagging:
+        title = c['title'] as String;
+        detail = '${n('done')} / ${n('total')}';
+      case ActivityKind.importing:
+        final (folders, all, files, issues) = (n('folders_done'), n('folders_total'), n('files_done'), n('issues'));
+        title = c['waiting'] == true ? L('activity.importWaiting') : L('activity.importing');
+        detail = running
+            ? L('activity.importProgress', [folders, all, files]) + (issues > 0 ? L('activity.importIssues', [issues]) : '')
+            : L('activity.importSummary', [folders, all, files, issues]);
+      case ActivityKind.sync:
+        final receiving = c['receiving'] as Map<String, dynamic>?;
+        if (running) {
+          (title, detail) = (receiving == null ? L('activity.syncing') : L('activity.receiving'), receiving == null ? L('activity.syncDetail') : _received(receiving));
+        } else {
+          // no overall success signal for a sync session: the state, without claiming every
+          // device or file has arrived
+          (title, detail) = (_syncState(trouble: c['trouble'] as bool, last: n('last_sync')), L('activity.syncSeePage'));
+        }
+    }
+    if (!running && kind != ActivityKind.sync) {
+      final ended = switch (state) {
+        'succeeded' => L('activity.done'),
+        'partial' => L('activity.partial'),
+        'failed' => L('activity.failed'),
+        'cancelled' => L('models.cancelled'),
+        'paused' => L('activity.paused'),
+        _ => L('activity.stopped'),
+      };
+      title = '$ended · ${title.replaceAll(L('activity.running'), '')}';
+    }
     return Activity(
       kind: kind,
-      title: '$prefix · ${title.replaceAll(L('activity.running'), '')}',
-      detail: detail ?? this.detail,
-      progress: outcome == 'succeeded' ? 1 : (progress ?? this.progress),
-      previewPath: previewPath,
-      previewIsVideo: previewIsVideo,
+      title: title,
+      detail: detail,
+      progress: (c['progress'] as num?)?.toDouble(),
+      previewPath: c['preview'] as String?,
+      previewIsVideo: c['preview_is_video'] as bool,
     );
+  }
+
+  static String _syncState({required bool trouble, required int last}) {
+    if (trouble) return L('sync.state.failed');
+    if (last == 0) return L('sync.state.waiting');
+    final t = DateTime.fromMillisecondsSinceEpoch(last * 1000);
+    return '${L('sync.state.lastOK')}${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  }
+
+  static String _received(Map<String, dynamic> r) {
+    int n(String key) => (r[key] as num).toInt();
+    return [
+      L('activity.filesLeft', [n('left')]),
+      if (n('total_bytes') > 0) ...[
+        ' · ${formatBytes(n('left_bytes'))}',
+        L('activity.received', [n('received'), n('total'), formatBytes(n('bytes')), formatBytes(n('total_bytes'))]),
+      ] else
+        L('activity.receivedShort', [n('received'), n('total'), formatBytes(n('bytes'))]),
+      if (r['current_percent'] != null) L('activity.currentFile', [n('current_percent')]),
+    ].join();
   }
 
   @override
@@ -53,229 +113,59 @@ class Activity {
   int get hashCode => Object.hash(kind, title, detail, progress, previewPath, previewIsVideo);
 }
 
-bool _isVideoPath(String p) {
-  final l = p.toLowerCase();
-  return l.endsWith('.mp4') || l.endsWith('.mov') || l.endsWith('.m4v');
-}
-
-String _bytes(int b) {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']; // i18n-exempt: unit symbols
-  var v = b.toDouble();
-  var u = 0;
-  while (v >= 1000 && u < units.length - 1) {
-    v /= 1000;
-    u++;
-  }
-  return '${u == 0 ? v.toStringAsFixed(0) : v.toStringAsFixed(v < 10 ? 1 : 0)} ${units[u]}';
-}
-
-/// Every source of background work in one list, for the floating progress panel on every page
-/// (the native apps' `ActivityCenter`): downloads, model downloads, AI tagging, sync, imports and
-/// the integrity check. Downloads, tagging, sync and model downloads tell when they change; the
-/// core's import and check are asked once a second, off the UI thread, and only those two.
+/// What runs in the background, for the floating progress panel on every page and the settings'
+/// sync card: the core's cards, asked for off the UI thread, twice a second while there are any,
+/// and at once when something of it starts or changes.
 class ActivityCenter extends ChangeNotifier {
   ActivityCenter(this.library) {
-    library.downloads.addListener(_rebuild);
-    library.tagger.addListener(_rebuild);
-    library.sync.addListener(_rebuild);
-    LocalModels.instance.addListener(_rebuild);
-    _poll = Timer.periodic(const Duration(seconds: 1), (_) => _pollCore());
-    _pollCore();
+    library.downloads.addListener(_refresh);
+    library.tagger.addListener(_refresh);
+    library.sync.addListener(_refresh);
+    LocalModels.instance.addListener(_refresh);
+    unawaited(_refresh());
   }
 
   final LibraryModel library;
-  Timer? _poll;
-  ImportProgress? _import;
-  bool _polling = false;
+  Timer? _next;
+  bool _asking = false, _again = false, _disposed = false;
 
   List<Activity> get activities => _shown;
   List<Activity> _shown = const [];
 
-  Future<void> _pollCore() async {
-    if (_polling) return;
-    _polling = true;
+  Future<void> _refresh() async {
+    if (_asking) {
+      _again = true;
+      return;
+    }
+    _asking = true;
+    _next?.cancel();
     try {
-      _import = await coreRunAsync(Core.importStatus);
-      _rebuild();
+      do {
+        _again = false;
+        final cards = await coreRunAsync(Core.activity);
+        if (_disposed) return;
+        final now = [for (final c in cards) Activity.fromCore(c)];
+        if (!listEquals(now, _shown)) {
+          _shown = now;
+          notifyListeners();
+        }
+      } while (_again);
     } catch (_) {
       // a core call that failed: nothing to show for it this time
     } finally {
-      _polling = false;
+      _asking = false;
+      if (!_disposed) _next = Timer(Duration(milliseconds: _shown.isEmpty ? 1000 : 500), _refresh);
     }
-  }
-
-  List<Activity> _running() {
-    final list = <Activity>[];
-    final d = library.downloads.status;
-    if (d != null && d.running) {
-      final recent = d.recent.isEmpty ? null : d.recent.last;
-      list.add(Activity(
-        kind: ActivityKind.download,
-        title: L('activity.downloadingPosts'),
-        detail: '${d.done + d.skipped + d.failed} / ${d.total}'
-            '${d.failed > 0 ? L('settings.failedSuffix', [d.failed]) : ''}'
-            '${d.active.isEmpty ? '' : L('activity.activeSuffix', [d.active.length])}',
-        progress: d.total > 0 ? (d.done + d.skipped + d.failed) / d.total : null,
-        previewPath: recent,
-        previewIsVideo: recent != null && _isVideoPath(recent),
-      ));
-    }
-    final m = LocalModels.instance.download;
-    if (m != null && m.running) {
-      list.add(Activity(
-        kind: ActivityKind.model,
-        title: L('activity.downloadingModel', [m.repo.split('/').last]),
-        detail: '${_bytes(m.done_bytes)} / ${_bytes(m.total_bytes)}',
-        progress: m.total_bytes > 0 && !m.verifying ? m.done_bytes / m.total_bytes : null,
-      ));
-    }
-    final t = library.tagger;
-    if (t.running && !t.paused) {
-      final total = t.total > t.done ? t.total : t.done;
-      list.add(Activity(
-        kind: ActivityKind.tagging,
-        title: t.title,
-        detail: '${t.done} / $total',
-        progress: t.total > 0 ? t.done / t.total : null,
-        previewPath: t.currentPath,
-        previewIsVideo: t.currentKind == 'video',
-      ));
-    }
-    final s = library.sync.status;
-    if (s != null && s.syncing > 0) {
-      final r = s.receiving;
-      if (r != null && r.total > 0) {
-        final inFlight = r.current_size > 0 ? r.current_done / r.current_size : 0.0;
-        final left = r.total > r.received ? r.total - r.received : 0;
-        var detail = L('activity.filesLeft', [left]);
-        if (r.total_bytes > 0) {
-          detail += ' · ${_bytes(r.total_bytes > r.bytes ? r.total_bytes - r.bytes : 0)}';
-          detail += L('activity.received', [r.received, r.total, _bytes(r.bytes), _bytes(r.total_bytes)]);
-        } else {
-          detail += L('activity.receivedShort', [r.received, r.total, _bytes(r.bytes)]);
-        }
-        if (r.current_size > 8000000) detail += L('activity.currentFile', [(inFlight * 100).round()]);
-        list.add(Activity(
-          kind: ActivityKind.sync,
-          title: L('activity.receiving'),
-          detail: detail,
-          progress: (r.total_bytes > 0 ? r.bytes / r.total_bytes : (r.received + inFlight) / r.total).clamp(0.0, 1.0),
-        ));
-      } else {
-        list.add(Activity(kind: ActivityKind.sync, title: L('activity.syncing'), detail: L('activity.syncDetail')));
-      }
-    }
-    final i = _import;
-    if (i != null && i.running) {
-      list.add(Activity(
-        kind: ActivityKind.importing,
-        title: i.waiting ? L('activity.importWaiting') : L('activity.importing'),
-        detail: L('activity.importProgress', [i.folders_done, i.folders_total, i.files_done]) +
-            (i.issues > 0 ? L('activity.importIssues', [i.issues]) : ''),
-        progress: i.folders_total > 0 ? i.folders_done / i.folders_total : null,
-        previewPath: i.current,
-        previewIsVideo: i.current != null && _isVideoPath(i.current!),
-      ));
-    }
-    return list;
-  }
-
-  // A card stays at least two seconds, so it is never gone before it can be read: work that ends
-  // sooner keeps its real outcome for the rest of that time, and at least a moment.
-  final _since = <ActivityKind, DateTime>{};
-  final _last = <ActivityKind, Activity>{};
-  final _until = <ActivityKind, DateTime>{};
-  Timer? _expire;
-  static const _minimumShown = Duration(seconds: 2);
-
-  void _rebuild() {
-    final now = DateTime.now();
-    final running = _running();
-    final out = [...running];
-    final live = {for (final a in running) a.kind};
-    for (final a in running) {
-      if (_since[a.kind] == null || _until[a.kind] != null) _since[a.kind] = now;
-      _until.remove(a.kind);
-      _last[a.kind] = a;
-    }
-    for (final kind in [..._last.keys]) {
-      if (live.contains(kind)) continue;
-      _until[kind] ??= () {
-        final hold = (_since[kind] ?? now).add(_minimumShown);
-        final moment = now.add(const Duration(milliseconds: 1200));
-        return hold.isAfter(moment) ? hold : moment;
-      }();
-      if (now.isBefore(_until[kind]!)) {
-        out.add(_completed(_last[kind]!));
-      } else {
-        _last.remove(kind);
-        _until.remove(kind);
-        _since.remove(kind);
-      }
-    }
-    // a finished card goes when its time is up, even if nothing else changes meanwhile
-    _expire?.cancel();
-    if (_until.isNotEmpty) {
-      final next = _until.values.reduce((a, b) => a.isBefore(b) ? a : b);
-      _expire = Timer(next.difference(now) + const Duration(milliseconds: 20), _rebuild);
-    }
-    if (!listEquals(out, _shown)) {
-      _shown = out;
-      notifyListeners();
-    }
-  }
-
-  Activity _completed(Activity last) {
-    switch (last.kind) {
-      case ActivityKind.download:
-        final d = library.downloads.status;
-        if (d == null) return last.ended('stopped');
-        final outcome = library.downloads.phase == DownloadPhase.paused ? 'paused' : d.outcome;
-        return last.ended(outcome,
-            detail: L('activity.downloadSummary', [d.done, d.skipped, d.failed, d.total]),
-            progress: d.total > 0 ? (d.done + d.skipped + d.failed) / d.total : null);
-      case ActivityKind.model:
-        final m = LocalModels.instance.download;
-        if (m == null) return last.ended('stopped');
-        return last.ended(m.finished ? 'succeeded' : (m.error == L('models.cancelled') ? 'cancelled' : 'failed'),
-            detail: m.error, progress: m.total_bytes > 0 ? m.done_bytes / m.total_bytes : null);
-      case ActivityKind.tagging:
-        final t = library.tagger;
-        return last.ended(t.paused ? 'paused' : t.outcome, detail: '${t.done} / ${t.total}', progress: t.total > 0 ? t.done / t.total : null);
-      case ActivityKind.importing:
-        final i = _import;
-        if (i == null) return last.ended('stopped');
-        return last.ended(i.outcome,
-            detail: L('activity.importSummary', [i.folders_done, i.folders_total, i.files_done, i.issues]),
-            progress: i.folders_total > 0 ? i.folders_done / i.folders_total : null);
-      case ActivityKind.sync:
-        // no overall success signal for a sync session: the state, without claiming every
-        // device or file has arrived
-        return Activity(kind: ActivityKind.sync, title: _syncState(), detail: L('activity.syncSeePage'));
-    }
-  }
-
-  /// The sync's state after a session (as the native apps' `SyncService.stateText`).
-  String _syncState() {
-    final s = library.sync.status;
-    if (s == null) return L('sync.state.reading');
-    if (s.failed.isNotEmpty || s.peers.any((p) => p.last_error != null)) return L('sync.state.failed');
-    final last = s.peers.fold<int>(0, (m, p) => p.last_sync > m ? p.last_sync : m);
-    if (last > 0) {
-      final t = DateTime.fromMillisecondsSinceEpoch(last * 1000);
-      return '${L('sync.state.lastOK')}${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-    }
-    return L('sync.state.waiting');
   }
 
   @override
   void dispose() {
-    _poll?.cancel();
-    _expire?.cancel();
-    library.downloads.removeListener(_rebuild);
-    library.tagger.removeListener(_rebuild);
-    library.sync.removeListener(_rebuild);
-    LocalModels.instance.removeListener(_rebuild);
+    _disposed = true;
+    _next?.cancel();
+    library.downloads.removeListener(_refresh);
+    library.tagger.removeListener(_refresh);
+    library.sync.removeListener(_refresh);
+    LocalModels.instance.removeListener(_refresh);
     super.dispose();
   }
 }

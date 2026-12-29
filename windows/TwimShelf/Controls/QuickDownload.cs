@@ -4,6 +4,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using TwimShelf.Core;
 using TwimShelf.Models;
 using TwimShelf.Services;
 using static TwimShelf.Services.Strings;
@@ -54,7 +55,7 @@ public static class QuickDownload
                 if (!data.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text)) return;
                 var text = await data.GetTextAsync();
                 var have = links.Text.Split((char[])[' ', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries).ToList();
-                var fresh = SharedLinks.Parse(text).Where(l => !have.Contains(l)).ToList();
+                var fresh = TlCore.PostLinks(text).Where(l => !have.Contains(l)).ToList();
                 if (fresh.Count == 0) return;
                 links.Text = string.Join('\n', have.Concat(fresh));
                 links.SelectionStart = links.Text.Length;

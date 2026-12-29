@@ -370,7 +370,7 @@
   "ext.managed.update": "更新到 %@",
   "ext.managed.updateNow": "立即更新",
   "ext.managed.updateReady": "有新版本 %@ 可用",
-  "ext.managed.updated.message": "已直接覆盖更新应用托管的扩展目录。无需退出浏览器，打开 chrome://extensions 点击 TwimShelf 卡片上的刷新按钮即可生效。",
+  "ext.managed.updated.message": "已直接覆盖更新应用托管的扩展目录，扩展会自己重新加载。",
   "ext.managed.updated.title": "扩展已更新到 %@",
   "ext.managed.updating": "正在更新扩展…",
   "ext.managed.version": "已托管版本 %@",

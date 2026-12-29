@@ -11030,29 +11030,30 @@
       }
     },
     "ext.managed.updated.message" : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The managed extension files have been updated in place. No need to quit the browser — just click Reload on TwimShelf in chrome://extensions."
+            "value" : "The managed extension files have been updated in place. The extension reloads by itself."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "管理中の拡張機能ファイルを上書き更新しました。ブラウザを終了する必要はありません。chrome://extensions で TwimShelf の再読み込みボタンをクリックしてください。"
+            "value" : "管理中の拡張機能ファイルを上書き更新しました。拡張機能は自動的に再読み込みされます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已直接覆盖更新应用托管的扩展目录。无需退出浏览器，打开 chrome://extensions 点击 TwimShelf 卡片上的刷新按钮即可生效。"
+            "value" : "已直接覆盖更新应用托管的扩展目录，扩展会自己重新加载。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已直接覆蓋更新應用程式託管的擴充功能資料夾。無需關閉瀏覽器，開啟 chrome://extensions 點擊 TwimShelf 卡片上的重新載入按鈕即可生效。"
+            "value" : "已直接覆蓋更新應用程式託管的擴充功能資料夾，擴充功能會自己重新載入。"
           }
         }
       }

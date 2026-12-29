@@ -11,10 +11,10 @@ import { size } from '../pages/settings/serverFiles';
 export const LOW_DISK_PRESETS = [2, 5, 10, 20, 50].map((g) => g * 1e9);
 export const TARGET_PRESETS = [1, 5, 10, 20, 50, 100].map((g) => g * 1e9);
 
-/** Too few devices keeping every original were seen in the last 10 days: nothing more is removed
- *  here (the core asks for 2 such apps or a server), and what was removed is only on them. */
+/** Too few devices keeping every original were seen: nothing more is removed here, and what was
+ *  removed is only on them. */
 export function fewFullWarning(st: OffloadStatus | null | undefined): string | null {
-  if (!st || !st.offloading || st.full_server || st.full_apps >= 2) return null;
+  if (!st?.few_full) return null;
   return L('offload.fewFull.warning', st.full_apps);
 }
 
@@ -26,14 +26,14 @@ export function leaveWarning(st: OffloadStatus | null | undefined): string | nul
 
 /** Outside an account Optimize Storage is shown only while it matters (on, or originals elsewhere). */
 export function mattersOutsideAccount(st: OffloadStatus | null | undefined): boolean {
-  return !!st && (st.offloading || st.offloaded > 0);
+  return !!st?.matters;
 }
 
 /** The 局域网同步 row's detail: off, on, or what was saved. */
 export function entryDetail(st: OffloadStatus | null | undefined): string {
   if (!st || !st.offloading) return L('offload.status.off');
   const text = st.offloaded > 0 ? size(st.offloaded_bytes) : L('offload.status.on');
-  return fewFullWarning(st) ? '⚠︎ ' + text : text;
+  return st.few_full ? '⚠︎ ' + text : text;
 }
 
 export function roleText(p: PeerInfo): string {
@@ -146,10 +146,11 @@ export async function fetchBeforeExport(ids: string[]): Promise<(() => void) | n
 /** Why a backup is not possible here now (null: it is): offloading, or originals still coming
  *  back after switching off. A backup holds every original. */
 export function backupBlocked(st: OffloadStatus | null | undefined): string | null {
-  if (!st) return null;
-  if (st.offloading) return L('settings.backup.offloading');
-  if ((st.away ?? 0) > 0) return L('settings.backup.comingBack', st.away ?? 0);
-  return null;
+  switch (st?.no_backup) {
+    case 'offloading': return L('settings.backup.offloading');
+    case 'coming_back': return L('settings.backup.comingBack', st.away ?? 0);
+    default: return null;
+  }
 }
 
 let postersRunning = false;

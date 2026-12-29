@@ -97,9 +97,12 @@ public static class Offload
     {
         OffloadStatus? st;
         try { st = TlCore.OffloadStatus(); } catch { return null; }
-        if (st.Offloading) return L("settings.backup.offloading");
-        if (st.Away > 0) return L("settings.backup.comingBack", st.Away);
-        return null;
+        return st.NoBackup switch
+        {
+            "offloading" => L("settings.backup.offloading"),
+            "coming_back" => L("settings.backup.comingBack", st.Away),
+            _ => null,
+        };
     }
 
     /// Before an export of `ids`: originals on the account's other devices are fetched first, when

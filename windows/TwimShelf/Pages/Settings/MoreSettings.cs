@@ -43,7 +43,12 @@ public sealed partial class StorageSettings(LibraryModel library) : SettingsSubp
         if (cacheDir != null && Directory.Exists(cacheDir))
             foreach (var e in Directory.EnumerateFileSystemEntries(cacheDir))
                 if (!string.Equals(Path.GetFullPath(e), Path.GetFullPath(Thumbnails.CacheDir), StringComparison.OrdinalIgnoreCase)) cache.Add(e);
-        return new() { ["app"] = [AppContext.BaseDirectory.TrimEnd('\\')], ["thumbnails"] = [Thumbnails.CacheDir], ["cache"] = cache };
+        // what it keeps outside the data folder: a downloaded installer, the welcome page's browser
+        cache.AddRange(new[] { Updates.Folder, WelcomeWindow.BrowserFolder }.Where(Directory.Exists));
+        var app = new List<string> { AppContext.BaseDirectory.TrimEnd('\\') };
+        // the settings (the library and the models beside them are groups of their own)
+        if (DataHome.Path != null && Directory.Exists(DataHome.AppDir)) app.AddRange(Directory.EnumerateFiles(DataHome.AppDir));
+        return new() { ["app"] = app, ["thumbnails"] = [Thumbnails.CacheDir], ["cache"] = cache };
     }
 
     async Task Measure()
@@ -115,31 +120,15 @@ public sealed partial class StorageSettings(LibraryModel library) : SettingsSubp
         var before = _usage?.Total ?? 0;
         var places = Places();
         var keys = _selected.ToHashSet();
-        var skipped = await Task.Run(() =>
+        List<string> skipped;
+        try
         {
-            var left = new List<string>();
-            var recent = DateTime.Now.AddHours(-1);
-            void Remove(string p, bool keepRecent)
-            {
-                try
-                {
-                    var dir = Directory.Exists(p);
-                    if (keepRecent && (dir ? Directory.GetLastWriteTime(p) : File.GetLastWriteTime(p)) > recent) { left.Add($"{p}\n{L("storage.clear.recent")}"); return; }
-                    if (dir) Directory.Delete(p, true); else File.Delete(p);
-                }
-                catch (Exception e) { left.Add($"{p}\n{e.Message}"); }
-            }
-            foreach (var key in keys.Where(Clearable.Contains))
-                foreach (var place in places.GetValueOrDefault(key) ?? [])
-                {
-                    if (!Directory.Exists(place)) { if (File.Exists(place)) Remove(place, key == "cache"); continue; }
-                    if (key == "thumbnails") foreach (var f in Directory.EnumerateFiles(place, "*", SearchOption.AllDirectories)) Remove(f, false);
-                    else foreach (var e in Directory.EnumerateFileSystemEntries(place)) Remove(e, key == "cache");
-                }
-            return left;
-        });
+            skipped = [.. (await TlCore.Run(() => TlCore.StorageClear(keys, places)))
+                .Select(k => $"{(k.Path.Length == 0 ? L("storage.group.bin") : k.Path)}\n{k.Reason ?? L("storage.clear.recent")}")];
+        }
+        catch (Exception e) { skipped = [e.Message]; }
         if (keys.Contains("thumbnails")) Thumbnails.NotifyCleared();
-        if (bin) { try { await TlCore.Run(TlCore.EmptyTrash); } catch (Exception e) { skipped.Add($"{L("storage.group.bin")}\n{e.Message}"); } await library.Refresh(); }
+        if (bin) await library.Refresh();
         await Measure();
         var after = _usage?.Total ?? before;
         await Dialogs.Alert(W, L("storage.clear.done", Format.Bytes(Math.Max(0, before - after))), skipped.Count == 0 ? null : L("storage.clear.skipped") + "\n\n" + string.Join("\n\n", skipped));

@@ -11,34 +11,19 @@ import { toast } from '../../components/toast';
 import { core } from '../../lib/core';
 import { useAsync, useInterval, useStore } from '../../lib/hooks';
 import { folders, libraryChanged } from '../../lib/library';
-import { removeFile, upload, writeText } from './serverFiles';
+import { removeFile, upload } from './serverFiles';
 import { FailedDownloads } from './FailedDownloads';
-import {
-  defaultDownloadOptions, downloadOptionFile, downloadRoutes,
-  readDownloadOptionFile, type DownloadOptions,
-} from './downloadLinks';
+import { saveDownloadOptions, savedDownloadOptions, type DownloadOptions } from './downloadLinks';
 import {
   ActivityRow, Card, CardRow, PopupSelect, RowDivider, SectionGroup, SettingsScreen, type TileColor,
 } from './settingsControls';
 
 type Options = DownloadOptions;
-const defaults = defaultDownloadOptions;
 let optionWrites: Promise<void> = Promise.resolve();
-const routes = downloadRoutes;
-const optionFile = downloadOptionFile;
-const readOptions = readDownloadOptionFile;
 
 export default function DownloadsPage() {
   const folderList = useStore(folders);
-  const options = useAsync(async () => {
-    const saved = await readOptions(await optionFile());
-    return {
-      route: routes.find((route) => route === saved.route) ?? defaults.route,
-      concurrency: Number(saved.concurrency) || defaults.concurrency,
-      intervalMs: saved.intervalMs == null ? defaults.intervalMs : Number(saved.intervalMs),
-      folder: typeof saved.folder === 'string' && saved.folder ? saved.folder : null,
-    };
-  }, []);
+  const options = useAsync(savedDownloadOptions, []);
   const [localConcurrency, setLocalConcurrency] = useState<number>();
   const [localInterval, setLocalInterval] = useState<number>();
   const [batch, setBatch] = useState<{ name: string; urls: string[] }>();
@@ -55,9 +40,7 @@ export default function DownloadsPage() {
 
   async function save(next: Partial<Options>) {
     const write = optionWrites.then(async () => {
-      const path = await optionFile();
-      const saved = await readOptions(path);
-      await writeText(path, JSON.stringify({ ...defaults, ...saved, ...next }));
+      await saveDownloadOptions({ ...await savedDownloadOptions(), ...next });
     });
     optionWrites = write.catch(() => {});
     await write;
@@ -125,8 +108,8 @@ export default function DownloadsPage() {
 
   const config = options.error ? undefined : options.data;
   const canConfigure = !!config && !task.busy;
-  const concurrency = localConcurrency ?? config?.concurrency ?? defaults.concurrency;
-  const intervalMs = localInterval ?? config?.intervalMs ?? defaults.intervalMs;
+  const concurrency = localConcurrency ?? config?.concurrency ?? 3;
+  const intervalMs = localInterval ?? config?.intervalMs ?? 500;
 
   const finishedCount = (current?.done ?? 0) + (current?.skipped ?? 0) + (current?.failed ?? 0);
   const recentPath = current?.recent.at(-1);
@@ -182,7 +165,7 @@ export default function DownloadsPage() {
       <SectionGroup title={L('settings.section.method')} footer={L('settings.method.footer')}>
         <Card spacing={14}>
           <CardRow icon={<Route size={15} strokeWidth={2} />} color="indigo" title={L('settings.method')}
-            trailing={<PopupSelect label={L('settings.method')} value={config?.route ?? defaults.route} disabled={!canConfigure}
+            trailing={<PopupSelect label={L('settings.method')} value={config?.route ?? 'auto'} disabled={!canConfigure}
               options={[{ value: 'auto', label: L('common.auto') }, { value: 'fx', label: L('settings.method.fx') }, { value: 'cookie', label: L('settings.method.cookie') }]}
               onChange={(v) => update({ route: v as Options['route'] })} />} />
           <RowDivider inset={42} />

@@ -144,9 +144,8 @@ extension FeedViewController {
     /// The tags and folders the suggestions offer, fresh each time the list opens.
     func loadSuggestionSources() {
         Task { [weak self] in
-            let (tags, folders) = await Task.detached { (Core.allTags(), Core.folders()) }.value
+            let folders = await Task.detached { SearchSuggestions.reload(); return Core.folders() }.value
             guard let self, self.searching || self.role == .search else { return }
-            self.tagCache = tags
             self.folderCache = folders
             self.rebuildSuggestions()
         }
@@ -347,7 +346,7 @@ extension FeedViewController {
             SearchSuggestionsView.Row(id: "results", title: L("search.resultsBar", allItems.count), subtitle: nil, symbol: "arrow.right.circle.fill", tint: .tintColor, destructive: false,
                                       action: { [weak self] in self?.exitSearch() }),
         ])] : []
-        return results + SearchSuggestions.sections(text: text, keys: tokenKeys, tags: tagCache, folders: folderCache).map { sec in
+        return results + SearchSuggestions.sections(text: text, keys: tokenKeys).map { sec in
             .init(title: sec.title, rows: sec.rows.map { r in
                 let tint: UIColor = switch r.tint { case .accent: .tintColor; case .folder: .systemTeal; case .secondary: .secondaryLabel; case .exclude: .systemRed }
                 return SearchSuggestionsView.Row(id: r.id, title: r.title, subtitle: r.subtitle, symbol: r.symbol, tint: tint, destructive: r.destructive,
@@ -357,27 +356,11 @@ extension FeedViewController {
     }
 
     func perform(_ a: SearchSuggestion.Action) {
-        // the other words stay; the one being typed gives way to what was picked
-        let text = searchField.text ?? ""
-        let others = TokenQuery.appending([], to: text, keepTyped: false)
         switch a {
-        case .key(let k):
-            searchField.text = others
-            if !tokenKeys.contains(k) { insertToken(key: k) }
-            applyTokens()
-        case .word(let w):
-            if !TokenQuery.isExcluded(w) { SearchHistory.add(w) }
-            searchField.text = TokenQuery.appending([w], to: text, keepTyped: false)
-            applyTokens()
-        case .folder(let name, let excluded):
-            searchField.text = others
-            var keys = tokenKeys
-            // the pending L("place.folders") capsule gives way to the folder; one folder to look in
-            if TokenQuery.isPendingFolder(keys.last) { keys.removeLast() }
-            if !excluded { keys.removeAll { $0.hasPrefix("d:") } }
-            let k = (excluded ? TokenQuery.minus : "") + TokenQuery.folderKey(name)
-            if !keys.contains(k) { keys.append(k) }
-            searchField.tokens = keys.map(makeToken)
+        case .field(let keys, let text, let remember):
+            if let remember { SearchHistory.add(remember) }
+            searchField.text = text
+            if keys != tokenKeys { searchField.tokens = keys.map(makeToken) }
             applyTokens()
         case .clearHistory:
             SearchHistory.clear()

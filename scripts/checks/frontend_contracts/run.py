@@ -6,7 +6,14 @@ activity = (root / 'Apple/Shared/ActivityCenter.swift').read_text()
 core = (root / 'Apple/Shared/Core.swift').read_text()
 sync = (root / 'Apple/Shared/SyncService.swift').read_text()
 def section(s, start, end): return s[s.index(start):s.index(end, s.index(start))]
-source = 'import Foundation\n' + section(activity, 'struct Activity:', '/// Polls every source')
+source = 'import Foundation\n' + section(activity, 'struct CoreActivity:', '/// Polls every source')
+# stand-ins for what the cards ask of the rest of the app
+source += '''
+enum ActivityCenter { static func bytes(_ b: UInt64) -> String { "\\(b)" } }
+enum ModelCatalog { struct Model { let displayName: String }; static func find(_ repo: String) -> Model? { nil } }
+@MainActor final class AutoTagger { static let shared = AutoTagger(); var lastError: String? }
+@MainActor final class SyncService { static let shared = SyncService(); var stateText = "等待连接其他设备" }
+'''
 source += 'enum Core {\n' + section(core, '    struct MediaScope:', '    static func postScope(') + '\n}\n'
 source += '''struct SyncFixture {
  struct Peer { var lastSync: UInt64; var lastError: String? }
@@ -16,13 +23,18 @@ source += '''struct SyncFixture {
  var status: Status? = nil
 '''+section(sync, '    var stateText:', '    static var deviceName:')+'\n}\n'
 source += r'''
-let active = Activity(kind: .download, title: "正在下载帖子", detail: "2 / 10", progress: 0.2, previewPath: nil, previewIsVideo: false)
+func card(_ kind: String, _ state: String, _ progress: Double, _ more: String = "") -> Activity {
+ let json = "{\"kind\":\"\(kind)\",\"state\":\"\(state)\",\"progress\":\(progress),\"previewIsVideo\":false,\"done\":2,\"total\":10\(more)}"
+ return MainActor.assumeIsolated { Activity(try! JSONDecoder().decode(CoreActivity.self, from: Data(json.utf8)))! }
+}
 for outcome in ["cancelled", "paused", "failed", "partial", "unknown"] {
- let ended = active.ended(outcome: outcome)
+ let ended = card("download", outcome, 0.2)
  precondition(ended.progress == 0.2 && !ended.title.contains("已完成"), outcome)
 }
-precondition(active.ended(outcome: "succeeded").progress == 1)
-precondition(active.ended(outcome: "failed", detail: "网络错误", progress: 0.3).detail == "网络错误")
+let succeeded = card("download", "succeeded", 1)
+precondition(succeeded.progress == 1 && succeeded.title.contains("已完成"))
+precondition(card("model", "failed", 0.3, ",\"error\":\"网络错误\"").detail == "网络错误")
+precondition(card("sync", "succeeded", 1).title == "等待连接其他设备")
 print("PASS: cancellation/failure/unknown outcomes never fabricate completion")
 var scope = Core.MediaScope(ids: ["a", "b", "pending"], pendingCount: 1, userTags: ["a": ["cat"]])
 precondition(scope.commonTags(["a"]).contains("cat"))

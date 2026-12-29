@@ -211,14 +211,11 @@ export default function TransferPage() {
             }
             previewPath={phase === 'import' ? impProg?.current : undefined}
           />
-          {phase !== 'upload' && (
+          {phase === 'backup' && (
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <Button
                 disabled={cancel.busy}
-                onClick={() => void cancel.run(async () => {
-                  if (phase === 'backup') await core.read(core.b.tl_export_cancel());
-                  else await core.b.tl_import_cancel();
-                })}>
+                onClick={() => void cancel.run(() => core.read(core.b.tl_export_cancel()))}>
                 {L('common.cancel')}
               </Button>
             </div>

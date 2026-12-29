@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tl_core/tl_core.dart';
@@ -39,6 +41,7 @@ class FakeQueue implements TaggingQueue {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory root;
   late ExternalModels models;
   late ExternalAI api;
   late FakeQueue queue;
@@ -47,7 +50,9 @@ void main() {
   setUp(() async {
     await L10n.load();
     SharedPreferences.setMockInitialValues({});
-    models = ExternalModels(await SharedPreferences.getInstance(), shared: memorySettings(), secrets: SecretStore(MemorySecretBackend()));
+    root = await Directory.systemTemp.createTemp('twim-tagger-test-');
+    expect(Core.open(root.path), isTrue);
+    models = ExternalModels(await SharedPreferences.getInstance(), secrets: SecretStore(MemorySecretBackend()));
     await models.save(const ExternalModel(id: 'ext:test', name: 'synthetic', url: 'http://synthetic.invalid', model: 'm'));
     api = ExternalAI(models);
     queue = FakeQueue();
@@ -65,6 +70,7 @@ void main() {
     await tagger.close();
     tagger.dispose();
     models.dispose();
+    await root.delete(recursive: true);
   });
 
   test('automatic tagging starts only when it is on and a model is chosen, and not as a request', () async {
@@ -130,9 +136,4 @@ void main() {
     expect(queue.requests, isEmpty);
     expect(queue.steps.last, 'cancel');
   });
-}
-
-SharedSettings memorySettings() {
-  final values = <String, String>{};
-  return SharedSettings((k) => values[k], (k, v) => v == null ? values.remove(k) : values[k] = v);
 }

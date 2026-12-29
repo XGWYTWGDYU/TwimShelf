@@ -9,7 +9,7 @@ Object? _ask(String question, [Map<String, Object?> what = const {}]) =>
 List<String> _strings(Object? list) => [for (final s in list as List) s as String];
 
 /// A condition word of the search field, as the core lists it for the app's language
-/// (core/src/search.rs).
+/// (core/src/search/mod.rs).
 class SearchKeyword {
   SearchKeyword._(Map<String, dynamic> j)
       : id = j['id'] as String,
@@ -59,7 +59,6 @@ class SearchKeyword {
         _ => 'magnifyingglass',
       };
 
-  bool matchesPrefix(String q) => [word, ...aliases].any((s) => s.toLowerCase().startsWith(q));
 }
 
 /// One word of the text: as written, what it searches for, whether it has a minus.
@@ -67,7 +66,7 @@ typedef SearchWord = ({String written, String term, bool negated});
 
 /// What a search asks for: its capsules (only conditions: 标签, 视频, 文件夹 旅行 …) and the
 /// words typed beside them, which stay text in the field. What they mean is decided by the core,
-/// the same for every app (core/src/search.rs); this is its answer.
+/// the same for every app (core/src/search/mod.rs); this is its answer.
 class TokenQuery {
   factory TokenQuery({List<String> keys = const [], String text = ''}) =>
       keys.isEmpty && text.isEmpty ? _nothing : TokenQuery._(_ask('read', {'keys': keys, 'text': text}) as Map<String, dynamic>);

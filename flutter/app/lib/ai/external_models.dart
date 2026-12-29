@@ -1,11 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tl_core/tl_core.dart';
 
-import 'local_models.dart';
 import '../l10n/l10n.dart';
 import '../platform/secrets.dart';
 import '../platform/system_random.dart';
@@ -119,18 +117,8 @@ class ExternalModel {
       : model.isNotEmpty
       ? model
       : host;
-  String get origin {
-    final value = url.trim();
-    final uri = Uri.tryParse(value.contains('://') ? value : 'http://$value');
-    if (uri == null || uri.host.isEmpty) return value.toLowerCase();
-    final scheme = uri.scheme.toLowerCase();
-    final host = uri.host.toLowerCase();
-    return '$scheme://${host.contains(':') && !host.startsWith('[') ? '[$host]' : host}:${uri.hasPort
-        ? uri.port
-        : scheme == 'https'
-        ? 443
-        : 80}';
-  }
+  /// What its key is bound to (`scheme://host:port`), as the core reads the address.
+  String get origin => _checked(this)['origin'] as String;
 
   Map<String, Object> toJson() => {
     'id': id,
@@ -146,6 +134,15 @@ class ExternalModel {
   );
 }
 
+/// The core's reading of a service's address; one that cannot be asked is a [ExternalFailure].
+Map<String, dynamic> _checked(ExternalModel m) {
+  try {
+    return Core.aiServiceCheck(m.toJson());
+  } on AiError catch (e) {
+    throw ExternalFailure.fromCore(e);
+  }
+}
+
 class AiPrompt {
   const AiPrompt({
     required this.system,
@@ -155,39 +152,15 @@ class AiPrompt {
     required this.vocabulary,
   });
   final String system, prompt, context, existing, vocabulary;
-  factory AiPrompt.catalogDefaults() => AiPrompt(
-    system: L('prompt.default.system'),
-    prompt: L('prompt.default.prompt'),
-    context: L('prompt.default.context'),
-    existing: L('prompt.default.existing'),
-    vocabulary: L('prompt.default.vocabulary'),
+  factory AiPrompt.fromJson(Map<String, dynamic> data) => AiPrompt(
+    system: data['system'] as String,
+    prompt: data['prompt'] as String,
+    context: data['context'] as String,
+    existing: data['existing'] as String,
+    vocabulary: data['vocabulary'] as String,
   );
-  /// The core's defaults (core/prompts) in [language] (the app's when null); the catalog's
-  /// texts when the core cannot answer. [read] stands in for the core in tests.
-  static Future<AiPrompt> coreDefaults({
-    String? language,
-    Map<String, dynamic> Function(String language)? read,
-  }) async {
-    final fallback = AiPrompt.catalogDefaults();
-    try {
-      final data = (read ?? Core.aiDefaultPrompt)(language ?? L10n.languageTag);
-      return AiPrompt.fromJson(data, defaults: fallback);
-    } catch (_) {
-      return fallback;
-    }
-  }
-
-  factory AiPrompt.fromJson(Map<String, dynamic> data, {AiPrompt? defaults}) {
-    final catalog = AiPrompt.catalogDefaults();
-    final base = defaults ?? catalog;
-    return AiPrompt(
-      system: data['system'] as String? ?? catalog.system,
-      prompt: data['prompt'] as String? ?? catalog.prompt,
-      context: data['context'] as String? ?? catalog.context,
-      existing: data['existing'] as String? ?? base.existing,
-      vocabulary: data['vocabulary'] as String? ?? base.vocabulary,
-    );
-  }
+  /// The core's default prompt (core/prompts) in the app's language.
+  factory AiPrompt.defaults() => AiPrompt.fromJson(Core.aiDefaultPrompt(L10n.languageTag));
   Map<String, String> toJson() => {
     'system': system,
     'prompt': prompt,
@@ -197,41 +170,16 @@ class AiPrompt {
   };
 }
 
-/// Per-device preferences as requested by E1; keys match the native names.
-/// Keep one owner and initialize after L10n.load. Credentials never enter prefs.
-/// Settings every device of the sync account shares.
-class SharedSettings {
-  const SharedSettings(this.read, this.write);
-  final String? Function(String key) read;
-  final void Function(String key, String? value) write;
-}
-
+/// The services and prompts are the core's (core/src/ai/services.rs), shared by every device of the
+/// account; here is what stays on this device: their keys, which model is the default, automatic
+/// tagging. Keep one owner and initialize after L10n.load. Credentials never enter prefs.
 class ExternalModels extends ChangeNotifier {
-  ExternalModels(this.preferences, {SecretStore? secrets, AiPrompt? defaults, SharedSettings? shared})
-    : secrets = secrets ?? Secrets.store,
-      shared = shared ?? const SharedSettings(Core.setting, Core.setSetting),
-      defaults = defaults ?? AiPrompt.catalogDefaults();
-  /// What stays on this device: which model is the default, automatic tagging.
+  ExternalModels(this.preferences, {SecretStore? secrets}) : secrets = secrets ?? Secrets.store;
   final SharedPreferences preferences;
-  /// What every device of the account shares: the external models, the prompts.
-  final SharedSettings shared;
   final SecretStore secrets;
-  AiPrompt defaults;
-  static Future<ExternalModels> create({SecretStore? secrets}) async {
-    final preferences = await SharedPreferences.getInstance();
-    final defaults = await AiPrompt.coreDefaults();
-    final result = ExternalModels(
-      preferences,
-      secrets: secrets,
-      defaults: defaults,
-    );
-    return result;
-  }
+  static Future<ExternalModels> create({SecretStore? secrets}) async =>
+      ExternalModels(await SharedPreferences.getInstance(), secrets: secrets);
 
-  Future<void> reloadDefaults({Map<String, dynamic> Function(String language)? read}) => _serial(() async {
-    defaults = await AiPrompt.coreDefaults(read: read);
-    notifyListeners();
-  });
   Future<void> _writes = Future.value();
   static bool isExternal(String id) => id.startsWith('ext:');
   Future<T> _serial<T>(Future<T> Function() work) {
@@ -251,22 +199,11 @@ class ExternalModels extends ChangeNotifier {
     if (!success) throw const ExternalFailure(ExternalFailureKind.transport);
   }
 
-  List<dynamic> _array(String key) {
-    try {
-      return jsonDecode(shared.read(key) ?? '[]') as List;
-    } catch (_) {
-      return [];
-    }
-  }
-
   List<ExternalModel> get all {
     try {
-      return List.unmodifiable(
-        _array('ai.external')
-            .map((v) => ExternalModel.fromJson(v as Map<String, dynamic>)),
-      );
+      return List.unmodifiable(Core.aiServices().map(ExternalModel.fromJson));
     } catch (_) {
-      return [];
+      return const [];
     }
   }
 
@@ -279,22 +216,16 @@ class ExternalModels extends ChangeNotifier {
 
   Future<void> save(ExternalModel model) => _serial(() async {
     if (!isExternal(model.id)) throw ArgumentError.value(model.id);
-    if (model.url.trim().isNotEmpty) ExternalAI.endpoint(model.url, 'models');
-    final list = all.toList();
-    final index = list.indexWhere((m) => m.id == model.id);
-    if (index < 0) {
-      list.add(model);
-    } else {
-      list[index] = model;
+    try {
+      Core.aiServiceSave(model.toJson());
+    } on AiError catch (e) {
+      throw ExternalFailure.fromCore(e);
     }
-    shared.write('ai.external', jsonEncode(list.map((m) => m.toJson()).toList()));
     notifyListeners();
   });
   Future<void> remove(String id) => _serial(() async {
     await _saveKey(id, null, null);
-    final list = all.where((m) => m.id != id).map((m) => m.toJson()).toList();
-    shared.write('ai.external', list.isEmpty ? null : jsonEncode(list));
-    shared.write('$_promptKey$id', null);
+    Core.aiServiceRemove(id);
     notifyListeners();
   });
   Future<void> _saveKey(String id, String? key, String? origin) async {
@@ -315,10 +246,8 @@ class ExternalModels extends ChangeNotifier {
     await require(secrets.write('ai.key.$id', key));
   }
 
-  Future<void> setApiKey(ExternalModel model, String? key) => _serial(() {
-    if (key != null && key.isNotEmpty) ExternalAI.endpoint(model.url, 'models');
-    return _saveKey(model.id, key, model.origin);
-  });
+  Future<void> setApiKey(ExternalModel model, String? key) =>
+      _serial(() => _saveKey(model.id, key, key == null || key.isEmpty ? null : model.origin));
   Future<String?> apiKey(ExternalModel model) => _serial(() async {
     final value = await secrets.read('ai.key.${model.id}');
     final bound = await secrets.read('ai.keyorigin.${model.id}');
@@ -336,37 +265,12 @@ class ExternalModels extends ChangeNotifier {
     }
     return bound.value == model.origin ? key : null;
   });
-  static const _promptKey = 'ai.modelPrompt.';
-
-  AiPrompt? _decoded(String? raw) {
-    if (raw == null) return null;
-    try {
-      return AiPrompt.fromJson(jsonDecode(raw) as Map<String, dynamic>, defaults: defaults);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// The prompt [model] tags with: its own, shared by every device of the account whenever a
-  /// device gets that model. A model that never had one starts from the default; before models
-  /// had their own, a prompt set could be assigned to one, and that one still holds.
-  AiPrompt promptFor(String model) =>
-      _decoded(shared.read('$_promptKey$model')) ?? _assigned(model) ?? _decoded(shared.read('ai.prompt')) ?? defaults;
-
-  AiPrompt? _assigned(String model) {
-    try {
-      final set = (jsonDecode(shared.read('ai.modelPrompts') ?? '{}') as Map)[model];
-      if (set == null) return null;
-      for (final v in _array('ai.prompts')) {
-        if ((v as Map)['id'] == set) return AiPrompt.fromJson(v['prompt'] as Map<String, dynamic>, defaults: defaults);
-      }
-    } catch (_) {}
-    return null;
-  }
+  /// The prompt [model] tags with: its own, shared by every device of the account, or the default.
+  AiPrompt promptFor(String model) => AiPrompt.fromJson(Core.aiPrompt(model, L10n.languageTag));
 
   /// Also when it is the default: this model then stays on it, whatever an old setting says.
   Future<void> savePromptFor(String model, AiPrompt prompt) => _serial(() async {
-    shared.write('$_promptKey$model', jsonEncode(prompt.toJson()));
+    Core.aiPromptSave(model, prompt.toJson());
     notifyListeners();
   });
 
@@ -384,18 +288,11 @@ class ExternalModels extends ChangeNotifier {
     notifyListeners();
   });
 
-  /// A tagger when there is none or the chosen one has gone: the recommended of what is installed.
-  Future<void> adoptInstalled(LocalModels local) async {
+  /// A tagger when there is none or the chosen one has gone: the installed one the core gives.
+  Future<void> adoptInstalled() async {
     final id = activeTaggerId;
-    final vision = local.installed.where((m) => m.vision).toList();
-    if (id != null && (isExternal(id) ? find(id) != null : local.find(id) != null)) return;
-    if (vision.isEmpty) {
-      if (id != null) await setActiveTagger(null);
-      return;
-    }
-    // the one that asks least of the device; the person can choose another
-    vision.sort((a, b) => (local.catalogFor(a.id)?.recommend_gb ?? 1 << 30).compareTo(local.catalogFor(b.id)?.recommend_gb ?? 1 << 30));
-    await setActiveTagger(vision.first.id);
+    final best = await coreRunAsync(() => Core.aiTagger(id));
+    if (best != id) await setActiveTagger(best);
   }
 
   bool get autoTag => preferences.getBool('ai.autotag') ?? true;
@@ -416,29 +313,9 @@ class ExternalAI {
   ExternalAI(this.models);
   final ExternalModels models;
 
-  /// The address of [path] at the service [base], as the core forms it; for checking what the user
-  /// typed, and for binding a key to its origin.
-  static Uri endpoint(String base, String path) {
-    var value = base.trim();
-    if (!value.contains('://')) value = 'http://$value';
-    while (value.endsWith('/')) {
-      value = value.substring(0, value.length - 1);
-    }
-    for (final tail in ['/chat/completions', '/models']) {
-      if (value.endsWith(tail)) value = value.substring(0, value.length - tail.length);
-    }
-    // a bare host gets /v1; a base with its own path is kept (/v1beta/openai, /api/paas/v4)
-    if (!value.split('://').last.contains('/')) value += '/v1';
-    final uri = Uri.tryParse('$value/$path');
-    if (uri == null || !['http', 'https'].contains(uri.scheme) || uri.host.isEmpty || uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment) {
-      throw const ExternalFailure(ExternalFailureKind.badUrl);
-    }
-    return uri;
-  }
-
   /// [model] as the core takes it, with its key from this device's secure storage.
   Future<Map<String, Object?>> service(ExternalModel model) async {
-    endpoint(model.url, 'models');
+    _checked(model);
     return {'kind': 'external', 'id': model.id, 'url': model.url, 'model': model.model, 'key': await models.apiKey(model)};
   }
 

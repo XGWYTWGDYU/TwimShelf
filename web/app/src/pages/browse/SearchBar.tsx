@@ -1,19 +1,19 @@
 // The search field: finished condition words become capsules (视频, 文件夹 Trips, -用户 …, see
-// core/src/search.rs); words to search for stay text. The list under it is the native apps' (SearchSuggestions in
-// Apple/Shared/SearchQuery.swift): it opens with the field and offers the conditions, what to search
+// core/src/search/mod.rs); words to search for stay text. The list under it is the core's
+// (core/src/search/suggest.rs), as in every app: it opens with the field and offers the conditions, what to search
 // for, matching tags and folders, recent searches, and a short guide with the library's totals.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { BadgeCheck, CheckCircle2, CircleDashed, CircleUser, Clock, CornerDownLeft, Download, Folder, History, Image, Images, LayoutGrid, MinusCircle, Quote, Search, Sparkles, Star, Tag, User, Video, X } from 'lucide-react';
-import { folderKey, isExcluded, isPendingFolder, keyTitle, keywordHint, L, searchKeywords, type SearchKeyword, type SearchReading, type TagCount } from '@twimshelf/core';
+import { isExcluded, keyTitle, keywordHint, L, searchKeywords, type SuggestedRow, type SuggestedSection } from '@twimshelf/core';
 import { core } from '../../lib/core';
 import { useStore } from '../../lib/hooks';
-import { folders, libraryVersion, stats } from '../../lib/library';
+import { libraryVersion, stats } from '../../lib/library';
 import { ClawdIcon, mascotEnabled } from '../../components/Mascot';
 import './SearchBar.css';
 
-/** `key`: a condition capsule; `word`: a word into the text in place of the one being typed. */
-type Action = { key: string } | { word: string } | { folder: string; excluded: boolean } | { clearHistory: true };
+/** What the field holds once the row is chosen, and the word to remember as searched. */
+type Action = { keys: string[]; text: string; remember?: string } | { clearHistory: true };
 type Tint = 'accent' | 'folder' | 'secondary' | 'exclude';
 interface Row { id: string; title: string; subtitle?: string; icon?: ReactNode; tint?: Tint; destructive?: boolean; action?: Action }
 interface Section { title: string; rows: Row[] }
@@ -37,98 +37,35 @@ function remember(term: string) {
 }
 function forget() { try { localStorage.removeItem(HISTORY); } catch { /* unavailable storage */ } }
 
-let tagCache: { version: number; tags: TagCount[] } | null = null;
-async function allTags(version: number): Promise<TagCount[]> {
-  if (tagCache?.version === version) return tagCache.tags;
-  const tags = await core.read<TagCount[]>(core.b.tl_all_tags());
-  tagCache = { version, tags };
-  return tags;
-}
+const TITLES: Record<SuggestedSection['id'], string> = {
+  conditions: 'search.section.conditions', exclude: 'search.section.exclude', content: 'search.section.content', folders: 'search.section.folders',
+  recent: 'search.section.recent', pick_folder: 'search.section.pickFolder', pick_excluded_folder: 'search.section.pickExcludedFolder',
+};
 
-const byCount = (a: TagCount, b: TagCount) => b.count - a.count;
-
-/** The sections of the list, as the native apps make them. They are for the word being
- *  typed in the text beside the capsules (`search`, as the core read it). */
-function sectionsFor(search: SearchReading | null, keys: string[], tags: TagCount[], folderList: { name: string; count: number }[]): Section[] {
-  const typed = search?.typed.term ?? '';
-  const present = new Set(keys);
-  // the words searched already (beside the one being typed)
-  const terms = (search?.words ?? []).filter((w) => !w.negated).map((w) => w.term.toLowerCase());
-  const negative = search?.typed.negated ?? false;
-  const q = typed.toLowerCase();
-  const matches = (k: SearchKeyword) => !q || [k.word, ...k.aliases].some((s) => s.toLowerCase().startsWith(q));
-
-  // right after 文件夹 / -文件夹: the folders (matching what is typed)
-  const last = keys[keys.length - 1];
-  if (isPendingFolder(last)) {
-    const excluded = isExcluded(last);
-    const shown = q ? folderList.filter((f) => f.name.toLowerCase().includes(q)) : folderList;
-    const rows: Row[] = shown.length === 0
-      ? [{ id: 'noFolder', title: L(folderList.length ? 'search.noMatchingFolders' : 'search.noFolders'), icon: <Folder size={14} /> }]
-      : shown.map((f) => ({
-        id: `folder-${f.name}`, title: f.name, subtitle: L('search.row.mediaCount', f.count),
-        icon: excluded ? <MinusCircle size={14} /> : <Folder size={14} />, tint: excluded ? 'exclude' : 'folder', action: { folder: f.name, excluded },
-      }));
-    return [{ title: L(excluded ? 'search.section.pickExcludedFolder' : 'search.section.pickFolder'), rows }];
-  }
-
-  const out: Section[] = [];
-  if (negative) {
-    const kws = searchKeywords().filter((k) => k.excludable && !present.has(`-${k.key}`) && matches(k));
-    if (kws.length) {
-      out.push({ title: L('search.section.exclude'), rows: kws.map((k) => ({
-        id: `kw-minus-${k.id}`, title: `−${k.word}`, subtitle: L(`search.kw.${k.id}.exclude`),
-        icon: <MinusCircle size={14} />, tint: 'exclude', action: { key: `-${k.key}` },
-      })) });
+/** A row of the core's (which there are, in which order, what choosing one does) in the page's words. */
+function row(r: SuggestedRow, section: SuggestedSection['id']): Row {
+  const x = r.excluded;
+  const count = () => L('search.row.mediaCount', r.count ?? 0);
+  const action: Action | undefined = r.then ? { ...r.then, remember: x || r.kind === 'keyword' || r.kind === 'folder' ? undefined : r.kind === 'history' ? r.name : r.name.toLowerCase() } : undefined;
+  const tint = x ? 'exclude' as const : undefined;
+  const minus = <MinusCircle size={14} />;
+  switch (r.kind) {
+    case 'keyword': {
+      const k = searchKeywords().find((w) => w.id === r.name);
+      if (!k) return { id: r.id, title: r.name, action };
+      return x ? { id: r.id, title: `−${k.word}`, subtitle: L(`search.kw.${k.id}.exclude`), icon: minus, tint, action }
+        : { id: r.id, title: k.word, subtitle: keywordHint(k), icon: SYMBOLS[k.id], action };
     }
-    if (q) {
-      out.push({ title: L('search.section.content'), rows: [
-        { id: 'term-minus', title: L('search.row.exclude', q), icon: <MinusCircle size={14} />, tint: 'exclude', action: { word: `-${q}` } },
-        ...tags.filter((t) => t.label.toLowerCase().includes(q) && t.label !== q).sort(byCount).slice(0, 6).map((t): Row => ({
-          id: `tag-minus-${t.label}`, title: L('search.row.excludeTag', t.label), subtitle: L('search.row.mediaCount', t.count),
-          icon: <Tag size={14} />, tint: 'exclude', action: { word: `-${t.label.toLowerCase()}` },
-        })),
-      ] });
-      const fs = folderList.filter((f) => f.name.toLowerCase().includes(q) && !present.has(`-${folderKey(f.name)}`));
-      if (fs.length) {
-        out.push({ title: L('search.section.folders'), rows: fs.map((f) => ({
-          id: `folder-minus-${f.name}`, title: f.name, subtitle: L('search.row.mediaCount', f.count),
-          icon: <MinusCircle size={14} />, tint: 'exclude', action: { folder: f.name, excluded: true },
-        })) });
-      }
-    }
-    return out;
+    case 'term': return { id: r.id, title: L(x ? 'search.row.exclude' : 'search.row.searchFor', r.name), icon: x ? minus : <Search size={14} />, tint, action };
+    case 'tag': return { id: r.id, title: x ? L('search.row.excludeTag', r.name) : r.name, subtitle: count(), icon: <Tag size={14} />, tint, action };
+    case 'folder': return {
+      id: r.id, title: r.name, subtitle: section === 'folders' && !x ? L('search.row.onlyFolder', r.count ?? 0) : count(),
+      icon: x ? minus : <Folder size={14} />, tint: tint ?? 'folder', action,
+    };
+    case 'history': return { id: r.id, title: r.name, icon: <History size={14} />, tint: 'secondary', action };
+    case 'clear_history': return { id: r.id, title: L('search.clearHistory'), destructive: true, action: { clearHistory: true } };
+    default: return { id: r.id, title: L(r.kind === 'no_folders' ? 'search.noFolders' : 'search.noMatchingFolders'), icon: <Folder size={14} /> };
   }
-
-  const kws = searchKeywords().filter((k) => !present.has(k.key) && matches(k));
-  if (kws.length) {
-    out.push({ title: L('search.section.conditions'), rows: kws.map((k) => ({
-      id: `kw-${k.id}`, title: k.word, subtitle: keywordHint(k), icon: SYMBOLS[k.id], action: { key: k.key },
-    })) });
-  }
-  if (typed) {
-    out.push({ title: L('search.section.content'), rows: [
-      { id: 'term', title: L('search.row.searchFor', typed), icon: <Search size={14} />, action: { word: q } },
-      ...tags.filter((t) => t.label.toLowerCase().includes(q) && !terms.includes(t.label)).sort(byCount).slice(0, 8).map((t): Row => ({
-        id: `tag-${t.label}`, title: t.label, subtitle: L('search.row.mediaCount', t.count), icon: <Tag size={14} />, action: { word: t.label.toLowerCase() },
-      })),
-    ] });
-    const fs = folderList.filter((f) => f.name.toLowerCase().includes(q));
-    if (fs.length) {
-      out.push({ title: L('search.section.folders'), rows: fs.map((f) => ({
-        id: `folder-${f.name}`, title: f.name, subtitle: L('search.row.onlyFolder', f.count), icon: <Folder size={14} />, tint: 'folder', action: { folder: f.name, excluded: false },
-      })) });
-    }
-  } else {
-    const recent = history().filter((t) => !terms.includes(t)).slice(0, 6);
-    if (recent.length) {
-      out.push({ title: L('search.section.recent'), rows: [
-        ...recent.map((t): Row => ({ id: `recent-${t}`, title: t, icon: <History size={14} />, tint: 'secondary', action: { word: t } })),
-        { id: 'clearHistory', title: L('search.clearHistory'), destructive: true, action: { clearHistory: true } },
-      ] });
-    }
-  }
-  return out;
 }
 
 export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: string) => void }) {
@@ -138,14 +75,13 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
   const now = useRef({ keys, text });
   const setKeys = (k: string[]) => { now.current.keys = k; setKeysShown(k); };
   const setText = (t: string) => { now.current.text = t; setTextShown(t); };
-  const [reading, setReading] = useState<SearchReading | null>(null);
+  const [suggested, setSuggested] = useState<SuggestedSection[]>([]);
   const [open, setOpen] = useState(false);
   const [pick, setPick] = useState(-1);
-  const [tags, setTags] = useState<TagCount[]>([]);
+  const [remembered, setRemembered] = useState(0);
   const [, redraw] = useState(0);
   const version = useStore(libraryVersion);
   const mascot = useStore(mascotEnabled);
-  const f = useStore(folders);
   const totals = useStore(stats);
   const input = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -161,12 +97,18 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
     core.search({ ask: 'open', text: value }).then((s) => { if (latest) { setKeys(s.keys); setText(s.rest); } }, () => {});
     return () => { latest = false; };
   }, [value]);
+  // the tags and folders are read as the list opens and when the library changes
+  const read = useRef(-1);
   useEffect(() => {
+    if (!open) { read.current = -1; return; }
     let latest = true;
-    core.search({ ask: 'read', keys, text }).then((r) => { if (latest) setReading(r); }, () => {});
+    const reload = read.current !== version;
+    core.suggest({ keys, text, history: history(), reload }).then((s) => {
+      if (reload) read.current = version;
+      if (latest) setSuggested(s);
+    }, () => {});
     return () => { latest = false; };
-  }, [keys, text]);
-  useEffect(() => { if (open) allTags(version).then(setTags, () => {}); }, [open, version]);
+  }, [open, version, keys, text, remembered]);
   useEffect(() => {
     if (!open) return;
     const place = () => redraw((n) => n + 1);
@@ -174,7 +116,7 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
     return () => window.removeEventListener('resize', place);
   }, [open]);
 
-  const sections = useMemo(() => sectionsFor(reading, keys, tags, f?.folders ?? []), [reading, keys, tags, f, open]);
+  const sections = useMemo(() => suggested.map((s): Section => ({ title: L(TITLES[s.id]), rows: s.rows.map((r) => row(r, s.id)) })), [suggested]);
   const rows = useMemo(() => sections.flatMap((s) => s.rows).filter((r) => r.action), [sections]);
   useEffect(() => setPick(-1), [text, keys]);
 
@@ -207,24 +149,12 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
   useEffect(() => () => window.clearTimeout(pending.current), []);
 
   /** A row chosen: what was typed gives way to it, the search runs and the list stays. */
-  const perform = async (a: Action) => {
+  const perform = (a: Action) => {
     input.current?.focus();
-    if ('clearHistory' in a) { forget(); redraw((n) => n + 1); return; }
-    let ks = [...keys];
-    if ('word' in a) {
-      if (!isExcluded(a.word)) remember(a.word);
-    } else if ('key' in a) {
-      ks.push(a.key);
-    } else {
-      if (isPendingFolder(ks[ks.length - 1])) ks.pop();
-      if (!a.excluded) ks = ks.filter((k) => !k.startsWith('d:'));
-      ks.push(`${a.excluded ? '-' : ''}${folderKey(a.folder)}`);
-    }
-    // the other words stay; the one being typed gives way to what was picked
-    const words = await core.search({ ask: 'append', add: 'word' in a ? [a.word] : [], text, keep_typed: false }).catch(() => null);
-    if (words === null) return;
-    setKeys(ks.filter((k, i) => ks.indexOf(k) === i));
-    setText(words);
+    if ('clearHistory' in a) { forget(); setRemembered((n) => n + 1); return; }
+    if (a.remember) remember(a.remember);
+    setKeys(a.keys);
+    setText(a.text);
     void search();
   };
 
@@ -272,9 +202,9 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
           if (e.nativeEvent.isComposing) return;
           if (e.key === 'ArrowDown' && rows.length) { e.preventDefault(); setOpen(true); setPick((pick + 1) % rows.length); }
           else if (e.key === 'ArrowUp' && rows.length) { e.preventDefault(); setOpen(true); setPick(pick <= 0 ? rows.length - 1 : pick - 1); }
-          else if (e.key === 'Tab' && open && rows.length && (pick >= 0 || text.trim())) { e.preventDefault(); void perform(rows[Math.max(pick, 0)].action!); }
+          else if (e.key === 'Tab' && open && rows.length && (pick >= 0 || text.trim())) { e.preventDefault(); perform(rows[Math.max(pick, 0)].action!); }
           else if (e.key === 'Enter') {
-            if (open && pick >= 0 && rows[pick]) { void perform(rows[pick].action!); return; }
+            if (open && pick >= 0 && rows[pick]) { perform(rows[pick].action!); return; }
             void submit();
           } else if ((e.key === 'Backspace' || e.key === 'Delete') && !text && keys.length) {
             e.preventDefault();
@@ -310,7 +240,7 @@ export function SearchBar({ value, onSearch }: { value: string; onSearch: (q: st
                 const at = r.action ? ++index : -1;
                 return (
                   <button key={r.id} disabled={!r.action} className={`suggest-row${at >= 0 && at === pick ? ' on' : ''}${r.destructive ? ' destructive' : ''}`}
-                    onMouseEnter={() => { if (at >= 0) setPick(at); }} onClick={() => { if (r.action) void perform(r.action); }}>
+                    onMouseEnter={() => { if (at >= 0) setPick(at); }} onClick={() => { if (r.action) perform(r.action); }}>
                     <span className={`suggest-icon ${r.tint ?? 'accent'}`}>{r.icon}</span>
                     <span className="suggest-label">{r.title}</span>
                     {r.subtitle && <span className="suggest-hint">{r.subtitle}</span>}

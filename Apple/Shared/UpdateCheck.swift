@@ -14,23 +14,29 @@ enum UpdateCheck {
     private static let lastKey = "update.lastCheck", skippedKey = "update.skipped"
     static func skip(_ version: String) { UserDefaults.standard.set(version, forKey: skippedKey) }
 
-    /// Off the main thread; `done` on it with the newer release (nil: current, or not due).
-    /// `manual` checks now and also offers a skipped version.
+    /// What this device remembers of its checks, for the core's rule (once a day, not a skipped
+    /// version unless `manual`). Kept in seconds here, as earlier versions did.
+    static func ask(manual: Bool, last: String = lastKey, skipped: String = skippedKey) -> Core.UpdateAsk {
+        let ud = UserDefaults.standard
+        return Core.UpdateAsk(manual: manual, lastCheck: Int64(ud.double(forKey: last) * 1000), skipped: ud.string(forKey: skipped))
+    }
+
+    /// Off the main thread; `done` on it with the newer release (nil: current). A check nobody
+    /// asked for ends quietly when it was not due, found nothing or failed.
     static func run(manual: Bool = false, done: @escaping @MainActor (Result<Core.UpdateInfo?, Error>) -> Void) {
         guard let repo else { return }
         let ud = UserDefaults.standard
-        if !manual, Date().timeIntervalSince1970 - ud.double(forKey: lastKey) < 86_400 { return }
         #if os(iOS)
         let suffixes = ["-iOS-unsigned.ipa"]      // iOS: the app's .ipa, downloaded (never installed here)
         #else
         let suffixes = [".dmg"]
         #endif
-        let current = current
+        let current = current, ask = ask(manual: manual)
         DispatchQueue.global(qos: .utility).async {
-            let r = Result { try Core.checkUpdate(repo: repo, current: current, suffixes: suffixes) }
+            let r = Result { try Core.checkUpdate(repo: repo, current: current, suffixes: suffixes, ask: ask) }
             DispatchQueue.main.async {
-                if case .success = r { ud.set(Date().timeIntervalSince1970, forKey: lastKey) }
-                let shown = r.map { info in info.flatMap { !manual && ud.string(forKey: skippedKey) == $0.version ? nil : $0 } }
+                if case .success(let c) = r, c.checked { ud.set(Date().timeIntervalSince1970, forKey: lastKey) }
+                let shown = r.map(\.info)
                 // a check nobody asked for stays quiet when it fails (offline, rate limited)
                 if !manual, case .failure = shown { return }
                 MainActor.assumeIsolated { done(shown) }

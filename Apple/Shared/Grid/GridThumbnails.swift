@@ -144,7 +144,7 @@ final class GridThumbnails {
     }
 
     /// The folder of this library's thumbnails (a test library never shares them with the real one).
-    private static let libraryCache: URL = {
+    static let libraryCache: URL = {
         let fm = FileManager.default
         let all = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("GridThumbnails", isDirectory: true)
         let lib = Core.libraryDirectory.standardizedFileURL.path

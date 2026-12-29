@@ -23,11 +23,8 @@ enum ModelCatalog {
     static var taggers: [CatalogModel] { all.filter { $0.role == .tagger } }
     static func find(_ repo: String) -> CatalogModel? { all.first { $0.repo == repo } }
 
-    /// A sensible default for this device's memory: the largest tagger recommended for it.
-    static var recommendedTagger: CatalogModel {
-        let gb = Int(Double(ProcessInfo.processInfo.physicalMemory) / 1e9)
-        return taggers.filter { $0.recommendGb <= gb }.max { $0.recommendGb < $1.recommendGb } ?? taggers[0]
-    }
+    /// This device's memory, which a model shares: the core recommends the largest that fits it.
+    static var memoryGB: UInt32 { UInt32(Double(ProcessInfo.processInfo.physicalMemory) / 1e9) }
 }
 
 /// Installed models and which ones are the defaults. Several models can be installed at once;
@@ -127,9 +124,8 @@ final class ModelStore {
 
     /// Keeps defaults valid and picks one when none is set; never triggers re-tagging.
     func adoptInstalled() {
-        if activeTaggerId.map({ id in !taggerIds.contains(id) }) ?? true {
-            UserDefaults.standard.set(taggers.first(where: { $0.repo == ModelCatalog.recommendedTagger.repo })?.id ?? taggers.first?.id, forKey: "ai.tagger.id")
-        }
+        let best = Core.aiTagger(activeTaggerId, memoryGB: ModelCatalog.memoryGB)
+        if best != activeTaggerId { UserDefaults.standard.set(best, forKey: "ai.tagger.id") }
         notify()
     }
 

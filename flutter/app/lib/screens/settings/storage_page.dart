@@ -12,6 +12,7 @@ import '../settings_page.dart';
 import 'ai_page.dart';
 import '../../widgets/text_menu.dart';
 import '../../platform/os.dart';
+import '../../services/format.dart';
 
 /// 设置 → 存储空间: what the app takes on this device, as a bar of its parts and a list that says
 /// what each part holds. The same groups and the same actions as the native apps': how it compares
@@ -48,53 +49,10 @@ Future<Map<String, List<String>>> storagePlaces(String thumbnails) async {
   return places;
 }
 
-/// The groups this page may clear; everything else is the library or the app itself. The bin is
-/// permanent, so it starts unticked.
+/// The groups this page may clear (the core's `CLEARABLE`). The bin is permanent, so it starts
+/// unticked.
 const clearableStorage = {'thumbnails', 'cache', 'bin'};
 const _selectedAtFirst = {'thumbnails', 'cache'};
-
-/// What could not be cleared, and why.
-typedef StorageSkip = ({String path, String reason});
-
-/// Clears the files of [keys] among [places], off the main thread, and gives back what stayed.
-/// Thumbnails: the files only, the running grid keeps writing into its folders. The cache: files
-/// touched in the last hour stay, a share or an export may be using them. The bin is the core's
-/// (the caller's) to empty. [recentReason] is the wording for those left because they are recent.
-Future<List<StorageSkip>> clearStorageFiles(Set<String> keys, Map<String, List<String>> places, {required String recentReason}) => coreRunAsync(() {
-      final skipped = <StorageSkip>[];
-      final recent = DateTime.now().subtract(const Duration(hours: 1));
-      void remove(FileSystemEntity e, {bool keepRecent = false}) {
-        try {
-          if (keepRecent && e.statSync().modified.isAfter(recent)) {
-            skipped.add((path: e.path, reason: recentReason));
-            return;
-          }
-          e.deleteSync(recursive: true);
-        } on FileSystemException catch (error) {
-          skipped.add((path: e.path, reason: error.osError?.message ?? error.message));
-        }
-      }
-
-      for (final key in keys.intersection(clearableStorage)) {
-        for (final place in places[key] ?? const <String>[]) {
-          final type = FileSystemEntity.typeSync(place, followLinks: false);
-          if (type == FileSystemEntityType.notFound) continue;
-          // the caches folder's entries may be listed one by one: an entry may be a file
-          if (type != FileSystemEntityType.directory) {
-            remove(File(place), keepRecent: key == 'cache');
-          } else if (key == 'thumbnails') {
-            for (final e in Directory(place).listSync(recursive: true, followLinks: false).whereType<File>()) {
-              remove(e);
-            }
-          } else {
-            for (final e in Directory(place).listSync(followLinks: false)) {
-              remove(e, keepRecent: key == 'cache');
-            }
-          }
-        }
-      }
-      return skipped;
-    });
 
 class _StoragePageState extends State<StoragePage> {
   StorageUsage? _usage;
@@ -153,7 +111,7 @@ class _StoragePageState extends State<StoragePage> {
       context: context,
       builder: (dialog) => AlertDialog(
         title: Text(L('storage.clear.title')),
-        content: Text([L('storage.clear.message', [_bytes(size)]), if (bin) L('storage.clear.binWarning')].join('\n')),
+        content: Text([L('storage.clear.message', [formatBytes(size)]), if (bin) L('storage.clear.binWarning')].join('\n')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(L('common.cancel'))),
           FilledButton(key: const ValueKey('storage-clear-confirm'), style: FilledButton.styleFrom(backgroundColor: Theme.of(dialog).colorScheme.error, foregroundColor: Theme.of(dialog).colorScheme.onError), onPressed: () => Navigator.pop(dialog, true), child: Text(L('storage.clear.confirm'))),
@@ -167,17 +125,16 @@ class _StoragePageState extends State<StoragePage> {
     final keys = _chosen(u).map((g) => g.key).toSet();
     setState(() => _clearing = true);
     final places = await storagePlaces(widget.library.thumbs.cacheDir);
-    final skipped = await clearStorageFiles(keys, places, recentReason: L('storage.clear.recent'));
+    var skipped = <({String path, String reason})>[];
+    try {
+      final kept = await coreRunAsync(() => Core.storageClear(keys, places));
+      skipped = [for (final k in kept) (path: k.path.isEmpty ? L('storage.group.bin') : k.path, reason: k.reason ?? L('storage.clear.recent'))];
+    } catch (e) {
+      skipped = [(path: L('storage.title'), reason: '$e')];
+    }
     // thumbnails held in memory point at files that may be gone now: made again when shown
     widget.library.thumbs.clear();
-    if (keys.contains('bin')) {
-      try {
-        await emptyTrashOff();
-        await widget.library.refresh();
-      } catch (e) {
-        skipped.add((path: L('storage.group.bin'), reason: '$e'));
-      }
-    }
+    if (keys.contains('bin')) await widget.library.refresh();
     await _measure();
     if (!mounted) return;
     setState(() => _clearing = false);
@@ -185,24 +142,13 @@ class _StoragePageState extends State<StoragePage> {
     await showDialog<void>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text(L('storage.clear.done', [_bytes(u.total > after ? u.total - after : 0)])),
+        title: Text(L('storage.clear.done', [formatBytes(u.total > after ? u.total - after : 0)])),
         content: skipped.isEmpty
             ? null
             : SingleChildScrollView(child: SelectableText(contextMenuBuilder: appTextMenu, [L('storage.clear.skipped'), for (final s in skipped) '${s.path}\n${s.reason}'].join('\n\n'))),
         actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: Text(L('common.ok')))],
       ),
     );
-  }
-
-  static String _bytes(int b) {
-    const units = ['B', 'KB', 'MB', 'GB', 'TB']; // i18n-exempt: unit symbols
-    var v = b.toDouble();
-    var u = 0;
-    while (v >= 1000 && u < units.length - 1) {
-      v /= 1000;
-      u++;
-    }
-    return '${u == 0 ? v.toStringAsFixed(0) : v.toStringAsFixed(v < 10 ? 1 : 0)} ${units[u]}';
   }
 
   @override
@@ -230,7 +176,7 @@ class _StoragePageState extends State<StoragePage> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(8, 4, 8, 20),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(_bytes(u.total), key: const ValueKey('storage-total'), style: theme.textTheme.displayMedium?.copyWith(fontWeight: FontWeight.w800, color: scheme.onSurface)),
+                        Text(formatBytes(u.total), key: const ValueKey('storage-total'), style: theme.textTheme.displayMedium?.copyWith(fontWeight: FontWeight.w800, color: scheme.onSurface)),
                         const SizedBox(height: 12),
                         _SegmentBar(groups: u.groups, height: 10),
                       ]),
@@ -256,7 +202,7 @@ class _StoragePageState extends State<StoragePage> {
           padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
           child: Row(children: [
             Expanded(child: Text(L(title), style: theme.textTheme.titleSmall?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700))), // i18n-exempt: keys from _sections
-            Text(_bytes(parts.fold(0, (a, g) => a + g.bytes)), style: theme.textTheme.labelLarge?.copyWith(color: scheme.onSurfaceVariant)),
+            Text(formatBytes(parts.fold(0, (a, g) => a + g.bytes)), style: theme.textTheme.labelLarge?.copyWith(color: scheme.onSurfaceVariant)),
           ]),
         ),
         for (var i = 0; i < parts.length; i++)
@@ -283,7 +229,7 @@ class _StoragePageState extends State<StoragePage> {
           key: const ValueKey('storage-clear'),
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
           onPressed: size == 0 || _clearing ? null : () => _confirmClear(u),
-          child: Text(size > 0 ? '${L('storage.clear.selected')}  ${_bytes(size)}' : L('storage.clear.selected')),
+          child: Text(size > 0 ? '${L('storage.clear.selected')}  ${formatBytes(size)}' : L('storage.clear.selected')),
         ),
       ),
     );
@@ -349,7 +295,7 @@ class _StoragePageState extends State<StoragePage> {
         ),
         const SizedBox(width: 12),
         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Text(_bytes(g.bytes), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+          Text(formatBytes(g.bytes), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
           if (g.key == 'models')
             TextButton(
               key: const ValueKey('storage-manageModels'),

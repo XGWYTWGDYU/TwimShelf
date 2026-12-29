@@ -1,4 +1,4 @@
-import { L, store, type MediaRef, type ModelInfo } from '@twimshelf/core';
+import { L, currentLanguage, store, type MediaRef, type ModelInfo } from '@twimshelf/core';
 import { core } from '../../lib/core';
 import { posterFrame } from '../../lib/thumbs';
 import { libraryChanged } from '../../lib/library';
@@ -8,7 +8,6 @@ export interface ExternalModel { id: string; name: string; url: string; model: s
 export interface TaggerChoice { id: string; title: string; kind: 'local' | 'external' }
 export const promptFields = ['system', 'prompt', 'existing', 'vocabulary', 'context'] as const;
 export type Prompt = Record<typeof promptFields[number], string>;
-const modelsKey = 'ai.external';
 // where earlier versions kept the tagger and the switch, in each browser: the server has them now
 const oldSelectionKey = 'twimshelf.ai.tagger';
 const oldAutoKey = 'twimshelf.ai.auto';
@@ -17,26 +16,19 @@ export function modelTitle(model: ExternalModel): string {
   return model.name || model.model || model.url;
 }
 
-export function endpoint(url: string, path: string): URL {
+/** The services every device of the account shares, and what a key is bound to (core/src/ai/services.rs). */
+type Service = ExternalModel & { title: string; host: string; origin: string };
+export async function externalModels(): Promise<ExternalModel[]> {
+  return (await core.read<Service[]>(core.b.tl_ai_services())).map(({ id, name, url, model }) => ({ id, name, url, model }));
+}
+
+/** The address as the core reaches it; an address that cannot be asked is an error. */
+export async function checkService(model: ExternalModel): Promise<Service> {
   try {
-    const address = new URL(url.includes('://') ? url : `http://${url}`);
-    if (!['https:', 'http:'].includes(address.protocol) || address.username || address.password || address.search || address.hash) {
-      throw new Error();
-    }
-    address.pathname = address.pathname.replace(/\/+$/, '').replace(/\/(models|chat\/completions)$/, '');
-    // a bare host gets /v1; a base with its own path is kept (/v1beta/openai, /api/paas/v4)
-    if (address.pathname === '' || address.pathname === '/') address.pathname = '/v1';
-    address.pathname += '/' + path;
-    return address;
+    return await core.read<Service>(core.b.tl_ai_service_check(JSON.stringify(model)));
   } catch {
     throw new Error('models.external.err.url');
   }
-}
-
-const setting = (key: string) => core.read<string | null>(core.b.tl_setting(key));
-export const setSetting = (key: string, value: string | null) => core.read(core.b.tl_set_setting(key, value));
-export async function externalModels(): Promise<ExternalModel[]> {
-  return JSON.parse(await setting(modelsKey) ?? '[]') as ExternalModel[];
 }
 
 /** CUDA on the server's computer (core/src/ai/cuda.rs): downloaded when asked for. */
@@ -102,43 +94,32 @@ function credentialKeys(id: string) {
 async function modelCredential(model: ExternalModel): Promise<string | null> {
   const keys = credentialKeys(model.id);
   const origin = await readSecret(keys.origin);
-  if (!origin || new URL(origin).origin !== endpoint(model.url, 'models').origin) return null;
+  if (!origin || new URL(origin).origin !== new URL((await checkService(model)).origin).origin) return null;
   return readSecret(keys.key);
 }
 
 export async function saveModel(model: ExternalModel, key: string, clear: boolean) {
-  const origin = endpoint(model.url, 'models').origin;
+  const { origin } = await checkService(model);
   const models = await externalModels();
   const old = models.find((item) => item.id === model.id);
   const keys = credentialKeys(model.id);
-  if (key || clear || (old && endpoint(old.url, 'models').origin !== origin)) {
+  const before = old && await checkService(old).then((o) => o.origin, () => '');
+  if (key || clear || (old && before !== origin)) {
     await updateSecrets({ [keys.key]: key || null, [keys.origin]: key ? origin : null });
   }
-  await setSetting(modelsKey, JSON.stringify([...models.filter((item) => item.id !== model.id), model]));
+  await core.read(core.b.tl_ai_service_save(JSON.stringify(model)));
 }
 
 export async function deleteModel(model: ExternalModel) {
   const keys = credentialKeys(model.id);
   await updateSecrets({ [keys.key]: null, [keys.origin]: null });
-  await setSetting(modelsKey, JSON.stringify((await externalModels()).filter((item) => item.id !== model.id)));
-  await setSetting(`ai.modelPrompt.${model.id}`, null);
+  await core.read(core.b.tl_ai_service_remove(model.id));
 }
 
-export function defaultPrompt(): Prompt {
-  return Object.fromEntries(promptFields.map((key) => [key, L(`prompt.default.${key}`)])) as Prompt;
-}
-
-export async function getPrompt(id: string): Promise<Prompt> {
-  const own = await setting(`ai.modelPrompt.${id}`);
-  if (own) return { ...defaultPrompt(), ...JSON.parse(own) };
-  const assigned = JSON.parse(await setting('ai.modelPrompts') ?? '{}')?.[id];
-  if (assigned) {
-    const prompts: Array<{ id: string; prompt: Partial<Prompt> }> = JSON.parse(await setting('ai.prompts') ?? '[]');
-    const prompt = prompts.find((entry) => entry.id === assigned)?.prompt;
-    if (prompt) return { ...defaultPrompt(), ...prompt };
-  }
-  return { ...defaultPrompt(), ...JSON.parse(await setting('ai.prompt') ?? '{}') };
-}
+export const defaultPrompt = () => core.read<Prompt>(core.b.tl_ai_default_prompt(currentLanguage()));
+/** The prompt a model tags with, as every device of the account has it. */
+export const getPrompt = (id: string) => core.read<Prompt>(core.b.tl_ai_prompt(id, currentLanguage()));
+export const savePrompt = (id: string, prompt: Prompt) => core.read(core.b.tl_ai_prompt_save(id, JSON.stringify(prompt)));
 
 /** The model a picture is tagged with, as the core takes it (core/src/ai/mod.rs). */
 type ModelRef = { kind: 'external'; id: string; url: string; model: string; key: string | null };
@@ -181,6 +162,7 @@ export const autoTag = store(true);
 
 export interface TaggingState {
   running: boolean;
+  paused: boolean;
   modelName: string;
   done: number;
   total: number;
@@ -189,11 +171,12 @@ export interface TaggingState {
   error: string;
 }
 
-export const tagging = store<TaggingState>({ running: false, modelName: '', done: 0, total: 0, currentPath: null, currentKind: '', error: '' });
+export const tagging = store<TaggingState>({ running: false, paused: false, modelName: '', done: 0, total: 0, currentPath: null, currentKind: '', error: '' });
 
 interface Choice { known: boolean; model: string; auto: boolean }
 interface Status {
   running: boolean;
+  paused: boolean;
   title: string;
   done: number;
   total: number;
@@ -242,7 +225,7 @@ let framing = '';
 
 function show(s: Status) {
   tagging.set({
-    running: s.running, modelName: s.title, done: s.done, total: s.total,
+    running: s.running, paused: s.paused, modelName: s.title, done: s.done, total: s.total,
     currentPath: s.path, currentKind: s.kind ?? '', error: s.error?.message ?? refused,
   });
   if (written >= 0 && written !== s.written) libraryChanged();
@@ -307,6 +290,11 @@ export function checkAutoTagging() { choose({}); }
 /** `hold`: the person's stop, automatic tagging too until they ask again; otherwise only what runs now. */
 export function stopTagging(hold = true) {
   void core.read(core.b.tl_tagging_control(hold ? 'stop' : 'cancel')).catch(() => {}).then(wake);
+}
+
+/** Rests where it is until `resume`: the run goes on from there. */
+export function pauseTagging(on: boolean) {
+  void core.read(core.b.tl_tagging_control(on ? 'pause' : 'resume')).catch(() => {}).then(wake);
 }
 
 /** Tags what is new (or everything, `retag`) because someone asked. */

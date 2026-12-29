@@ -6,7 +6,7 @@ import { alertMessage } from '../../components/pickers';
 import { toast } from '../../components/toast';
 import { core } from '../../lib/core';
 import { fetchBeforeExport } from '../../lib/offload';
-import { exportFile, size } from '../settings/serverFiles';
+import { exportFile, size, skippedText } from '../settings/serverFiles';
 
 export function SearchExportDialog({
   mediaIds,
@@ -53,14 +53,7 @@ export function SearchExportDialog({
         ? L('export.summaryMedia', report.media, size(report.bytes))
         : L('export.summary', report.posts, report.media, size(report.bytes));
       if (report.skipped.length > 0) {
-        const lines = report.skipped.slice(0, 10)
-          .map((s) => L('export.skip.line', s.post_id, s.media_id.slice(0, 8), L(s.reason)))
-          .join('');
-        const more = report.skipped.length > 10 ? L('export.skip.more', report.skipped.length - 10) : '';
-        await alertMessage(
-          L('export.doneIncomplete'),
-          `${summary}\n\n${L('export.skipped', report.skipped.length)}${lines}${more}`,
-        );
+        await alertMessage(L('export.doneIncomplete'), `${summary}\n\n${skippedText(report)}`);
       } else {
         toast(`${L('export.done')} · ${summary}`);
       }

@@ -9,15 +9,16 @@ enum StorageReport {
     static var extraPlaces: [(key: String, url: URL)] {
         let fm = FileManager.default
         let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        let thumbs = caches.appendingPathComponent("GridThumbnails", isDirectory: true)
-        var v: [(key: String, url: URL)] = [("app", Bundle.main.bundleURL), ("thumbnails", thumbs)]
         #if os(iOS)
         // the app's own caches folder, without the thumbnails (a group of their own)
+        var v: [(key: String, url: URL)] = [("app", Bundle.main.bundleURL), ("thumbnails", caches.appendingPathComponent("GridThumbnails", isDirectory: true))]
         for u in (try? fm.contentsOfDirectory(at: caches, includingPropertiesForKeys: nil)) ?? [] where u.lastPathComponent != "GridThumbnails" { v.append(("cache", u)) }
         v.append(("cache", fm.temporaryDirectory))
         #else
-        // outside a sandbox the caches folder is shared: only this app's part of it
+        // outside a sandbox the caches folder is shared: only this app's part of it, and of the
+        // thumbnails those of this library (another library's belong to the app that opens it)
         // (its temporary folder too is shared with every other app of this user: neither counted nor cleared)
+        var v: [(key: String, url: URL)] = [("app", Bundle.main.bundleURL), ("thumbnails", GridThumbnails.libraryCache), ("cache", MacUpdate.downloads)]
         if let id = Bundle.main.bundleIdentifier { v.append(("cache", caches.appendingPathComponent(id, isDirectory: true))) }
         #endif
         return v
@@ -62,8 +63,8 @@ enum StorageReport {
     static func detail(_ key: String) -> String { L("storage.group." + key + ".detail") } // i18n-keys: storage.group.*.detail
     static func bytes(_ n: UInt64) -> String { ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file) }
 
-    /// The groups this page may clear; everything else is the library or the app itself. The bin
-    /// is permanent, so it starts unticked.
+    /// The groups this page may clear (the core's `CLEARABLE`). The bin is permanent, so it starts
+    /// unticked.
     static let clearable: Set<String> = ["thumbnails", "cache", "bin"]
     static let selectedAtFirst: Set<String> = ["thumbnails", "cache"]
 
@@ -74,34 +75,15 @@ enum StorageReport {
         return p >= 10 ? String(format: "%.0f%%", p) : String(format: "%.1f%%", p)
     }
 
-    /// Clears [keys] off the main thread. `done` on the main thread gets what could not be cleared
-    /// and why. Files of the "cache" group touched in the last hour stay: a share or an export may
-    /// be using them.
+    /// Clears `keys` off the main thread. `done` on the main thread gets what could not be cleared
+    /// and why.
     static func clear(_ keys: Set<String>, done: @escaping @MainActor ([(path: String, reason: String)]) -> Void) {
         let places = extraPlaces
         DispatchQueue.global(qos: .userInitiated).async {
-            let fm = FileManager.default
-            let recent = Date().addingTimeInterval(-3600)
             var skipped: [(path: String, reason: String)] = []
-            for (key, folder) in places where keys.contains(key) && clearable.contains(key) {
-                // iOS lists the caches folder's entries one by one: an entry may be a file
-                var isFolder: ObjCBool = false
-                guard fm.fileExists(atPath: folder.path, isDirectory: &isFolder) else { continue }
-                // thumbnails: the files only, the running grid keeps writing into its folders
-                let items: [URL] = !isFolder.boolValue ? [folder]
-                    : key == "thumbnails" ? (fm.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey])?.compactMap { $0 as? URL } ?? []).filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true }
-                    : (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-                for item in items {
-                    if key == "cache", let date = (try? item.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate, date > recent {
-                        skipped.append((item.path, L("storage.clear.recent")))
-                        continue
-                    }
-                    do { try fm.removeItem(at: item) } catch { skipped.append((item.path, error.localizedDescription)) }
-                }
-            }
-            if keys.contains("bin") {
-                do { try Core.emptyTrash() } catch { skipped.append((title("bin"), error.localizedDescription)) }
-            }
+            do {
+                skipped = try Core.storageClear(keys, extra: places).map { ($0.path.isEmpty ? title("bin") : $0.path, $0.reason ?? L("storage.clear.recent")) }
+            } catch { skipped.append((L("storage.title"), error.localizedDescription)) }
             DispatchQueue.main.async { MainActor.assumeIsolated { done(skipped) } }
         }
     }

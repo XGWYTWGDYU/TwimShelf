@@ -11,9 +11,9 @@ import { core } from '../../lib/core';
 import { useAsync, useInterval, useStore } from '../../lib/hooks';
 import { libraryVersion } from '../../lib/library';
 import {
-  activeTagger, autoTag, defaultPrompt, deleteModel, endpoint, externalModels,
-  checkAutoTagging, getPrompt, localAIInfo, modelTitle, promptFields, runTagging, saveModel, selectTagger,
-  setAuto, setSetting, stopTagging, tagging, testModel, unloadLocalModels, type CudaInfo, type ExternalModel, type Prompt,
+  activeTagger, autoTag, checkService, defaultPrompt, deleteModel, externalModels,
+  checkAutoTagging, getPrompt, localAIInfo, modelTitle, promptFields, runTagging, saveModel, savePrompt, selectTagger,
+  pauseTagging, setAuto, stopTagging, tagging, testModel, unloadLocalModels, type CudaInfo, type ExternalModel, type Prompt,
 } from './aiTagging';
 import { MODEL_SOURCES, ModelProgress } from './ModelHubPage';
 import { readSecret, size } from './serverFiles';
@@ -202,17 +202,19 @@ export default function AIPage() {
   }, new Map<string, number>()).entries()].sort((a, b) => b[1] - a[1]);
 
   const dl = status.data;
-  const anyRunning = activity.running || !!dl?.running;
+  // paused, nothing runs, and the card is the way back
+  const tagRun = activity.running || activity.paused;
+  const anyRunning = tagRun || !!dl?.running;
 
   return (
     <SettingsScreen title={L('common.aiModels')}>
       {anyRunning && (
         <Card tint="accent" spacing={14}>
-          {activity.running && (
+          {tagRun && (
             <ActivityRow
               kind="tagging"
               title={L('ai.activity.new', activity.modelName || activeChoice?.title || L('models.tagging'))}
-              detail={activity.total > 0 ? `${activity.done} / ${Math.max(activity.total, activity.done)}` : L('web.ai.processed', activity.done)}
+              detail={(activity.paused ? `${L('activity.paused')} · ` : '') + (activity.total > 0 ? `${activity.done} / ${Math.max(activity.total, activity.done)}` : L('web.ai.processed', activity.done))}
               progress={activity.total > 0 ? activity.done / Math.max(activity.total, activity.done) : (total > 0 ? done / total : undefined)}
               previewPath={activity.currentPath}
               previewIsVideo={activity.currentKind === 'video'}
@@ -233,9 +235,10 @@ export default function AIPage() {
             />
           )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            {activity.running && (
+            {tagRun && <>
+              <Button onClick={() => pauseTagging(!activity.paused)}>{activity.paused ? L('models.tagging.continue') : L('mac.pause')}</Button>
               <Button onClick={() => stopTagging()}>{L('models.stopTagging')}</Button>
-            )}
+            </>}
             {dl?.running && (
               <Button disabled={task.busy} onClick={() => void task.run(async () => {
                 await core.b.tl_model_cancel();
@@ -582,7 +585,7 @@ const PROMPT_META: Record<PromptFieldKey, { title: string; note: string }> = {
 function InlinePromptEditor({ modelId, onRetag }: { modelId: string; onRetag: () => void }) {
   const [field, setField] = useState<PromptFieldKey>('system');
   const [saved, setSaved] = useState<Prompt>();
-  const [texts, setTexts] = useState<Prompt>(() => defaultPrompt());
+  const [texts, setTexts] = useState<Prompt>({ system: '', prompt: '', existing: '', vocabulary: '', context: '' });
   const task = useTask();
 
   useEffect(() => {
@@ -599,7 +602,7 @@ function InlinePromptEditor({ modelId, onRetag }: { modelId: string; onRetag: ()
   const save = () => void task.run(async () => {
     const unchanged = saved && promptFields.every((k) => texts[k] === saved[k]);
     if (unchanged) return;
-    await change(setSetting(`ai.modelPrompt.${modelId}`, JSON.stringify(texts)));
+    await change(savePrompt(modelId, texts));
     setSaved(texts);
     const idx = await choose(
       L('prompt.saved'),
@@ -626,7 +629,7 @@ function InlinePromptEditor({ modelId, onRetag }: { modelId: string; onRetag: ()
       />
       <div style={{ fontSize: 11, color: 'var(--fg-2)' }}>{L(PROMPT_META[field].note)}</div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-        <Button disabled={task.busy} onClick={() => setTexts(defaultPrompt())}>{L('mac.prompt.reset')}</Button>
+        <Button disabled={task.busy} onClick={() => void task.run(async () => setTexts(await defaultPrompt()))}>{L('mac.prompt.reset')}</Button>
         <Button kind="primary" disabled={task.busy} onClick={save}>{L('mac.prompt.save')}</Button>
       </div>
     </div>
@@ -652,7 +655,7 @@ function ExternalModelEditor({ initial, isNew, onClose }: {
     return () => { live = false; };
   }, [initial.id, isNew]);
 
-  const validate = (): ExternalModel | null => {
+  const validate = async (): Promise<ExternalModel | null> => {
     const normalized: ExternalModel = {
       ...model,
       name: model.name.trim(),
@@ -664,7 +667,7 @@ function ExternalModelEditor({ initial, isNew, onClose }: {
       return null;
     }
     try {
-      endpoint(normalized.url, 'models');
+      await checkService(normalized);
     } catch {
       setError(L('models.external.needURL'));
       return null;
@@ -687,9 +690,9 @@ function ExternalModelEditor({ initial, isNew, onClose }: {
           <Button
             disabled={task.busy}
             onClick={() => {
-              const norm = validate();
-              if (!norm) return;
               void task.run(async () => {
+                const norm = await validate();
+                if (!norm) return;
                 const labels = await testModel(norm, key.trim(), clear);
                 await alertMessage(
                   L('models.external.success'),
@@ -703,9 +706,9 @@ function ExternalModelEditor({ initial, isNew, onClose }: {
             kind="primary"
             disabled={task.busy}
             onClick={() => {
-              const norm = validate();
-              if (!norm) return;
               void task.run(async () => {
+                const norm = await validate();
+                if (!norm) return;
                 await change(saveModel(norm, key.trim(), clear));
                 if (!activeTagger.get()) selectTagger(norm.id);
                 onClose();

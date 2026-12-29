@@ -453,6 +453,12 @@ export interface OffloadStatus {
   offloaded_bytes: number;
   /** Originals not here (offloaded, or still coming back after switching off): no backup then. */
   away?: number;
+  /** too few devices that keep every original were seen: nothing more is removed here */
+  few_full: boolean;
+  /** why no backup can be made here now */
+  no_backup: 'offloading' | 'coming_back' | null;
+  /** worth showing outside an account: it is on, or originals are elsewhere */
+  matters: boolean;
   full_apps: number;
   full_server: boolean;
   can_switch_on: boolean;

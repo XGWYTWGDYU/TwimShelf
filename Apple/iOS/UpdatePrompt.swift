@@ -16,7 +16,7 @@ enum UpdatePrompt {
             a = UIAlertController(title: L("update.current", UpdateCheck.current), message: nil, preferredStyle: .alert)
             a.addAction(UIAlertAction(title: L("common.ok"), style: .default))
         case .success(let info?):
-            a = UIAlertController(title: L("update.available.title", info.version), message: L("update.available.message", UpdateCheck.current), preferredStyle: .alert)
+            a = UIAlertController(title: L("update.available.title", info.version), message: [L("update.available.message", UpdateCheck.current), info.notes].filter { !$0.isEmpty }.joined(separator: "\n\n"), preferredStyle: .alert)
             a.addAction(UIAlertAction(title: L("update.openPage"), style: .default) { _ in
                 let target = info.assetUrl.flatMap(URL.init(string:)) ?? URL(string: info.pageUrl)
                 if let u = target, u.scheme == "https", u.host() == "github.com" { UIApplication.shared.open(u) }

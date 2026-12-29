@@ -82,7 +82,7 @@ class TransferPage extends StatelessWidget {
     final report = await withProgress<ImportReport>(context, L('common.importing'), run(source, folder, password), () async {
       final p = await Core.importStatusAsync();
       return p == null || p.folders_total == 0 ? null : p.folders_done / p.folders_total;
-    }, cancel: Core.cancelImportAsync);
+    });
     await library.refresh();
     if (!context.mounted || report == null) return;
     final text = L('import.summary.added', [report.posts, report.media]).trim() +

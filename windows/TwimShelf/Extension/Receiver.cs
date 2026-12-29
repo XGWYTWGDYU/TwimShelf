@@ -55,14 +55,12 @@ public static class Receiver
     {
         try
         {
-            var status = TlCore.ExtensionManagedStatus();
-            if (!status.Installed) return;
             var p = Prefs.Instance;
-            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            if (now - p.ExtUpdateLastCheck < 86_400_000) return;
-            var info = await TlCore.Run(() => TlCore.ExtensionManagedCheck(Updates.Repo));
-            p.ExtUpdateLastCheck = now;
-            if (!info.Installed || !info.HasUpdate || p.ExtUpdateSkipped == info.Latest) return;
+            var (last, skipped) = (p.ExtUpdateLastCheck, p.ExtUpdateSkipped);
+            var info = await TlCore.Run(() => TlCore.ExtensionManagedCheck(Updates.Repo, false, last, skipped));
+            if (!info.Checked) return;
+            p.ExtUpdateLastCheck = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (!info.Installed || !info.Offer) return;
             var choice = await Dialogs.Choose(
                 w,
                 L("ext.managed.prompt.title", info.Latest),

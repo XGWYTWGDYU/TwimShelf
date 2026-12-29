@@ -11,6 +11,7 @@ import '../app/prefs.dart';
 import '../l10n/l10n.dart';
 import '../platform/arch.dart';
 import '../platform/os.dart';
+import 'format.dart';
 
 /// 检查更新, in GitHub builds only: they are built with `--dart-define=TL_UPDATE_REPO=owner/name`;
 /// every other build has none and never looks. At most once a day when the app opens, or when
@@ -38,20 +39,21 @@ class Updates {
   /// Checks off the UI isolate; null when current (or a skipped version, unless [manual]).
   static Future<UpdateInfo?> check({bool manual = false}) async {
     final p = Prefs.instance;
-    final now = DateTime.now().millisecondsSinceEpoch;
-    if (!manual && now - p.updateLastCheck < const Duration(days: 1).inMilliseconds) return null;
     final version = await current();
-    final suffixes = _suffixes, arch = _arch;
-    final info = await coreRunAsync(() => Core.checkUpdate(repo: repo, current: version, suffixes: suffixes, arch: arch));
-    p.updateLastCheck = now;
-    if (info != null && !manual && p.updateSkipped == info.version) return null;
-    return info;
+    final suffixes = _suffixes, arch = _arch, last = p.updateLastCheck, skipped = p.updateSkipped;
+    final r = await coreRunAsync(() => Core.checkUpdate(repo: repo, current: version, suffixes: suffixes, arch: arch, manual: manual, lastCheck: last, skipped: skipped));
+    if (r.checked) p.updateLastCheck = DateTime.now().millisecondsSinceEpoch;
+    return r.info;
   }
 
   /// When the app opens: quiet unless there is a newer release (a failure is not shown).
   static Future<void> checkOnLaunch(BuildContext context) async {
     if (!enabled) return;
     try {
+      if (OS.isAndroid) {
+        final dir = await _dir();
+        await coreRunAsync(() => Core.tidyUpdates(dir));
+      }
       final info = await check();
       if (info != null && context.mounted) await offer(context, info);
     } catch (_) {}
@@ -83,7 +85,11 @@ class Updates {
       context: context,
       builder: (c) => AlertDialog(
         title: Text(L('update.available.title', [info.version])),
-        content: FutureBuilder(future: current(), builder: (c, v) => Text(L('update.available.message', [v.data ?? '']))),
+        scrollable: true,
+        content: FutureBuilder(
+          future: current(),
+          builder: (c, v) => Text([L('update.available.message', [v.data ?? '']), info.notes].where((t) => t.isNotEmpty).join('\n\n')),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, 'skip'), child: Text(L('update.skip'))),
           TextButton(onPressed: () => Navigator.pop(c), child: Text(L('update.later'))),
@@ -106,8 +112,10 @@ class Updates {
     await _install(context, info);
   }
 
+  static Future<String> _dir() async => await TlNative.updatesDir() ?? '${(await getTemporaryDirectory()).path}${OS.pathSeparator}updates';
+
   static Future<String> _download(UpdateInfo info) async {
-    final dir = await TlNative.updatesDir() ?? '${(await getTemporaryDirectory()).path}${OS.pathSeparator}updates';
+    final dir = await _dir();
     return coreRunAsync(() => Core.downloadUpdate(info, dir));
   }
 
@@ -124,7 +132,7 @@ class Updates {
 
   static Future<void> _install(BuildContext context, UpdateInfo info) async {
     final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(SnackBar(content: Text(L('update.downloading')), duration: const Duration(minutes: 10)));
+    messenger.showSnackBar(const SnackBar(content: UpdateDownloadProgress(), duration: Duration(hours: 2)));
     try {
       final file = await _download(info);
       messenger.hideCurrentSnackBar();
@@ -133,5 +141,52 @@ class Updates {
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(SnackBar(content: Text(L('update.failed', ['$e']))));
     }
+  }
+}
+
+/// 正在下载更新, with how much of it is there: asked from the core twice a second while shown.
+class UpdateDownloadProgress extends StatefulWidget {
+  const UpdateDownloadProgress({super.key, this.read = Core.updateProgress});
+  final ({int done, int total}) Function() read;
+
+  @override
+  State<UpdateDownloadProgress> createState() => _UpdateDownloadProgressState();
+}
+
+class _UpdateDownloadProgressState extends State<UpdateDownloadProgress> {
+  late final Timer _timer;
+  ({int done, int total}) _at = (done: 0, total: 0);
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      final now = widget.read();
+      if (mounted && now != _at) setState(() => _at = now);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final part = _at.total > 0 ? (_at.done / _at.total).clamp(0.0, 1.0) : null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('${L('update.downloading')}${part == null ? '' : ' ${(part * 100).floor()}%'}'),
+        const SizedBox(height: 10),
+        LinearProgressIndicator(value: part),
+        if (_at.done > 0) ...[
+          const SizedBox(height: 6),
+          Text(_at.total > 0 ? '${formatBytes(_at.done)} / ${formatBytes(_at.total)}' : formatBytes(_at.done), style: const TextStyle(fontSize: 12)),
+        ],
+      ],
+    );
   }
 }
