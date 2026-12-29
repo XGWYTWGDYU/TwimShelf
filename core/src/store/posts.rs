@@ -60,7 +60,7 @@ impl Store {
 
     /// Records a locally imported/downloaded file as media of a post. A media that is in the
     /// recycle bin or was deleted is left alone (Ok(false)) unless `revive` (the user explicitly
-    /// asked for this post again), which restores it — even after a permanent deletion.
+    /// asked for it again), which restores it — even after a permanent deletion.
     pub fn add_media(&self, id: &str, post_id: &str, ordinal: i64, kind: &MediaKind, path: &str, revive: bool) -> rusqlite::Result<bool> { self.atomic(|| {
         if self.trash_reg(id)?.state != crate::rules::LIVE {
             if !revive { return Ok(false); }

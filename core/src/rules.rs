@@ -302,9 +302,10 @@ pub fn strictly_inside<T: PartialEq>(path: &[T], root: &[T]) -> bool {
 }
 
 /// Backup restore: a media the backup had in the bin goes back into the bin only when this
-/// library has never seen it — a restore never bins something that exists here.
+/// library has never seen it or deleted it permanently — a restore never bins something that
+/// exists here.
 pub fn restore_to_bin(trashed_in_backup: bool, row_here: bool, reg_here: TrashReg) -> bool {
-    trashed_in_backup && !row_here && reg_here == TrashReg::default()
+    trashed_in_backup && (reg_here.state == PURGED || !row_here && reg_here == TrashReg::default())
 }
 
 /// A download worker finishing a link marks it done only when nobody asked for it again since
@@ -784,8 +785,9 @@ mod proofs {
     fn restore_and_job_rules() {
         let reg = TrashReg { inc: kani::any(), state: kani::any(), hlc: kani::any() };
         let (t, row): (bool, bool) = (kani::any(), kani::any());
-        if restore_to_bin(t, row, reg) { assert!(t && !row && reg.inc == 0 && reg.state == LIVE && reg.hlc == 0); }
-        if row || reg != TrashReg::default() { assert!(!restore_to_bin(t, row, reg)); }
+        if restore_to_bin(t, row, reg) { assert!(t && (reg.state == PURGED || !row && reg == TrashReg::default())); }
+        // what this library has, live or in its bin, is left as it is
+        if reg.state != PURGED && (row || reg != TrashReg::default()) { assert!(!restore_to_bin(t, row, reg)); }
         let (start, k): (i64, i64) = (kani::any(), kani::any());
         kani::assume(start >= 0 && start < i64::MAX / 2 && k >= 0 && k < 1000);
         let now = start + k;   // k requests arrived while the worker ran

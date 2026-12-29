@@ -88,7 +88,7 @@ impl Library {
         Ok(Some(reason.to_string()))
     }
 
-    /// Removes the copy of a file that an import or a backup restore stored for a media that is
+    /// Removes the copy of a file that a download stored for a media that is
     /// permanently deleted here (nothing refers to it any more). Called with the store locked
     /// (`db`), like `settle`: the check and the removal cannot interleave with a revival, or a
     /// restore from another device, which would otherwise leave a live media without its file.

@@ -45,7 +45,7 @@ pub struct ImportReport {
     pub media: usize,
     /// Paths of file-level issues (kept for older app versions).
     pub skipped: Vec<String>,
-    /// Media left alone because they are in the recycle bin or were deleted.
+    /// Media left alone because they are in the recycle bin.
     pub deleted: usize,
     /// Files whose content is identical to another file (stored once).
     pub duplicate_media: usize,
@@ -379,7 +379,7 @@ mod consume_tests {
     }
 
     #[test]
-    fn consume_preserves_media_that_was_purged_before_reimport() {
+    fn consume_stores_media_that_was_purged_before_reimport() {
         let root = std::env::temp_dir().join(format!("tl-consume-purged-{}", std::process::id()));
         let lib = Library::open(root.join("library")).unwrap();
         let share = root.join("share");
@@ -393,9 +393,10 @@ mod consume_tests {
         lib.trash_apply(std::slice::from_ref(&sha), TrashAction::Purge).unwrap();
 
         let report = import_loose_dir(&lib, &share, None, true).unwrap();
-        assert_eq!(report.deleted, 1);
-        assert_eq!(fs::read(path).unwrap(), bytes);
-        assert!(lib.db().media_row(&sha).unwrap().is_none());
+        assert_eq!((report.new_media, report.deleted), (1, 0));
+        assert!(!path.exists(), "stored again, so the share's copy goes");
+        let rel = lib.db().media_row(&sha).unwrap().unwrap().3;
+        assert_eq!(fs::read(lib.dir.join(rel)).unwrap(), bytes);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -827,7 +828,7 @@ fn import_post_folder(lib: &Library, src: &mut dyn Source, rep: &mut ImportRepor
 
 impl Library {
     /// Records one imported post and its stored files in one short transaction. Media in the
-    /// recycle bin or deleted are not brought back (a deleted file's copy is removed again).
+    /// recycle bin stay there; one that was deleted permanently is taken in again.
     pub fn record_import(&self, meta: &crate::model::PostMeta, stored: &[Stored], folder: &str, rep: &mut ImportReport) -> anyhow::Result<()> {
         // fields beyond their limits are cut (see `PostMeta::clamped`), and the report says so
         let (clamped, cut) = meta.clamped();
@@ -836,7 +837,6 @@ impl Library {
         {
             let db = self.db();
             let tx = db.conn().unchecked_transaction()?;
-            let mut drop_files = vec![];
             let merged_with = rep.folder_by_post.get(&meta.id).cloned();
             let existed = db.post_meta(&meta.id)?.is_some();
             if existed {
@@ -849,9 +849,10 @@ impl Library {
             }
             db.upsert_post_at(meta, rep.shared_at, |id, ext| self.dir.join(crate::oplog::blob_rel(id, ext)).exists())?;
             for (ordinal, f) in stored.iter().enumerate() {
-                let known = db.media_row(&f.sha)?.is_some();
+                let Some(purged) = self.reimport_state(&db, &f.sha, &f.rel, &f.src, rep)? else { continue };
+                let known = !purged && db.media_row(&f.sha)?.is_some();
                 rep.shas_by_post.entry(meta.id.clone()).or_default().push(f.sha.clone());
-                if db.add_media(&f.sha, &meta.id, ordinal as i64, &f.kind, &f.rel, false)? {
+                if db.add_media(&f.sha, &meta.id, ordinal as i64, &f.kind, &f.rel, purged)? {
                     rep.media += 1;
                     if known {
                         rep.duplicate_media += 1;
@@ -863,21 +864,27 @@ impl Library {
                 } else {
                     rep.deleted += 1;
                     rep.issue("in_bin", &f.src, tr!("import.inBin"), None);
-                    if db.trash_reg(&f.sha)?.state == crate::rules::PURGED {
-                        drop_files.push((f.sha.clone(), f.rel.clone()));
-                    } else {
-                        self.imported_blob_arrived(&db, &f.sha, &f.rel)?;
-                    }
+                    self.imported_blob_arrived(&db, &f.sha, &f.rel)?;
                 }
                 rep.first_by_sha.entry(f.sha.clone()).or_insert_with(|| f.src.clone());
             }
             tx.commit()?;
-            // still under the store lock: the state is checked again as each copy is removed
-            for (sha, rel) in drop_files { self.drop_purged_copy(&db, &sha, &rel); }
         }
         rep.posts += 1;
         rep.ids.push(meta.id.clone());
         Ok(())
+    }
+
+    /// Whether a stored file's media was deleted permanently, so that this import, which the user
+    /// asked for, brings it back. None (and an issue in the report) when its file is gone: the bin
+    /// was emptied after the file was stored, and a media without its file must not come back.
+    fn reimport_state(&self, db: &crate::store::Store, sha: &str, rel: &str, src: &str, rep: &mut ImportReport) -> anyhow::Result<Option<bool>> {
+        let purged = db.trash_reg(sha)?.state == crate::rules::PURGED;
+        if purged && !self.dir.join(rel).exists() {
+            rep.issue("unreadable", src, tr!("download.cleanedUp"), None);
+            return Ok(None);
+        }
+        Ok(Some(purged))
     }
 
     /// Puts every live media of every post the import touched into `folder` — also media of those
@@ -922,19 +929,27 @@ impl Library {
             let db = self.db();
             for id in &ids {
                 if db.post_live_count(id)? > 0 { continue; }
+                // Files left in the bin are listed on their own ("in_bin"): the other posts' files
+                // explain a hidden post only when every one of its files is live.
+                let shas = rep.shas_by_post.get(id).map_or(&[][..], |v| v);
+                if shas.is_empty() { hidden.push((id.clone(), None)); continue; }
+                let mut all_live = true;
+                for sha in shas { all_live &= db.trash_reg(sha)?.state == crate::rules::LIVE; }
+                if !all_live { hidden.push((id.clone(), None)); continue; }
                 // whose files are they now?
                 let mut owners: Vec<String> = vec![];
-                for sha in rep.shas_by_post.get(id).into_iter().flatten() {
+                for sha in shas {
                     if let Some((owner, _, _, _)) = db.media_row(sha)? {
                         let o = rep.folder_by_post.get(&owner).cloned().unwrap_or_else(|| tr!("import.postOwner", owner = owner));
                         if !owners.contains(&o) { owners.push(o); }
                     }
                 }
-                hidden.push((rep.folder_by_post.get(id).cloned().unwrap_or_else(|| id.clone()), owners));
+                hidden.push((rep.folder_by_post.get(id).cloned().unwrap_or_else(|| id.clone()), Some(owners)));
             }
         }
         rep.posts_without_media = hidden.len();
         for (folder, owners) in hidden {
+            let Some(owners) = owners else { continue };
             rep.issue("post_hidden", &folder, tr!("import.hidden"),
                       (!owners.is_empty()).then(|| owners.join(&tr!("list.separator"))));
         }

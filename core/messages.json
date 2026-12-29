@@ -498,10 +498,10 @@
   "zh-Hant": "這則貼文的所有媒體都與其他貼文的檔案完全相同，媒體歸入那則貼文，因此這則貼文不單獨顯示"
  },
  "import.inBin": {
-  "en": "This file's item is in Recently Deleted or was deleted permanently; not brought back",
-  "ja": "このファイルのメディアはゴミ箱にあるか完全に削除済みのため、戻しませんでした",
-  "zh-Hans": "这个文件对应的媒体在回收站里或已被永久删除，未恢复",
-  "zh-Hant": "這個檔案對應的媒體在垃圾桶裡或已被永久刪除，未恢復"
+  "en": "This file's item is in Recently Deleted, so it was not brought back; you can restore it from there",
+  "ja": "このファイルのメディアはゴミ箱にあるため、戻しませんでした。必要ならゴミ箱から復元できます",
+  "zh-Hans": "这个文件对应的媒体在回收站里，未恢复；需要时可以从回收站还原",
+  "zh-Hant": "這個檔案對應的媒體在垃圾桶裡，未恢復；需要時可以從垃圾桶還原"
  },
  "import.inSubfolder": {
   "en": "In a subfolder of the post folder “{folder}” (only files placed directly in a post folder are read)",

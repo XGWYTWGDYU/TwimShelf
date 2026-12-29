@@ -129,27 +129,28 @@ fn import_pack_inner(lib: &Library, path: &Path, folder: Option<&str>, password:
         {
             let db = lib.db();
             let tx = db.conn().unchecked_transaction()?;
-            let mut drop_files = vec![];
             if db.post_meta(&p.meta.id)?.is_some() { rep.merged_posts += 1; }
             // fields beyond their limits are cut (see `PostMeta::clamped`), and the report says so
             let (meta, cut) = p.meta.clamped();
             for field in cut { rep.issue("post_text_truncated", &p.meta.id, tr!("import.fieldCut", id = p.meta.id, field = crate::i18n::text(field)), None); }
             db.upsert_post_at(&meta, rep.shared_at.or_else(|| added(p.added_at)), |id, ext| lib.dir.join(crate::oplog::blob_rel(id, ext)).exists())?;
             for (m, rel, _) in &stored {
+                let Some(purged) = lib.reimport_state(&db, &m.sha256, rel, &m.file, &mut rep)? else { continue };
                 rep.note_file(&m.sha256, &m.file, &p.meta.id);
-                let existed = db.media_row(&m.sha256)?.is_some();
-                // a backup's binned media goes back to the bin only when it is new here
-                let new_here = crate::rules::restore_to_bin(true, db.media_row(&m.sha256)?.is_some(), db.trash_reg(&m.sha256)?);
-                if db.media_row(&m.sha256)?.is_some() && db.trash_reg(&m.sha256)?.state == crate::rules::LIVE {
+                let existed = !purged && db.media_row(&m.sha256)?.is_some();
+                // a backup's binned media goes back to the bin only when that bins nothing that exists here
+                let to_bin = crate::rules::restore_to_bin(m.trashed, db.media_row(&m.sha256)?.is_some(), db.trash_reg(&m.sha256)?);
+                if existed && db.trash_reg(&m.sha256)?.state == crate::rules::LIVE {
                     rep.duplicate_media += 1;
                     // listed like any import's repeat: the record shows the library's copy
                     rep.duplicate(&m.file, &m.sha256, None);
                 }
-                // Media in the recycle bin or deleted stay that way (restore them from the bin).
-                if !db.add_media(&m.sha256, &p.meta.id, m.ordinal, &m.kind, rel, false)? {
+                // Media in the recycle bin stay there (restore them from the bin); one that was
+                // deleted permanently comes back.
+                if !db.add_media(&m.sha256, &p.meta.id, m.ordinal, &m.kind, rel, purged)? {
                     rep.deleted += 1;
-                    if db.trash_reg(&m.sha256)?.state == crate::rules::PURGED { drop_files.push((m.sha256.clone(), rel.clone())); }
-                    else { lib.imported_blob_arrived(&db, &m.sha256, rel)?; }
+                    rep.issue("in_bin", &m.file, tr!("import.inBin"), None);
+                    lib.imported_blob_arrived(&db, &m.sha256, rel)?;
                     continue;
                 }
                 for t in &m.tags {
@@ -161,13 +162,11 @@ fn import_pack_inner(lib: &Library, path: &Path, folder: Option<&str>, password:
                 for f in &m.folders { db.add_to_folder(f, &[m.sha256.clone()])?; }
                 if m.album { db.mark_album(&m.sha256)?; }
                 if m.favorite { db.set_favorite(&m.sha256, true)?; }
-                if m.trashed && new_here { db.trash_action(&m.sha256, crate::rules::TrashAction::Trash)?; rep.to_bin += 1; }
+                if to_bin { db.trash_action(&m.sha256, crate::rules::TrashAction::Trash)?; rep.to_bin += 1; }
                 rep.media += 1;
             }
             if p.recent_at != 0 { db.mark_recent(&p.meta.id, p.recent_at)?; }
             tx.commit()?;
-            // still under the store lock: the state is checked again as each copy is removed
-            for (sha, rel) in drop_files { lib.drop_purged_copy(&db, &sha, &rel); }
         }
         rep.posts += 1;
         rep.ids.push(p.meta.id.clone());
@@ -383,8 +382,8 @@ mod tests {
         let blob = lib.dir.join(crate::oplog::blob_rel(&one, "jpg"));
         assert!(!blob.exists());
         let r = import();
-        assert_eq!(r.deleted, 1);
-        assert!(!blob.exists(), "a deleted file is not left behind by a re-import");
+        assert_eq!((r.new_media, r.deleted), (1, 0));
+        assert!(blob.exists(), "imported again: it is back with its file");
         // retention: nothing expires early; a month later it does
         let two = hex::encode(Sha256::digest(crate::testutil::jpg(b"\0\0\0\x18ftypisomTWO")));
         lib.trash_apply(&[two.clone()], TrashAction::Trash).unwrap();

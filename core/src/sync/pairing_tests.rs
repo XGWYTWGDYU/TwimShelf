@@ -424,13 +424,10 @@ async fn recycle_bin_syncs_and_deletion_removes_files_everywhere() {
         assert_eq!(l.db().stats().unwrap().trashed, 0);
         assert!(l.trash_list().unwrap().is_empty());
     }
-    // A batch import of the same file does not bring it back (and leaves no file behind)...
+    // Importing the same file again brings it back, on every device (A fetches it from B).
     let r = put(&b.lib, "帖子", &[("1.jpg", b"one")]);
-    assert_eq!((r.media, r.deleted), (0, 1));
-    assert!(!file(&b.lib, &x).exists() && visible(&b.lib) == vec![sha(b"two")]);
-    // ...an explicit re-download does, on every device (A fetches the file again from B).
-    let (id, rel) = b.lib.put_reader(&mut &crate::testutil::jpg(b"one")[..], &crate::model::MediaKind::Photo, "jpg").unwrap();
-    assert!(b.lib.db().add_media(&id, "legacy:帖子", 0, &crate::model::MediaKind::Photo, &rel, true).unwrap());
+    assert_eq!((r.new_media, r.deleted), (1, 0));
+    assert_eq!(visible(&b.lib).len(), 2);
     b.sync_with("127.0.0.1", pa).await.unwrap();
     assert_eq!(visible(&a.lib).len(), 2);
     assert_eq!(a.lib.check_file(&x, &blob_rel(&x, "jpg")), None, "re-fetched file is intact");
