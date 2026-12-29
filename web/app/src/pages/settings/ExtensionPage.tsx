@@ -168,7 +168,7 @@ export default function ExtensionPage() {
                 detail={L('ext.managed.notInstalled')}
                 trailing={
                   <Button kind="primary" disabled={!!extBusy} onClick={() => void runInstall(false)}>
-                    {extBusy || L('ext.managed.download')}
+                    {extBusy || L('common.download')}
                   </Button>
                 }
               />
@@ -227,7 +227,7 @@ export default function ExtensionPage() {
                   setCopied(false);
                   state.reload();
                 })}>
-                {L('ext.bind').replace('…', '')}
+                {L('ext.bind.button')}
               </Button>
             }
           />

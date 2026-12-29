@@ -388,7 +388,7 @@ export default function SyncPage() {
                             await core.read(core.b.tl_sync_pair_begin());
                             state.reload();
                           })}>
-                          {L('sync.showCodeEllipsis')}
+                          {L('sync.showCode.button')}
                         </Button>
                       }
                     />

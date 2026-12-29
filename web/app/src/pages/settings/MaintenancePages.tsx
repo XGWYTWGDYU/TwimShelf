@@ -338,7 +338,7 @@ export function AboutPage() {
           trailing={<Button disabled={checkingUpdate} onClick={() => {
             setCheckingUpdate(true);
             void checkForUpdate(true).finally(() => setCheckingUpdate(false));
-          }}>{checkingUpdate ? L('update.checking') : L('update.check')}</Button>} />}
+          }}>{checkingUpdate ? L('update.checking') : L('update.check.button')}</Button>} />}
         {hasUpdate && (hasLogin || !window.twimshelf) && <RowDivider />}
         {hasLogin && <ToggleRow
           title={L('settings.launchAtLogin')}

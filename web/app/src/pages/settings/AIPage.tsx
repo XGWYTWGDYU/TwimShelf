@@ -333,7 +333,7 @@ export default function AIPage() {
                     {!activity.running && activeChoice && (
                       <Button onClick={() => void runTagging()}>{L('web.ai.tagNow')}</Button>
                     )}
-                    <Button disabled={activity.running} onClick={() => void retagAllFlow()}>{L('models.retagAllEllipsis')}</Button>
+                    <Button disabled={activity.running} onClick={() => void retagAllFlow()}>{L('models.retagAll.button')}</Button>
                   </>
                 )}
               />
