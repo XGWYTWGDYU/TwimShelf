@@ -4,6 +4,7 @@ import json, subprocess, tempfile, os
 root = Path(__file__).resolve().parents[3]
 activity = (root / 'Apple/Shared/Services/ActivityCenter.swift').read_text()
 core = (root / 'Apple/Shared/Core/Core.swift').read_text()
+tagger = (root / 'Apple/Shared/AI/AutoTagger.swift').read_text()
 sync = (root / 'Apple/Shared/Services/SyncService.swift').read_text()
 def section(s, start, end): return s[s.index(start):s.index(end, s.index(start))]
 source = 'import Foundation\n' + section(activity, 'struct CoreActivity:', '/// Polls every source')
@@ -22,6 +23,14 @@ source += '''struct SyncFixture {
  var localNetworkDenied = false
  var status: Status? = nil
 '''+section(sync, '    var stateText:', '    static var deviceName:')+'\n}\n'
+source += '''
+enum TaggingStep { case stop, pause, resume, cancel }
+extension Core { nonisolated(unsafe) static var paused = false; static func taggingControl(_ s: TaggingStep) { paused = s == .pause } }
+final class TaggerFixture {
+ var paused = false
+ func post() {}
+ func follow() {}
+'''+section(tagger, '    /// The person\'s stop:', '    private func start(')+'\n}\n'
 source += r'''
 func card(_ kind: String, _ state: String, _ progress: Double, _ more: String = "") -> Activity {
  let json = "{\"kind\":\"\(kind)\",\"state\":\"\(state)\",\"progress\":\(progress),\"previewIsVideo\":false,\"done\":2,\"total\":10\(more)}"
@@ -54,6 +63,16 @@ sync.status?.failed = nil
 sync.status?.peers = [.init(lastSync: 1000, lastError: nil)]
 precondition(sync.stateText.hasPrefix("上次同步成功于"))
 print("PASS: idle/missing/error sync states never claim synchronized")
+let tagger = TaggerFixture()
+for step in [tagger.stop, tagger.resume, tagger.interrupt] {
+ tagger.pause()
+ precondition(tagger.paused && Core.paused)
+ step()
+ precondition(tagger.paused == Core.paused, "the app and the core disagree about the pause")
+}
+tagger.pause(); tagger.interruptForMemory()
+precondition(tagger.paused && Core.paused, "a pause outlives a lack of memory")
+print("PASS: the app and the core agree whether tagging is paused")
 '''
 catalog = json.loads((root / 'Apple/Resources/Localizable.xcstrings').read_text())['strings']
 table = {k: v['localizations']['zh-Hans']['stringUnit']['value'] for k, v in catalog.items() if 'zh-Hans' in v.get('localizations', {}) and 'stringUnit' in v['localizations']['zh-Hans']}

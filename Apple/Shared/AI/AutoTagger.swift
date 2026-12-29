@@ -124,8 +124,11 @@ final class AutoTagger {
     /// Rests after the media it is on, until `resume`.
     func pause() { paused = true; Core.taggingControl(.pause); post() }
     func resume() { paused = false; Core.taggingControl(.resume); follow(); post() }
-    /// Stops for now (the memory is needed, a model is deleted): the next change to the library goes on.
-    func interrupt() { Core.taggingControl(.cancel) }
+    /// Stops for now (a model is deleted, everything is erased): the next change to the library goes
+    /// on. The core drops a pause with it.
+    func interrupt() { paused = false; Core.taggingControl(.cancel); post() }
+    /// The memory is needed: as `interrupt`, but a pause of the person's stays (nothing runs then).
+    func interruptForMemory() { if !paused { interrupt() } }
 
     private func start(_ model: String, scope: String, media: [String] = [], title key: String, replaceOld: Bool = false, auto: Bool = false) {
         guard AIEngine.canRun(model) else { lastError = AIEngine.EngineError.simulator.localizedDescription; post(); return }
