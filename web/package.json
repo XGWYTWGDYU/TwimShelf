@@ -9,7 +9,8 @@
   "scripts": {
     "dev": "npm run dev -w app",
     "build": "npm run build -w app",
-    "check": "tsc -p packages/core && tsc -p app"
+    "check": "tsc -p packages/core && tsc -p app && npm test",
+    "test": "node --test \"app/test/*.test.ts\""
   },
   "allowScripts": {
     "electron-winstaller": false,

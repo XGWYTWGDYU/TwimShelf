@@ -4,8 +4,8 @@
 import { useEffect, useState } from 'react';
 import { L, type ImportReport } from '@twimshelf/core';
 import { core } from '../lib/core';
-import { draggedFromHere } from '../lib/dragOut';
 import { libraryChanged } from '../lib/library';
+import { fromElsewhere, mayBeOwn } from '../lib/ownDrag';
 import { removeFile } from '../pages/settings/serverFiles';
 import { pickFolder, unlockBackup } from './pickers';
 import { toast } from './toast';
@@ -31,15 +31,15 @@ export function DropImport() {
 
   useEffect(() => {
     let depth = 0;
-    // (media dragged out of a grid and let go over the window: nothing to import)
-    const hasFiles = (e: DragEvent) => !draggedFromHere() && [...(e.dataTransfer?.types ?? [])].includes('Files');
-    const enter = (e: DragEvent) => { if (!hasFiles(e)) return; e.preventDefault(); depth++; setOver(true); };
+    const hasFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+    const enter = (e: DragEvent) => { if (!hasFiles(e)) return; e.preventDefault(); depth++; setOver(!mayBeOwn()); };
     const leave = (e: DragEvent) => { if (!hasFiles(e)) return; depth = Math.max(0, depth - 1); if (!depth) setOver(false); };
     const dragover = (e: DragEvent) => { if (hasFiles(e)) e.preventDefault(); };
     const drop = (e: DragEvent) => {
       if (!hasFiles(e)) return;
       e.preventDefault(); depth = 0; setOver(false);
-      const files = [...(e.dataTransfer?.files ?? [])];
+      // (media dragged out of a grid and let go over the window: nothing to import)
+      const files = fromElsewhere([...(e.dataTransfer?.files ?? [])]);
       if (files.length) void run(files);
     };
     window.addEventListener('dragenter', enter);

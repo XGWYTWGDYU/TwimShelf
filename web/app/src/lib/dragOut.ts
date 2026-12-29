@@ -6,13 +6,11 @@ import { toast } from '../components/toast';
 import { core } from './core';
 import { libraryChanged } from './library';
 import { ensureOriginal } from './offload';
+import { dragEnded, draggedOut } from './ownDrag';
 
-let until = 0;
-/** What is over the window now came from it: not to be imported again. */
-export const draggedFromHere = () => performance.now() < until;
-window.addEventListener('dragend', () => { until = 0; });
+window.addEventListener('dragend', dragEnded);
 // (the system's own drag ends without telling the page: the next press is after it)
-window.addEventListener('mousedown', () => { until = 0; }, true);
+window.addEventListener('mousedown', dragEnded, true);
 
 const MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' };
 
@@ -31,7 +29,7 @@ export function dragOut(e: DragEvent, items: FeedItem[], first: FeedItem, pictur
     })();
     return;
   }
-  until = performance.now() + 10 * 60_000;
+  draggedOut(items.map((i) => i.path));
   if (window.twimshelf?.dragFiles) {
     e.preventDefault();
     window.twimshelf.dragFiles(items.map((i) => i.path), picture?.toDataURL('image/png') ?? '');
