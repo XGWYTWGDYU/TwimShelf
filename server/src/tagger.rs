@@ -115,24 +115,29 @@ pub async fn get(State(cfg): State<Shared>) -> Response {
     blocking(move || { let c = read(&cfg); json!({ "known": c.is_some(), "model": c.clone().unwrap_or_default().model, "auto": c.unwrap_or_default().auto }) }).await
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
+#[serde(default)]
 pub struct Change {
     model: Option<String>,
     auto: Option<bool>,
     /// What this browser kept before: only taken when nothing is known yet.
-    #[serde(default)]
     first: bool,
+}
+
+fn apply(cfg: &Config, change: Change) -> anyhow::Result<Choice> {
+    let known = read(cfg).is_some();
+    // a page that only wants another look says nothing: what a browser kept before is still to come
+    if !known && change.model.is_none() && change.auto.is_none() { return Ok(Choice::default()); }
+    update(cfg, |c| {
+        if change.first && known { return; }
+        if let Some(m) = change.model { c.model = m; }
+        if let Some(a) = change.auto { c.auto = a; }
+    })
 }
 
 pub async fn set(State(cfg): State<Shared>, Json(change): Json<Change>) -> Response {
     blocking(move || {
-        let known = read(&cfg).is_some();
-        let r = update(&cfg, |c| {
-            if change.first && known { return; }
-            if let Some(m) = change.model { c.model = m; }
-            if let Some(a) = change.auto { c.auto = a; }
-        });
-        match r {
+        match apply(&cfg, change) {
             Ok(c) => { look(&cfg); json!({ "known": true, "model": read(&cfg).map_or(c.model, |n| n.model), "auto": c.auto }) }
             Err(e) => json!({ "error": format!("{e:#}") }),
         }
@@ -172,6 +177,22 @@ mod tests {
         update(&cfg, |c| c.auto = false).unwrap();
         assert_eq!(read(&cfg), Some(Choice { model: String::new(), auto: false }));
         update(&cfg, |c| c.model = "ext:a".into()).unwrap();
+        assert_eq!(read(&cfg), Some(Choice { model: "ext:a".into(), auto: false }));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn asking_for_another_look_does_not_use_up_a_browsers_old_choice() {
+        let dir = std::env::temp_dir().join(format!("tl-tagger-{:016x}", rand::random::<u64>()));
+        std::fs::create_dir_all(dir.join("app")).unwrap();
+        let cfg = crate::tests::config(&dir);
+        apply(&cfg, Change::default()).unwrap();
+        assert_eq!(read(&cfg), None);
+        let old = |auto| Change { model: Some("ext:a".into()), auto: Some(auto), first: true };
+        apply(&cfg, old(false)).unwrap();
+        assert_eq!(read(&cfg), Some(Choice { model: "ext:a".into(), auto: false }));
+        // only the first browser's counts
+        apply(&cfg, old(true)).unwrap();
         assert_eq!(read(&cfg), Some(Choice { model: "ext:a".into(), auto: false }));
         std::fs::remove_dir_all(dir).unwrap();
     }
