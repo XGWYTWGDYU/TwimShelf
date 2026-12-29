@@ -28,7 +28,21 @@ pub struct StorageUsage { pub groups: Vec<StorageGroup>, pub total: u64 }
 /// not made yet, as the models folder before the first download, is on the disk of its parent);
 /// None when the system does not say.
 pub fn free_space(p: &Path) -> Option<u64> {
+    if let Some((dir, capacity)) = SIMULATED.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(d, _)| p.starts_with(d)).cloned() {
+        return Some(capacity.saturating_sub(size_of(&dir).0));
+    }
     p.ancestors().find(|a| !a.as_os_str().is_empty() && a.exists()).and_then(free_space_at)
+}
+
+static SIMULATED: std::sync::Mutex<Vec<(PathBuf, u64)>> = std::sync::Mutex::new(Vec::new());
+
+/// For tests: the folder is on a disk of its own of this many bytes (`None`: the real one again).
+/// Only what `free_space` says changes. Not used by the app.
+#[doc(hidden)]
+pub fn simulate_disk(dir: &Path, capacity: Option<u64>) {
+    let mut s = SIMULATED.lock().unwrap_or_else(|e| e.into_inner());
+    s.retain(|(d, _)| d != dir);
+    if let Some(c) = capacity { s.push((dir.to_path_buf(), c)); }
 }
 
 #[cfg(unix)]

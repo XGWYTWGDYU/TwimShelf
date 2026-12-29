@@ -6,12 +6,34 @@
 //! A media's residency is derived, so the old meaning of the tables stays true wherever this
 //! feature is off: an `offload` row says Marked or Offloaded; otherwise a permanent deletion says
 //! Purged, a `media` row says Present and a `want_blob` row says Wanted.
+//!
+//! A media whose original was never stored here, but whose preview came from another device, is
+//! wanted and already shown: it has a `media` row, is noted as a missing file (so any version of
+//! the app asks for it) and has an `awaited:<id>` entry in `meta`, which tells it from a file that
+//! was here and got lost. `bytes:<id>` keeps the size of an original that is not here, once known.
 use crate::offload::{self, Confirmation, DeviceKind, Residency, Role};
 use crate::store::Store;
 use rusqlite::{params, OptionalExtension};
 
 const ROLE_KEY: &str = "offload_role";
 const EPOCH_KEY: &str = "offload_epoch";
+
+/// SQL: the media `{id}` is shown by a preview from another device, its original never stored here.
+pub(crate) fn awaited_sql(id: &str) -> String {
+    format!("(EXISTS(SELECT 1 FROM meta WHERE k='awaited:'||{id}) AND EXISTS(SELECT 1 FROM bad_media WHERE media_id={id} AND reason='missing'))")
+}
+
+/// An original this device does not have and wants.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Awaited {
+    pub id: String,
+    pub ext: String,
+    pub video: bool,
+    /// Its preview is recorded here.
+    pub preview: bool,
+    /// Its size, if a device said it.
+    pub bytes: Option<u64>,
+}
 
 /// The code of an `offload` row (only these two are stored).
 pub fn state_code(r: Residency) -> Option<i64> {
@@ -73,10 +95,83 @@ impl Store {
     pub fn requeue_offloaded(&self, media_id: &str) -> rusqlite::Result<bool> {
         if self.residency(media_id)? != Some(Residency::Offloaded) { return Ok(false); }
         self.atomic(|| {
+            let bytes: i64 = self.conn().query_row("SELECT bytes FROM offload WHERE media_id=?1", [media_id], |r| r.get(0))?;
             self.conn().execute("DELETE FROM offload WHERE media_id=?1", [media_id])?;
             self.set_bad(media_id, Some("missing"))?;
+            if bytes > 0 { self.note_original_bytes(media_id, bytes as u64)?; }
             Ok(true)
         })
+    }
+
+    /// The size of an original that is not here (as another device said).
+    pub fn note_original_bytes(&self, media_id: &str, bytes: u64) -> rusqlite::Result<()> {
+        self.meta_set(&format!("bytes:{media_id}"), &bytes.min(i64::MAX as u64).to_string())
+    }
+    pub fn original_bytes(&self, media_id: &str) -> rusqlite::Result<Option<u64>> {
+        Ok(self.meta_get(&format!("bytes:{media_id}"))?.and_then(|v| v.parse().ok()))
+    }
+
+    /// Whether a preview of a media is recorded here.
+    pub fn has_preview(&self, media_id: &str) -> rusqlite::Result<bool> {
+        self.conn().prepare_cached("SELECT 1 FROM preview WHERE media_id=?1")?.exists([media_id])
+    }
+
+    /// Whether a media is shown by a preview from another device, its original never stored here.
+    pub fn is_awaited(&self, media_id: &str) -> rusqlite::Result<bool> {
+        self.conn().prepare_cached(&format!("SELECT {}", awaited_sql("?1")))?.query_row([media_id], |r| r.get(0))
+    }
+
+    /// The original arrived, or is gone for good: it is awaited no longer.
+    pub(crate) fn forget_awaited(&self, media_id: &str) -> rusqlite::Result<()> {
+        self.conn().prepare_cached("DELETE FROM meta WHERE k IN ('awaited:'||?1, 'bytes:'||?1)")?.execute([media_id]).map(|_| ())
+    }
+
+    /// Shows a media whose original has not arrived (its preview came from another device): it
+    /// gets its `media` row and stays wanted. False when it cannot be shown: permanently deleted,
+    /// unknown, or its post is not known yet.
+    pub(crate) fn show_awaited(&self, media_id: &str, bytes: u64) -> rusqlite::Result<bool> {
+        self.atomic(|| {
+            if self.trash_reg(media_id)?.state == crate::rules::PURGED { return Ok(false); }
+            if self.media_row(media_id)?.is_some() { return Ok(true); }
+            let wanted: Option<(String, String)> = self.conn().query_row("SELECT kind, ext FROM want_blob WHERE media_id=?1", [media_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+            let (Some((kind, ext)), Some((post, ordinal))) = (wanted, self.known_owner(media_id)?) else { return Ok(false) };
+            let kind = if kind == "video" { crate::model::MediaKind::Video } else { crate::model::MediaKind::Photo };
+            self.apply_media(media_id, &post, ordinal, &kind, &crate::oplog::blob_rel(media_id, &ext))?;
+            self.set_bad(media_id, Some("missing"))?;
+            self.meta_set(&format!("awaited:{media_id}"), "1")?;
+            if bytes > 0 { self.note_original_bytes(media_id, bytes)?; }
+            Ok(true)
+        })
+    }
+
+    /// The originals this device wants, in the order a device that removes originals takes them:
+    /// live ones before those in the bin, the newest posts first. Only media whose post is known.
+    pub fn awaited_originals(&self) -> rusqlite::Result<Vec<Awaited>> {
+        let mut st = self.conn().prepare(
+            "SELECT x.id, x.ext, x.kind, EXISTS(SELECT 1 FROM preview p WHERE p.media_id=x.id AND p.kind=CASE x.kind WHEN 'video' THEN 'poster' ELSE 'display' END),
+                    (SELECT v FROM meta WHERE k='bytes:'||x.id)
+             FROM (SELECT w.media_id AS id, w.ext AS ext, w.kind AS kind, w.post_id AS post FROM want_blob w
+                     WHERE EXISTS(SELECT 1 FROM media_claim c JOIN post p ON p.id=c.post_id WHERE c.media_id=w.media_id)
+                   UNION ALL SELECT m.id, m.path, m.kind, m.post_id FROM bad_media b JOIN media m ON m.id=b.media_id
+                     WHERE b.reason IN ('missing','hash') AND NOT EXISTS(SELECT 1 FROM offload o WHERE o.media_id=m.id)) x
+             LEFT JOIN trash t ON t.media_id=x.id LEFT JOIN post_added a ON a.post_id=x.post
+             WHERE coalesce(t.state,0)!=2 ORDER BY coalesce(t.state,0), coalesce(a.at,0) DESC, x.id")?;
+        let v = st.query_map([], |r| Ok(Awaited {
+            id: r.get(0)?,
+            ext: r.get::<_, String>(1)?.rsplit('.').next().unwrap_or("bin").to_string(),
+            video: r.get::<_, String>(2)? == "video",
+            preview: r.get(3)?,
+            bytes: r.get::<_, Option<String>>(4)?.and_then(|v| v.parse().ok()),
+        }))?.collect();
+        v
+    }
+
+    /// `awaited_originals` that are live and have a preview: those that may be left elsewhere.
+    pub fn awaited_with_preview(&self) -> rusqlite::Result<Vec<(String, u64)>> {
+        let mut st = self.conn().prepare(&format!("SELECT m.id, (SELECT v FROM meta WHERE k='bytes:'||m.id) FROM bad_media b JOIN media m ON m.id=b.media_id
+            WHERE b.reason='missing' AND {} AND NOT EXISTS(SELECT 1 FROM offload o WHERE o.media_id=m.id) AND EXISTS(SELECT 1 FROM preview p WHERE p.media_id=m.id)", crate::store::LIVE_SQL))?;
+        let v = st.query_map([], |r| Ok((r.get(0)?, r.get::<_, Option<String>>(1)?.and_then(|v| v.parse().ok()).unwrap_or(0))))?.collect();
+        v
     }
 
     /// The size of a marked media's original, kept for when it is asked for again.
@@ -84,9 +179,14 @@ impl Store {
         self.conn().execute("UPDATE offload SET bytes=?2 WHERE media_id=?1", params![media_id, bytes as i64]).map(|_| ())
     }
 
-    /// How many originals are offloaded here and their total size.
+    /// How many originals are only on other devices and their total size: offloaded here, or
+    /// never stored here and shown by a preview.
     pub fn offloaded_totals(&self) -> rusqlite::Result<(u64, u64)> {
-        self.conn().query_row("SELECT count(*), coalesce(sum(bytes), 0) FROM offload WHERE state=3", [], |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64)))
+        let sum = |sql: &str| self.conn().query_row(sql, [], |r| Ok((r.get::<_, i64>(0)?.max(0) as u64, r.get::<_, i64>(1)?.max(0) as u64)));
+        let off = sum("SELECT count(*), coalesce(sum(bytes), 0) FROM offload WHERE state=3")?;
+        let awaited = sum(&format!("SELECT count(*), coalesce(sum((SELECT CAST(v AS INTEGER) FROM meta WHERE k='bytes:'||m.id)), 0) FROM media m \
+            WHERE {} AND NOT EXISTS(SELECT 1 FROM trash x WHERE x.media_id=m.id AND x.state=2)", awaited_sql("m.id")))?;
+        Ok((off.0 + awaited.0, off.1.saturating_add(awaited.1)))
     }
 
     /// How many originals are not on this device because of optimize storage: offloaded, or
@@ -166,15 +266,20 @@ impl Store {
         Ok((apps as usize, servers > 0))
     }
 
-    /// Media this device could remove that `device` has not confirmed for the current epoch and
-    /// incarnation: live, original present and not known to be damaged (what a `Have` asks).
-    pub fn have_candidates(&self, device: &str, limit: usize) -> rusqlite::Result<Vec<String>> {
+    /// Media `device` has not confirmed for the current epoch and incarnation (what a `Have`
+    /// asks), live only: those this device could remove (original present and not known to be
+    /// damaged), and those it never stored, which it may leave elsewhere once confirmed.
+    pub fn have_candidates(&self, device: &str, limit: usize) -> rusqlite::Result<Vec<String>> { self.have_candidates_from(device, 0, limit) }
+
+    /// `have_candidates` after the first `skip` (those the device has just not confirmed).
+    pub fn have_candidates_from(&self, device: &str, skip: usize, limit: usize) -> rusqlite::Result<Vec<String>> {
         let (_, epoch) = self.offload_role()?;
-        let mut st = self.conn().prepare(&format!("SELECT m.id FROM media m WHERE {} AND NOT EXISTS(SELECT 1 FROM offload o WHERE o.media_id=m.id) \
-            AND NOT EXISTS(SELECT 1 FROM bad_media b WHERE b.media_id=m.id AND b.reason IN ('missing','hash')) \
-            AND NOT EXISTS(SELECT 1 FROM remote_copy r WHERE r.media_id=m.id AND r.device=?1 AND r.epoch=?2 AND r.inc=coalesce((SELECT t.inc FROM trash t WHERE t.media_id=m.id), 0)) \
-            ORDER BY m.rowid LIMIT ?3", crate::store::LIVE_SQL))?;
-        let v = st.query_map(params![device, epoch as i64, limit as i64], |r| r.get(0))?.collect();
+        let mut st = self.conn().prepare(&format!("SELECT id FROM (SELECT m.id AS id, 0 AS n, m.rowid AS r FROM media m WHERE {live} AND NOT EXISTS(SELECT 1 FROM offload o WHERE o.media_id=m.id) \
+            AND NOT EXISTS(SELECT 1 FROM bad_media b WHERE b.media_id=m.id AND b.reason='hash') \
+            UNION ALL SELECT m.media_id, 1, m.rowid FROM want_blob m WHERE NOT EXISTS(SELECT 1 FROM trash x WHERE x.media_id=m.media_id AND x.state!=0)) c \
+            WHERE NOT EXISTS(SELECT 1 FROM remote_copy r WHERE r.media_id=c.id AND r.device=?1 AND r.epoch=?2 AND r.inc=coalesce((SELECT t.inc FROM trash t WHERE t.media_id=c.id), 0)) \
+            ORDER BY c.n, c.r LIMIT ?3 OFFSET ?4", live = crate::store::LIVE_SQL))?;
+        let v = st.query_map(params![device, epoch as i64, limit as i64, skip as i64], |r| r.get(0))?.collect();
         v
     }
 
@@ -233,7 +338,7 @@ impl Store {
     pub fn forget_offload(&self, media_id: &str) -> rusqlite::Result<()> {
         self.conn().execute("DELETE FROM offload WHERE media_id=?1", [media_id])?;
         self.conn().execute("DELETE FROM remote_copy WHERE media_id=?1", [media_id])?;
-        Ok(())
+        self.forget_awaited(media_id)
     }
 
     /// Records a stored preview of a media (`kind` such as "thumb", "display", "poster"; `side`

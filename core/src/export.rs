@@ -258,7 +258,7 @@ fn write_pack_inner(lib: &Library, live: Vec<FeedItem>, bin: Vec<FeedItem>, opts
             let mut src = match opened {
                 Ok(f) => f,
                 Err(_) => {
-                    let offloaded = lib.db().residency(&it.media_id).ok().flatten() == Some(crate::offload::Residency::Offloaded);
+                    let offloaded = { let db = lib.db(); db.residency(&it.media_id).ok().flatten() == Some(crate::offload::Residency::Offloaded) || db.is_awaited(&it.media_id).unwrap_or(false) };
                     let reason = if offloaded { tr!("export.offloaded") } else { tr!("export.notHere") };
                     rep.skipped.push(ExportSkip { media_id: it.media_id.clone(), post_id: it.post_id.clone(), reason: reason.into() });
                     continue;

@@ -1,7 +1,8 @@
 //! Exhaustive exploration of offloading in a small account (plan task A3). Every reachable state
 //! of 2–3 devices and one media is visited breadth-first: role switches, `Have` answers in flight
 //! (delivered late, or lost), removals split at the crash point, crashes with startup
-//! reconciliation, fetches, the recycle bin (trash, permanent deletion, restore) and its sync,
+//! reconciliation, fetches, previews from other devices and originals never stored left where they
+//! are confirmed, the recycle bin (trash, permanent deletion, restore) and its sync,
 //! confirmations expiring, and optionally one app device losing its disk. The decisions are the
 //! production functions of `offload.rs` and `rules.rs` (the recycle-bin register), compiled from
 //! the source tree by this crate; only the plumbing around them is modelled here.
@@ -36,7 +37,7 @@
 //! And the explorer can fail: each `*_is_caught` test weakens one rule and expects a violation.
 use std::collections::{HashMap, HashSet};
 use tl_core_verification::offload::*;
-use tl_core_verification::rules::{merge_trash, trash_step, TrashAction, TrashReg, PURGED};
+use tl_core_verification::rules::{merge_trash, trash_step, TrashAction, TrashReg, LIVE, PURGED};
 
 #[derive(Clone, Copy)]
 struct Rules {
@@ -45,6 +46,7 @@ struct Rules {
     restore_allowed: fn(Residency, bool) -> bool,
     answer_have: fn(Role, Residency, bool) -> bool,
     may_remove: fn(Role, Residency, bool, bool, bool) -> bool,
+    may_leave: fn(Role, Residency, bool, bool, bool) -> bool,
 }
 
 const PRODUCTION: Rules = Rules {
@@ -53,16 +55,24 @@ const PRODUCTION: Rules = Rules {
     restore_allowed,
     answer_have,
     may_remove: may_remove_original,
+    may_leave: may_leave_elsewhere,
 };
 
 #[derive(Clone, Copy)]
-struct Bounds { switches: u8, bin_actions: u8, in_flight: usize, disk_losses: u8, max_states: usize }
+struct Bounds {
+    switches: u8, bin_actions: u8, in_flight: usize, disk_losses: u8, max_states: usize,
+    /// A device without the original has no preview either until one arrives (or the original).
+    /// Off: every device always has one, which allows more, with fewer states.
+    previews: bool,
+}
 
 /// Two devices: three role switches each (Full → Offloading → Full → Offloading), four
 /// recycle-bin actions, two answers in flight.
-const BOUNDS: Bounds = Bounds { switches: 3, bin_actions: 4, in_flight: 2, disk_losses: 0, max_states: 60_000_000 };
+const BOUNDS: Bounds = Bounds { switches: 3, bin_actions: 4, in_flight: 2, disk_losses: 0, max_states: 60_000_000, previews: false };
 /// Three devices: two switches each, three recycle-bin actions, two answers in flight.
 const THREE: Bounds = Bounds { switches: 2, bin_actions: 3, ..BOUNDS };
+/// Three devices where one more thing varies (previews, a lost disk).
+const SMALL: Bounds = Bounds { bin_actions: 2, ..THREE };
 const MAX_DEVICES: usize = 3;
 /// Epochs a confirmation can carry: 0..=switches (at most 3), and incarnations: 0..=bin actions
 /// (at most 4); see `conf_bit` (3 devices × 4 × 5 bits).
@@ -76,6 +86,7 @@ struct Dev {
     epoch: u8,
     res: Residency,
     file: bool,
+    preview: bool,
     /// The recycle-bin register (incarnation, state, clock), small enough for the bounds.
     trash: (u8, u8, u8),
     /// Confirmations received, one bit per (from, epoch it was asked in, incarnation it was given for).
@@ -92,6 +103,7 @@ struct State {
     msgs: [Option<Answer>; 2],
     clock: u8,
     losses: u8,
+    /// Some device relies on the others' originals: it removed its own, or left one there.
     removed: bool,
 }
 
@@ -140,13 +152,16 @@ impl Model {
         v
     }
     fn removal_allowed(&self, d: &Dev) -> bool {
-        (self.rules.may_remove)(d.role, d.res, (self.rules.enough)(&self.valid_confs(d)), true, false)
+        (self.rules.may_remove)(d.role, d.res, (self.rules.enough)(&self.valid_confs(d)), d.preview, false)
+    }
+    fn leaving_allowed(&self, d: &Dev) -> bool {
+        d.trash.1 == LIVE && (self.rules.may_leave)(d.role, d.res, (self.rules.enough)(&self.valid_confs(d)), d.preview, false)
     }
 
     /// Applies the recycle-bin register a device now holds to its residency.
-    fn apply_trash(d: &mut Dev) {
+    fn apply_trash(&self, d: &mut Dev) {
         if d.trash.1 == PURGED {
-            if let Some(r) = residency_next(d.res, ResEvent::Purge) { d.res = r; d.file = false; }
+            if let Some(r) = residency_next(d.res, ResEvent::Purge) { d.res = r; d.file = false; d.preview = !self.bounds.previews; }
         } else if let Some(r) = residency_next(d.res, ResEvent::Revive) {
             d.res = r;
         }
@@ -202,6 +217,19 @@ impl Model {
                 t.devs[i].res = residency_next(d.res, ResEvent::Removed).unwrap();
                 out.push((format!("dev{i} commits offloaded"), t));
             }
+            // a preview from a device that has the original or a preview
+            if d.res == Residency::Wanted && !d.preview && (0..n).any(|j| j != i && s.devs[j].res != Residency::Purged && (s.devs[j].file || s.devs[j].preview)) {
+                let mut t = *s;
+                t.devs[i].preview = true;
+                out.push((format!("dev{i} receives a preview"), t));
+            }
+            // an original never stored here (or lost) stays where it is confirmed
+            if self.leaving_allowed(&d) {
+                let mut t = *s;
+                t.devs[i].res = residency_next(d.res, ResEvent::LeaveElsewhere).unwrap();
+                t.removed = true;
+                out.push((format!("dev{i} leaves the original elsewhere"), t));
+            }
             // crash and restart: answers to this device are lost, the disk is reconciled
             {
                 let file = if d.file { FileState::Good } else { FileState::Absent };
@@ -218,6 +246,7 @@ impl Model {
                     if s.devs[j].file && s.devs[j].res != Residency::Purged {
                         let mut t = *s;
                         t.devs[i].file = true;
+                        t.devs[i].preview = true;
                         t.devs[i].res = residency_next(d.res, ResEvent::Arrived).unwrap();
                         out.push((format!("dev{i} fetches from dev{j}"), t));
                     }
@@ -233,7 +262,7 @@ impl Model {
                         // the clock only breaks ties between registers of the same incarnation and
                         // state, which mean the same to residency: it is not kept
                         t.devs[i].trash = (r.inc as u8, r.state, 0);
-                        Self::apply_trash(&mut t.devs[i]);
+                        self.apply_trash(&mut t.devs[i]);
                         out.push((format!("dev{i} {a:?}"), t));
                     }
                 }
@@ -244,7 +273,7 @@ impl Model {
                 if merged != s.devs[j].trash {
                     let mut t = *s;
                     t.devs[j].trash = merged;
-                    Self::apply_trash(&mut t.devs[j]);
+                    self.apply_trash(&mut t.devs[j]);
                     out.push((format!("bin dev{i} → dev{j}"), t));
                 }
                 // dev j not seen for too long: its confirmations stop counting on dev i
@@ -291,6 +320,7 @@ impl Model {
                 Residency::Offloaded | Residency::Wanted | Residency::Purged => !d.file,
                 Residency::Marked => true,
             };
+            if d.res == Residency::Offloaded && !d.preview { return Some(format!("S6: dev{i} is offloaded without a preview")); }
             if !ok { return Some(format!("disk: dev{i} is {:?} with file={}", d.res, d.file)); }
             if matches!(d.res, Residency::Offloaded | Residency::Wanted) && d.trash.1 != PURGED && joined.state != PURGED && counts
                 && !devs.iter().enumerate().any(|(j, e)| j != i && e.file && e.res != Residency::Purged) {
@@ -390,10 +420,10 @@ impl Model {
 /// Every device starts `Full`; `holders` say which have the original (the rest still want it).
 fn run(kinds: &[DeviceKind], holders: &[bool], rules: Rules, bounds: Bounds) -> Result<usize, Vec<String>> {
     assert!(kinds.len() == holders.len() && kinds.len() <= MAX_DEVICES && (bounds.switches as u32) < EPOCHS && (bounds.bin_actions as u32) < INCS);
-    let blank = Dev { role: Role::Full, epoch: 0, res: Residency::Purged, file: false, trash: (0, 0, 0), confs: 0 };
+    let blank = Dev { role: Role::Full, epoch: 0, res: Residency::Purged, file: false, preview: true, trash: (0, 0, 0), confs: 0 };
     let mut devs = [blank; MAX_DEVICES];
     for (d, &h) in devs.iter_mut().zip(holders) {
-        *d = Dev { res: if h { Residency::Present } else { Residency::Wanted }, file: h, ..blank };
+        *d = Dev { res: if h { Residency::Present } else { Residency::Wanted }, file: h, preview: h || !bounds.previews, ..blank };
     }
     let production = std::ptr::eq(rules.confirmation_valid as *const (), PRODUCTION.confirmation_valid as *const ());
     let m = Model { kinds: kinds.to_vec(), rules, bounds, forget_dead: production };
@@ -441,6 +471,20 @@ fn two_apps_and_a_server() { ok(&[App, App, Server], &[true, true, true], THREE)
 #[test]
 fn two_apps_and_a_server_new_import_on_an_app() { ok(&[App, App, Server], &[true, false, false], THREE); }
 
+/// Devices that never had the original, and get its preview first.
+#[test]
+fn a_server_that_never_stored_it() { ok(&[Server, Server], &[true, false], Bounds { previews: true, ..BOUNDS }); }
+
+#[test]
+fn an_app_that_never_stored_it() { ok(&[App, Server], &[false, true], Bounds { previews: true, ..BOUNDS }); }
+
+#[test]
+fn an_app_that_never_stored_what_two_apps_keep() { ok(&[App, App, App], &[true, true, false], Bounds { previews: true, ..SMALL }); }
+
+/// The same with one of the apps losing its disk: another original is left.
+#[test]
+fn leaving_it_elsewhere_survives_a_lost_disk() { ok(&[App, App, App], &[true, true, false], Bounds { disk_losses: 1, bin_actions: 1, ..THREE }); }
+
 /// k = 2 is what lets an account lose one app device's disk without losing an offloaded original.
 // ---- the explorer can fail: each weakened rule must be caught ----
 
@@ -485,6 +529,28 @@ fn answers_from_offloading_devices_are_caught() {
 fn removal_without_confirmations_is_caught() {
     fn careless(role: Role, res: Residency, _enough: bool, p: bool, l: bool) -> bool { may_remove_original(role, res, true, p, l) }
     caught(&[App, App], &[true, true], Rules { may_remove: careless, ..PRODUCTION }, BOUNDS, "S1");
+}
+
+/// Leaving an original never stored here to other devices without enough confirmations: the one
+/// device that has it loses its disk, though this one counted it as safe elsewhere.
+#[test]
+fn leaving_elsewhere_without_confirmations_is_caught() {
+    fn careless(role: Role, res: Residency, _enough: bool, p: bool, l: bool) -> bool { may_leave_elsewhere(role, res, true, p, l) }
+    caught(&[App, App, App], &[true, false, false], Rules { may_leave: careless, ..PRODUCTION }, Bounds { disk_losses: 1, previews: true, ..SMALL }, "S1");
+}
+
+/// A full device that leaves originals elsewhere no longer keeps everything, as it tells others.
+#[test]
+fn leaving_elsewhere_by_a_full_device_is_caught() {
+    fn any_role(_: Role, res: Residency, _enough: bool, p: bool, l: bool) -> bool { may_leave_elsewhere(Role::Offloading, res, true, p, l) }
+    caught(&[App, Server], &[false, true], Rules { may_leave: any_role, ..PRODUCTION }, Bounds { previews: true, ..BOUNDS }, "S3");
+}
+
+/// Leaving one elsewhere before its preview arrived: nothing could be shown.
+#[test]
+fn leaving_elsewhere_without_a_preview_is_caught() {
+    fn blind(role: Role, res: Residency, enough: bool, _p: bool, l: bool) -> bool { may_leave_elsewhere(role, res, enough, true, l) }
+    caught(&[App, Server], &[false, true], Rules { may_leave: blind, ..PRODUCTION }, Bounds { previews: true, ..BOUNDS }, "S6");
 }
 
 /// S3 rests on two clauses: removal needs role `Offloading`, and confirmations count only in it.

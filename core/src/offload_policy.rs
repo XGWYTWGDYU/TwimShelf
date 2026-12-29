@@ -7,13 +7,17 @@
 //!  * `LowDisk { min_free }`: remove originals only while the disk's free space is under `min_free`.
 //! Each pass first makes missing previews (a removal needs them), then removes the least recently
 //! used originals (`offload::choose_evictions`: last viewed here, else when the post came in) until
-//! enough is freed or nothing more may go.
+//! enough is freed or nothing more may go. Last, originals never stored here that do not fit are
+//! left on the devices that confirmed them (`offloader::leave_elsewhere_at`).
+//!
+//! The same policy says how much a sync session may bring in (`room`, `make_room`), so a device
+//! never stores a whole library first and removes it after.
 //!
 //! Switching on needs two other full apps or a full server seen recently (`offloader::switch_role_now`);
 //! switching off asks for every offloaded original again, and is refused when they would not fit
 //! on the disk (with `OFF_MARGIN` to spare).
 use crate::library::Library;
-use crate::offload::{self, Candidate, Residency, Role};
+use crate::offload::{self, Candidate, Limit, Residency, Role};
 use serde::{Deserialize, Serialize};
 use std::fs;
 
@@ -91,11 +95,14 @@ fn photos_without_preview_sql(lib: &Library, limit: usize) -> anyhow::Result<Vec
     Ok(v)
 }
 
-/// How many bytes the policy wants freed now, given the originals stored here.
-pub fn needed(lib: &Library, p: Policy, stored_bytes: u64) -> u64 {
+/// How many bytes the policy wants freed now, given the originals stored here, for `more` bytes
+/// to come in on top.
+pub fn needed(lib: &Library, p: Policy, stored_bytes: u64, more: u64) -> u64 {
+    let short = |min_free: u64| crate::storage::free_space(&lib.dir).map_or(0, |free| min_free.saturating_add(more).saturating_sub(free));
     match p {
-        Policy::Target { bytes } => stored_bytes.saturating_sub(bytes),
-        Policy::LowDisk { min_free } => crate::storage::free_space(&lib.dir).map_or(0, |free| min_free.saturating_sub(free)),
+        // (what comes in must leave the disk its free space too, as `offload::receive_room` says)
+        Policy::Target { bytes } => stored_bytes.saturating_add(more).saturating_sub(bytes).max(if more > 0 { short(offload::KEEP_FREE) } else { 0 }),
+        Policy::LowDisk { min_free } => short(if more > 0 { min_free.max(offload::KEEP_FREE) } else { min_free }),
     }
 }
 
@@ -103,30 +110,64 @@ pub fn needed(lib: &Library, p: Policy, stored_bytes: u64) -> u64 {
 pub fn run_pass(lib: &Library) -> anyhow::Result<PassReport> { run_pass_at(lib, now_ms()) }
 
 pub fn run_pass_at(lib: &Library, now: u64) -> anyhow::Result<PassReport> {
+    match pass(lib, now) {
+        // a full disk: even noting a removal needs a little room (as deleting does)
+        Err(e) if Library::is_disk_full(&e) && lib.release_reserve() => {
+            let r = pass(lib, now);
+            lib.keep_reserve();
+            r
+        }
+        r => r,
+    }
+}
+
+fn pass(lib: &Library, now: u64) -> anyhow::Result<PassReport> {
     let mut report = PassReport::default();
     if lib.db().offload_role()?.0 != Role::Offloading { return Ok(report); }
-    // previews first: without them nothing may go. Photos without one, found by the store (a
-    // pass must not look at every file of a large library; posters come from the front ends)
+    // previews first: without them nothing may go
+    let full = make_previews(lib, &mut report)?;
+    let p = policy(lib)?;
+    report.still_needed = evict(lib, p, now, 0, 0, &mut report)?;
+    if full && report.removed > 0 {
+        // the disk was too full for a preview, and has room again
+        make_previews(lib, &mut report)?;
+        report.still_needed = evict(lib, p, now, 0, 0, &mut report)?;
+    }
+    leave_elsewhere(lib, now)?;
+    Ok(report)
+}
+
+/// Previews of photos without one, found by the store (a pass must not look at every file of a
+/// large library; posters come from the front ends). True when the disk was too full to go on.
+fn make_previews(lib: &Library, report: &mut PassReport) -> anyhow::Result<bool> {
     for id in photos_without_preview(lib, PREVIEWS_PER_PASS)? {
         match crate::previews::make_photo_preview(lib, &id) {
             Ok(true) => report.previews_made += 1,
             Ok(false) => {}
+            // nothing wrong with the photo: it is tried again when there is room
+            Err(e) if Library::is_disk_full(&e) => return Ok(true),
             // (an Apple app then makes it, `store_poster`, if its system can decode the file)
             Err(_) => PREVIEW_FAILED.lock().unwrap_or_else(|e| e.into_inner()).push(id),
         }
     }
-    let p = policy(lib)?;
+    Ok(false)
+}
+
+/// Removes the least recently used originals until the policy is satisfied with `more` bytes on
+/// top of what is here. Returns what it still wants freed. When something is to come in (`more`),
+/// nothing goes unless that then fits, and `slack` bytes more go at once if they may.
+fn evict(lib: &Library, p: Policy, now: u64, more: u64, slack: u64, report: &mut PassReport) -> anyhow::Result<u64> {
     // a disk with room enough: nothing to free, and nothing more to look at
-    if matches!(p, Policy::LowDisk { .. }) && needed(lib, p, 0) == 0 { return Ok(report); }
+    if matches!(p, Policy::LowDisk { .. }) && needed(lib, p, 0, more) == 0 { return Ok(0); }
     let list = present(lib)?;
     let sizes: Vec<u64> = list.iter().map(|(_, rel, _, _)| fs::metadata(lib.dir.join(rel)).map_or(0, |m| m.len())).collect();
-    let stored: u64 = sizes.iter().sum();
-    let need = needed(lib, p, stored);
-    if need == 0 { return Ok(report); }
+    // (for something to come in, what is in the recycle bin counts too: see `stored_bytes`)
+    let stored = if more > 0 { stored_bytes(lib)? } else { sizes.iter().sum() };
+    let need = needed(lib, p, stored, more);
+    if need == 0 { return Ok(0); }
     let candidates: Vec<Candidate> = {
         let db = lib.db();
-        let (role, epoch) = db.offload_role()?;
-        let _ = epoch;
+        let (role, _) = db.offload_role()?;
         list.iter().zip(&sizes).map(|((id, _, _, used), &bytes)| -> anyhow::Result<Candidate> {
             let enough = db.enough_copies(id, now)?;
             let complete = crate::previews::previews_complete(lib, &db, id)?;
@@ -134,15 +175,70 @@ pub fn run_pass_at(lib: &Library, now: u64) -> anyhow::Result<PassReport> {
             Ok(Candidate { eligible, last_used_ms: *used, bytes })
         }).collect::<anyhow::Result<_>>()?
     };
-    for i in offload::choose_evictions(&candidates, need) {
-        // one file that cannot be removed now (open elsewhere) does not stop the others
-        if crate::offloader::offload_one_at(lib, &list[i].0, now).unwrap_or(false) {
-            report.removed += 1;
-            report.freed_bytes += candidates[i].bytes;
+    if more > 0 && candidates.iter().filter(|c| c.eligible).map(|c| c.bytes).sum::<u64>() < need { return Ok(need); }
+    let mut freed = 0u64;
+    for i in offload::choose_evictions(&candidates, need.saturating_add(slack)) {
+        match crate::offloader::offload_one_at(lib, &list[i].0, now) {
+            Ok(true) => { report.removed += 1; report.freed_bytes += candidates[i].bytes; freed += candidates[i].bytes; }
+            Ok(false) => {}
+            Err(e) if Library::is_disk_full(&e) => return Err(e),
+            // one file that cannot be removed now (open elsewhere) does not stop the others
+            Err(_) => {}
         }
     }
-    report.still_needed = need.saturating_sub(report.freed_bytes);
+    Ok(need.saturating_sub(freed))
+}
+
+// ---------- receiving ----------
+
+fn limit(p: Policy) -> Limit {
+    match p { Policy::Target { bytes } => Limit::Stored { max: bytes }, Policy::LowDisk { min_free } => Limit::Free { min: min_free } }
+}
+
+/// The bytes of every original here, those in the recycle bin included (they take room too, though
+/// the policy does not remove them).
+pub fn stored_bytes(lib: &Library) -> anyhow::Result<u64> {
+    let paths: Vec<String> = {
+        let db = lib.db();
+        let mut st = db.conn().prepare("SELECT m.path FROM media m WHERE NOT EXISTS(SELECT 1 FROM offload o WHERE o.media_id=m.id AND o.state=3) \
+            AND NOT EXISTS(SELECT 1 FROM bad_media b WHERE b.media_id=m.id AND b.reason='missing')")?;
+        let v = st.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        v
+    };
+    Ok(paths.iter().map(|rel| fs::metadata(lib.dir.join(rel)).map_or(0, |m| m.len())).sum())
+}
+
+/// How many bytes of originals this device may still ask other devices for (`offload::receive_room`),
+/// with `coming` bytes asked for and not stored yet. The role and the policy are read each time: a
+/// change made during a session counts from the next file on.
+pub fn room(lib: &Library, stored: u64, coming: u64) -> anyhow::Result<u64> {
+    let (role, _) = lib.db().offload_role()?;
+    if role == Role::Full { return Ok(u64::MAX); }
+    Ok(offload::receive_room(role, limit(policy(lib)?), stored, coming, crate::storage::free_space(&lib.dir)))
+}
+
+/// Removes the least recently used originals so that `more` bytes fit (every removal by the usual
+/// rules; nothing goes if that is not enough), and up to `slack` more, so that this is not done for
+/// every file.
+pub fn make_room(lib: &Library, more: u64, slack: u64) -> anyhow::Result<PassReport> {
+    let mut report = PassReport::default();
+    if lib.db().offload_role()?.0 != Role::Offloading { return Ok(report); }
+    report.still_needed = evict(lib, policy(lib)?, now_ms(), more, slack, &mut report)?;
     Ok(report)
+}
+
+/// Originals never stored here for which there is no room are left on the devices that confirmed
+/// them. Those without enough confirmations stay wanted. Returns how many were left.
+pub fn leave_elsewhere(lib: &Library, now: u64) -> anyhow::Result<usize> {
+    if lib.db().offload_role()?.0 != Role::Offloading { return Ok(0); }
+    let waiting = lib.db().awaited_with_preview()?;
+    if waiting.is_empty() { return Ok(0); }
+    let room = room(lib, stored_bytes(lib)?, 0)?;
+    let mut left = 0;
+    for (id, bytes) in waiting {
+        if !offload::may_request_original(Residency::Wanted, bytes.max(1), room) && crate::offloader::leave_elsewhere_at(lib, &id, now)? { left += 1; }
+    }
+    Ok(left)
 }
 
 /// Why switching failed.
@@ -399,9 +495,9 @@ mod tests {
     fn the_default_policy_waits_for_a_low_disk() {
         let (_d, lib) = library();
         assert_eq!(policy(&lib).unwrap(), Policy::LowDisk { min_free: 5_000_000_000 });
-        assert_eq!(needed(&lib, Policy::LowDisk { min_free: 0 }, 1 << 40), 0);
-        assert!(needed(&lib, Policy::LowDisk { min_free: u64::MAX }, 0) > 0);
-        assert_eq!(needed(&lib, Policy::Target { bytes: 100 }, 250), 150);
+        assert_eq!(needed(&lib, Policy::LowDisk { min_free: 0 }, 1 << 40, 0), 0);
+        assert!(needed(&lib, Policy::LowDisk { min_free: u64::MAX }, 0, 0) > 0);
+        assert_eq!(needed(&lib, Policy::Target { bytes: 100 }, 250, 0), 150);
         let json = serde_json::to_string(&Policy::Target { bytes: 7 }).unwrap();
         assert_eq!(json, r#"{"mode":"target","bytes":7}"#);
     }

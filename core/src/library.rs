@@ -44,6 +44,9 @@ pub struct Library {
     /// Imports into this library running now (see `import::ImportGuard`): optimize storage
     /// removes no original meanwhile.
     pub(crate) importing: std::sync::atomic::AtomicUsize,
+    /// Bytes of originals stored since the library was opened, by whatever way they came: a sync
+    /// session that must keep within a limit adds them to what it counted.
+    pub(crate) stored_in: std::sync::atomic::AtomicU64,
     /// The folders its thumbnails are made in (see `thumbs::remember`).
     thumbnail_dirs: Mutex<Vec<PathBuf>>,
 }
@@ -322,7 +325,7 @@ impl Library {
         let _ = fs::remove_dir_all(dir.join("tmp"));
         let models = dir.join("models");
         let thumbnail_dirs = Mutex::new(crate::thumbs::directories(&store));
-        let lib = Library { dir, store: Mutex::new(store), models: Mutex::new(models), epoch: Default::default(), importing: Default::default(), thumbnail_dirs };
+        let lib = Library { dir, store: Mutex::new(store), models: Mutex::new(models), epoch: Default::default(), importing: Default::default(), stored_in: Default::default(), thumbnail_dirs };
         // Replay ready records before settling deletes or sweeping files they may still reference.
         let applied = lib.db().retry_pending_ops(|id, ext| lib.dir.join(crate::oplog::blob_rel(id, ext)).exists());
         if let Ok(n) = applied {
@@ -385,7 +388,7 @@ impl Library {
             "media_rows": q("SELECT count(*) FROM media"),
             "media_trashed": q("SELECT count(*) FROM trash WHERE state=1"), "media_purged": q("SELECT count(*) FROM trash WHERE state=2"),
             "waiting_for_file": q("SELECT count(*) FROM want_blob"), "pending_file_removal": q("SELECT count(*) FROM gc"),
-            "damaged": q("SELECT count(*) FROM bad_media"),
+            "damaged": q(&format!("SELECT count(*) FROM bad_media b WHERE NOT {}", crate::residency::awaited_sql("b.media_id"))),
             "ops_local": q("SELECT count(*) FROM op WHERE device=(SELECT v FROM meta WHERE k='device')"),
             "ops_remote": q("SELECT count(*) FROM op WHERE device!=(SELECT v FROM meta WHERE k='device')"),
         })
@@ -438,16 +441,23 @@ impl Library {
     const RESERVE_BYTES: usize = 4 << 20;
 
     /// Creates the placeholder if it is missing and there is room (best effort).
-    fn keep_reserve(&self) {
+    pub(crate) fn keep_reserve(&self) {
         let p = self.reserve_path();
         if fs::metadata(&p).map_or(false, |m| m.len() as usize == Self::RESERVE_BYTES) { return; }
         if fs::write(&p, vec![0u8; Self::RESERVE_BYTES]).is_err() { let _ = fs::remove_file(&p); }
     }
 
+    /// Gives the placeholder's room back; false when there was none.
+    pub(crate) fn release_reserve(&self) -> bool {
+        let there = fs::remove_file(self.reserve_path()).is_ok();
+        if there { self.diag("space_reserve_released", serde_json::json!({ "action": "offload" })); }
+        there
+    }
+
     /// Whether an error means the disk (or the database) is full.
     pub fn is_disk_full(e: &anyhow::Error) -> bool {
         let t = format!("{e:#}");
-        t.contains("disk is full") || t.contains("No space left") || t.contains("os error 28")
+        t.contains("disk is full") || t.contains("No space left") || t.contains("os error 28") || t.contains("os error 112")
     }
 
     /// Applies one recycle-bin action to each media; returns how many changed. On a full disk the
@@ -635,6 +645,7 @@ impl Library {
             let mut f = fs::File::create(&tmp)?;
             f.write_all(bytes)?;
             f.sync_all()?;
+            self.stored_in.fetch_add(bytes.len() as u64, std::sync::atomic::Ordering::SeqCst);
             fs::rename(&tmp, &dst)?;
         }
         Ok((sha, rel))
@@ -675,6 +686,7 @@ impl Library {
             fs::remove_file(tmp)?;
         } else {
             fs::create_dir_all(dst.parent().unwrap())?;
+            self.stored_in.fetch_add(fs::metadata(tmp)?.len(), std::sync::atomic::Ordering::SeqCst);
             fs::rename(tmp, &dst)?;
             crate::thumbs::forget(self, sha);
         }

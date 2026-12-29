@@ -140,6 +140,7 @@ impl Store {
                 if self.conn.execute("DELETE FROM media_size WHERE media_id=?1 AND (w=0 OR h=0)", [media_id])? > 0 {
                     self.not_all_sized()?;
                 }
+                self.forget_awaited(media_id)?;
                 self.conn.execute("DELETE FROM bad_media WHERE media_id=?1", [media_id])?
             }
         };

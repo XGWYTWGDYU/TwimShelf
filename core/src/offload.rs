@@ -19,6 +19,11 @@
 //!  * a media can be restored from the recycle bin only where its original is (`restore_allowed`):
 //!    a restore wins over a concurrent permanent deletion, so the restoring device must hold a copy.
 //!
+//! A device in role `Offloading` also receives no more than it may keep: an original is asked for
+//! only while there is room for it (`receive_room`, `may_request_original`). One it never stored
+//! counts as kept elsewhere only under the conditions of a removal (`may_leave_elsewhere`); until
+//! then it stays wanted.
+//!
 //! Residency is local to a device and never synced (S9).
 
 /// Two distinct `Full` app devices must confirm before an original is removed …
@@ -74,6 +79,9 @@ pub enum ResEvent {
     Revive,
     /// Ask for an offloaded original again (the feature was switched off).
     Requeue,
+    /// An original never stored here stays on the devices that confirmed it (only after
+    /// `may_leave_elsewhere`).
+    LeaveElsewhere,
 }
 
 /// The residency after `ev`, or None when the event does not apply (the caller leaves it).
@@ -89,6 +97,7 @@ pub fn residency_next(cur: Residency, ev: ResEvent) -> Option<Residency> {
         (R::Wanted | R::Present | R::Marked | R::Offloaded, E::Purge) => Some(R::Purged),
         (R::Purged, E::Revive) => Some(R::Wanted),
         (R::Offloaded, E::Requeue) => Some(R::Wanted),
+        (R::Wanted, E::LeaveElsewhere) => Some(R::Offloaded),
         _ => None,
     }
 }
@@ -140,6 +149,39 @@ pub fn enough_copies<D: PartialEq>(valid: &[(D, DeviceKind)]) -> bool {
 pub fn may_remove_original(role: Role, res: Residency, enough: bool, previews_complete: bool, leased: bool) -> bool {
     role == Role::Offloading && res == Residency::Present && enough && previews_complete && !leased
 }
+
+/// Whether an original that is not here may count as kept elsewhere, so that it is not fetched in
+/// the background any more: exactly when it could be removed if it were here.
+pub fn may_leave_elsewhere(role: Role, res: Residency, enough: bool, previews_complete: bool, leased: bool) -> bool {
+    res == Residency::Wanted && may_remove_original(role, Residency::Present, enough, previews_complete, leased)
+}
+
+/// How much a device that removes originals may keep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Limit {
+    /// The originals stored here take at most this many bytes.
+    Stored { max: u64 },
+    /// This much of the disk stays free.
+    Free { min: u64 },
+}
+
+/// Receiving never leaves less of the disk free than this, whatever the limit says: a full disk
+/// stops the library itself.
+pub const KEEP_FREE: u64 = 500_000_000;
+
+/// How many bytes of originals this device may still ask for. `stored`: the originals here;
+/// `coming`: those asked for by any session and not stored yet; `free`: the disk's free space
+/// (`None`: unknown). A device that keeps every original has no limit.
+pub fn receive_room(role: Role, limit: Limit, stored: u64, coming: u64, free: Option<u64>) -> u64 {
+    if role == Role::Full { return u64::MAX; }
+    let (max, min_free) = match limit { Limit::Stored { max } => (max, KEEP_FREE), Limit::Free { min } => (u64::MAX, if min > KEEP_FREE { min } else { KEEP_FREE }) };
+    let by_limit = if max == u64::MAX { u64::MAX } else { max.saturating_sub(stored).saturating_sub(coming) };
+    let by_disk = match free { Some(f) => f.saturating_sub(min_free).saturating_sub(coming), None => u64::MAX };
+    if by_limit < by_disk { by_limit } else { by_disk }
+}
+
+/// Whether to ask a peer for an original of `size` bytes now: only a wanted one that fits.
+pub fn may_request_original(res: Residency, size: u64, room: u64) -> bool { background_wants(res) && size <= room }
 
 /// A restore from the recycle bin only where the verified original is: a restore wins over a
 /// concurrent permanent deletion, and the devices that deleted fetch the file back from here.
@@ -236,22 +278,23 @@ mod proofs {
     }
     fn any_event() -> ResEvent {
         use ResEvent::*;
-        match kani::any::<u8>() % 8 { 0 => Arrived, 1 => Lost, 2 => Mark, 3 => Removed, 4 => Unmark, 5 => Purge, 6 => Revive, _ => Requeue }
+        match kani::any::<u8>() % 9 { 0 => Arrived, 1 => Lost, 2 => Mark, 3 => Removed, 4 => Unmark, 5 => Purge, 6 => Revive, 7 => Requeue, _ => LeaveElsewhere }
     }
     fn any_role() -> Role { if kani::any() { Role::Full } else { Role::Offloading } }
     fn any_kind() -> DeviceKind { if kani::any() { DeviceKind::App } else { DeviceKind::Server } }
     fn any_file() -> FileState { match kani::any::<u8>() % 3 { 0 => FileState::Absent, 1 => FileState::Damaged, _ => FileState::Good } }
 
     /// The residency machine: every transition changes the state; `Marked` is entered only from
-    /// `Present` by `Mark`, `Offloaded` only from `Marked` by `Removed`, `Present` only by a stored
-    /// file or a cancelled removal; nothing leaves `Purged` except a revival to `Wanted`.
+    /// `Present` by `Mark`, `Offloaded` only from `Marked` by `Removed` or from `Wanted` by
+    /// `LeaveElsewhere` (which applies nowhere else), `Present` only by a stored file or a cancelled removal; nothing leaves `Purged` except a revival to `Wanted`.
     #[kani::proof]
     fn residency_transitions_are_the_table() {
         let (cur, ev) = (any_res(), any_event());
         if let Some(n) = residency_next(cur, ev) {
             assert!(n != cur);
             if n == R::Marked { assert!(cur == R::Present && ev == ResEvent::Mark); }
-            if n == R::Offloaded { assert!(cur == R::Marked && ev == ResEvent::Removed); }
+            if n == R::Offloaded { assert!((cur == R::Marked && ev == ResEvent::Removed) || (cur == R::Wanted && ev == ResEvent::LeaveElsewhere)); }
+            if ev == ResEvent::LeaveElsewhere { assert!(cur == R::Wanted); }
             if n == R::Present { assert!((ev == ResEvent::Arrived && (cur == R::Wanted || cur == R::Offloaded)) || (ev == ResEvent::Unmark && cur == R::Marked)); }
             if cur == R::Purged { assert!(ev == ResEvent::Revive && n == R::Wanted); }
             if ev == ResEvent::Purge { assert!(n == R::Purged); }
@@ -347,6 +390,57 @@ mod proofs {
         let (role, res, enough, previews, leased) = (any_role(), any_res(), kani::any(), kani::any(), kani::any());
         assert_eq!(may_remove_original(role, res, enough, previews, leased),
             role == Role::Offloading && res == R::Present && enough && previews && !leased);
+    }
+
+    /// An original never stored here is left elsewhere only by an offloading device, with enough
+    /// confirmations and its previews, and exactly when it could be removed if it were here. The
+    /// event it allows then applies.
+    #[kani::proof]
+    fn leaving_elsewhere_needs_what_a_removal_needs() {
+        let (role, res, enough, previews, leased) = (any_role(), any_res(), kani::any(), kani::any(), kani::any());
+        let may = may_leave_elsewhere(role, res, enough, previews, leased);
+        assert_eq!(may, role == Role::Offloading && res == R::Wanted && enough && previews && !leased);
+        if may {
+            assert!(may_remove_original(role, R::Present, enough, previews, leased));
+            assert_eq!(residency_next(res, ResEvent::LeaveElsewhere), Some(R::Offloaded));
+        }
+        assert!(!(may && may_remove_original(role, res, enough, previews, leased)), "never both for one media");
+    }
+
+    fn any_limit() -> Limit { if kani::any() { Limit::Stored { max: kani::any() } } else { Limit::Free { min: kani::any() } } }
+
+    /// An offloading device asks for an original only if everything stored, everything already
+    /// coming and this one stay within the limit, and the disk keeps its free space. A second
+    /// request (of another session) that counts the first as coming stays within the same limit.
+    #[kani::proof]
+    fn requests_stay_within_the_limit() {
+        let (limit, stored, coming, free) = (any_limit(), kani::any::<u64>(), kani::any::<u64>(), kani::any::<Option<u64>>());
+        let (a, b) = (kani::any::<u64>(), kani::any::<u64>());
+        kani::assume(a > 0 && b > 0);
+        let within = |more: u128| {
+            let coming = coming as u128 + more;
+            if let Limit::Stored { max } = limit { assert!(stored as u128 + coming <= max as u128 || max == u64::MAX); }
+            if let Some(f) = free {
+                assert!(f as u128 >= coming + KEEP_FREE as u128);
+                if let Limit::Free { min } = limit { assert!(f as u128 >= coming + min as u128); }
+            }
+        };
+        if may_request_original(any_res(), a, receive_room(Role::Offloading, limit, stored, coming, free)) {
+            within(a as u128);
+            if let Some(coming) = coming.checked_add(a) {
+                if may_request_original(any_res(), b, receive_room(Role::Offloading, limit, stored, coming, free)) { within(a as u128 + b as u128); }
+            }
+        }
+    }
+
+    /// A device that keeps every original asks for every wanted one, whatever limit is stored, and
+    /// no device asks for one that is not wanted.
+    #[kani::proof]
+    fn a_full_device_asks_for_everything_wanted() {
+        let (res, size) = (any_res(), kani::any());
+        let room = receive_room(Role::Full, any_limit(), kani::any(), kani::any(), kani::any());
+        assert_eq!(may_request_original(res, size, room), res == R::Wanted);
+        if may_request_original(res, size, kani::any()) { assert!(res == R::Wanted); }
     }
 
     #[kani::proof]
@@ -467,6 +561,27 @@ mod tests {
         assert_eq!(residency_next(R::Present, ResEvent::Lost), Some(R::Wanted));
         assert_eq!(residency_next(R::Offloaded, ResEvent::Purge), Some(R::Purged));
         assert_eq!(residency_next(R::Purged, ResEvent::Purge), None);
+        assert_eq!(residency_next(R::Wanted, ResEvent::LeaveElsewhere), Some(R::Offloaded));
+        assert_eq!(residency_next(R::Present, ResEvent::LeaveElsewhere), None);
+    }
+
+    #[test]
+    fn room_for_originals() {
+        let gb = 1_000_000_000;
+        let room = |limit, stored, coming, free| receive_room(Role::Offloading, limit, stored, coming, free);
+        assert_eq!(room(Limit::Stored { max: 10 * gb }, 4 * gb, gb, Some(100 * gb)), 5 * gb);
+        assert_eq!(room(Limit::Stored { max: 10 * gb }, 12 * gb, 0, Some(100 * gb)), 0);
+        // the disk has less room than the limit would allow
+        assert_eq!(room(Limit::Stored { max: 10 * gb }, 0, 0, Some(2 * gb)), 2 * gb - KEEP_FREE);
+        assert_eq!(room(Limit::Free { min: 5 * gb }, 90 * gb, gb, Some(8 * gb)), 2 * gb);
+        assert_eq!(room(Limit::Free { min: 0 }, 0, 0, Some(gb)), gb - KEEP_FREE);
+        assert_eq!(room(Limit::Free { min: 5 * gb }, 0, 0, None), u64::MAX, "free space unknown: as before");
+        assert_eq!(receive_room(Role::Full, Limit::Stored { max: 0 }, gb, gb, Some(0)), u64::MAX);
+        assert!(may_request_original(R::Wanted, 5, 5) && !may_request_original(R::Wanted, 6, 5) && !may_request_original(R::Offloaded, 1, 5));
+        assert!(may_leave_elsewhere(Role::Offloading, R::Wanted, true, true, false));
+        assert!(!may_leave_elsewhere(Role::Offloading, R::Wanted, false, true, false));
+        assert!(!may_leave_elsewhere(Role::Full, R::Wanted, true, true, false));
+        assert!(!may_leave_elsewhere(Role::Offloading, R::Present, true, true, false));
     }
 
     #[test]

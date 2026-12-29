@@ -251,12 +251,15 @@ impl Store {
             let mut bq = self.conn.prepare(&if whole { "SELECT media_id, reason FROM bad_media".to_string() } else { format!("SELECT media_id, reason FROM bad_media WHERE media_id IN ({ph})") })?;
             let bad: HashMap<String, String> = bq.query_map(rusqlite::params_from_iter(args.iter()), |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
             let mut oq = self.conn.prepare(&if whole { "SELECT media_id FROM offload WHERE state=3".to_string() } else { format!("SELECT media_id FROM offload WHERE state=3 AND media_id IN ({ph})") })?;
+            // never stored here and shown by a preview from another device: not a damaged file
+            let awaited: std::collections::HashSet<String> = self.conn.prepare_cached("SELECT substr(k, 9) FROM meta WHERE k>='awaited:' AND k<'awaited;'")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
             let offloaded: std::collections::HashSet<String> = oq.query_map(rusqlite::params_from_iter(args.iter()), |r| r.get(0))?.collect::<Result<_, _>>()?;
             let (mut ti, mut si) = (0, 0);
             for (n, it) in chunk.iter_mut().enumerate() {
                 let n = n as u32;
                 it.bad = bad.get(&it.media_id).cloned();
                 it.offloaded = offloaded.contains(&it.media_id);
+                if it.bad.as_deref() == Some("missing") && awaited.contains(&it.media_id) { it.bad = None; it.offloaded = true; }
                 let mut list: Vec<TagView> = Vec::new();
                 while ti < tags.len() && tags[ti].0 == n {
                     let (_, t, mut origin) = tags[ti];
@@ -286,7 +289,7 @@ impl Store {
             tags: self.tag_count()?,
             pending_jobs: q("SELECT count(*) FROM job WHERE status='pending'")?, failed_jobs: q("SELECT count(*) FROM job WHERE status='failed'")?,
             trashed: q("SELECT count(*) FROM trash x JOIN media m ON m.id=x.media_id WHERE x.state=1")?,   // as listed (awaited files are not shown)
-            bad: q(&format!("SELECT count(*) FROM bad_media b JOIN media m ON m.id=b.media_id WHERE {LIVE_SQL}"))?,
+            bad: q(&format!("SELECT count(*) FROM bad_media b JOIN media m ON m.id=b.media_id WHERE {LIVE_SQL} AND NOT {}", crate::residency::awaited_sql("m.id")))?,
             newer_ops: self.newer_op_count()? })
     }
 }

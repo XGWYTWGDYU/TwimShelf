@@ -38,6 +38,14 @@ enum Step {
     /// A "yes" from a device; `stale_epoch` / `stale_inc`: asked before the last role switch, or
     /// given for an earlier incarnation; `unseen`: the device was last seen too long ago.
     Confirm { m: u8, dev: usize, stale_epoch: bool, stale_inc: bool, unseen: bool },
+    /// Another device's records name the media, whose original is not here.
+    Known { m: u8 },
+    /// Another device sends a preview of it.
+    PeerPreview { m: u8 },
+    /// All that leaving an original elsewhere needs, in one step.
+    ReadyElsewhere { m: u8 },
+    /// Leave an original that is not here on the devices that confirmed it.
+    Leave { m: u8 },
     /// A preview and a fresh "yes" from the server: what a removal needs, in one step.
     Ready { m: u8 },
     Lease { m: u8 },
@@ -62,6 +70,10 @@ fn step() -> impl Strategy<Value = Step> {
     let m = 0..MEDIA;
     prop_oneof![
         3 => m.clone().prop_map(|m| Step::Import { m }),
+        4 => m.clone().prop_map(|m| Step::Known { m }),
+        2 => m.clone().prop_map(|m| Step::PeerPreview { m }),
+        4 => m.clone().prop_map(|m| Step::ReadyElsewhere { m }),
+        5 => m.clone().prop_map(|m| Step::Leave { m }),
         3 => m.clone().prop_map(|m| Step::Preview { m }),
         6 => (m.clone(), 0..3usize, prop::bool::weighted(0.2), prop::bool::weighted(0.2), prop::bool::weighted(0.15))
             .prop_map(|(m, dev, stale_epoch, stale_inc, unseen)| Step::Confirm { m, dev, stale_epoch, stale_inc, unseen }),
@@ -81,6 +93,21 @@ fn step() -> impl Strategy<Value = Step> {
     ]
 }
 
+/// The records of another device that has media `m`: its post, when that was added, then the media.
+fn other_device(m: u8) -> Vec<tl_core::oplog::LoggedOp> {
+    use std::sync::OnceLock;
+    static LOG: OnceLock<Vec<Vec<tl_core::oplog::LoggedOp>>> = OnceLock::new();
+    LOG.get_or_init(|| (0..MEDIA).map(|m| {
+        let s = tl_core::store::Store::open(":memory:").unwrap();
+        let id = World::id(m);
+        s.upsert_post(&PostMeta { id: "p".into(), ..Default::default() }).unwrap();
+        s.add_media(&id, "p", m as i64, &MediaKind::Photo, &tl_core::oplog::blob_rel(&id, "jpg"), false).unwrap();
+        let ops: Vec<tl_core::oplog::LoggedOp> = s.ops_since(&Default::default(), 100).unwrap().into_iter().map(|o| tl_core::oplog::LoggedOp { device: "other".into(), ..o }).collect();
+        assert_eq!(ops.len(), 3, "{ops:?}");
+        ops
+    }).collect())[m as usize].clone()
+}
+
 fn bytes(m: u8) -> Vec<u8> {
     let img = RgbImage::from_fn(40 + m as u32, 30, |x, y| image::Rgb([x as u8 ^ m.wrapping_mul(37), y as u8, 200 - m]));
     let mut out = std::io::Cursor::new(Vec::new());
@@ -90,8 +117,8 @@ fn bytes(m: u8) -> Vec<u8> {
 
 /// How often the interesting cases came up (printed at the end: a run that never reaches them
 /// proves nothing about them).
-struct Stats { removed: AtomicUsize, crashes: AtomicUsize, refused_restores: AtomicUsize, reports_on_offloaded: AtomicUsize }
-static STATS: Stats = Stats { removed: AtomicUsize::new(0), crashes: AtomicUsize::new(0), refused_restores: AtomicUsize::new(0), reports_on_offloaded: AtomicUsize::new(0) };
+struct Stats { left: AtomicUsize, not_left: AtomicUsize, removed: AtomicUsize, crashes: AtomicUsize, refused_restores: AtomicUsize, reports_on_offloaded: AtomicUsize }
+static STATS: Stats = Stats { left: AtomicUsize::new(0), not_left: AtomicUsize::new(0), removed: AtomicUsize::new(0), crashes: AtomicUsize::new(0), refused_restores: AtomicUsize::new(0), reports_on_offloaded: AtomicUsize::new(0) };
 
 fn now_ms() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64 }
 
@@ -107,6 +134,8 @@ struct Model {
     /// Device → when it was last seen.
     seen: BTreeMap<usize, u64>,
     media: BTreeMap<String, Where>,
+    /// Shown by another device's preview, the original never stored here.
+    awaited: BTreeSet<String>,
 }
 
 impl Model {
@@ -127,6 +156,8 @@ struct World {
     lib: Option<Library>,
     leases: Vec<Lease>,
     model: Model,
+    /// Media another device's records named.
+    known: i64,
 }
 
 impl Drop for World { fn drop(&mut self) { self.leases.clear(); self.lib = None; let _ = std::fs::remove_dir_all(&self.dir); } }
@@ -159,7 +190,7 @@ impl World {
 
     fn apply(&mut self, s: &Step) -> Result<(), TestCaseError> {
         let now = now_ms();
-        let local_only = !matches!(s, Step::Import { .. } | Step::Bin { .. } | Step::BinAndRestore { .. } | Step::HandDelete { .. });
+        let local_only = !matches!(s, Step::Import { .. } | Step::Known { .. } | Step::Bin { .. } | Step::BinAndRestore { .. } | Step::HandDelete { .. });
         let ops_before = self.ops();
         match *s {
             Step::Import { m } => {
@@ -172,6 +203,39 @@ impl World {
                     drop(db);
                     self.model.media.insert(id, Where::Present);
                 }
+            }
+            Step::Known { m } => {
+                let id = Self::id(m);
+                if !self.model.media.contains_key(&id) {
+                    self.known += 1;
+                    let ops: Vec<tl_core::oplog::LoggedOp> = other_device(m).into_iter().enumerate().map(|(i, op)| tl_core::oplog::LoggedOp { seq: self.known * 3 - 2 + i as i64, ..op }).collect();
+                    self.lib().db().apply_remote_counted(&ops, |_, _| false).unwrap();
+                    self.model.media.insert(id, Where::Wanted);
+                }
+            }
+            Step::PeerPreview { m } => {
+                let id = Self::id(m);
+                let picture = self.dir.join("sent.jpg");
+                std::fs::write(&picture, bytes(m)).unwrap();
+                let shown = self.lib().db().media_row(&id).unwrap().is_some();
+                let kept = tl_core::previews::store_from_peer(self.lib(), self.lib().epoch(), &id, &picture, 40 + m as u32, 30, 1000).unwrap();
+                prop_assert_eq!(kept, self.model.media.get(&id) == Some(&Where::Wanted), "preview of {}", id);
+                if kept && !shown { self.model.awaited.insert(id); }
+            }
+            Step::ReadyElsewhere { m } => {
+                self.apply(&Step::Known { m })?;
+                self.apply(&Step::PeerPreview { m })?;
+                return self.apply(&Step::Confirm { m, dev: 2, stale_epoch: false, stale_inc: false, unseen: false });
+            }
+            Step::Leave { m } => {
+                let id = Self::id(m);
+                let t = self.trash(&id);
+                let expected = self.model.media.get(&id) == Some(&Where::Wanted) && t.state == LIVE
+                    && self.model.enough(&id, t.inc, now) && self.preview_there(&id) && self.sized(&id) && !self.leased(&id);
+                let left = offloader::leave_elsewhere_at(self.lib(), &id, now).unwrap();
+                prop_assert_eq!(left, expected, "leaving {} elsewhere", id);
+                if left { self.model.awaited.remove(&id); self.model.media.insert(id, Where::Offloaded); STATS.left.fetch_add(1, Relaxed); }
+                else if self.model.awaited.contains(&id) { STATS.not_left.fetch_add(1, Relaxed); }
             }
             Step::Preview { m } => {
                 let id = Self::id(m);
@@ -240,10 +304,10 @@ impl World {
                 let a = [TrashAction::Trash, TrashAction::Restore, TrashAction::Purge][action as usize];
                 let before = self.trash(&id);
                 let n = self.lib().trash_apply(&[id.clone()], a).unwrap();
-                if a == TrashAction::Restore && w == Where::Offloaded {
+                if a == TrashAction::Restore && (w == Where::Offloaded || self.model.awaited.contains(&id)) {
                     prop_assert_eq!(n, 0, "S11: no restore of an offloaded media");
                 }
-                if self.trash(&id).state == PURGED && before.state != PURGED { self.model.media.insert(id, Where::Purged); }
+                if self.trash(&id).state == PURGED && before.state != PURGED { self.model.awaited.remove(&id); self.model.media.insert(id, Where::Purged); }
             }
             Step::BinAndRestore { m } => {
                 let id = Self::id(m);
@@ -251,7 +315,7 @@ impl World {
                 if self.trash(&id).state != LIVE { return Ok(()); }
                 prop_assert_eq!(self.lib().trash_apply(&[id.clone()], TrashAction::Trash).unwrap(), 1);
                 let n = self.lib().trash_apply(&[id.clone()], TrashAction::Restore).unwrap();
-                prop_assert_eq!(n, if w == Where::Offloaded { 0 } else { 1 }, "S11: restore of {} ({:?})", id, w);
+                prop_assert_eq!(n, if w == Where::Offloaded || self.model.awaited.contains(&id) { 0 } else { 1 }, "S11: restore of {} ({:?})", id, w);
                 if w == Where::Offloaded { STATS.refused_restores.fetch_add(1, Relaxed); }
             }
             Step::ReportBad { m } => {
@@ -273,6 +337,7 @@ impl World {
                 if matches!(self.model.media.get(&id), Some(Where::Offloaded | Where::Wanted)) {
                     let (_, rel) = self.lib().put_blob(&bytes(m), "jpg").unwrap();
                     self.lib().db().blob_arrived(&id, &rel).unwrap();
+                    self.model.awaited.remove(&id);
                     self.model.media.insert(id, Where::Present);
                 }
             }
@@ -295,6 +360,7 @@ impl World {
                 let bad = lib.db().bad_reason(id).unwrap();
                 prop_assert!(!matches!(bad.as_deref(), Some("missing" | "hash")), "S12: {} offloaded and recorded as {:?}", id, bad);
             }
+            prop_assert_eq!(lib.db().is_awaited(id).unwrap(), self.model.awaited.contains(id), "awaited {}", id);
             if w == Where::Wanted { wanted_model.insert(id.clone()); }
         }
         if self.model.role == Role::Full {
@@ -315,7 +381,7 @@ proptest! {
         let dir = std::env::temp_dir().join(format!("tl-offload-model-{:016x}", rand::random::<u64>()));
         std::fs::create_dir_all(&dir).unwrap();
         let lib = Library::open(&dir).unwrap();
-        let mut w = World { dir, lib: Some(lib), leases: vec![], model: Model { role: Role::Full, epoch: 0, yes: BTreeMap::new(), seen: BTreeMap::new(), media: BTreeMap::new() } };
+        let mut w = World { known: 0, dir, lib: Some(lib), leases: vec![], model: Model { role: Role::Full, epoch: 0, yes: BTreeMap::new(), seen: BTreeMap::new(), media: BTreeMap::new(), awaited: BTreeSet::new() } };
         if offloading { w.apply(&Step::Switch { offloading: true })?; }
         for s in &steps { w.apply(s)?; }
     }
@@ -326,8 +392,8 @@ proptest! {
 fn zz_the_cases_came_up() {
     // the property runs in the same process only when both are selected; alone this says nothing
     if STATS.removed.load(Relaxed) == 0 { return; }
-    let s = [STATS.removed.load(Relaxed), STATS.crashes.load(Relaxed), STATS.refused_restores.load(Relaxed), STATS.reports_on_offloaded.load(Relaxed)];
-    eprintln!("removed {}, crashes {}, refused restores {}, reports on offloaded media {}", s[0], s[1], s[2], s[3]);
+    let s = [STATS.removed.load(Relaxed), STATS.crashes.load(Relaxed), STATS.refused_restores.load(Relaxed), STATS.reports_on_offloaded.load(Relaxed), STATS.left.load(Relaxed), STATS.not_left.load(Relaxed)];
+    eprintln!("removed {}, crashes {}, refused restores {}, reports on offloaded media {}, never stored: left elsewhere {}, not allowed {}", s[0], s[1], s[2], s[3], s[4], s[5]);
     assert!(s.iter().all(|&n| n >= 10), "some case came up fewer than 10 times: {s:?}");
 }
 

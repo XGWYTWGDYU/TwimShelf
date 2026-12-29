@@ -108,6 +108,29 @@ pub fn offload_one_at(lib: &Library, media_id: &str, now: u64) -> anyhow::Result
     Ok(true)
 }
 
+/// Leaves an original that was never stored here on the devices that confirmed it, if every rule
+/// allows it now (`offload::may_leave_elsewhere`): background sync no longer asks for it, and it
+/// is fetched when viewed. Returns whether it was.
+pub fn leave_elsewhere_at(lib: &Library, media_id: &str, now: u64) -> anyhow::Result<bool> {
+    let db = lib.db();
+    let Some(res) = db.residency(media_id)? else { return Ok(false) };
+    if db.trash_reg(media_id)?.state != crate::rules::LIVE { return Ok(false); }
+    let Some((_, _, _, rel)) = db.media_row(media_id)? else { return Ok(false) };
+    // a file that is there after all (stored, not recorded yet) is no original kept elsewhere
+    if lib.dir.join(&rel).exists() { return Ok(false); }
+    let (role, _) = db.offload_role()?;
+    let enough = db.enough_copies(media_id, now)?;
+    let complete = crate::previews::previews_complete(lib, &db, media_id)?;
+    if !offload::may_leave_elsewhere(role, res, enough, complete, leased(media_id) || crate::import::busy(lib)) { return Ok(false); }
+    let bytes = db.original_bytes(media_id)?.unwrap_or(0);
+    db.atomic(|| {
+        db.set_bad(media_id, None)?;
+        db.set_residency(media_id, offload::residency_next(res, offload::ResEvent::LeaveElsewhere).expect("allowed only when wanted"), now)?;
+        db.set_offload_bytes(media_id, bytes)
+    })?;
+    Ok(true)
+}
+
 /// Which offloaded media startup looks at for their original being back on disk.
 pub enum OffloadedCheck<'a> {
     None,

@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc e7b950c40242b21b90890d695187eaa4283030c00dc21e29e2dc4e410dfee44c # shrinks to steps = [Import { n: 0, salt: 0, post: 0 }]
+cc 2224cda82c0a4d06b99466e7a8f62377fd5180bcf3eb918d3e8dabfdb3fdc8ae # shrinks to server = false, steps = [Import { n: 0, salt: 12174, post: 0 }, Switch { n: 1, offloading: true }, Import { n: 1, salt: 18938, post: 1 }, Import { n: 0, salt: 33278, post: 0 }, Older { n: 0, older: true }, Import { n: 0, salt: 12174, post: 0 }, Import { n: 2, salt: 16367, post: 0 }, Limit { n: 1, bytes: 76381 }, Session { a: 1, b: 2, cut: None }, Limit { n: 0, bytes: 28728 }, Session { a: 2, b: 1, cut: Some((true, 2139)) }, Import { n: 1, salt: 38075, post: 1 }]

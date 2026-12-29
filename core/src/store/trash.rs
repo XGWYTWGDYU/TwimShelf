@@ -26,10 +26,11 @@ impl Store {
     /// Applies a local recycle-bin action (see `rules::trash_step`); false when it does not apply.
     /// A restore is refused here while the media's original is removed on purpose (optimize
     /// storage, `offload::restore_allowed`): a restore wins over a concurrent permanent deletion
-    /// elsewhere, so the device restoring must hold the original. It is fetched first. (A file
-    /// missing for another reason restores as before this feature: S11, plan §7.)
+    /// elsewhere, so the device restoring must hold the original. It is fetched first. The same
+    /// goes for an original never stored here. (A file missing for another reason restores as
+    /// before this feature: S11, plan §7.)
     pub fn trash_action(&self, media_id: &str, a: crate::rules::TrashAction) -> rusqlite::Result<bool> { self.atomic(|| {
-        if a == crate::rules::TrashAction::Restore && self.conn.prepare_cached("SELECT 1 FROM offload WHERE media_id=?1")?.exists([media_id])? {
+        if a == crate::rules::TrashAction::Restore && (self.conn.prepare_cached("SELECT 1 FROM offload WHERE media_id=?1")?.exists([media_id])? || self.is_awaited(media_id)?) {
             return Ok(false);
         }
         let cur = self.trash_reg(media_id)?;

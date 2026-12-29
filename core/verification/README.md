@@ -11,7 +11,7 @@ They cover these files in `core/src`:
 | `crdt.rs` | which change wins when two devices sync |
 | `tags/rules.rs` | whose a tag is, renamed tags, and what tagging again may remove |
 | `rules.rs` | smaller things, such as which changes another device still needs, which file names are safe, and when the bin is emptied |
-| `offload.rs` | when a device may delete its copy of a photo or video, and how it gets it back |
+| `offload.rs` | when a device may delete its copy of a photo or video, how it gets it back, how much it may receive, and when it may leave a photo it never had on the devices that keep it |
 
 Run the commands below from the root of the repository.
 
@@ -43,7 +43,7 @@ python3 scripts/checks/proofs.py
 ## Try everything that can happen between devices
 
 This plays through what two or three devices can do with one photo: delete their copy, fetch it
-back, put it in the bin, lose a message or crash halfway. After each step it checks that a
+back, get only its preview, put it in the bin, lose a message or crash halfway. After each step it checks that a
 photo that is not in the bin still exists somewhere and can be fetched.
 
 ```bash

@@ -10,7 +10,7 @@
 //! removed with the media's file when it is permanently deleted, and by a wipe.
 use crate::library::Library;
 use crate::store::Store;
-use image::{imageops, DynamicImage, ImageEncoder, RgbImage};
+use image::{imageops, ImageEncoder, RgbImage};
 use std::fs::{self, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -102,26 +102,136 @@ pub fn store_poster(lib: &Library, media_id: &str, picture: &Path) -> anyhow::Re
     Ok(())
 }
 
+/// The largest preview taken from another device (one of `DISPLAY_SIDE` at this quality is well
+/// below it).
+pub const MAX_BYTES: u64 = 4 << 20;
+
+/// What another device needs to show a media without its original.
+pub struct Shared {
+    pub jpeg: Vec<u8>,
+    /// The displayed size of the original.
+    pub w: u32,
+    pub h: u32,
+    /// The bytes of the original (0: not known here).
+    pub bytes: u64,
+}
+
+/// The preview of a media for another device: the one kept here, or for a photo one made from its
+/// original (and not kept: a device with every original needs none). `None` when there is none to
+/// give: a video without a poster, a photo the core cannot decode, a media deleted or not here.
+pub fn share(lib: &Library, media_id: &str) -> anyhow::Result<Option<Shared>> {
+    let (kind, rel, kept, size, noted) = {
+        let db = lib.db();
+        if db.trash_reg(media_id)?.state == crate::rules::PURGED { return Ok(None); }
+        let Some((_, _, kind, rel)) = db.media_row(media_id)? else { return Ok(None) };
+        if db.bad_reason(media_id)?.as_deref() == Some("hash") { return Ok(None); }
+        let kind = Kind::for_media(&kind);
+        use rusqlite::OptionalExtension;
+        let size: Option<(u32, u32)> = db.conn().query_row("SELECT w, h FROM media_size WHERE media_id=?1 AND w>0 AND h>0", [media_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        let noted: Option<i64> = db.conn().query_row("SELECT bytes FROM offload WHERE media_id=?1", [media_id], |r| r.get(0)).optional()?;
+        let noted = noted.map(|n| n.max(0) as u64).or(db.original_bytes(media_id)?);
+        (kind, rel, stored(lib, &db, media_id, kind)?, size, noted)
+    };
+    // (read and decoded outside the store's lock)
+    let original = lib.dir.join(&rel);
+    let bytes = fs::metadata(&original).map(|m| m.len()).ok().or(noted).unwrap_or(0);
+    let Some((w, h)) = size.or_else(|| crate::media_size::read(&original, kind == Kind::Poster)) else { return Ok(None) };
+    let jpeg = match kept {
+        Some(p) => fs::read(p)?,
+        None if kind == Kind::Display && original.is_file() => {
+            let Ok(picture) = crate::thumbs::upright(&original) else { return Ok(None) };
+            let mut out = Vec::new();
+            encode(&scaled(picture)?, &mut out)?;
+            out
+        }
+        None => return Ok(None),
+    };
+    Ok((jpeg.len() as u64 <= MAX_BYTES && !jpeg.is_empty()).then_some(Shared { jpeg, w, h, bytes }))
+}
+
+/// Keeps a preview another device sent (`picture`: the file as received) and shows the media by
+/// it. The picture cannot be checked against the media's id, so it is only ever a preview: it is
+/// decoded within the usual limits and written anew, and once the original is here its own preview
+/// takes its place (`remake`). Nothing is kept of a media deleted meanwhile, unknown here, or after
+/// a wipe (`epoch`). Returns whether it was kept.
+pub fn store_from_peer(lib: &Library, epoch: u64, media_id: &str, picture: &Path, w: u32, h: u32, bytes: u64) -> anyhow::Result<bool> {
+    const MAX_SIDE: u32 = 1 << 17;
+    if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE { return Ok(false); }
+    let wanted = |db: &Store| -> rusqlite::Result<Option<Kind>> {
+        if db.residency(media_id)? != Some(crate::offload::Residency::Wanted) { return Ok(None); }
+        Ok(db.wanted_is_photo(media_id)?.map(|photo| if photo { Kind::Display } else { Kind::Poster }))
+    };
+    let Some(kind) = wanted(&*lib.db_at(epoch)?)? else { return Ok(false) };
+    let Ok(picture) = crate::thumbs::upright(picture) else { return Ok(false) };
+    let rel = preview_rel(media_id, kind).ok_or(crate::thumbs::ThumbError::InvalidId)?;
+    let picture = scaled(picture)?;
+    let side = picture.width().max(picture.height());
+    write_durably(&picture, &lib.dir.join(&rel))?;
+    let kept = (|| -> anyhow::Result<bool> {
+        let db = lib.db_at(epoch)?;
+        // (it may have arrived meanwhile: its preview is then as good as any)
+        if db.trash_reg(media_id)?.state == crate::rules::PURGED { return Ok(false); }
+        Ok(db.atomic(|| {
+            if !db.show_awaited(media_id, bytes)? { return Ok(false); }
+            db.set_preview(media_id, kind.name(), side, &rel)?;
+            fill_size(&db, media_id, w, h)?;
+            if bytes > 0 && db.is_awaited(media_id)? { db.note_original_bytes(media_id, bytes)?; }
+            Ok(true)
+        })?)
+    })();
+    if !matches!(kept, Ok(true)) {
+        // nothing refers to the file (unless a preview was recorded meanwhile)
+        let db = lib.db();
+        if stored(lib, &db, media_id, kind)?.is_none() { let _ = fs::remove_file(lib.dir.join(&rel)); }
+    }
+    kept
+}
+
+/// Makes the display preview of a photo from its original again, in place of one another device
+/// sent. One the core cannot decode keeps what it has.
+pub fn remake(lib: &Library, media_id: &str) -> anyhow::Result<()> {
+    let rel = match lib.db().media_row(media_id)? { Some((_, _, kind, rel)) if kind != "video" => rel, _ => return Ok(()) };
+    let original = lib.dir.join(rel);
+    let picture = crate::thumbs::upright(&original)?;
+    save(lib, media_id, Kind::Display, picture)?;
+    if let Some((w, h)) = crate::media_size::read(&original, false) { lib.db().set_media_sizes(&[(media_id, w, h)])?; }
+    crate::thumbs::forget(lib, media_id);
+    Ok(())
+}
+
 fn fill_size(db: &Store, media_id: &str, w: u32, h: u32) -> rusqlite::Result<()> {
     let known = db.conn().prepare_cached("SELECT 1 FROM media_size WHERE media_id=?1 AND w>0 AND h>0")?.exists([media_id])?;
     if !known { db.set_media_sizes(&[(media_id, w, h)])?; }
     Ok(())
 }
 
-/// Scales to `DISPLAY_SIDE`, writes durably, then records it.
-fn save(lib: &Library, media_id: &str, kind: Kind, mut picture: RgbImage) -> anyhow::Result<()> {
-    let rel = preview_rel(media_id, kind).ok_or(crate::thumbs::ThumbError::InvalidId)?;
+/// At most `DISPLAY_SIDE` on its long edge.
+fn scaled(mut picture: RgbImage) -> anyhow::Result<RgbImage> {
     let long = picture.width().max(picture.height());
     if long == 0 { anyhow::bail!(crate::thumbs::ThumbError::NotDecodable); }
     if long > DISPLAY_SIDE {
         let scaled = |edge: u32| ((u64::from(edge) * u64::from(DISPLAY_SIDE) + u64::from(long) / 2) / u64::from(long)).max(1) as u32;
         picture = imageops::thumbnail(&picture, scaled(picture.width()), scaled(picture.height()));
     }
+    Ok(picture)
+}
+
+/// Scales, writes durably, then records it.
+fn save(lib: &Library, media_id: &str, kind: Kind, picture: RgbImage) -> anyhow::Result<()> {
+    let rel = preview_rel(media_id, kind).ok_or(crate::thumbs::ThumbError::InvalidId)?;
+    let picture = scaled(picture)?;
     let side = picture.width().max(picture.height());
-    write_durably(&DynamicImage::ImageRgb8(picture).into_rgb8(), &lib.dir.join(&rel))?;
+    write_durably(&picture, &lib.dir.join(&rel))?;
     let db = lib.db();
     // the media may have been deleted meanwhile: its preview is then removed with it
     db.set_preview(media_id, kind.name(), side, &rel)?;
+    Ok(())
+}
+
+fn encode(image: &RgbImage, out: impl Write) -> anyhow::Result<()> {
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(out, 85);
+    encoder.set_icc_profile(moxcms::ColorProfile::new_srgb().encode()?)?;
+    encoder.encode_image(image)?;
     Ok(())
 }
 
@@ -134,9 +244,7 @@ fn write_durably(image: &RgbImage, path: &Path) -> anyhow::Result<()> {
     let file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
     let tmp = Temp(tmp);
     let mut writer = BufWriter::new(file);
-    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut writer, 85);
-    encoder.set_icc_profile(moxcms::ColorProfile::new_srgb().encode()?)?;
-    encoder.encode_image(image)?;
+    encode(image, &mut writer)?;
     writer.flush()?;
     writer.into_inner().map_err(|e| e.into_error())?.sync_all()?;
     fs::rename(&tmp.0, path)?;
