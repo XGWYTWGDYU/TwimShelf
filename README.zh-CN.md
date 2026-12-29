@@ -104,11 +104,16 @@ Windows 上运行 `powershell -ExecutionPolicy Bypass -File scripts\build.ps1`�
 
 ## 关于本地 AI 功能
 
-- **安卓版本**：在天玑 9600 Pro、骁龙 8EE6、骁龙 8E 上通过测试，分别使用 llama+Vulkan 和 OpenCL
-- **Linux 版本**：在 NVIDIA 5090、NVIDIA 3090 上通过测试，分别使用 llama+CUDA 和 Vulkan
-- **Mac 版本**：在 Apple M3、Apple M4 上通过测试，使用 MLX
-- **iOS 版本**：在 Apple M3、Apple A19 上通过测试，使用 MLX
-- **Windows 版本**：在 AMD 6650 XT、RX 580 上通过测试，使用 llama+Vulkan
+已通过测试的设备：
+
+| 平台 | 硬件 | 运行方式 |
+| --- | --- | --- |
+| Android | 天玑 9600 Pro | llama.cpp，Vulkan |
+| Android | 骁龙 8EE6、8E | llama.cpp，OpenCL |
+| Linux | NVIDIA 5090、3090 | llama.cpp，CUDA 和 Vulkan |
+| Windows | AMD 6650 XT、RX 580 | llama.cpp，Vulkan |
+| Mac | Apple M3、M4 | MLX |
+| iPhone、iPad | Apple M3、A19 | MLX |
 
 上述测试主要使用的是 Qwen 2.5 模型，Apple 设备使用 MLX 模型，其余均为 GGUF 模型，所有非 Apple 桌面设备都是 x64 构建。
 
