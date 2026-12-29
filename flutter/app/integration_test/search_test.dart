@@ -65,6 +65,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('download-start')));
     await until(tester, () => find.text(L('settings.links.unrecognized')).evaluate().isNotEmpty);
     expect(find.text(L('settings.links.unrecognized')), findsWidgets);
-    expect(library.downloads.queue, isEmpty);
+    expect(library.downloads.waiting, 0);
   });
 }
