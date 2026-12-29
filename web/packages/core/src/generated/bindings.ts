@@ -12,7 +12,6 @@ export class CoreBindings {
   tl_feed(a0: string | null): Promise<string | null> { return this.t.call('tl_feed', [a0]) as Promise<string | null>; }
   tl_feed_packed(a0: string | null): Promise<string | null> { return this.t.call('tl_feed_packed', [a0]) as Promise<string | null>; }
   tl_import_legacy_dir(a0: string | null): Promise<string | null> { return this.t.call('tl_import_legacy_dir', [a0]) as Promise<string | null>; }
-  tl_import_pack(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_import_pack', [a0, a1]) as Promise<string | null>; }
   tl_import_pack_sealed(a0: string | null, a1: string | null, a2: string | null): Promise<string | null> { return this.t.call('tl_import_pack_sealed', [a0, a1, a2]) as Promise<string | null>; }
   tl_pack_lock(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_pack_lock', [a0, a1]) as Promise<string | null>; }
   tl_export_media(a0: string | null): Promise<string | null> { return this.t.call('tl_export_media', [a0]) as Promise<string | null>; }

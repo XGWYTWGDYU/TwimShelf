@@ -215,12 +215,6 @@ class Core {
       });
   static Future<ImportReport> importLegacyDirectoryAsync(String dir) =>
       runAsync(() => importLegacyDirectory(dir));
-  static ImportReport importPack(String path, [String folder = '']) =>
-      _call((arena) {
-        final value = _read(_bindings.tl_import_pack(
-            _string(path, arena), _string(folder, arena)));
-        return ImportReport.fromJson(value as Map<String, dynamic>);
-      });
   static Future<ImportReport> importPackAsync(String path,
           [String folder = '', String password = '']) =>
       runAsync(() => _call((arena) {

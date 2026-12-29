@@ -36,9 +36,6 @@ internal static unsafe partial class Native
     internal static partial nint tl_import_legacy_dir(string? @dir);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial nint tl_import_pack(string? @path, string? @folder);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_import_pack_sealed(string? @path, string? @folder, string? @password);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]

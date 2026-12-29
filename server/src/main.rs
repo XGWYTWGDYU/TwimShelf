@@ -333,7 +333,7 @@ fn paths_allowed(cfg: &Config, name: &str, args: &[Value]) -> bool {
     let in_dir = |dir, path, allow_root| data_subpath(cfg, dir, Path::new(path), allow_root).is_some();
     let output = |path| in_dir("exports", path, false);
     match name {
-        "tl_import_legacy_dir" | "tl_import_loose_zip" | "tl_import_pack" | "tl_import_pack_sealed" | "tl_pack_lock" | "tl_parse_bookmarks"
+        "tl_import_legacy_dir" | "tl_import_loose_zip" | "tl_import_pack_sealed" | "tl_pack_lock" | "tl_parse_bookmarks"
         | "tl_import_report" | "tl_import_duplicates" => read(0),
         "tl_db_snapshot" | "tl_export_backup" | "tl_export_backup_sealed" | "tl_export_diagnostics" => output(text(0)),
         "tl_update_download" => in_dir("exports", text(1), true),
@@ -727,7 +727,7 @@ pub(crate) mod tests {
         let cfg = config(&dir);
         let p = |s: &str| dir.join(s).to_string_lossy().into_owned();
         assert!(paths_allowed(&cfg, "tl_export_backup", &[json!(p("exports/new/a.tlpack"))]));
-        assert!(paths_allowed(&cfg, "tl_import_pack", &[json!(p("uploads/1/a.tlpack")), json!("")]));
+        assert!(paths_allowed(&cfg, "tl_import_pack_sealed", &[json!(p("uploads/1/a.tlpack")), json!(""), json!("")]));
         assert!(paths_allowed(&cfg, "tl_stats", &[]));
         assert!(!paths_allowed(&cfg, "tl_export_backup", &[json!("/etc/x.tlpack")]));
         assert!(!paths_allowed(&cfg, "tl_export_backup", &[json!(p("exports/../../x"))]));

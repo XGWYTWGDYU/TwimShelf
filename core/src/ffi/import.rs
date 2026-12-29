@@ -12,12 +12,7 @@ pub extern "C" fn tl_import_loose_zip(path: *const c_char, folder: *const c_char
     work("import", "loose_zip", |l| { let f = s(folder); crate::import::import_loose_zip(l, Path::new(&s(path)), (!f.is_empty()).then_some(f.as_str())) })
 }
 
-#[no_mangle]
-pub extern "C" fn tl_import_pack(path: *const c_char, folder: *const c_char) -> *mut c_char {
-    work("import", "backup", |l| { let f = s(folder); crate::import::import_pack_into(l, Path::new(&s(path)), (!f.is_empty()).then_some(f.as_str())) })
-}
-
-/// `tl_import_pack` for a backup that has a password.
+/// Restores a backup; the password ("" = none) is only looked at when it has one.
 #[no_mangle]
 pub extern "C" fn tl_import_pack_sealed(path: *const c_char, folder: *const c_char, password: *const c_char) -> *mut c_char {
     work("import", "sealed_backup", |l| { let f = s(folder); crate::import::import_pack_with(l, Path::new(&s(path)), (!f.is_empty()).then_some(f.as_str()), &s(password)) })
