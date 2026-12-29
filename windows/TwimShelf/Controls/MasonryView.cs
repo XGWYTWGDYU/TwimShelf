@@ -91,9 +91,9 @@ public sealed partial class MasonryView : UserControl
         // whose media are still there stay too, at their new places: recycled and drawn again,
         // they all flashed with each change a sync brought
         var kept = new Dictionary<string, PostCard>();
-        if (keepOffset)
-            foreach (var (i, c) in _live)
-                if (i < _cards.Count) kept[KeyOf(i)] = c;
+        foreach (var (i, c) in _live)
+            // a card dropped here without Recycle would stay drawn over the new list
+            if (!keepOffset || i >= _cards.Count || !kept.TryAdd(KeyOf(i), c)) Recycle(c);
         _cards = cards;
         Forget();
         _live.Clear();
