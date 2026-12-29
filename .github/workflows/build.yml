@@ -106,7 +106,9 @@ jobs:
           key: cargo-test-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-test-${{ runner.os }}-
       - name: Rust tests
-        run: cargo test -p tl-core --locked --features heif
+        run: |
+          cargo test -p tl-core --locked --features heif
+          cargo test -p tl-server --locked
       - name: Project checks
         run: |
           python3 scripts/checks/icons.py
@@ -150,6 +152,9 @@ jobs:
           restore-keys: deps-${{ matrix.target }}-
       - name: Build
         run: scripts/build.sh --yes ${{ matrix.target }}
+      - name: Checks of the Swift sources (they need this Xcode)
+        if: matrix.target == 'native-macos'
+        run: scripts/checks/run.sh
       - name: Licenses of everything in the packages
         if: matrix.target == 'flutter-ios'
         run: python3 scripts/third_party_notices.py build/notices/THIRD-PARTY-NOTICES.txt
