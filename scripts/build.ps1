@@ -1,7 +1,7 @@
 ﻿# One step from a fresh checkout to installable packages, on Windows 11 (the Android app also
 # builds on Windows 10).
 #
-#   powershell -ExecutionPolicy Bypass -File scripts\build.ps1                    windows + android
+#   powershell -ExecutionPolicy Bypass -File scripts\build.ps1                    windows + flutter-android
 #   powershell -ExecutionPolicy Bypass -File scripts\build.ps1 windows            the native Windows app (WinUI 3)
 #   powershell -ExecutionPolicy Bypass -File scripts\build.ps1 cuda-pack          the CUDA component the app downloads
 #   … -Check     only check the tools      … -Yes     install what is missing without asking
@@ -328,7 +328,7 @@ if (-not $Check) { New-Item -ItemType Directory -Force -Path "$Cache\sdk", "$Cac
 $env:PUB_CACHE = "$Cache\pub"; $env:GRADLE_USER_HOME = "$Cache\gradle"
 if ($Check) {
   foreach ($t in $Targets) {
-    switch ($t) { 'windows' { Need-VisualStudio; Need-Rust; Need-DotNet; if (-not $Arm) { Need-Vulkan } } 'flutter-android' { Need-Rust; Need-Flutter; Need-Android } }
+    switch ($t) { 'windows' { Need-VisualStudio; Need-Rust; Need-DotNet; if (-not $Arm) { Need-Vulkan } } 'flutter-android' { Need-Rust; Need-Flutter; Need-Android } 'cuda-pack' { Need-VisualStudio; if (-not $env:CUDA_PATH) { $Missing += 'CUDA toolkit (CUDA_PATH)' } } }
   }
   if ($Missing) { Say "Missing: $($Missing -join ', ')"; exit 1 }
   Say "Everything needed for $($Targets -join ', ') is here"; exit 0

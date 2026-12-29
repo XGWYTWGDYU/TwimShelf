@@ -71,8 +71,8 @@ def main():
     with out.open('w', encoding='utf-8') as f:
         f.write('Third-party software in the TwimShelf packages, and its licenses.\n\n')
         f.write('Models downloaded inside the app are not part of the packages; each has its own license.\n')
-        f.write('The Android, Windows and Linux packages also contain llama.cpp (MIT, github.com/ggml-org/llama.cpp)\n')
-        f.write('and libmpv with its codec libraries (media-kit, github.com/media-kit/media-kit; LGPL and others).\n\n')
+        f.write('The Android, Windows and Linux packages also contain llama.cpp (MIT, github.com/ggml-org/llama.cpp),\n')
+        f.write('and the Flutter apps libmpv with its codec libraries (media-kit, github.com/media-kit/media-kit; LGPL and others).\n\n')
         for name in sorted(texts):
             f.write(f"{'=' * 78}\n{name}\n{'=' * 78}\n\n{texts[name]}\n\n")
         if missing:

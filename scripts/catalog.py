@@ -420,7 +420,7 @@ def check():
     core = json.load(open(CORE, encoding="utf-8")) if os.path.exists(CORE) else {}
     core_used = set()
     for p in walk(["core"], (".rs",), skip=("target", "tests")):
-        if os.path.basename(p) in ("tests.rs", "messages.rs"):
+        if os.path.basename(p) == "tests.rs":
             continue
         rel = os.path.relpath(p, ROOT)
         for n, code in code_lines(p, rust=True):

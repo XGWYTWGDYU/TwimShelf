@@ -365,6 +365,7 @@ native-ios       the native iPhone/iPad app (unsigned .ipa) macOS with Xcode
 flutter-ios      the Flutter iPhone/iPad app (.ipa)        macOS with Xcode
 flutter-android  the Flutter Android app (arm64 .apk)       macOS or Linux (Windows: build.ps1)
 electron-linux   the Linux desktop app, React + Electron (.AppImage)  Linux
+electron-macos   the same app as a Mac test build           macOS (not built by default, not published)
 cuda-pack        CUDA for the Linux apps and the Docker image, downloaded inside them  Linux with the CUDA toolkit (Windows: build.ps1)
 windows          the native Windows app (setup .exe)       Windows: build.ps1
 docker           the Linux server + web app (image, .tar.gz) any computer with Docker (not built by default)
@@ -387,6 +388,7 @@ if [[ $CHECK == 1 ]]; then
       flutter-ios) need_xcode; need_rust; need_flutter; need_flutter_apple ;;
       flutter-android) need_rust; need_flutter; need_android ;;
       electron-*) need_rust; need_node ;;
+      cuda-pack) [[ -n "$(nvcc_path)" ]] || MISSING+=("CUDA toolkit (nvcc)") ;;
       docker) have docker || MISSING+=(Docker) ;;
     esac
   done
