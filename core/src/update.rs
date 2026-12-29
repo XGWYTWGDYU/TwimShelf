@@ -236,9 +236,17 @@ fn sweep(dir: &Path, older_than: std::time::Duration, like: Option<&str>) {
     }
 }
 
+/// Whether `file` is the release's installer, complete: its size and SHA-256.
+fn is_whole(file: &Path, size: u64, digest: &str) -> bool {
+    let Ok(mut f) = std::fs::File::open(file) else { return false };
+    if size > 0 && f.metadata().map_or(true, |m| m.len() != size) { return false; }
+    let mut hash = Sha256::new();
+    std::io::copy(&mut f, &mut hash).is_ok() && hex::encode(hash.finalize()).eq_ignore_ascii_case(digest)
+}
+
 /// Downloads the release's installer into `dir`, checks its size and digest, and returns the
-/// file. Only GitHub's own download hosts are accepted. One at a time; what an earlier download
-/// left in `dir` goes first.
+/// file. Only GitHub's own download hosts are accepted. One at a time. The same installer already
+/// there, whole by its digest, is used again; anything else an earlier download left goes first.
 pub fn download(info: &UpdateInfo, dir: &Path) -> anyhow::Result<PathBuf> {
     let (Some(url), Some(name)) = (info.asset_url.as_deref(), info.asset_name.as_deref()) else { bail!(tr!("update.noInstaller")) };
     let u = reqwest::Url::parse(url).map_err(|_| anyhow::anyhow!(tr!("update.badUrl")))?;
@@ -254,12 +262,13 @@ pub fn download(info: &UpdateInfo, dir: &Path) -> anyhow::Result<PathBuf> {
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     std::fs::create_dir_all(dir)?;
+    let out = dir.join(name);
+    if digest.is_some_and(|want| is_whole(&out, info.asset_size, want)) { return Ok(out); }
     sweep(dir, std::time::Duration::ZERO, Path::new(name).extension().and_then(|e| e.to_str()).map(|e| format!(".{e}")).as_deref());
     set_progress(true, 0, info.asset_size);
     struct Ended;
     impl Drop for Ended { fn drop(&mut self) { set_progress(false, 0, 0) } }
     let _ended = Ended;
-    let out = dir.join(name);
     let part = dir.join(format!(".update-{:016x}.partial", rand::random::<u64>()));
     runtime().block_on(async {
         let resp = client().get(url).send().await?;
@@ -310,6 +319,26 @@ mod tests {
         info.asset_size = u64::MAX;
         assert_eq!(download(&info, &dir).unwrap_err().to_string(), tr!("update.sizeMismatch").to_string());
         assert!(!dir.exists());
+    }
+
+    #[test] fn an_installer_already_there_is_used_again_only_when_whole() {
+        let dir = std::env::temp_dir().join(format!("tl-update-again-{:016x}", rand::random::<u64>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let info = UpdateInfo {
+            version: "1".into(), page_url: String::new(), notes: String::new(),
+            asset_name: Some("TwimShelf-1.apk".into()), asset_url: Some("https://github.com/a/b.apk".into()),
+            asset_size: 3, asset_digest: Some(format!("sha256:{}", hex::encode(Sha256::digest(b"abc")))),
+        };
+        let file = dir.join("TwimShelf-1.apk");
+        std::fs::write(&file, b"abc").unwrap();
+        assert_eq!(download(&info, &dir).unwrap(), file);
+        let want = hex::encode(Sha256::digest(b"abc"));
+        std::fs::write(&file, b"abd").unwrap();
+        assert!(!is_whole(&file, 3, &want));
+        std::fs::write(&file, b"ab").unwrap();
+        assert!(!is_whole(&file, 3, &want));
+        assert!(!is_whole(&dir.join("other"), 3, &want));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test] fn a_check_nobody_asked_for_runs_once_a_day_and_respects_a_skip() {
