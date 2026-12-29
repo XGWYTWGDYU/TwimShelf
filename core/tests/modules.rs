@@ -65,6 +65,8 @@ fn modules_are_used_only_by_those_that_may() {
     let mut wrong = vec![];
     for f in files {
         let rel = f.strip_prefix(&src).unwrap();
+        // tests in a file of their own (named `tests` or `…_tests`), like those inside a file
+        if rel.file_stem().is_some_and(|n| n == "tests" || n.to_string_lossy().ends_with("_tests")) { continue; }
         let from = rel.iter().next().unwrap().to_string_lossy().trim_end_matches(".rs").to_string();
         if from == "ffi" || from == "lib" { continue; }
         for m in used(&std::fs::read_to_string(&f).unwrap(), rel.components().count() == 1) {
