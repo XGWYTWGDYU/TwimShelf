@@ -403,6 +403,9 @@ class VideoPageState extends State<VideoPage> {
     if (box == null) return;
     final pos = box.localToGlobal(Offset.zero);
     const rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0];
+    // every speed fits: a phone on its side has little height
+    final screen = MediaQuery.of(Navigator.of(buttonContext).context);
+    final row = ((screen.size.height - screen.padding.vertical - 32) / rates.length).clamp(32.0, kMinInteractiveDimension);
     final chosen = await showAppMenu<double>(
       context: buttonContext,
       position: RelativeRect.fromLTRB(pos.dx, pos.dy - 260, pos.dx + box.size.width, pos.dy),
@@ -410,6 +413,7 @@ class VideoPageState extends State<VideoPage> {
         for (final r in rates)
           MenuEntry<double>.checked(
             value: r,
+            height: row,
             checked: (r - _rate).abs() < 0.01,
             child: Text(_formatRate(r)),
           ),

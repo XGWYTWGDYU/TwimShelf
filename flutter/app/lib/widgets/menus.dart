@@ -33,10 +33,10 @@ class MenuEntry<T> extends PopupMenuItem<T> {
   const MenuEntry({super.key, super.value, super.enabled, super.height, super.child});
 
   /// One of a few to choose from, with a check at the chosen one.
-  MenuEntry.checked({super.key, super.value, required bool checked, required Widget child})
+  MenuEntry.checked({super.key, super.value, super.height, required bool checked, required Widget child})
       : super(
           child: Row(children: [
-            SizedBox(width: 32, child: checked ? const Icon(Icons.done, size: 20) : null),
+            SizedBox(width: 32, child: checked ? Builder(builder: (context) => Icon(Icons.done, size: 20, color: Theme.of(context).colorScheme.onSurface)) : null),
             Flexible(child: child),
           ]),
         );

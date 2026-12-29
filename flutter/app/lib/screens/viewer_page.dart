@@ -16,6 +16,7 @@ import '../platform/video.dart';
 import '../services/offload_support.dart';
 import 'video_page.dart';
 import '../widgets/media_image.dart';
+import '../widgets/menus.dart';
 import '../widgets/text_menu.dart';
 import '../app/activity.dart';
 
@@ -711,7 +712,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
     final scheme = baseTheme.brightness == Brightness.dark
         ? baseTheme.colorScheme
         : ColorScheme.fromSeed(seedColor: baseTheme.colorScheme.primary, brightness: Brightness.dark);
-    final viewerTheme = baseTheme.copyWith(brightness: Brightness.dark, colorScheme: scheme);
+    final viewerTheme = baseTheme.copyWith(brightness: Brightness.dark, colorScheme: scheme, popupMenuTheme: menuThemeOf(scheme));
     const backdropColor = Colors.black;
     final photoStrip = _strip(_index, key: _stripKey);
 
