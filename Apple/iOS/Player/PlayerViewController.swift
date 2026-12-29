@@ -789,6 +789,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         glass.contentView.addSubview(stack)
 
         let rates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0]
+        // every speed fits above the button: a phone on its side has little height
+        let button: UIView = isCompactLandscape ? landscapeActionPill : speedButton
+        let room = button.convert(button.bounds, to: controls).minY - controls.safeAreaInsets.top - 8 - 8 - 12
+        let rowHeight = max(28, min(40, floor(room / CGFloat(rates.count))))
         for (idx, r) in rates.enumerated() {
             if idx > 0 {
                 let sep = UIView()
@@ -800,7 +804,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
             let selected = abs(r - playbackRate) < 0.01
             let row = UIButton(type: .system)
             row.translatesAutoresizingMaskIntoConstraints = false
-            row.heightAnchor.constraint(equalToConstant: 40).isActive = true
+            row.heightAnchor.constraint(equalToConstant: rowHeight).isActive = true
             row.widthAnchor.constraint(equalToConstant: 132).isActive = true
 
             let title = UILabel()
@@ -844,7 +848,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
             stack.leadingAnchor.constraint(equalTo: glass.contentView.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: glass.contentView.trailingAnchor),
             glass.trailingAnchor.constraint(equalTo: speedButton.trailingAnchor),
-            glass.bottomAnchor.constraint(equalTo: isCompactLandscape ? landscapeActionPill.topAnchor : speedButton.topAnchor, constant: -8),
+            glass.bottomAnchor.constraint(equalTo: button.topAnchor, constant: -8),
         ])
 
         speedMenuBackdrop = backdrop

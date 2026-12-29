@@ -81,6 +81,10 @@ final class AdaptiveRootViewController: UITabBarController, UITabBarControllerDe
         observers.append(NotificationCenter.default.addObserver(forName: Mascot.changed, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.restoreTabIcons() }
         })
+        // 下载帖子 on the app's icon: the feed answers when 浏览 is on screen
+        observers.append(NotificationCenter.default.addObserver(forName: QuickDownloadRequest.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.showBrowse() }
+        })
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit { observers.forEach(NotificationCenter.default.removeObserver) }
