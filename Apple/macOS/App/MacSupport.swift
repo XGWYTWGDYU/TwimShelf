@@ -529,10 +529,21 @@ func macChoose(_ window: NSWindow?, title: String, message: String = "", details
     if let window { a.beginSheetModal(for: window, completionHandler: handle) } else { handle(a.runModal()) }
 }
 
+/// Takes the focus only from a click: an alert would focus it as it opens, and the system then
+/// scrolls it to its middle.
+private final class MacReadText: NSTextView {
+    override var acceptsFirstResponder: Bool { NSApp.currentEvent?.type == .leftMouseDown }
+}
+
 /// Text that can be read and copied, as high as it needs up to `maxHeight`, scrolling beyond.
 private func macTextBox(_ text: String, width: CGFloat, maxHeight: CGFloat) -> NSView {
-    let scroll = NSTextView.scrollableTextView()
-    guard let view = scroll.documentView as? NSTextView else { return scroll }
+    let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: width, height: maxHeight))
+    let view = MacReadText(frame: scroll.bounds)
+    view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+    view.isVerticallyResizable = true
+    view.autoresizingMask = .width
+    view.textContainer?.widthTracksTextView = true
+    scroll.documentView = view
     view.string = text
     view.isEditable = false
     view.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -543,7 +554,6 @@ private func macTextBox(_ text: String, width: CGFloat, maxHeight: CGFloat) -> N
     scroll.borderType = .noBorder
     scroll.hasVerticalScroller = true
     scroll.autohidesScrollers = true
-    scroll.frame = NSRect(x: 0, y: 0, width: width, height: maxHeight)
     if let container = view.textContainer, let layout = view.layoutManager {
         layout.ensureLayout(for: container)
         scroll.frame.size.height = min(maxHeight, ceil(layout.usedRect(for: container).height) + 14)

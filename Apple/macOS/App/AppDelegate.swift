@@ -274,6 +274,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         MacUpdate.removeLeftovers()
         UpdateCheck.run { [weak self] r in MacUpdate.show(r, window: self?.window) }
         #if DEBUG
+        if let info = Core.fakeUpdate {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in MacUpdate.show(.success(info), window: self?.window) }
+        }
         if let dmg = ProcessInfo.processInfo.environment["TL_FAKE_UPDATE_DMG"] {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
                 MacUpdate.debugFakeUpdate(dmg: dmg, auto: ProcessInfo.processInfo.environment["TL_FAKE_UPDATE_AUTO"] != nil, window: self?.window)

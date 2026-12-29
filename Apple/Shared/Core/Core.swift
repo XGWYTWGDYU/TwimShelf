@@ -829,6 +829,15 @@ enum Core {
     /// 检查更新 (GitHub builds): the newer release, nil when this build is current. Network: off
     /// the main thread.
     struct UpdateInfo: Codable, Equatable { let version: String; let pageUrl: String; let notes: String; let assetName: String?; let assetUrl: String?; let assetSize: UInt64; let assetDigest: String? }
+    #if DEBUG
+    /// TL_FAKE_UPDATE: a made-up newer release, to see the prompt (a local build never checks).
+    static var fakeUpdate: UpdateInfo? {
+        guard ProcessInfo.processInfo.environment["TL_FAKE_UPDATE"] != nil else { return nil }
+        return UpdateInfo(version: "9.9.9", pageUrl: "https://github.com/XGWYTWGDYU/TwimShelf/releases",
+                          notes: (["## What's new"] + (1...12).map { "- Change \($0): a line of the release's text, long enough to wrap in a narrow window" }).joined(separator: "\n"),
+                          assetName: nil, assetUrl: nil, assetSize: 0, assetDigest: nil)
+    }
+    #endif
     /// Who asks, and what this device remembers of earlier checks: the core decides whether it is
     /// time to look and whether the version is offered (`update::Ask`). Times in Unix ms.
     struct UpdateAsk { let manual: Bool; let lastCheck: Int64; let skipped: String? }
