@@ -391,6 +391,7 @@ pub async fn repair(lib: &Library, media_id: &str) -> anyhow::Result<Repair> {
         let dst = lib.dir.join(&cur_rel);
         std::fs::create_dir_all(dst.parent().unwrap())?;
         std::fs::rename(&tmp, &dst)?; // atomic replace of the damaged file
+        crate::thumbs::forget(lib, media_id);
         // (an offloaded original downloaded again is here again, as one fetched from a device)
         db.conn().execute("DELETE FROM offload WHERE media_id=?1 AND state=3", [media_id])?;
         db.set_bad(media_id, None)?;

@@ -6,8 +6,8 @@ use rusqlite::OptionalExtension;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::fs::{self, OpenOptions};
-use std::io::{BufWriter, Write};
+use std::fs::{self, File, OpenOptions};
+use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -80,18 +80,61 @@ fn image_lock(path: &Path) -> Arc<Mutex<()>> {
     lock
 }
 
-fn fresh(cache: &Path, original: &Path, side: u32) -> bool {
-    let Ok(meta) = fs::metadata(cache) else {
-        return false;
+/// Whether the thumbnail is there and whole: a JPEG from its first bytes to its last (a power
+/// loss leaves an empty or a cut one). Nothing else is asked, least of all the database, which
+/// something else may hold for long: a media's content is its id, so its thumbnail changes only
+/// when a damaged or removed original is stored again, and `forget` removes it then.
+fn ready(cache: &Path) -> bool {
+    let ends = || -> std::io::Result<bool> {
+        let mut file = File::open(cache)?;
+        let (mut first, mut last) = ([0; 2], [0; 2]);
+        file.read_exact(&mut first)?;
+        file.seek(SeekFrom::End(-2))?;
+        file.read_exact(&mut last)?;
+        Ok(first == [0xFF, 0xD8] && last == [0xFF, 0xD9])
     };
-    if !meta.is_file() || meta.len() == 0 {
-        return false;
+    ends().unwrap_or(false)
+}
+
+/// The folders this library's thumbnails were made in (in `meta`, local): `forget` looks there.
+const DIRECTORIES: &str = "thumbnail_dirs";
+/// (an app has one; it moves with an iOS app's container)
+const MOST_DIRECTORIES: usize = 8;
+
+/// The remembered folders, as a library opens with them.
+pub(crate) fn directories(db: &crate::store::Store) -> Vec<PathBuf> {
+    db.meta_get(DIRECTORIES).ok().flatten().and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+}
+
+/// Remembers a thumbnail folder, the first time it is used.
+fn remember(lib: &Library, cache_dir: &Path) {
+    if lib.thumbnail_dirs().iter().any(|d| d == cache_dir) { return; }
+    let list = {
+        let mut list = lib.thumbnail_dirs();
+        if !list.iter().any(|d| d == cache_dir) { list.push(cache_dir.to_owned()); }
+        if list.len() > MOST_DIRECTORIES { list.remove(0); }
+        list.clone()
+    };
+    // (a full disk: remembered while the library is open)
+    if let Ok(text) = serde_json::to_string(&list) { let _ = lib.db().meta_set(DIRECTORIES, &text); }
+}
+
+/// Removes a media's thumbnails, of every size: its original was just stored again, and they may
+/// have been made from a damaged one or from the preview kept for it.
+pub(crate) fn forget(lib: &Library, media_id: &str) {
+    let list = lib.thumbnail_dirs().clone();
+    for directory in list {
+        for size in fs::read_dir(directory).into_iter().flatten().flatten() {
+            if size.file_name().to_str().is_some_and(|n| n.parse::<u32>().is_ok()) {
+                let _ = fs::remove_file(size.path().join(format!("{media_id}.jpg")));
+            }
+        }
     }
-    let cached = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
-    let source = fs::metadata(original)
-        .and_then(|m| m.modified())
-        .unwrap_or(std::time::UNIX_EPOCH);
-    cached >= source && image::image_dimensions(cache).ok() == Some((side, side))
+}
+
+/// What tells one state of a file from another.
+fn stamp(path: &Path) -> Option<(u64, std::time::SystemTime)> {
+    fs::metadata(path).and_then(|m| Ok((m.len(), m.modified()?))).ok()
 }
 
 /// Returns a cached path, or the distinct video result for a front-end poster. When the original
@@ -123,6 +166,13 @@ fn thumbnail_inner(
     cache_dir: &Path,
 ) -> anyhow::Result<(ThumbResult, bool)> {
     let cache = cache_path(media_id, side, cache_dir)?;
+    let result = || ThumbResult::Image {
+        path: cache.to_string_lossy().into_owned(),
+    };
+    remember(lib, cache_dir);
+    if ready(&cache) {
+        return Ok((result(), false));
+    }
     // Release SQLite before any image IO or processing.
     let (relative, kind, offloaded) = {
         let db = lib.db();
@@ -145,27 +195,24 @@ fn thumbnail_inner(
     } else {
         None
     };
-    let result = || ThumbResult::Image {
-        path: cache.to_string_lossy().into_owned(),
-    };
     if kind == "video" && source.is_none() {
-        // made from a frame the front end took (`store_video_thumbnail`): kept until the video changes
-        if fresh(&cache, &lib.dir.join(&relative), side) {
-            return Ok((result(), false));
-        }
+        // (made from a frame the front end takes: `store_video_thumbnail`)
         return Ok((ThumbResult::Video { video: true }, false));
     }
     let original = source.unwrap_or_else(|| lib.dir.join(relative));
-    if fresh(&cache, &original, side) {
-        return Ok((result(), false));
-    }
     let lock = image_lock(&cache);
     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-    if fresh(&cache, &original, side) {
+    if ready(&cache) {
         return Ok((result(), false));
     }
-    let image = square(&original, side)?;
-    publish(&image, &cache)?;
+    loop {
+        let before = stamp(&original);
+        let image = square(&original, side)?;
+        publish(&image, &cache)?;
+        // the original was replaced while this was made, maybe before `forget` looked: once more
+        if stamp(&original) == before { break; }
+        let _ = fs::remove_file(&cache);
+    }
     Ok((result(), true))
 }
 
@@ -188,6 +235,7 @@ pub fn store_video_thumbnail(
         .optional()?
         .ok_or(ThumbError::NotFound)?;
     anyhow::ensure!(kind == "video", "not a video");
+    remember(lib, cache_dir);
     let image = square(frame, side)?;
     let lock = image_lock(&cache);
     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -200,6 +248,14 @@ pub(crate) struct Decoded {
     pub image: DynamicImage,
     pub icc: Option<Vec<u8>>,
     pub orientation: image::metadata::Orientation,
+}
+
+/// The orientation (1 to 8) in the EXIF data of the picture being decoded.
+pub(crate) fn exif_orientation(decoder: &mut impl ImageDecoder) -> Option<u32> {
+    let bytes = decoder.exif_metadata().ok().flatten()?;
+    let bytes = bytes.strip_prefix(b"Exif\0\0").unwrap_or(&bytes).to_vec();
+    let exif = exif::Reader::new().read_raw(bytes).ok()?;
+    exif.get_field(exif::Tag::Orientation, exif::In::PRIMARY)?.value.get_uint(0)
 }
 
 /// Decodes the picture at `path` (HEIF too; the first frame of an animation).
@@ -220,16 +276,7 @@ pub(crate) fn decode(path: &Path) -> anyhow::Result<Decoded> {
     let (width, height) = decoder.dimensions();
     if u64::from(width) * u64::from(height) > MAX_DECODED_PIXELS { return Err(not_decodable(()).into()); }
     let icc = decoder.icc_profile().ok().flatten();
-    let exif = decoder.exif_metadata().ok().flatten();
-    let orientation = exif
-        .and_then(|bytes| {
-            let bytes = bytes.strip_prefix(b"Exif\0\0").unwrap_or(&bytes).to_vec();
-            exif::Reader::new().read_raw(bytes).ok()
-        })
-        .and_then(|exif| {
-            exif.get_field(exif::Tag::Orientation, exif::In::PRIMARY)
-                .and_then(|field| field.value.get_uint(0))
-        })
+    let orientation = exif_orientation(&mut decoder)
         .and_then(|value| u8::try_from(value).ok())
         .and_then(image::metadata::Orientation::from_exif)
         .unwrap_or(image::metadata::Orientation::NoTransforms);
@@ -353,8 +400,8 @@ fn publish(image: &RgbImage, path: &Path) -> anyhow::Result<()> {
     encoder.encode_image(image)?;
     writer.flush()?;
     drop(writer);
-    // Not flushed to disk: a thumbnail is a cache. One a power loss leaves empty or of the wrong
-    // size is made again (`fresh` checks both before using it); flushing each one cost a hard
+    // Not flushed to disk: a thumbnail is a cache. One a power loss leaves empty or
+    // cut short is made again (`ready` looks before it is used); flushing each one cost a hard
     // disk tens of milliseconds a thumbnail, most of the time a grid waited for them.
     fs::rename(&temporary.0, path)?;
     Ok(())

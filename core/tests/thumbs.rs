@@ -226,9 +226,9 @@ fn video_is_a_distinct_result_without_reading_the_original() {
 }
 
 #[test]
-fn a_video_frame_from_the_front_end_is_kept_until_the_video_changes() {
+fn a_video_frame_from_the_front_end_is_kept() {
     let f = Fixture::new();
-    let original = f.register("video", "mp4", "video", b"synthetic video");
+    f.register("video", "mp4", "video", b"synthetic video");
     f.photo("frame-src", &RgbImage::from_pixel(64, 36, Rgb([0, 0, 255])));
     let frame = f.lib.dir.join("synthetic-frame-src.jpg");
     // only a video takes a frame, and only at a valid size
@@ -244,13 +244,6 @@ fn a_video_frame_from_the_front_end_is_kept_until_the_video_changes() {
     // another size was not made
     assert_eq!(
         serde_json::to_value(thumbnail(&f.lib, "video", 768, &f.cache()).unwrap()).unwrap(),
-        serde_json::json!({"video": true})
-    );
-    // a video changed after its frame was taken asks for a new one
-    std::thread::sleep(std::time::Duration::from_millis(1100));
-    std::fs::write(&original, b"another video").unwrap();
-    assert_eq!(
-        serde_json::to_value(thumbnail(&f.lib, "video", 384, &f.cache()).unwrap()).unwrap(),
         serde_json::json!({"video": true})
     );
 }
@@ -276,23 +269,63 @@ fn cache_hit_reuses_bytes_and_mtime_and_sizes_are_separate() {
 }
 
 #[test]
-fn stale_or_invalid_cache_is_rebuilt() {
+fn a_cut_or_empty_cache_file_is_rebuilt() {
     let f = Fixture::new();
-    let original = f.photo("stale", &RgbImage::from_pixel(80, 80, Rgb([255, 0, 0])));
-    let path = cached(&f.lib, "stale", 64, &f.cache());
-    let blue_image = RgbImage::from_pixel(80, 80, Rgb([0, 0, 255]));
-    blue_image.save(&original).unwrap();
-    std::fs::File::options()
-        .write(true)
-        .open(&path)
-        .unwrap()
-        .set_modified(std::time::UNIX_EPOCH)
-        .unwrap();
-    cached(&f.lib, "stale", 64, &f.cache());
-    blue(image::open(&path).unwrap().to_rgb8().get_pixel(32, 32));
-    std::fs::write(&path, b"interrupted external cache write").unwrap();
-    cached(&f.lib, "stale", 64, &f.cache());
-    assert_eq!(image::image_dimensions(path).unwrap(), (64, 64));
+    f.photo("cut", &RgbImage::from_pixel(80, 80, Rgb([255, 0, 0])));
+    let path = cached(&f.lib, "cut", 64, &f.cache());
+    let whole = std::fs::read(&path).unwrap();
+    let zeros = vec![0; whole.len()];
+    for broken in [&b"interrupted external cache write"[..], b"", b"\xFF", &whole[..whole.len() / 2], &zeros] {
+        std::fs::write(&path, broken).unwrap();
+        assert_eq!(cached(&f.lib, "cut", 64, &f.cache()), path);
+        assert_eq!(std::fs::read(&path).unwrap(), whole);
+    }
+}
+
+#[test]
+fn a_thumbnail_already_made_does_not_wait_for_the_library() {
+    let f = Fixture::new();
+    f.photo("made", &RgbImage::from_pixel(80, 80, Rgb([255, 0, 0])));
+    cached(&f.lib, "made", 64, &f.cache());
+    // opened again, as at the app's next start
+    let lib = Library::open(&f.lib.dir).unwrap();
+    let held = lib.db();
+    std::thread::scope(|scope| {
+        let (done, wait) = std::sync::mpsc::channel();
+        let (lib, cache) = (&lib, f.cache());
+        scope.spawn(move || { cached(lib, "made", 64, &cache); let _ = done.send(()); });
+        let answered = wait.recv_timeout(std::time::Duration::from_secs(5)).is_ok();
+        drop(held);
+        assert!(answered);
+    });
+}
+
+/// A damaged original's thumbnail is not kept once the right file is stored in its place, also
+/// when that happens after a restart.
+#[test]
+fn storing_the_original_again_removes_its_thumbnails() {
+    let f = Fixture::new();
+    let jpeg = |color| {
+        let mut bytes = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(&mut bytes).encode_image(&RgbImage::from_pixel(80, 80, Rgb(color))).unwrap();
+        bytes
+    };
+    let good = jpeg([0, 0, 255]);
+    let (id, rel) = f.lib.put_blob(&good, "jpg").unwrap();
+    f.lib.db().upsert_post(&tl_core::model::PostMeta { id: "p".into(), ..Default::default() }).unwrap();
+    f.lib.db().add_media(&id, "p", 0, &tl_core::model::MediaKind::Photo, &rel, false).unwrap();
+    let other = f.photo("other", &RgbImage::from_pixel(80, 80, Rgb([255, 0, 0])));
+    std::fs::write(f.lib.dir.join(&rel), jpeg([255, 0, 0])).unwrap();
+    let paths = [64, 128].map(|side| cached(&f.lib, &id, side, &f.cache()));
+    let kept = cached(&f.lib, "other", 64, &f.cache());
+    for path in &paths { red(image::open(path).unwrap().to_rgb8().get_pixel(32, 32)); }
+    let lib = Library::open(&f.lib.dir).unwrap();
+    let tmp = lib.tmp_path();
+    std::fs::write(&tmp, &good).unwrap();
+    assert_eq!(lib.commit_tmp(&tmp, &id, "jpg").unwrap(), rel);
+    for path in &paths { assert!(!path.exists()); }
+    blue(image::open(cached(&lib, &id, 64, &f.cache())).unwrap().to_rgb8().get_pixel(32, 32));
+    assert!(kept.exists() && other.exists());
 }
 
 #[test]

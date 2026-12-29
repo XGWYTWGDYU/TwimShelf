@@ -44,6 +44,8 @@ pub struct Library {
     /// Imports into this library running now (see `import::ImportGuard`): optimize storage
     /// removes no original meanwhile.
     pub(crate) importing: std::sync::atomic::AtomicUsize,
+    /// The folders its thumbnails are made in (see `thumbs::remember`).
+    thumbnail_dirs: Mutex<Vec<PathBuf>>,
 }
 
 /// When the daily file checks of `open` last ran (ms), and how often they run.
@@ -319,7 +321,8 @@ impl Library {
         // Leftovers from interrupted downloads/syncs/imports: nothing is mid-write at startup.
         let _ = fs::remove_dir_all(dir.join("tmp"));
         let models = dir.join("models");
-        let lib = Library { dir, store: Mutex::new(store), models: Mutex::new(models), epoch: Default::default(), importing: Default::default() };
+        let thumbnail_dirs = Mutex::new(crate::thumbs::directories(&store));
+        let lib = Library { dir, store: Mutex::new(store), models: Mutex::new(models), epoch: Default::default(), importing: Default::default(), thumbnail_dirs };
         // Replay ready records before settling deletes or sweeping files they may still reference.
         let applied = lib.db().retry_pending_ops(|id, ext| lib.dir.join(crate::oplog::blob_rel(id, ext)).exists());
         if let Ok(n) = applied {
@@ -547,6 +550,8 @@ impl Library {
         Ok(Some(reason.to_string()))
     }
 
+    pub(crate) fn thumbnail_dirs(&self) -> MutexGuard<'_, Vec<PathBuf>> { self.thumbnail_dirs.lock().unwrap_or_else(|e| e.into_inner()) }
+
     /// Exclusive access to the metadata store.
     pub fn db(&self) -> MutexGuard<'_, Store> { self.store.lock().unwrap_or_else(|e| e.into_inner()) }
 
@@ -671,6 +676,7 @@ impl Library {
         } else {
             fs::create_dir_all(dst.parent().unwrap())?;
             fs::rename(tmp, &dst)?;
+            crate::thumbs::forget(self, sha);
         }
         // The file and its directory entries must be durable before the caller records the media.
         #[cfg(unix)]
