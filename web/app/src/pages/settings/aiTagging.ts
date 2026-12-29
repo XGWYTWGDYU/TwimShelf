@@ -154,7 +154,7 @@ export async function testModel(model: ExternalModel, key: string, clear: boolea
   return coreTry({ kind: 'external', id: model.id, url: model.url, model: model.model, key: key || (clear ? null : await modelCredential(model)) });
 }
 
-// ---- the queue: the core's, on the server, for every page (core/src/tagging.rs, server/src/tagger.rs).
+// ---- the queue: the core's, on the server, for every page (core/src/tagging/mod.rs, server/src/tagger.rs).
 // It runs with no page open; an open page shows how far it is and gives it the frames of videos.
 
 export const activeTagger = store('');

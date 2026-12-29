@@ -525,7 +525,7 @@ public static unsafe class TlCore
         var c = Ok(Native.tl_ai_counts(), J.ListInt64);
         return (c[0], c[1]);
     }
-    // ---- the tagging queue (core/src/tagging.rs)
+    // ---- the tagging queue (core/src/tagging/mod.rs)
 
     /// A Start: {model, title, scope: new | media | all, media, replace_old, auto}. Reads the library.
     public static TaggingStatus TaggingStart(JsonObject start) => Ok(Native.tl_tagging_start(Json(start)), J.TaggingStatus);

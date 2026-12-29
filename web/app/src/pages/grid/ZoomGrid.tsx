@@ -1,4 +1,4 @@
-// The zoomable media grid (MacMediaGridView.swift) on the same engine as the Mac's and the
+// The zoomable media grid (MacMediaGrid.swift) on the same engine as the Mac's and the
 // iPhone's: a canvas draws every tile; a transparent scroller on top gives the scrolling (momentum,
 // the scroll bar) and takes the pointer. Pinch the trackpad to zoom between the three levels as on
 // the phone (the pointer is the fingers); ⌘+ / ⌘− or the toolbar go one level. Scrolling during the

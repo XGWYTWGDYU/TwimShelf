@@ -1,6 +1,6 @@
 // The core for the React front end: the generated bindings plus the core's result envelope.
 // Most C functions return `{"ok": value}` or `{"error": "<message key or text>"}` as a string;
-// `read` unwraps that. The core's own declarations (core/include/tl_core.h, core/src/ffi.rs) say
+// `read` unwraps that. The core's own declarations (core/include/tl_core.h, core/src/ffi/) say
 // which function takes which arguments: objects go as JSON strings.
 import { CoreBindings } from './generated/bindings';
 import type { FeedFilter, FeedItem, FeedRequest, SearchFields, TagView } from './models';

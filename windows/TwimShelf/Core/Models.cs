@@ -561,7 +561,7 @@ public sealed class MediaRef
     public string? Text { get; init; }
 }
 
-/// How far the tagging queue is (core/src/tagging.rs `Status`).
+/// How far the tagging queue is (core/src/tagging/mod.rs `Status`).
 public sealed class TaggingStatus
 {
     public sealed class Failure { public string Message { get; init; } = ""; }

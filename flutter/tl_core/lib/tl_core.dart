@@ -66,7 +66,7 @@ class Core {
   /// Calls off the tagging job named [job].
   static void aiCancel(String job) => _call((arena) => _bindings.tl_ai_cancel(_string(job, arena)));
 
-  // ---- the tagging queue (core/src/tagging.rs)
+  // ---- the tagging queue (core/src/tagging/mod.rs)
 
   /// A `Start`: `{model, title, scope: new | media | all, media, replace_old, auto}`.
   static TaggingStatus taggingStart(Map<String, Object?> start) => _call((arena) =>

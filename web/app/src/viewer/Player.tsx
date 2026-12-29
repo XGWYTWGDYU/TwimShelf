@@ -1,4 +1,4 @@
-// The video player of the viewer (MacPlayerView.swift): the video with its own controls right on
+// The video player of the viewer (MacPlayerView in MacPlayer.swift): the video with its own controls right on
 // it, no bar behind them and nothing of the browser's player — play · progress · time · speed ·
 // share · close, white with a soft shadow, gone after 2.5 s of playing without the mouse moving
 // (the pointer too). Double-click plays or pauses; press and hold plays at 2.5×; Space, ↑ ↓

@@ -1131,7 +1131,7 @@
   background: color-mix(in srgb, var(--bg-subtle) 45%, transparent);
 }
 
-/* TagCardsView & TagCard (MacPanel.swift: adaptive 190..260, gap 14, radius 18) */
+/* TagCardsView & TagCard (MacTags.swift: adaptive 190..260, gap 14, radius 18) */
 .tags-canvas {
   max-width: 900px;
   width: 100%;

@@ -42,7 +42,7 @@ pub extern "C" fn tl_ai_apply(json: *const c_char) -> *mut c_char {
     with(|l| { let a: AiApply = serde_json::from_str(&s(json))?; l.apply_ai_tags_at(a.epoch, &a.media_id, &a.model, &a.labels, a.replace_old) })
 }
 
-/// Tags the library, or chosen media, in the background. `json`: a `Start` (tagging.rs): `{model,
+/// Tags the library, or chosen media, in the background. `json`: a `Start` (tagging/mod.rs): `{model,
 /// title, scope: "new" | "media" | "all", media: [id], replace_old, auto}`. Returns the status.
 #[no_mangle]
 pub extern "C" fn tl_tagging_start(json: *const c_char) -> *mut c_char {
@@ -72,7 +72,7 @@ pub extern "C" fn tl_tagging_control(step: *const c_char) -> *mut c_char {
     })
 }
 
-/// The queue's `Status` (tagging.rs), once its version is past `seen` or after `wait_ms`.
+/// The queue's `Status` (tagging/mod.rs), once its version is past `seen` or after `wait_ms`.
 /// `frames`: the caller answers `wants` with `tl_tagging_frame`.
 #[no_mangle]
 pub extern "C" fn tl_tagging_status(seen: u64, wait_ms: u32, frames: bool) -> *mut c_char {

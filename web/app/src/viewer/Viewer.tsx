@@ -1,4 +1,4 @@
-// The media viewer over the whole window (MacPhotoView.swift): ← → (or the round arrow buttons,
+// The media viewer over the whole window (MacPhotoView in MacPlayer.swift): ← → (or the round arrow buttons,
 // or a sideways two-finger swipe) go through every photo and video of the list it was opened
 // from; double-click or pinch zooms a photo; Esc or ✕ closes; Share and ⌘C hand the file on.
 //

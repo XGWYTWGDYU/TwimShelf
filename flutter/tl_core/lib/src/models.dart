@@ -1396,7 +1396,7 @@ class TaggingWant {
   final String media_id, path, kind;
 }
 
-/// How far the tagging queue is (core/src/tagging.rs `Status`).
+/// How far the tagging queue is (core/src/tagging/mod.rs `Status`).
 class TaggingStatus {
   const TaggingStatus({
     this.version = 0,

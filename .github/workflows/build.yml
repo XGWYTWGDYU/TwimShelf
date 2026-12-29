@@ -114,6 +114,7 @@ jobs:
           python3 scripts/catalog.py check
           python3 scripts/bindings/windows.py --check
           python3 scripts/bindings/web.py --check
+          python3 scripts/checks/references.py
           python3 scripts/checks/proofs.py
 
   apple:

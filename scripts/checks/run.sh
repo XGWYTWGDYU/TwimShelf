@@ -17,6 +17,8 @@ python3 scripts/apply.py versions --check
 # the bindings made from the core's header (core/include/tl_core.h) are current
 python3 scripts/bindings/windows.py --check
 python3 scripts/bindings/web.py --check
+# the source files that documents and comments name exist
+python3 scripts/checks/references.py
 # the proofs of the core's rules still compile (an ordinary build skips them)
 python3 scripts/checks/proofs.py
 

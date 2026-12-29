@@ -984,7 +984,7 @@ enum Core {
 
     static func aiCancel(_ job: String) { tl_ai_cancel(job) }
 
-    // the queue (core/src/tagging.rs): `AutoTagger` is its face here
+    // the queue (core/src/tagging/mod.rs): `AutoTagger` is its face here
 
     struct TaggingStatus: Decodable {
         struct Failure: Decodable { let message: String }

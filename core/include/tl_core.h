@@ -162,7 +162,7 @@ char *tl_thumbnail_store(const char *media_id, uint32_t side, const char *frame_
 char *tl_display_image(const char *path, uint32_t max_side, const char *cache_dir);
 char *tl_thumbnails_warm(const char *ids_json, uint32_t side, const char *cache_dir);
 void tl_thumbnails_warm_cancel(void);
-// LAN discovery and sync scheduling (see core/src/discovery.rs).
+// LAN discovery and sync scheduling (see core/src/discovery/mod.rs).
 /// device_kind: mac, iphone, ipad, android-phone, android-tablet, windows, linux (NULL: unsaid)
 char *tl_discovery_start(const char *service_type, const char *device_name, const char *device_kind);
 char *tl_discovery_status(void);
@@ -190,7 +190,7 @@ void tl_ai_set_mlx(tl_mlx_describe describe, tl_mlx_free free_text, uint64_t mem
 /// The tags for one picture (a TagRequest, see core/src/ai/mod.rs). Blocks: not on the main thread.
 char *tl_ai_tag(const char *request_json);
 void tl_ai_cancel(const char *job);
-/// The tagging queue (core/src/tagging.rs): start (a Start), control ("stop", "cancel", "end",
+/// The tagging queue (core/src/tagging/mod.rs): start (a Start), control ("stop", "cancel", "end",
 /// "pause", "resume"), its status once it is past `seen` or after `wait_ms` (blocks meanwhile; `frames`: the
 /// caller answers `wants`), and the picture the status wants (empty: it cannot be read).
 char *tl_tagging_start(const char *json);

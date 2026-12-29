@@ -1,4 +1,4 @@
-// The app's side of tagging: the queue itself is the core's (core/src/tagging.rs). Here is the model it
+// The app's side of tagging: the queue itself is the core's (core/src/tagging/mod.rs). Here is the model it
 // runs with, the pictures the core cannot make itself (a video's frame), and how far it is, for the
 // activity panel and the settings.
 using Microsoft.UI.Dispatching;

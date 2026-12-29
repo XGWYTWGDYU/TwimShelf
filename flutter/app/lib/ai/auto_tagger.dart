@@ -10,7 +10,7 @@ import '../services/diagnostics.dart';
 import 'external_models.dart';
 import 'local_models.dart';
 
-/// The core's tagging queue (core/src/tagging.rs).
+/// The core's tagging queue (core/src/tagging/mod.rs).
 abstract interface class TaggingQueue {
   Future<TaggingStatus> start(Map<String, Object?> request);
   void control(String step);
