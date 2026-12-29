@@ -487,7 +487,7 @@ struct OptionCard: View {
         .animation(.easeOut(duration: 0.15), value: selected)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(selected ? L("mac.selected") : "")
+        .accessibilityValue(selected ? L("selected") : "")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }
@@ -695,7 +695,7 @@ func macExportDiagnostics(_ window: NSWindow?) {
         weak var sheet: NSViewController?
         let close = { if let sheet { sheet.presentingViewController?.dismiss(sheet) } }
         let host = NSHostingController(rootView: DiagnosticsPreview(files: files, export: { close(); macSaveDiagnostics(window) }, close: close))
-        host.title = L("mac.diagnostics")
+        host.title = L("common.diagnostics")
         sheet = host
         root.presentAsSheet(host)
     }
@@ -713,7 +713,7 @@ func macSaveDiagnostics(_ window: NSWindow?) {
 /// Clearing everything on this device: a choice (keep the AI models or not), then typing 清除.
 enum MacWipeFlow {
     static func start(_ window: NSWindow?) {
-        macChoose(window, title: L("settings.wipe.title"), message: L("mac.wipe.message"),
+        macChoose(window, title: L("settings.wipe.title"), message: L("wipe.message"),
                   options: [L("settings.wipe.keepModels"), L("settings.wipe.withModels")]) { choice in
             let models = choice == 1
             DispatchQueue.main.async { typed(window, includeModels: models) }
@@ -721,7 +721,7 @@ enum MacWipeFlow {
     }
 
     private nonisolated static func typed(_ window: NSWindow?, includeModels: Bool) {
-        macPrompt(window, title: L("common.confirmAgain"), message: L("mac.wipe.typeToConfirm", L("settings.wipe.word")) + (includeModels ? L("settings.wipe.modelsToo") : ""), placeholder: L("settings.wipe.word")) { text in
+        macPrompt(window, title: L("common.confirmAgain"), message: L("wipe.typeToConfirm", L("settings.wipe.word")) + (includeModels ? L("settings.wipe.modelsToo") : ""), placeholder: L("settings.wipe.word")) { text in
             guard text == L("settings.wipe.word") else { return }
             MainActor.assumeIsolated { AutoTagger.shared.interrupt() }
             macRun(window, {

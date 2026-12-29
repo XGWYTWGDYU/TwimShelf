@@ -90,14 +90,14 @@ export function QuickDownload({ anchor, onClose }: { anchor: HTMLElement; onClos
       style={pos ? { left: pos.left, top: pos.top, width: WIDTH, ['--arrow' as string]: `${pos.arrow}px` } : { visibility: 'hidden' }}>
       <div className="quick-download-head">
         <div className="quick-download-title">{L('common.downloadPosts')}</div>
-        <div className="quick-download-note">{L('mac.quick.footer')}</div>
+        <div className="quick-download-note">{L('quick.footer')}</div>
       </div>
       <textarea
         ref={box}
         className="quick-download-links"
         value={links}
-        placeholder={L('mac.quick.placeholder')}
-        aria-label={L('mac.quick.placeholder')}
+        placeholder={L('quick.placeholder')}
+        aria-label={L('quick.placeholder')}
         spellCheck={false}
         onChange={(e) => downloadLinks.set(e.target.value)}
         onDoubleClick={() => void paste()}
@@ -105,7 +105,7 @@ export function QuickDownload({ anchor, onClose }: { anchor: HTMLElement; onClos
       />
       <div className="quick-download-actions">
         <button type="button" className="quick-download-link" onClick={() => { onClose(); go({ page: 'settings', sub: 'downloads' }); }}>
-          {L('mac.quick.settings')}
+          {L('quick.settings')}
         </button>
         <Button kind="primary" disabled={empty || busy} onClick={() => void download()}>{L('common.download')}</Button>
       </div>

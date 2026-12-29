@@ -453,7 +453,7 @@ func macRun<T>(_ window: NSWindow?, _ work: @escaping () throws -> T, done: @esc
         DispatchQueue.main.async {
             switch r {
             case .success(let v): done(v)
-            case .failure(let e): AppLog.error("ui", L("mac.actionFailed", e.localizedDescription)); macAlert(window, L("activity.failed"), e.localizedDescription)
+            case .failure(let e): AppLog.error("ui", L("actionFailed", e.localizedDescription)); macAlert(window, L("activity.failed"), e.localizedDescription)
             }
         }
     }
@@ -466,7 +466,7 @@ func macRunProgress<T>(_ window: NSWindow?, title: String, progress: @escaping (
     let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 150), styleMask: [.titled], backing: .buffered, defer: false)
     let spin = NSProgressIndicator(); spin.style = .spinning; spin.controlSize = .regular; spin.startAnimation(nil)
     let head = NSTextField(labelWithString: title); head.font = .boldSystemFont(ofSize: 13)
-    let line = NSTextField(labelWithString: L("mac.preparing")); line.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular); line.textColor = .secondaryLabelColor
+    let line = NSTextField(labelWithString: L("preparing")); line.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular); line.textColor = .secondaryLabelColor
     var views: [NSView] = [spin, head, line]
     if let cancel {
         let b = ClosureButton(title: L("common.cancel")) { cancel() }
@@ -485,7 +485,7 @@ func macRunProgress<T>(_ window: NSWindow?, title: String, progress: @escaping (
             window?.endSheet(sheet)
             switch r {
             case .success(let v): done(v)
-            case .failure(let e): AppLog.error("ui", L("mac.actionFailed", e.localizedDescription)); macAlert(window, L("activity.failed"), e.localizedDescription)
+            case .failure(let e): AppLog.error("ui", L("actionFailed", e.localizedDescription)); macAlert(window, L("activity.failed"), e.localizedDescription)
             }
         }
     }
@@ -616,7 +616,7 @@ func macChooseFolder(_ window: NSWindow?, title: String, suggested: String?, mes
     a.informativeText = message
     let pop = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 280, height: 26), pullsDown: false)
     var values: [String?] = [nil]
-    pop.addItem(withTitle: L("mac.noFolder"))
+    pop.addItem(withTitle: L("common.noFolder"))
     if let s = suggested, !s.isEmpty { pop.addItem(withTitle: L("folderPicker.new", s)); values.append(s) }
     for f in Core.folders() where f.name != suggested { pop.addItem(withTitle: L("format.quotedCount", f.name, f.count)); values.append(f.name) }
     if values.count > 1, suggested != nil { pop.selectItem(at: 1) }

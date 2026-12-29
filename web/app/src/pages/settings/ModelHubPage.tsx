@@ -173,7 +173,7 @@ export default function ModelHubPage() {
   async function offerCurated(entry: CatalogEntry) {
     const ok = await choose(
       L('models.download.title', L(entry.name_key)),
-      L('mac.models.download.message', size(entry.bytes)),
+      L('models.download.message', size(entry.bytes)),
       [L('common.download')],
     );
     if (ok == null) return;

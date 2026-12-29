@@ -270,7 +270,7 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
     if (bin) {
       const keep = data.data?.keep ?? 30;
       return [
-        { label: L('trash.autoDeleteMac', keepTitle(keep)), children: KEEP.map((d) => ({ label: keepTitle(d), checked: d === keep, run: async () => {
+        { label: L('trash.autoDelete', keepTitle(keep)), children: KEEP.map((d) => ({ label: keepTitle(d), checked: d === keep, run: async () => {
           await core.read(core.b.tl_set_trash_keep_days(d)).catch(() => null);
           await core.read(core.b.tl_trash_expire()).catch(() => null);
           binChanged();

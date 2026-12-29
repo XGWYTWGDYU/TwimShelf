@@ -212,7 +212,7 @@ export default function DownloadsPage() {
           {batch && (
             <>
               <RowDivider inset={42} />
-              <CardRow icon={<FileText size={15} strokeWidth={2} />} color="green" title={batch.name} trailing={<span className="row-value">{L('mac.batch.count', batch.urls.length)}</span>} />
+              <CardRow icon={<FileText size={15} strokeWidth={2} />} color="green" title={batch.name} trailing={<span className="row-value">{L('batch.count', batch.urls.length)}</span>} />
             </>
           )}
           {batchOptionsExpanded && (
@@ -301,7 +301,7 @@ function CookieSettings() {
   async function removeAccount(acc: CookieAccount) {
     const ok = await choose(L('cookie.delete.title', cookieDisplayName(acc)), L('cookie.delete.message'), [L('common.delete')], { destructive: true });
     if (ok == null) return;
-    try { await core.read(core.b.tl_cookie_delete(acc.id)); } catch (e) { await alertMessage(L('mac.deleteFailed'), errorText(e)); }
+    try { await core.read(core.b.tl_cookie_delete(acc.id)); } catch (e) { await alertMessage(L('common.deleteFailed'), errorText(e)); }
     setOpen(null);
     accounts.reload();
   }

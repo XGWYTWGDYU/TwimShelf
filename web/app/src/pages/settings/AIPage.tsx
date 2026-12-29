@@ -118,21 +118,21 @@ export default function AIPage() {
 
   async function runInlineTest(e: ExternalModel) {
     const title = modelTitle(e);
-    setExternalTests((prev) => ({ ...prev, [e.id]: L('mac.models.testing', title) }));
+    setExternalTests((prev) => ({ ...prev, [e.id]: L('models.testing', title) }));
     try {
       const tags = await testModel(e, '', false);
-      const text = L('mac.models.testOK') + (tags.length === 0 ? L('models.external.noTags') : tags.join(L('list.separator')));
+      const text = L('models.testOK') + (tags.length === 0 ? L('models.external.noTags') : tags.join(L('list.separator')));
       setExternalTests((prev) => ({ ...prev, [e.id]: text }));
     } catch (err) {
       const msg = L((err as Error)?.message ?? 'common.notDone');
-      setExternalTests((prev) => ({ ...prev, [e.id]: L('mac.models.testFailed') + msg }));
+      setExternalTests((prev) => ({ ...prev, [e.id]: L('models.testFailed') + msg }));
     }
   }
 
   async function confirmDeleteExternal(e: ExternalModel) {
     const ok = await choose(
-      L('mac.models.external.delete.title', modelTitle(e)),
-      L('mac.models.external.delete.message'),
+      L('models.external.delete.title', modelTitle(e)),
+      L('models.external.delete.message'),
       [L('common.delete')],
       { destructive: true },
     );
@@ -236,7 +236,7 @@ export default function AIPage() {
           )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             {tagRun && <>
-              <Button onClick={() => pauseTagging(!activity.paused)}>{activity.paused ? L('models.tagging.continue') : L('mac.pause')}</Button>
+              <Button onClick={() => pauseTagging(!activity.paused)}>{activity.paused ? L('models.tagging.continue') : L('common.pause')}</Button>
               <Button onClick={() => stopTagging()}>{L('models.stopTagging')}</Button>
             </>}
             {dl?.running && (
@@ -254,7 +254,7 @@ export default function AIPage() {
         <Card>
           <ToggleRow
             title={L('models.autoTag')}
-            detail={L('mac.models.analysedCount', done, total)}
+            detail={L('models.analysedCount', done, total)}
             checked={automatic}
             disabled={!activeChoice}
             onChange={(v) => {
@@ -265,14 +265,14 @@ export default function AIPage() {
           />
           <RowDivider />
           <CardRow
-            title={L('mac.models.tagger')}
+            title={L('models.tagger')}
             trailing={!taggerOptions.length ? <span>{L('common.notInstalled')}</span> : (
               <PopupSelect
-                label={L('mac.models.tagger')}
+                label={L('models.tagger')}
                 value={activeChoice?.id ?? ''}
                 disabled={activity.running}
                 options={[
-                  ...(activeChoice ? [] : [{ value: '', label: L('mac.notChosen') }]),
+                  ...(activeChoice ? [] : [{ value: '', label: L('common.notChosen') }]),
                   ...taggerOptions.map((entry) => ({ value: entry.id, label: entry.title })),
                 ]}
                 onChange={(id) => {
@@ -297,7 +297,7 @@ export default function AIPage() {
               <RowDivider />
               <CardRow
                 title={L('models.failures')}
-                detail={failReasons.slice(0, 2).map(([r, n]) => L('mac.models.failures.group', n, L(r))).join(L('list.semicolon'))}
+                detail={failReasons.slice(0, 2).map(([r, n]) => L('models.failures.group', n, L(r))).join(L('list.semicolon'))}
                 trailing={(
                   <>
                     <Button
@@ -306,7 +306,7 @@ export default function AIPage() {
                         if (failList.length > 30) lines.push(L('models.failures.more', failList.length - 30));
                         void alertMessage(L('models.failures.title'), lines.join('\n') + L('models.failures.footer'));
                       }}>
-                      {L('mac.detailsEllipsis')}
+                      {L('common.detailsEllipsis')}
                     </Button>
                     <Button
                       disabled={task.busy || activity.running}
@@ -420,14 +420,14 @@ export default function AIPage() {
                       <CardRow
                         title={L('models.external.connection')}
                         detail={hostOf(e.url)}
-                        trailing={<Button disabled={activity.running} onClick={() => setEdit({ model: e, isNew: false })}>{L('mac.editEllipsis')}</Button>} />
+                        trailing={<Button disabled={activity.running} onClick={() => setEdit({ model: e, isNew: false })}>{L('common.editEllipsis')}</Button>} />
                       <RowDivider />
                       <CardRow
-                        title={L('mac.models.test')}
+                        title={L('models.test')}
                         detail={testRes}
-                        trailing={<Button onClick={() => void runInlineTest(e)}>{L('mac.models.test')}</Button>} />
+                        trailing={<Button onClick={() => void runInlineTest(e)}>{L('models.test')}</Button>} />
                       <RowDivider />
-                      <ActionRow title={L('mac.deleteEllipsis')} danger disabled={activity.running} onClick={() => void confirmDeleteExternal(e)} />
+                      <ActionRow title={L('common.deleteEllipsis')} danger disabled={activity.running} onClick={() => void confirmDeleteExternal(e)} />
                     </>
                   )}
                   <RowDivider />
@@ -472,7 +472,7 @@ export default function AIPage() {
             {remoteState === 'loading' ? (
               <CardRow title={L('models.peers.querying')} />
             ) : remoteModels.length === 0 ? (
-              <CardRow title={remoteError ?? (remoteState === 'done' ? L('models.peers.nothing') : L('mac.models.peers.tap'))} />
+              <CardRow title={remoteError ?? (remoteState === 'done' ? L('models.peers.nothing') : L('models.peers.tap'))} />
             ) : null}
             {remoteModels.map((r, i) => (
               <Fragment key={r.info.id}>
@@ -575,11 +575,11 @@ function CudaCard({ info, download, onChange }: {
 }
 
 const PROMPT_META: Record<PromptFieldKey, { title: string; note: string }> = {
-  system: { title: 'prompt.system', note: 'mac.prompt.system.detail' },
-  prompt: { title: 'prompt.question', note: 'mac.prompt.question.detail' },
-  existing: { title: 'prompt.existing', note: 'mac.prompt.existing.detail' },
-  vocabulary: { title: 'prompt.libraryTags', note: 'mac.prompt.tags.detail' },
-  context: { title: 'prompt.postText', note: 'mac.prompt.text.detail' },
+  system: { title: 'prompt.system', note: 'prompt.system.detail' },
+  prompt: { title: 'prompt.question', note: 'prompt.question.detail' },
+  existing: { title: 'prompt.existing', note: 'prompt.existing.detail' },
+  vocabulary: { title: 'prompt.libraryTags', note: 'prompt.tags.detail' },
+  context: { title: 'prompt.postText', note: 'prompt.text.detail' },
 };
 
 function InlinePromptEditor({ modelId, onRetag }: { modelId: string; onRetag: () => void }) {
@@ -629,8 +629,8 @@ function InlinePromptEditor({ modelId, onRetag }: { modelId: string; onRetag: ()
       />
       <div style={{ fontSize: 11, color: 'var(--fg-2)' }}>{L(PROMPT_META[field].note)}</div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-        <Button disabled={task.busy} onClick={() => void task.run(async () => setTexts(await defaultPrompt()))}>{L('mac.prompt.reset')}</Button>
-        <Button kind="primary" disabled={task.busy} onClick={save}>{L('mac.prompt.save')}</Button>
+        <Button disabled={task.busy} onClick={() => void task.run(async () => setTexts(await defaultPrompt()))}>{L('prompt.reset')}</Button>
+        <Button kind="primary" disabled={task.busy} onClick={save}>{L('prompt.save')}</Button>
       </div>
     </div>
   );
@@ -682,7 +682,7 @@ function ExternalModelEditor({ initial, isNew, onClose }: {
 
   return (
     <Dialog
-      title={isNew ? L('models.addExternal') : L('mac.models.edit', modelTitle(initial))}
+      title={isNew ? L('models.addExternal') : L('models.edit', modelTitle(initial))}
       onClose={() => { if (!task.busy) onClose(); }}
       actions={
         <>
@@ -722,7 +722,7 @@ function ExternalModelEditor({ initial, isNew, onClose }: {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <IconTile icon={<Network size={19} strokeWidth={2} />} color="accent" size={40} />
           <div className="card-row-texts">
-            <div className="card-row-detail" style={{ fontSize: 12.5 }}>{L('mac.models.external.hint')}</div>
+            <div className="card-row-detail" style={{ fontSize: 12.5 }}>{L('models.external.hint')}</div>
           </div>
         </div>
 
@@ -735,7 +735,7 @@ function ExternalModelEditor({ initial, isNew, onClose }: {
           <TextField
             value={model.url}
             onChange={(url) => setModel({ ...model, url })}
-            placeholder={L('mac.models.external.urlPlaceholder')}
+            placeholder={L('models.external.urlPlaceholder')}
           />
           <TextField
             type="password"

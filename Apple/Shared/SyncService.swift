@@ -141,7 +141,7 @@ final class SyncService: NSObject, NetServiceDelegate {
         guard hasAccount else { return L("sync.state.notJoined") }
         if localNetworkDenied { return L("sync.state.denied") }
         guard let s = status else { return L("sync.state.reading") }
-        if s.syncing > 0 { return L("mac.sync.syncing") }
+        if s.syncing > 0 { return L("sync.syncing") }
         if !(s.failed ?? [:]).isEmpty || s.peers.contains(where: { $0.lastError != nil }) { return L("sync.state.failed") }
         let last = s.peers.map(\.lastSync).max() ?? 0
         if last > 0 { return L("sync.state.lastOK") + Date(timeIntervalSince1970: Double(last)).formatted(date: .omitted, time: .shortened) }

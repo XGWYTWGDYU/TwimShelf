@@ -1708,8 +1708,8 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
             let out = NSMenuItem(title: L("common.removeFromFolder"), action: nil, keyEquivalent: "")
             let sub = NSMenu()
             for f in inFolders {
-                sub.addItem(ClosureMenuItem(L("mac.folder.removeMedia", f)) { [weak self] in self?.removeFromFolder(f, media: [item.mediaId]) })
-                if !item.isLoose { sub.addItem(ClosureMenuItem(L("mac.folder.removePost", f)) { [weak self] in self?.removeFromFolder(f, posts: [item.postId]) }) }
+                sub.addItem(ClosureMenuItem(L("folder.removeMedia", f)) { [weak self] in self?.removeFromFolder(f, media: [item.mediaId]) })
+                if !item.isLoose { sub.addItem(ClosureMenuItem(L("folder.removePost", f)) { [weak self] in self?.removeFromFolder(f, posts: [item.postId]) }) }
             }
             out.submenu = sub
             menu.addItem(out)

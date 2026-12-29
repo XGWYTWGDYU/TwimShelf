@@ -25,7 +25,7 @@ function groups(): Place[][] {
     ],
     [
       { sub: 'ai', label: L('common.aiModels'), icon: <Sparkles size={z} strokeWidth={sw} /> },
-      { sub: 'sync', label: L('mac.sync'), icon: <RefreshCw size={z} strokeWidth={sw} /> },
+      { sub: 'sync', label: L('common.sync'), icon: <RefreshCw size={z} strokeWidth={sw} /> },
       { sub: 'extension', label: L('ext.title'), icon: <Puzzle size={z} strokeWidth={sw} /> },
     ],
     [

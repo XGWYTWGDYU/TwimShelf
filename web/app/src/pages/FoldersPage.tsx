@@ -42,7 +42,7 @@ export default function FoldersPage() {
         <ToolButton label={L('common.newFolder')} onClick={() => void createFolder().then((n) => n && go(folderRoute(n)))}><FolderPlus size={17} strokeWidth={1.8} /></ToolButton>
       </Toolbar>
       <div className="folders-scroll" ref={box}>
-        {data && !list.length && <div className="folders-empty">{L('folders.empty.mac')}</div>}
+        {data && !list.length && <div className="folders-empty">{L('folders.empty')}</div>}
         <div className="folders-tiles" style={{ gridTemplateColumns: `repeat(auto-fill, ${side}px)` }}>
           {list.map((f) => <FolderTile key={f.name} f={f} side={side} />)}
         </div>

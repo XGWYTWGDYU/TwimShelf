@@ -20,7 +20,7 @@ export function Page({ title, subtitle, actions, children, back }: {
         {head && (
           <div className="panel-page-head">
             {panel.nested && back && (
-              <button type="button" className="panel-back" aria-label={L('mac.toolbar.back')} onClick={back}>
+              <button type="button" className="panel-back" aria-label={L('toolbar.back')} onClick={back}>
                 <ChevronLeft size={18} strokeWidth={2} />
               </button>
             )}

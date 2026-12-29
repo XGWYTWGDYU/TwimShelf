@@ -487,17 +487,17 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
         )}
         {/* back, at the top left (photo and video alike) */}
         {!(video && idle) && (
-          <button className="viewer-round viewer-back" aria-label={L('viewer.close.mac')} title={L('viewer.close.mac')} onMouseDown={(e) => e.stopPropagation()} onClick={close}><ChevronLeft size={20} strokeWidth={2.4} /></button>
+          <button className="viewer-round viewer-back" aria-label={L('viewer.close.shortcut')} title={L('viewer.close.shortcut')} onMouseDown={(e) => e.stopPropagation()} onClick={close}><ChevronLeft size={20} strokeWidth={2.4} /></button>
         )}
         {/* beside the panel, the dots sit below the media (over it, above the caption's text) */}
         {dots && panelW > 0 && !(video && idle) && (
           <div className="viewer-dots" style={{ bottom: video || portrait ? 70 : 32 }} onMouseDown={(e) => e.stopPropagation()}>{dots}</div>
         )}
         {multi && index > 0 && !(video && idle) && (
-          <button className="viewer-round viewer-prev" aria-label={L('viewer.previous.mac')} title={L('viewer.previous.mac')} onMouseDown={(e) => e.stopPropagation()} onClick={() => step(-1)}><ChevronLeft size={20} strokeWidth={2.4} /></button>
+          <button className="viewer-round viewer-prev" aria-label={L('viewer.previous.shortcut')} title={L('viewer.previous.shortcut')} onMouseDown={(e) => e.stopPropagation()} onClick={() => step(-1)}><ChevronLeft size={20} strokeWidth={2.4} /></button>
         )}
         {multi && index < items.length - 1 && !(video && idle) && (
-          <button className="viewer-round viewer-next" aria-label={L('viewer.next.mac')} title={L('viewer.next.mac')} onMouseDown={(e) => e.stopPropagation()} onClick={() => step(1)}><ChevronRight size={20} strokeWidth={2.4} /></button>
+          <button className="viewer-round viewer-next" aria-label={L('viewer.next.shortcut')} title={L('viewer.next.shortcut')} onMouseDown={(e) => e.stopPropagation()} onClick={() => step(1)}><ChevronRight size={20} strokeWidth={2.4} /></button>
         )}
         {panelW === 0 && (captionShows(item) || dots) && (
           <Caption item={item} maxHeight={size.h * 0.5} trailing={video || portrait ? 16 : 160} bottom={video || portrait ? 52 : 0} lift={video || portrait ? 0 : 8} opacity={video && (idle || scrubbing) ? 0 : captionOpacity}
@@ -508,7 +508,7 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
             <button className="viewer-pill-btn" aria-label={isFav(item) ? L('common.unfavorite') : L('common.favorite')} title={isFav(item) ? L('common.unfavorite') : L('common.favorite')} onClick={() => void toggleFavorite()}>
               <Star size={15} strokeWidth={2.2} fill={isFav(item) ? '#F5B800' : 'none'} color={isFav(item) ? '#F5B800' : 'currentColor'} />
             </button>
-            <button className="viewer-pill-btn" aria-label={L('viewer.share.mac')} title={L('viewer.share.mac')} onClick={(e) => share(e.currentTarget)}><Share size={15} strokeWidth={2.2} /></button>
+            <button className="viewer-pill-btn" aria-label={L('viewer.share.shortcut')} title={L('viewer.share.shortcut')} onClick={(e) => share(e.currentTarget)}><Share size={15} strokeWidth={2.2} /></button>
           </div>
         )}
         {!video && portrait && (
@@ -517,7 +517,7 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
             <button className="player-btn" aria-label={isFav(item) ? L('common.unfavorite') : L('common.favorite')} title={isFav(item) ? L('common.unfavorite') : L('common.favorite')} onClick={() => void toggleFavorite()}>
               <Star size={15} strokeWidth={2.2} fill={isFav(item) ? '#F5B800' : 'none'} color={isFav(item) ? '#F5B800' : 'currentColor'} />
             </button>
-            <button className="player-btn" aria-label={L('viewer.share.mac')} title={L('viewer.share.mac')} onClick={(e) => share(e.currentTarget)}><Share size={15} strokeWidth={2.2} /></button>
+            <button className="player-btn" aria-label={L('viewer.share.shortcut')} title={L('viewer.share.shortcut')} onClick={(e) => share(e.currentTarget)}><Share size={15} strokeWidth={2.2} /></button>
           </div>
         )}
         </div>

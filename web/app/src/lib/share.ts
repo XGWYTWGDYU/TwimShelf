@@ -62,14 +62,14 @@ async function saveMedia(item: FeedItem): Promise<void> {
 
 /** The entries of 分享: one media is copied or saved, several are saved together as a ZIP. */
 export function shareMenu(items: FeedItem[], shown?: () => HTMLImageElement | null | undefined): MenuEntry[] {
-  if (items.length !== 1) return [{ label: L('windows.viewer.saveAs'), run: () => void exportMediaZip(items.map((i) => i.media_id), L('web.appName')) }];
+  if (items.length !== 1) return [{ label: L('viewer.saveAs'), run: () => void exportMediaZip(items.map((i) => i.media_id), L('web.appName')) }];
   const [item] = items;
   const entries: MenuEntry[] = [
     { label: L('viewer.copy'), run: () => void copyMedia(item, shown?.()) },
-    { label: L('windows.viewer.saveAs'), run: () => void saveMedia(item) },
+    { label: L('viewer.saveAs'), run: () => void saveMedia(item) },
   ];
   if (window.twimshelf?.showItemInFolder) entries.push('separator', {
-    label: L('mac.showInFinder'),
+    label: L('common.showInFolder'),
     run: async () => { const path = await originalHere(item.media_id); if (path) window.twimshelf!.showItemInFolder!(path); },
   });
   return entries;

@@ -279,7 +279,7 @@ final class MacTopBar: NSView {
         func b(_ s: String, _ key: String, _ id: String, width: CGFloat = 36) -> MacBarButton { let b = MacBarButton(s, L(key), width: width); b.setAccessibilityIdentifier(id); return b }
         func w(_ key: String, _ id: String) -> MacBarButton { let b = MacBarButton(words: [L(key)]); b.setAccessibilityIdentifier(id); return b }
         let all: [Tool: MacBarButton] = [
-            .back: b("chevron.left", "mac.toolbar.back", "barBack"),
+            .back: b("chevron.left", "toolbar.back", "barBack"),
             .zoomOut: b("minus", "grid.zoomOut", "barZoomOut", width: 38), .zoomIn: b("plus", "grid.zoomIn", "barZoomIn", width: 38),
             .more: b("ellipsis", "grid.more", "barMore"),
             .share: b("square.and.arrow.up", "viewer.share", "barShare"), .favorite: b("star", "common.favorite", "barFavorite"),

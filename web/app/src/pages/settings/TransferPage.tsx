@@ -23,16 +23,16 @@ import {
 const importers = {
   loose: {
     accept: '.zip',
-    titleKey: 'mac.import.loose',
-    detailKey: 'mac.import.loose.detail',
+    titleKey: 'import.loose',
+    detailKey: 'import.loose.detail',
     color: 'indigo' as const,
     icon: SquareDashed,
     run: (path: string, folder: string) => core.b.tl_import_loose_zip(path, folder),
   },
   pack: {
     accept: '.tlpack,.zip',
-    titleKey: 'mac.import.pack',
-    detailKey: 'mac.import.pack.detail',
+    titleKey: 'import.pack',
+    detailKey: 'import.pack.detail',
     color: 'blue' as const,
     icon: Package,
     run: (path: string, folder: string, password: string) => core.b.tl_import_pack_sealed(path, folder, password),
@@ -133,7 +133,7 @@ export default function TransferPage() {
         const name = `${L('settings.backup.fileName', dateStamp()).replaceAll('{app}', L('web.appName'))}.tlpack`;
         const { report, status } = await exportFile(name, (path) => core.read<ExportReport>(password ? core.b.tl_export_backup_sealed(path, password) : core.b.tl_export_backup(path)));
         if (status === 'cancelled' || (status === 'download' && !report.skipped.length)) return;
-        let msg = L('mac.backup.result', report.posts, report.media, report.trashed, size(report.bytes));
+        let msg = L('backup.result', report.posts, report.media, report.trashed, size(report.bytes));
         if (report.skipped.length) {
           msg += L('settings.backup.skipped', report.skipped.length);
           for (const s of report.skipped.slice(0, 15)) {
@@ -147,7 +147,7 @@ export default function TransferPage() {
           if (report.skipped.length > 15) msg += L('export.skip.more', report.skipped.length - 15);
         }
         await alertMessage(
-          L(status === 'download' ? 'mac.backup.title' : report.skipped.length ? 'settings.backup.doneIncomplete' : 'settings.backup.done'),
+          L(status === 'download' ? 'backup.title' : report.skipped.length ? 'settings.backup.doneIncomplete' : 'settings.backup.done'),
           msg,
         );
       } finally {
@@ -161,7 +161,7 @@ export default function TransferPage() {
   const recentRecords = (records.data ?? []).slice(0, 8);
 
   const folderOptions = [
-    { value: '', label: L('mac.noFolder') },
+    { value: '', label: L('common.noFolder') },
     ...(name.trim() ? [{ value: newFolder, label: L('folderPicker.new', name.trim()) }] : []),
     ...(overview?.folders ?? [])
       .filter((f) => f.name !== name.trim())
@@ -223,7 +223,7 @@ export default function TransferPage() {
         </Card>
       )}
 
-      <SectionGroup title={L('common.import')} note={L('mac.import.footer')}>
+      <SectionGroup title={L('common.import')} note={L('import.footer')}>
         <Card>
           {(Object.keys(importers) as ImportKind[]).map((kind, i) => {
             const { titleKey, detailKey } = importers[kind];
@@ -240,9 +240,9 @@ export default function TransferPage() {
       <SectionGroup title={L('common.backup')}>
         <Card>
           <CardRow
-            title={L('mac.backup.title')}
-            detail={<>{L('mac.backup.detail')}{blocked && <><br /><span style={{ color: 'var(--orange)' }}>{blocked}</span></>}</>}
-            trailing={<Button disabled={task.busy || !!blocked} onClick={backup}>{L('mac.backup.button')}</Button>}
+            title={L('backup.title')}
+            detail={<>{L('backup.detail')}{blocked && <><br /><span style={{ color: 'var(--orange)' }}>{blocked}</span></>}</>}
+            trailing={<Button disabled={task.busy || !!blocked} onClick={backup}>{L('backup.button')}</Button>}
           />
         </Card>
       </SectionGroup>
@@ -257,11 +257,11 @@ export default function TransferPage() {
               disabled={task.busy}
               onClick={() => void task.run(async () => {
                 const allFiles = records.data!.map(([f]) => f);
-                if (await deleteImportRecordsFlow(allFiles, L('mac.importHistory.all', allFiles.length))) {
+                if (await deleteImportRecordsFlow(allFiles, L('importHistory.all', allFiles.length))) {
                   records.reload();
                 }
               })}>
-              {L('mac.deleteAll')}
+              {L('common.deleteAll')}
             </Button>
           ) : undefined
         }>
@@ -280,7 +280,7 @@ export default function TransferPage() {
                 trailing={
                   <>
                     <Pill
-                      text={issues === 0 ? L('mac.importHistory.ok') : L('mac.importHistory.issues', issues)}
+                      text={issues === 0 ? L('importHistory.ok') : L('importHistory.issues', issues)}
                       color={issues === 0 ? 'green' : 'orange'}
                     />
                     <Button
@@ -289,12 +289,12 @@ export default function TransferPage() {
                         const report = await core.read<ImportReport>(core.b.tl_import_report(file));
                         setDetail({ file, report, date });
                       })}>
-                      {L('mac.viewEllipsis')}
+                      {L('common.viewEllipsis')}
                     </Button>
                     <Button
                       disabled={task.busy}
                       onClick={() => void task.run(async () => {
-                        if (await deleteImportRecordsFlow([file], L('mac.importHistory.this'))) {
+                        if (await deleteImportRecordsFlow([file], L('importHistory.this'))) {
                           records.reload();
                         }
                       })}>
@@ -333,7 +333,7 @@ export default function TransferPage() {
             </>
           }>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ fontSize: 12, color: 'var(--fg-2)' }}>{L('folderPicker.message.mac')}</div>
+            <div style={{ fontSize: 12, color: 'var(--fg-2)' }}>{L('folderPicker.message')}</div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
               <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--fg)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {choice.file.name}

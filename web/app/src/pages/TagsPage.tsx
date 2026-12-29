@@ -136,7 +136,7 @@ export default function TagsPage({ back }: { back?: () => void }) {
     ? ''
     : L('tags.total', all.length)
       + (visible.length === all.length ? '' : L('tags.shown', visible.length))
-      + L('tags.hint.mac');
+      + L('tags.hint');
 
   return (
     <Page title={L('common.tags')} back={back}>

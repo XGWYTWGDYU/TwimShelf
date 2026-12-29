@@ -158,7 +158,7 @@ class _QuickDownloadCardState extends State<QuickDownloadCard> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Text(L('common.downloadPosts'), style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
-            Text(L('mac.quick.footer'), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            Text(L('quick.footer'), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
             const SizedBox(height: 16),
             Listener(onPointerDown: _pressed, child: TextField(contextMenuBuilder: appTextMenu, 
               key: const ValueKey('quickDownloadLinks'),
@@ -167,7 +167,7 @@ class _QuickDownloadCardState extends State<QuickDownloadCard> {
               maxLines: 6,
               keyboardType: TextInputType.multiline,
               style: theme.textTheme.bodyMedium,
-              decoration: InputDecoration(hintText: L('mac.quick.placeholder'), errorText: _error, errorMaxLines: 3, border: const OutlineInputBorder()),
+              decoration: InputDecoration(hintText: L('quick.placeholder'), errorText: _error, errorMaxLines: 3, border: const OutlineInputBorder()),
               onChanged: (text) => setState(() {
                 _draft = text;
                 _error = null;
@@ -175,7 +175,7 @@ class _QuickDownloadCardState extends State<QuickDownloadCard> {
             )),
             const SizedBox(height: 16),
             Row(children: [
-              Flexible(child: TextButton(key: const ValueKey('quickDownloadSettings'), onPressed: widget.openSettings, child: Text(L('mac.quick.settings')))),
+              Flexible(child: TextButton(key: const ValueKey('quickDownloadSettings'), onPressed: widget.openSettings, child: Text(L('quick.settings')))),
               const Spacer(),
               FilledButton(key: const ValueKey('quickDownloadStart'), onPressed: _empty || _starting ? null : _download, child: Text(L('common.download'))),
             ]),

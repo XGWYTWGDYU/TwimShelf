@@ -73,18 +73,18 @@ struct MacSettings: SettingsContainer {
 
     var settingsBody: some SettingsContent {
         SettingsPage(L("common.library"), systemImage: "photo.stack") { SettingsPane.library.page }
-            .settingsTags([L("update.check"), L("mac.wipe.title")])
+            .settingsTags([L("update.check"), L("wipe.title")])
         SettingsSection(L("settings.section.content")) {
             SettingsPage(L("common.downloadPosts"), systemImage: "arrow.down.circle") { SettingsPane.download.page }
                 .settingsTags(["Cookie", L("settings.batch")])
             SettingsPage(L("common.importAndBackup"), systemImage: "shippingbox") { SettingsPane.transfer.page }
-                .settingsTags([L("mac.import.loose"), L("mac.import.pack"), L("mac.backup.title"), L("common.importRecords")])
+                .settingsTags([L("import.loose"), L("import.pack"), L("backup.title"), L("common.importRecords")])
             SettingsPage(L("common.tags"), systemImage: "tag") { SettingsPane.tags.page }
         }
         SettingsSection(L("settings.section.smart")) {
             SettingsPage(L("common.aiModels"), systemImage: "sparkles") { SettingsPane.models.page }
                 .settingsTags(["AI", L("hub.title")])
-            SettingsPage(L("mac.sync"), systemImage: "arrow.triangle.2.circlepath") { SettingsPane.sync.page }
+            SettingsPage(L("common.sync"), systemImage: "arrow.triangle.2.circlepath") { SettingsPane.sync.page }
             SettingsPage(L("ext.title"), systemImage: "puzzlepiece.extension") { SettingsPane.browserExtension(autoCheckUpdate: model.checkExtension).page }
         }
         SettingsSection(L("common.view")) {

@@ -93,7 +93,7 @@ public sealed partial class DownloadsSettings : SettingsSubpage
         Header(L("settings.section.method"));
         // a menu, as 放入文件夹 beside it
         (DownloadRoute, string)[] routes = [(DownloadRoute.Auto, L("common.auto")), (DownloadRoute.Fx, L("settings.method.fx")), (DownloadRoute.Cookie, L("settings.method.cookie"))];
-        Choice(L("settings.method"), D.Route switch { DownloadRoute.Fx => L("mac.method.fx"), DownloadRoute.Cookie => L("mac.method.cookie"), _ => L("mac.method.auto") }, "", routes, D.Route,
+        Choice(L("settings.method"), D.Route switch { DownloadRoute.Fx => L("method.fx"), DownloadRoute.Cookie => L("method.cookie"), _ => L("method.auto") }, "", routes, D.Route,
             v => { if (v != D.Route) { D.Route = v; Build(); } });
         var folder = new DropDownButton { Content = D.Folder ?? L("common.notIntoFolder") };
         var menu = new MenuFlyout();
@@ -111,7 +111,7 @@ public sealed partial class DownloadsSettings : SettingsSubpage
         var batchOptions = new SettingsExpander
         {
             Header = _batchName ?? L("settings.batch.pick"),
-            Description = _batchName != null ? L("mac.batch.count", _batchCount) : L("mac.batch.drop.detail"),
+            Description = _batchName != null ? L("batch.count", _batchCount) : L("batch.drop.detail"),
             HeaderIcon = Icon(_batchName != null ? "\uE8A5" : ""),
             Content = pickBtn,
             IsExpanded = _batchOptionsExpanded,
@@ -119,11 +119,11 @@ public sealed partial class DownloadsSettings : SettingsSubpage
         batchOptions.Expanded += (_, _) => _batchOptionsExpanded = true;
         batchOptions.Collapsed += (_, _) => _batchOptionsExpanded = false;
         batchOptions.Items.Add(new SettingsCard { Header = L("settings.batch.posts"), HeaderIcon = Icon(""), Content = new TextBlock { Text = _batchPath == null ? "—" : _batchCount.ToString() } });
-        batchOptions.Items.Add(new SettingsCard { Header = L("settings.batch.concurrency"), Description = L("mac.batch.concurrency.detail"), HeaderIcon = Icon(""), Content = Stepper(D.Concurrency.ToString(), D.Concurrency > 1 ? () => { D.Concurrency--; Build(); } : null, D.Concurrency < 16 ? () => { D.Concurrency++; Build(); } : null) });
+        batchOptions.Items.Add(new SettingsCard { Header = L("settings.batch.concurrency"), Description = L("batch.concurrency.detail"), HeaderIcon = Icon(""), Content = Stepper(D.Concurrency.ToString(), D.Concurrency > 1 ? () => { D.Concurrency--; Build(); } : null, D.Concurrency < 16 ? () => { D.Concurrency++; Build(); } : null) });
         batchOptions.Items.Add(new SettingsCard
         {
             Header = L("settings.batch.interval"),
-            Description = L("mac.batch.interval.detail"),
+            Description = L("batch.interval.detail"),
             HeaderIcon = Icon(""),
             Content = Stepper(L("settings.batch.seconds", D.IntervalMs / 1000.0),
                 D.IntervalMs > 0 ? () => { D.IntervalMs = Math.Clamp(D.IntervalMs - 250, 0, 10000); Build(); } : null,
@@ -249,7 +249,7 @@ public sealed partial class DownloadsSettings : SettingsSubpage
     {
         if (!await Dialogs.Confirm(W, L("cookie.delete.title", DisplayName(acc)), L("cookie.delete.message"), L("common.delete"), destructive: true)) return;
         try { TlCore.CookieDelete(acc.Id); }
-        catch (Exception e) { await Dialogs.Alert(W, L("mac.deleteFailed"), e.Message); }
+        catch (Exception e) { await Dialogs.Alert(W, L("common.deleteFailed"), e.Message); }
         CloseCookieEditor();
         Build();
     }

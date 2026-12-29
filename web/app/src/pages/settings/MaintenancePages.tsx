@@ -232,8 +232,8 @@ export function StoragePage() {
     {/* clearing everything this device holds: the last thing on the page that measures it */}
     <Card>
       <CardRow
-        title={L('mac.wipe.title')}
-        trailing={<Button kind="danger" disabled={wipe.busy} onClick={() => void wipe.run(() => runWipeFlow())}>{L('mac.eraseEllipsis')}</Button>}
+        title={L('wipe.title')}
+        trailing={<Button kind="danger" disabled={wipe.busy} onClick={() => void wipe.run(() => runWipeFlow())}>{L('common.eraseEllipsis')}</Button>}
       />
     </Card>
 
@@ -446,7 +446,7 @@ export function ProblemsPage() {
 
   return <SettingsScreen
     title={L('common.problemLog')}
-    subtitle={L('mac.problems.footer')}
+    subtitle={L('problems.footer')}
     parent="about"
     actions={<>
       <Button onClick={problems.reload} disabled={problems.loading}>
@@ -460,9 +460,9 @@ export function ProblemsPage() {
     {!problems.data || problems.error ? <LoadState error={problems.error} reload={problems.reload} /> : list.length === 0 ? <Card>
       <Empty
         icon={<CheckCircle2 size={32} />}
-        title={L('mac.problems.none')}
+        title={L('problems.none')}
       >
-        <span>{L('mac.problems.footer')}</span>
+        <span>{L('problems.footer')}</span>
       </Empty>
     </Card> : <Card>
       {list.map((entry, idx) => <div key={entry.id}>

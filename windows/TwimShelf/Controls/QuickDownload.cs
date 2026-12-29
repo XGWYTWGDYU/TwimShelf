@@ -20,7 +20,7 @@ public static class QuickDownload
         var links = new TextBox
         {
             Text = _draft,
-            PlaceholderText = L("mac.quick.placeholder"),
+            PlaceholderText = L("quick.placeholder"),
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
             Height = 140,
@@ -28,7 +28,7 @@ public static class QuickDownload
         ScrollViewer.SetVerticalScrollBarVisibility(links, ScrollBarVisibility.Auto);
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCriticalBrush"] };
         var start = new Button { Content = L("common.download"), Style = (Style)Application.Current.Resources["AccentButtonStyle"], IsEnabled = _draft.Trim().Length > 0 };
-        var settings = new HyperlinkButton { Content = L("mac.quick.settings"), Padding = new Thickness(0) };
+        var settings = new HyperlinkButton { Content = L("quick.settings"), Padding = new Thickness(0) };
         var bottom = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
         bottom.Children.Add(settings);
         Grid.SetColumn(start, 1);
@@ -40,7 +40,7 @@ public static class QuickDownload
             Children =
             {
                 new TextBlock { Text = L("common.downloadPosts"), Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] },
-                new TextBlock { Text = L("mac.quick.footer"), TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] },
+                new TextBlock { Text = L("quick.footer"), TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] },
                 links, error, bottom,
             },
         };

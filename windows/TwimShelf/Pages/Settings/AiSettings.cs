@@ -90,8 +90,8 @@ public sealed partial class AiSettings : SettingsSubpage
             if (t.Running || t.Paused)
             {
                 var pause = new Button { Content = new FontIcon { Glyph = t.Paused ? "" : "", FontSize = 14 } };
-                ToolTipService.SetToolTip(pause, t.Paused ? L("models.tagging.continue") : L("mac.pause"));
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(pause, t.Paused ? L("models.tagging.continue") : L("mac.pause"));
+                ToolTipService.SetToolTip(pause, t.Paused ? L("models.tagging.continue") : L("common.pause"));
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(pause, t.Paused ? L("models.tagging.continue") : L("common.pause"));
                 pause.Click += (_, _) => { if (t.Paused) t.Resume(); else t.Pause(); };
                 var stop = new Button { Content = new FontIcon { Glyph = "", FontSize = 14 } };
                 ToolTipService.SetToolTip(stop, L("models.stopTagging"));
@@ -124,14 +124,14 @@ public sealed partial class AiSettings : SettingsSubpage
             var del = new SettingsCard { Header = L("models.external.delete"), HeaderIcon = Icon(""), IsClickEnabled = true };
             del.OnClick(async () =>
             {
-                if (!await Dialogs.Confirm(W, L("mac.models.external.delete.title", model.Title), L("mac.models.external.delete.message"), L("common.delete"), destructive: true)) return;
+                if (!await Dialogs.Confirm(W, L("models.external.delete.title", model.Title), L("models.external.delete.message"), L("common.delete"), destructive: true)) return;
                 await Ai.Models.Remove(model.Id);
                 if (Ai.Models.ActiveTaggerId == model.Id) await Ai.Models.SetActiveTagger(null);
             });
             ex.Items.Add(del);
             Add(ex);
         }
-        Nav(L("models.addExternalEllipsis"), L("mac.models.external.hint"), "", () => new ExternalModelSettings(_library, ExternalModel.Create(), true), "ai-add");
+        Nav(L("models.addExternalEllipsis"), L("models.external.hint"), "", () => new ExternalModelSettings(_library, ExternalModel.Create(), true), "ai-add");
     }
 
     // the prompt editors (what is typed stays across rebuilds) and which cards are open
@@ -442,9 +442,9 @@ public sealed partial class PromptEditor : StackPanel
         Children.Add(new ScrollViewer { Content = _parts, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled });
         Children.Add(_field);
         Children.Add(_note);
-        var reset = new Button { Content = L("mac.prompt.reset") };
+        var reset = new Button { Content = L("prompt.reset") };
         reset.Click += (_, _) => { Fill(AiPrompt.Default); Show(); };
-        var save = new Button { Content = L("mac.prompt.save"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var save = new Button { Content = L("prompt.save"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(save, "promptSave-" + model);
         save.Click += async (_, _) => await Save();
         Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { reset, save } });

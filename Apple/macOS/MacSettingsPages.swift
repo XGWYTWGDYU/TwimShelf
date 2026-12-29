@@ -53,8 +53,8 @@ struct SettingsRootView: View {
 
     private var danger: some View {
         Card(tint: .red, spacing: 12) {
-            CardRow(symbol: "trash.fill", color: .red, title: L("mac.wipe.title")) {
-                Button(L("mac.eraseEllipsis"), role: .destructive) { MacWipeFlow.start(env.window) }.accessibilityIdentifier("wipeAll")
+            CardRow(symbol: "trash.fill", color: .red, title: L("wipe.title")) {
+                Button(L("common.eraseEllipsis"), role: .destructive) { MacWipeFlow.start(env.window) }.accessibilityIdentifier("wipeAll")
             }
         }
     }
@@ -67,9 +67,9 @@ struct SettingsRootView: View {
 final class DownloadModel: ObservableObject {
     static let shared = DownloadModel()
     static let routes: [(title: String, detail: String, symbol: String, color: Color)] = [
-        (L("common.auto"), L("mac.method.auto"), "wand.and.stars", .blue),
-        (L("settings.method.fx"), L("mac.method.fx"), "globe", .teal),
-        (L("settings.method.cookie"), L("mac.method.cookie"), "key.fill", .orange),
+        (L("common.auto"), L("method.auto"), "wand.and.stars", .blue),
+        (L("settings.method.fx"), L("method.fx"), "globe", .teal),
+        (L("settings.method.cookie"), L("method.cookie"), "key.fill", .orange),
     ]
     @Published var route = UserDefaults.standard.integer(forKey: "dl.route") { didSet { UserDefaults.standard.set(route, forKey: "dl.route") } }
     @Published var folder = ""      // "" = none; single links and batches
@@ -228,7 +228,7 @@ struct DownloadPageView: View {
                     if let name = m.batchName {
                         RowDivider(inset: 38)
                         CardRow(symbol: "doc.text.fill", color: .green, title: name) {
-                            Text(L("mac.batch.count", m.batch.count)).foregroundStyle(.secondary)
+                            Text(L("batch.count", m.batch.count)).foregroundStyle(.secondary)
                         }
                     }
                     if batchOptionsExpanded {
@@ -336,7 +336,7 @@ private struct MacCookiesSection: View {
                 open = nil
                 reload()
             } catch {
-                macAlert(env.window, L("mac.deleteFailed"), error.localizedDescription)
+                macAlert(env.window, L("common.deleteFailed"), error.localizedDescription)
             }
         }
     }
@@ -480,13 +480,13 @@ struct TransferPageView: View {
             ActivityCard(kinds: [.importing])
 
             VStack(alignment: .leading, spacing: 10) {
-                SectionHeading(L("common.import"), note: L("mac.import.footer"))
+                SectionHeading(L("common.import"), note: L("import.footer"))
                 Card(spacing: 12) {
-                    NavRow(symbol: "square.dashed", color: .indigo, title: L("mac.import.loose"), detail: L("mac.import.loose.detail")) {
+                    NavRow(symbol: "square.dashed", color: .indigo, title: L("import.loose"), detail: L("import.loose.detail")) {
                         importFile([.zip]) { try Core.importLooseZip($0, folder: $1) }
                     }
                     RowDivider(inset: 38)
-                    NavRow(symbol: "shippingbox", color: .blue, title: L("mac.import.pack"), detail: L("mac.import.pack.detail")) {
+                    NavRow(symbol: "shippingbox", color: .blue, title: L("import.pack"), detail: L("import.pack.detail")) {
                         importPack()
                     }
                 }
@@ -498,8 +498,8 @@ struct TransferPageView: View {
                     HStack(alignment: .center, spacing: 12) {
                         IconTile(symbol: "externaldrive.fill.badge.timemachine", color: .purple, size: 32)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(L("mac.backup.title")).font(.system(size: 13, weight: .semibold))
-                            Text(L("mac.backup.detail"))
+                            Text(L("backup.title")).font(.system(size: 13, weight: .semibold))
+                            Text(L("backup.detail"))
                                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             // a backup holds every original: not while some are only on other devices
                             if let why = OffloadSupport.backupBlocked() {
@@ -507,7 +507,7 @@ struct TransferPageView: View {
                             }
                         }
                         Spacer(minLength: 8)
-                        Button { backup() } label: { Label(L("mac.backup.button"), systemImage: "arrow.down.doc.fill") }.buttonStyle(.borderedProminent)
+                        Button { backup() } label: { Label(L("backup.button"), systemImage: "arrow.down.doc.fill") }.buttonStyle(.borderedProminent)
                             .disabled(OffloadSupport.backupBlocked() != nil)
                     }
                 }
@@ -516,7 +516,7 @@ struct TransferPageView: View {
             if !reports.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     SectionHeading(L("common.importRecords"), note: L("import.history.footer"),
-                                   trailing: AnyView(Button(L("mac.deleteAll")) { let all = Core.importReports(); deleteReports(all.map(\.file), what: L("mac.importHistory.all", all.count)) }.buttonStyle(.borderless).foregroundStyle(.red)))
+                                   trailing: AnyView(Button(L("common.deleteAll")) { let all = Core.importReports(); deleteReports(all.map(\.file), what: L("importHistory.all", all.count)) }.buttonStyle(.borderless).foregroundStyle(.red)))
                     Card(spacing: 12) {
                         ForEach(Array(reports.enumerated()), id: \.element.file) { i, r in
                             if i > 0 { RowDivider() }
@@ -527,9 +527,9 @@ struct TransferPageView: View {
                                     Text(df.string(from: r.date)).font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 8)
-                                Pill(text: r.issues == 0 ? L("mac.importHistory.ok") : L("mac.importHistory.issues", r.issues), color: r.issues == 0 ? .green : .orange)
-                                Button(L("mac.viewEllipsis")) { env.open(L("import.details"), .importReport(file: r.file, date: r.date)) }
-                                Button(L("common.delete")) { deleteReports([r.file], what: L("mac.importHistory.this")) }
+                                Pill(text: r.issues == 0 ? L("importHistory.ok") : L("importHistory.issues", r.issues), color: r.issues == 0 ? .green : .orange)
+                                Button(L("common.viewEllipsis")) { env.open(L("import.details"), .importReport(file: r.file, date: r.date)) }
+                                Button(L("common.delete")) { deleteReports([r.file], what: L("importHistory.this")) }
                             }
                         }
                     }
@@ -574,12 +574,12 @@ struct TransferPageView: View {
     private func deleteReports(_ files: [String], what: String) {
         guard !files.isEmpty else { return }
         let window = env.window
-        macChoose(window, title: L("mac.importHistory.deleteTitle", what), message: L("import.deleteAll.message"), options: [L("common.delete")]) { _ in
+        macChoose(window, title: L("importHistory.deleteTitle", what), message: L("import.deleteAll.message"), options: [L("common.delete")]) { _ in
             do {
                 let r = try Core.deleteImportReports(files, owned: ShareInbox.ownedRoots)
                 live.poke()
-                macAlert(window, L("mac.importHistory.deleted", r.reports), r.sources > 0 ? L("mac.importHistory.freed", r.sources, ActivityCenter.bytes(r.bytes)) : nil)
-            } catch { macAlert(window, L("mac.deleteFailed"), error.localizedDescription) }
+                macAlert(window, L("importHistory.deleted", r.reports), r.sources > 0 ? L("importHistory.freed", r.sources, ActivityCenter.bytes(r.bytes)) : nil)
+            } catch { macAlert(window, L("common.deleteFailed"), error.localizedDescription) }
         }
     }
 
@@ -592,12 +592,12 @@ struct TransferPageView: View {
     private func saveBackup(password: String?) {
         let window = env.window
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HHmm"
-        macSavePanel(L("mac.backup.fileName", f.string(from: Date()))) { url in
+        macSavePanel(L("backup.fileName", f.string(from: Date()))) { url in
             macRunProgress(window, title: L("settings.backup.running"), progress: {
                 guard let p = Core.exportStatus(), p.total > 0 else { return nil }
                 return L("settings.backup.progress", p.done, p.total, ActivityCenter.bytes(p.bytes))
             }, cancel: { Core.cancelExport() }, { try Core.exportBackup(to: url, password: password) }) { r in
-                var t = L("mac.backup.result", r.posts, r.media, r.trashed ?? 0, ActivityCenter.bytes(r.bytes))
+                var t = L("backup.result", r.posts, r.media, r.trashed ?? 0, ActivityCenter.bytes(r.bytes))
                 let skipped = r.skipped ?? []
                 if !skipped.isEmpty {
                     t += L("settings.backup.skipped", skipped.count)
@@ -620,10 +620,10 @@ struct ProblemsPageView: View {
         let df: DateFormatter = { let f = DateFormatter(); f.dateFormat = L("date.monthDayTimeSeconds"); return f }()
         SettingsCanvas {
             if list.isEmpty {
-                emptyState(symbol: "checkmark.seal.fill", color: .green, title: L("mac.problems.none"), detail: L("mac.problems.footer"))
+                emptyState(symbol: "checkmark.seal.fill", color: .green, title: L("problems.none"), detail: L("problems.footer"))
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    SectionHeading(L("mac.problems.recent", list.count), note: Diagnostics.contents)
+                    SectionHeading(L("problems.recent", list.count), note: Diagnostics.contents)
                     Card(padding: 4, spacing: 0) {
                         ForEach(Array(list.prefix(200).enumerated()), id: \.offset) { i, e in
                             if i > 0 { RowDivider() }
@@ -898,8 +898,8 @@ struct ReportPageView: View {
     var body: some View {
         SettingsCanvas {
             VStack(alignment: .leading, spacing: 10) {
-                SectionHeading(L("mac.diagnostics"), note: Diagnostics.contents, trailing: AnyView(
-                    Button(L("mac.exportEllipsis")) { macSaveDiagnostics(env.window) }.accessibilityIdentifier("exportDiagnostics")))
+                SectionHeading(L("common.diagnostics"), note: Diagnostics.contents, trailing: AnyView(
+                    Button(L("common.exportEllipsis")) { macSaveDiagnostics(env.window) }.accessibilityIdentifier("exportDiagnostics")))
                 Card {
                     if files.isEmpty {
                         Text(failure ?? L("settings.diagnostics.collecting")).foregroundStyle(.secondary)

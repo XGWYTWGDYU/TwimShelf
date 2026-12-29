@@ -415,7 +415,7 @@ export function CustomSlider({ value, min, max, step = 1, onChange, disabled, la
 export async function runWipeFlow(): Promise<boolean> {
   const choice = await choose(
     L('settings.wipe.title'),
-    L('mac.wipe.message'),
+    L('wipe.message'),
     [L('settings.wipe.keepModels'), L('settings.wipe.withModels')],
     { destructive: true },
   );
@@ -424,7 +424,7 @@ export async function runWipeFlow(): Promise<boolean> {
   const word = L('settings.wipe.word');
   const typed = await prompt(
     L('common.confirmAgain'),
-    { message: `${L('mac.wipe.typeToConfirm', word)}${includeModels ? L('settings.wipe.modelsToo') : ''}`, placeholder: word, action: L('settings.wipe.confirm') },
+    { message: `${L('wipe.typeToConfirm', word)}${includeModels ? L('settings.wipe.modelsToo') : ''}`, placeholder: word, action: L('settings.wipe.confirm') },
   );
   if (typed?.trim() !== word) return false;
 

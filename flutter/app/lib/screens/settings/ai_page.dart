@@ -118,7 +118,7 @@ class AiPage extends StatelessWidget {
                         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                           IconButton(
                             key: const ValueKey('ai-pause'),
-                            tooltip: tagger.paused ? L('models.tagging.continue') : L('mac.pause'),
+                            tooltip: tagger.paused ? L('models.tagging.continue') : L('common.pause'),
                             icon: Icon(tagger.paused ? Icons.play_arrow : Icons.pause),
                             onPressed: tagger.paused ? tagger.resume : tagger.pause,
                           ),
@@ -511,9 +511,9 @@ class _PromptEditorState extends State<_PromptEditor> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
           child: Row(children: [
-            TextButton(key: const ValueKey('promptReset'), onPressed: () => setState(() => _fill(AiPrompt.defaults())), child: Text(L('mac.prompt.reset'))),
+            TextButton(key: const ValueKey('promptReset'), onPressed: () => setState(() => _fill(AiPrompt.defaults())), child: Text(L('prompt.reset'))),
             const Spacer(),
-            FilledButton(key: const ValueKey('promptSave'), onPressed: _save, child: Text(L('mac.prompt.save'))),
+            FilledButton(key: const ValueKey('promptSave'), onPressed: _save, child: Text(L('prompt.save'))),
           ]),
         ),
       ]);

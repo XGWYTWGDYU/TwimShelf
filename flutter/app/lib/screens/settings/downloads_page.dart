@@ -254,7 +254,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
                       key: const ValueKey('batch-file'),
                       leading: const SettingsIcon(Icons.description, iconColor: Colors.green),
                       title: Text(_batchName!, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      trailing: Text(L('mac.batch.count', [_batchCount])),
+                      trailing: Text(L('batch.count', [_batchCount])),
                     ),
                   if (_batchOptionsExpanded) ...[
                     ListTile(

@@ -293,7 +293,7 @@ public sealed partial class TagsSettings : SettingsSubpage
             ? ""
             : L("tags.total", _tags.Count)
               + (visible.Count == _tags.Count ? "" : L("tags.shown", visible.Count))
-              + L("tags.hint.mac");
+              + L("tags.hint");
 
         if (_tags.Count == 0)
         {

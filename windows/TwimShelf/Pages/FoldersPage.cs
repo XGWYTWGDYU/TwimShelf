@@ -51,7 +51,7 @@ public sealed partial class FoldersPage : UserControl, IShellPage
         };
         _empty = new TextBlock
         {
-            Text = L("windows.folders.empty"),
+            Text = L("folders.empty"),
             TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center,
             MaxWidth = 420,

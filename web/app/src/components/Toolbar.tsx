@@ -23,7 +23,7 @@ export function Toolbar({ title, subtitle, back, pill, children, overlay, clear,
 }) {
   return (
     <header className={`toolbar${overlay ? ' toolbar-overlay' : ''}${clear ? ' toolbar-clear' : ''}`}>
-      {back && <ToolButton label={L('mac.toolbar.back')} onClick={back}><ChevronLeft size={18} strokeWidth={2} /></ToolButton>}
+      {back && <ToolButton label={L('toolbar.back')} onClick={back}><ChevronLeft size={18} strokeWidth={2} /></ToolButton>}
       {title !== undefined && (pill ? (
         <div className="toolbar-pill glass">
           <div className="toolbar-title">{title}</div>

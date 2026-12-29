@@ -281,7 +281,7 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
             }),
         ]
         if let name = batchFileName {
-            batchRows.append(.value(name, L("mac.batch.count", batchURLs.count), icon: .init("doc.text.fill", .systemGreen), id: "v:batchfile"))
+            batchRows.append(.value(name, L("batch.count", batchURLs.count), icon: .init("doc.text.fill", .systemGreen), id: "v:batchfile"))
         }
         if batchOptionsExpanded {
             batchRows.append(contentsOf: [
@@ -411,7 +411,7 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
         let a = UIAlertController(title: L("cookie.delete.title", acc.displayName), message: L("cookie.delete.message"), preferredStyle: .alert)
         a.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel))
         a.addAction(UIAlertAction(title: L("common.delete"), style: .destructive) { [weak self] _ in
-            do { _ = try Core.deleteCookie(acc.id) } catch { self?.alert(L("mac.deleteFailed"), error.localizedDescription) }
+            do { _ = try Core.deleteCookie(acc.id) } catch { self?.alert(L("common.deleteFailed"), error.localizedDescription) }
             self?.cookieDraft = nil
             self?.build()
         })

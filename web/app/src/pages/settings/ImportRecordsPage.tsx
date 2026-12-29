@@ -62,7 +62,7 @@ export function formatImportSummary(r: ImportReport): string {
 export async function deleteImportRecordsFlow(files: string[], what: string): Promise<boolean> {
   if (!files.length) return false;
   const ok = await choose(
-    L('mac.importHistory.deleteTitle', what),
+    L('importHistory.deleteTitle', what),
     L('import.deleteAll.message'),
     [L('common.delete')],
     { destructive: true },
@@ -72,8 +72,8 @@ export async function deleteImportRecordsFlow(files: string[], what: string): Pr
     core.readJson<DeletedReports>('tl_delete_import_reports', { reports: files }),
   );
   await alertMessage(
-    L('mac.importHistory.deleted', result.reports),
-    result.sources > 0 ? L('mac.importHistory.freed', result.sources, size(result.bytes)) : '',
+    L('importHistory.deleted', result.reports),
+    result.sources > 0 ? L('importHistory.freed', result.sources, size(result.bytes)) : '',
   );
   return true;
 }
@@ -239,7 +239,7 @@ export function ImportReportModal({ file, report, date, onClose, onDeleted }: {
             kind="danger"
             disabled={task.busy}
             onClick={() => void task.run(async () => {
-              if (await deleteImportRecordsFlow([file], L('mac.importHistory.this'))) {
+              if (await deleteImportRecordsFlow([file], L('importHistory.this'))) {
                 onDeleted();
                 onClose();
               }
@@ -309,7 +309,7 @@ export function ImportReportModal({ file, report, date, onClose, onDeleted }: {
                   onClick={() => void task.run(async () => {
                     const name = L('import.problemsZip');
                     const { report: count, status } = await exportFile(name, (path) => core.read<number>(core.b.tl_import_export_issues(file, path)));
-                    if (status === 'saved') await alertMessage(L('mac.models.exported'), L('import.exported.message', count));
+                    if (status === 'saved') await alertMessage(L('models.exported'), L('import.exported.message', count));
                   })}>
                   {L('import.export')}
                 </Button>
@@ -367,11 +367,11 @@ export default function ImportRecordsPage() {
                 disabled={task.busy}
                 onClick={() => void task.run(async () => {
                   const files = records.data!.map(([f]) => f);
-                  if (await deleteImportRecordsFlow(files, L('mac.importHistory.all', files.length))) {
+                  if (await deleteImportRecordsFlow(files, L('importHistory.all', files.length))) {
                     records.reload();
                   }
                 })}>
-                {L('mac.deleteAll')}
+                {L('common.deleteAll')}
               </Button>
             ) : undefined
           }>
@@ -390,7 +390,7 @@ export default function ImportRecordsPage() {
                   trailing={
                     <>
                       <Pill
-                        text={issues === 0 ? L('mac.importHistory.ok') : L('mac.importHistory.issues', issues)}
+                        text={issues === 0 ? L('importHistory.ok') : L('importHistory.issues', issues)}
                         color={issues === 0 ? 'green' : 'orange'}
                       />
                       <Button
@@ -399,12 +399,12 @@ export default function ImportRecordsPage() {
                           const report = await core.read<ImportReport>(core.b.tl_import_report(file));
                           setDetail({ file, report, date });
                         })}>
-                        {L('mac.viewEllipsis')}
+                        {L('common.viewEllipsis')}
                       </Button>
                       <Button
                         disabled={task.busy}
                         onClick={() => void task.run(async () => {
-                          if (await deleteImportRecordsFlow([file], L('mac.importHistory.this'))) {
+                          if (await deleteImportRecordsFlow([file], L('importHistory.this'))) {
                             records.reload();
                           }
                         })}>

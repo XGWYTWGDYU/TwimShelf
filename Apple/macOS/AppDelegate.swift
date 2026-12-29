@@ -338,7 +338,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         ShareInbox.importPending()
         if CrashWatch.shared.lastRunAbnormal {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-                self?.feed.showMessage(L("mac.lastRunAbnormal"))
+                self?.feed.showMessage(L("lastRunAbnormal"))
             }
         }
         NotificationCenter.default.addObserver(forName: ShareInbox.failed, object: nil, queue: .main) { [weak self] n in
@@ -1689,7 +1689,7 @@ extension AppDelegate {
         let pages: [(String, String, SettingsRoute?)] = [
             ("library", L("common.library"), nil), ("download", L("common.downloadPosts"), nil), ("transfer", L("common.importAndBackup"), nil),
             ("tags", L("common.tags"), nil), ("models", L("common.aiModels"), nil), ("store", L("common.aiModels"), SettingsRoute(title: L("hub.title"), pane: .modelHub)),
-            ("sync", L("mac.sync"), nil), ("extension", L("ext.title"), nil), ("display", L("settings.display"), nil), ("privacy", L("applock.section"), nil),
+            ("sync", L("common.sync"), nil), ("extension", L("ext.title"), nil), ("display", L("settings.display"), nil), ("privacy", L("applock.section"), nil),
             ("storage", L("storage.title"), nil), ("about", L("settings.about"), nil),
             ("problems", L("settings.about"), SettingsRoute(title: L("common.problemLog"), pane: .problems))]
         let sizes = [NSSize(width: 680, height: 460), NSSize(width: 1000, height: 900)]

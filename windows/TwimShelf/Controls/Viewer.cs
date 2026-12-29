@@ -341,7 +341,7 @@ public sealed partial class Viewer : UserControl
         _scrubHit.PointerReleased += OnScrubPointerReleased;
         _scrubHit.PointerCaptureLost += (_, _) => { _scrubbing = false; UpdateScrubVisuals(); };
         _scrubHit.SizeChanged += (_, _) => UpdateScrubVisuals();
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_scrubHit, L("windows.viewer.position"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_scrubHit, L("viewer.position"));
 
         var videoSpacer = new Border { IsHitTestVisible = false };
         UIElement[] row = [_play, _timeText, videoSpacer, _speed, _mute, _videoFavorite, _videoShare];

@@ -32,8 +32,8 @@ export default function ReportPage() {
   });
 
   return <SettingsScreen title={L('diag.report')} parent="about">
-    {!files ? <LoadState error={report.error} reload={report.reload} /> : <SectionGroup title={L('mac.diagnostics')} note={L('diag.contents')}
-      trailing={<Button kind="primary" disabled={task.busy} data-testid="export-diagnostics" onClick={save}>{L('mac.exportEllipsis')}</Button>}>
+    {!files ? <LoadState error={report.error} reload={report.reload} /> : <SectionGroup title={L('common.diagnostics')} note={L('diag.contents')}
+      trailing={<Button kind="primary" disabled={task.busy} data-testid="export-diagnostics" onClick={save}>{L('common.exportEllipsis')}</Button>}>
       <div className="diagnostics-files">
         <div className="diagnostics-list">
           {files.map((f, i) => <button key={f.name} aria-pressed={i === open} onClick={() => setChosen(i)}>

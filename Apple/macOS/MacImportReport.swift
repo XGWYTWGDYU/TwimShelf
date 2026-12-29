@@ -236,7 +236,7 @@ struct ImportReportPageView: View {
             guard r == .OK, let url = p.url else { return }
             let win = env.window
             macRun(win, { try Core.exportImportIssues(report: file, to: url) }) { n in
-                macAlert(win, L("mac.models.exported"), L("import.exported.message", n))
+                macAlert(win, L("models.exported"), L("import.exported.message", n))
                 NSWorkspace.shared.activateFileViewerSelecting([url])
             }
         }

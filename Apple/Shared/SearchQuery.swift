@@ -423,7 +423,7 @@ struct QuickDownloadCard: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(L("common.downloadPosts")).font(.headline)
-                Text(L("mac.quick.footer"))
+                Text(L("quick.footer"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -437,7 +437,7 @@ struct QuickDownloadCard: View {
                 .background(Self.fieldFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(alignment: .topLeading) {
                     if links.isEmpty {
-                        Text(L("mac.quick.placeholder"))
+                        Text(L("quick.placeholder"))
                             .font(.body)
                             .foregroundStyle(.tertiary)
                             .padding(.horizontal, 11)
@@ -450,10 +450,10 @@ struct QuickDownloadCard: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .accessibilityLabel(L("mac.quick.placeholder"))
+                .accessibilityLabel(L("quick.placeholder"))
                 .accessibilityIdentifier("quickDownloadLinks")
             HStack {
-                Button(L("mac.quick.settings"), action: openSettings)
+                Button(L("quick.settings"), action: openSettings)
                     .font(.subheadline)
                 Spacer()
                 Button(L("common.download"), action: download)

@@ -20,12 +20,12 @@ public static class ShareMenu
     /// The same entries for what `chosen` gives; several are saved together as a ZIP.
     public static void Fill(IList<MenuFlyoutItemBase> items, Func<IReadOnlyList<Core.FeedItem>> chosen)
     {
-        items.Add(FolderActions.Item(L("windows.viewer.saveAs"), "", () =>
+        items.Add(FolderActions.Item(L("viewer.saveAs"), "", () =>
         {
             var c = chosen();
             _ = c.Count == 1 ? SaveAs(c[0]) : FolderActions.ExportMedia([.. c.Select(i => i.MediaId)], L("export.search.fileNameAll"));
         }));
-        items.Add(FolderActions.Item(L("windows.viewer.copy"), "", () => _ = Copy([.. chosen()])));
+        items.Add(FolderActions.Item(L("viewer.copy"), "", () => _ = Copy([.. chosen()])));
     }
 
     /// The original here before it is saved or copied: an offloaded one is fetched from another

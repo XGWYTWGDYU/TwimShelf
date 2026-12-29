@@ -5,7 +5,7 @@ extension UIViewController {
     /// an existing one. `done(nil)` = no folder.
     func chooseTargetFolder(title: String, suggested: String?, done: @escaping (String?) -> Void) {
         let a = UIAlertController(title: title, message: L("folderPicker.message"), preferredStyle: .actionSheet)
-        a.addAction(UIAlertAction(title: L("mac.noFolder"), style: .default) { _ in done(nil) })
+        a.addAction(UIAlertAction(title: L("common.noFolder"), style: .default) { _ in done(nil) })
         if let s = suggested, !s.isEmpty { a.addAction(UIAlertAction(title: L("folderPicker.new", s), style: .default) { _ in done(s) }) }
         for f in Core.folders().prefix(8) { a.addAction(UIAlertAction(title: L("format.quoted", f.name), style: .default) { _ in done(f.name) }) }
         a.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel))

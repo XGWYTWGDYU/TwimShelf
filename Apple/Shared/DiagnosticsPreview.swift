@@ -22,11 +22,11 @@ struct DiagnosticsPreview: View {
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle(L("mac.diagnostics"))
+            .navigationTitle(L("common.diagnostics"))
             .navigationDestination(for: DiagnosticFile.self) { DiagnosticFileText(file: $0) }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(L("common.cancel"), action: close) }
-                ToolbarItem(placement: .confirmationAction) { Button(L("mac.exportEllipsis"), action: export).accessibilityIdentifier("exportDiagnosticsNow") }
+                ToolbarItem(placement: .confirmationAction) { Button(L("common.exportEllipsis"), action: export).accessibilityIdentifier("exportDiagnosticsNow") }
             }
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)

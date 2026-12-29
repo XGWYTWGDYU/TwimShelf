@@ -8,7 +8,7 @@ final class ProblemsViewController: FormViewController {
         navigationItem.largeTitleDisplayMode = .never
         let list = AppLog.recentProblems()
         let f = DateFormatter(); f.dateFormat = L("date.monthDayTimeSeconds")
-        let rows: [Row] = list.isEmpty ? [.value(L("mac.problems.none"), nil)] : list.enumerated().map { i, e in
+        let rows: [Row] = list.isEmpty ? [.value(L("problems.none"), nil)] : list.enumerated().map { i, e in
             let l = UILabel()
             l.numberOfLines = 0
             let a = NSMutableAttributedString(string: "\(f.string(from: e.date)) · \(e.cat)\n", attributes: [.font: UIFont.preferredFont(forTextStyle: .caption1), .foregroundColor: e.level == .error ? UIColor.systemRed : UIColor.systemOrange])
@@ -17,7 +17,7 @@ final class ProblemsViewController: FormViewController {
             return .custom("p\(i)", l)
         }
         sections = [
-            Section(id: "list", header: L("mac.problems.recent", list.count), rows: rows),
+            Section(id: "list", header: L("problems.recent", list.count), rows: rows),
         ]
         reloadForm(animated: false)
     }

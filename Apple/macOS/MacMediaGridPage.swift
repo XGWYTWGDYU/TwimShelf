@@ -364,7 +364,7 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
             it.state = c.days == keep ? .on : .off
             retention.addItem(it)
         }
-        let r = NSMenuItem(title: L("trash.autoDeleteMac", LibraryPrefs.keepTitle(keep)), action: nil, keyEquivalent: "")
+        let r = NSMenuItem(title: L("trash.autoDelete", LibraryPrefs.keepTitle(keep)), action: nil, keyEquivalent: "")
         r.submenu = retention
         m.addItem(r)
         m.addItem(.separator())

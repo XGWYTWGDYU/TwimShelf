@@ -282,14 +282,14 @@ export default function SyncPage() {
 
               <SectionGroup
                 title={L('sync.devices')}
-                footer={L('sync.devices.footer.mac')}
+                footer={L('sync.devices.footer')}
                 note={
                   mine.length === 0 && known.length === 0
                     ? undefined
                     : L('sync.devices.counts', reachable.length, mine.length, offline.length)
                 }>
                 {mine.length === 0 && known.length === 0 ? (
-                  <Card><span style={{ fontSize: 13, color: 'var(--fg-2)' }}>{L('sync.noOthers.mac')}</span></Card>
+                  <Card><span style={{ fontSize: 13, color: 'var(--fg-2)' }}>{L('sync.noOthers')}</span></Card>
                 ) : (
                   <div className="sync-devices-grid">
                     {mine.map((p) => {
@@ -361,7 +361,7 @@ export default function SyncPage() {
                       )}
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                      <span style={{ fontSize: 12.5, color: 'var(--fg-2)' }}>{L('sync.addDevice.mac')}</span>
+                      <span style={{ fontSize: 12.5, color: 'var(--fg-2)' }}>{L('sync.addDevice.detail')}</span>
                       <Button
                         kind="danger"
                         disabled={task.busy}
@@ -403,7 +403,7 @@ export default function SyncPage() {
                   icon={<LogOut size={15} strokeWidth={2} />}
                   color="red"
                   title={L('sync.leave')}
-                  detail={L('sync.leave.footer.mac')}
+                  detail={L('sync.leave.footer')}
                   trailing={
                     <Button kind="danger" disabled={task.busy} onClick={() => void leaveFlow()}>
                       {L('sync.leaveEllipsis')}

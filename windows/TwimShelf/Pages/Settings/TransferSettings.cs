@@ -20,15 +20,15 @@ public sealed partial class TransferSettings(LibraryModel library) : SettingsSub
     {
         Clear();
         Header(L("common.import"));
-        Action(L("settings.import.loose"), L("mac.import.loose.detail"), "", () => _ = Import(".zip", (p, f, _) => TlCore.ImportLooseZip(p, f)));
-        Action(L("settings.import.pack"), L("mac.import.pack.detail"), "", () => _ = Import(".tlpack", (p, f, w) => TlCore.ImportPack(p, f, w)));
+        Action(L("settings.import.loose"), L("import.loose.detail"), "", () => _ = Import(".zip", (p, f, _) => TlCore.ImportLooseZip(p, f)));
+        Action(L("settings.import.pack"), L("import.pack.detail"), "", () => _ = Import(".tlpack", (p, f, w) => TlCore.ImportPack(p, f, w)));
         Nav(L("common.importRecords"), null, "", () => new ImportRecordsSettings(), "importRecords");
         Footer(L("settings.import.footer"));
 
         Header(L("common.backup"));
         // a backup holds every original: not while some are only on other devices (why, below)
         var blocked = Offload.BackupBlocked();
-        var backup = Action(L("settings.backup.button"), L("mac.backup.detail"), "\uE7B8", () => _ = Backup());
+        var backup = Action(L("settings.backup.button"), L("backup.detail"), "\uE7B8", () => _ = Backup());
         backup.IsEnabled = blocked == null;
         Footer(blocked ?? L("settings.backup.footer"));
     }
@@ -267,7 +267,7 @@ public sealed partial class ImportRecordsSettings : SettingsSubpage
                     Glyph = ok ? "\uE73E" : "\uE7BA",
                     Foreground = (Brush)Application.Current.Resources[ok ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush"],
                 },
-                Content = StatusPill(ok ? L("mac.importHistory.ok") : L("import.issuesCount", r.Issues), ok),
+                Content = StatusPill(ok ? L("importHistory.ok") : L("import.issuesCount", r.Issues), ok),
                 IsClickEnabled = true,
                 ActionIcon = new FontIcon { Glyph = "\uE974" },
             };
@@ -277,18 +277,18 @@ public sealed partial class ImportRecordsSettings : SettingsSubpage
         Footer(L("import.history.footer"));
         Action(L("import.deleteAll"), null, "\uE74D", async () =>
         {
-            if (await Delete([.. list.Select(r => r.File)], L("mac.importHistory.all", list.Count))) Build();
+            if (await Delete([.. list.Select(r => r.File)], L("importHistory.all", list.Count))) Build();
         }, danger: true);
     }
 
     /// Deletes records after asking; the app's own copies of their sources go too, never a file elsewhere.
     public static async Task<bool> Delete(List<string> files, string what)
     {
-        if (!await Dialogs.Confirm(W, L("mac.importHistory.deleteTitle", what), L("import.deleteAll.message"), L("common.delete"), destructive: true)) return false;
+        if (!await Dialogs.Confirm(W, L("importHistory.deleteTitle", what), L("import.deleteAll.message"), L("common.delete"), destructive: true)) return false;
         try
         {
             var r = await TlCore.Run(() => TlCore.DeleteImportReports(files, ShareInbox.OwnedRoots()));
-            await Dialogs.Alert(W, L("mac.importHistory.deleted", r.Reports), r.Sources > 0 ? L("import.deleted.sources", r.Sources, Format.Bytes(r.Bytes)) : L("import.deleted.freed", Format.Bytes(r.Bytes)));
+            await Dialogs.Alert(W, L("importHistory.deleted", r.Reports), r.Sources > 0 ? L("import.deleted.sources", r.Sources, Format.Bytes(r.Bytes)) : L("import.deleted.freed", Format.Bytes(r.Bytes)));
             return true;
         }
         catch (Exception e) { Dialogs.Toast(W, e.Message); return false; }
@@ -495,7 +495,7 @@ public sealed partial class ImportReportSettings(string file, DateTime? date = n
         // (what deleting loses is the export: said only where there is something to export)
         Action(L("import.delete"), hasExportable ? L("import.delete.footer") : null, "\uE74D", async () =>
         {
-            if (await ImportRecordsSettings.Delete([file], L("mac.importHistory.this"))) Host?.Pop();
+            if (await ImportRecordsSettings.Delete([file], L("importHistory.this"))) Host?.Pop();
         }, danger: true);
     }
 }

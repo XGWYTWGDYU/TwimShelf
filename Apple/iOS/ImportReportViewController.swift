@@ -99,7 +99,7 @@ final class ImportReportViewController: FormViewController {
         s.append(Section(id: "delete", footer: issues.contains(where: \.isExported) ? L("import.delete.footer") : nil, rows: [
             .button(L("import.delete"), icon: .init("trash", .systemRed), destructive: true, id: "b:deleteReport") { [weak self] in
                 guard let self else { return }
-                self.confirmDeleteImportReports([self.file], what: L("mac.importHistory.this")) { [weak self] in self?.navigationController?.popViewController(animated: true) }
+                self.confirmDeleteImportReports([self.file], what: L("importHistory.this")) { [weak self] in self?.navigationController?.popViewController(animated: true) }
             },
         ]))
 
@@ -272,7 +272,7 @@ final class ImportHistoryViewController: FormViewController {
         let f = DateFormatter(); f.dateFormat = L("date.monthDayTime")
         let list = Core.importReports()
         sections = [Section(id: "list", footer: L("import.history.footer"), rows: list.isEmpty ? [.value(L("import.history.none"), nil)] : list.map { r in
-            .navigation(f.string(from: r.date) + " · " + sourceDisplayName(r.source), detail: r.issues == 0 ? L("mac.importHistory.ok") : L("import.issuesCount", r.issues),
+            .navigation(f.string(from: r.date) + " · " + sourceDisplayName(r.source), detail: r.issues == 0 ? L("importHistory.ok") : L("import.issuesCount", r.issues),
                         icon: .init(r.issues == 0 ? "checkmark.circle" : "exclamationmark.circle", r.issues == 0 ? .systemGreen : .systemOrange), id: "r:" + r.file) { [weak self] in
                 guard let rep = try? Core.importReport(r.file) else { return }
                 self?.navigationController?.pushViewController(ImportReportViewController(report: rep, file: r.file, date: r.date), animated: true)
@@ -281,7 +281,7 @@ final class ImportHistoryViewController: FormViewController {
         if !list.isEmpty {
             sections.append(Section(id: "deleteAll", rows: [
                 .button(L("import.deleteAll"), icon: .init("trash", .systemRed), destructive: true, id: "b:deleteAllReports") { [weak self] in
-                    self?.confirmDeleteImportReports(list.map(\.file), what: L("mac.importHistory.all", list.count)) { self?.build() }
+                    self?.confirmDeleteImportReports(list.map(\.file), what: L("importHistory.all", list.count)) { self?.build() }
                 },
             ]))
         }
@@ -292,17 +292,17 @@ final class ImportHistoryViewController: FormViewController {
 extension UIViewController {
     /// Deletes import records after a confirmation; the app's own copies of their sources go too.
     func confirmDeleteImportReports(_ files: [String], what: String, done: @escaping () -> Void) {
-        let a = UIAlertController(title: L("mac.importHistory.deleteTitle", what), message: L("import.deleteAll.message"), preferredStyle: .alert)
+        let a = UIAlertController(title: L("importHistory.deleteTitle", what), message: L("import.deleteAll.message"), preferredStyle: .alert)
         a.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel))
         a.addAction(UIAlertAction(title: L("common.delete"), style: .destructive) { [weak self] _ in
             do {
                 let r = try Core.deleteImportReports(files, owned: ShareInbox.ownedRoots)
                 let msg = r.sources > 0 ? L("import.deleted.sources", r.sources, ActivityCenter.bytes(r.bytes)) : L("import.deleted.freed", ActivityCenter.bytes(r.bytes))
-                let ok = UIAlertController(title: L("mac.importHistory.deleted", r.reports), message: msg, preferredStyle: .alert)
+                let ok = UIAlertController(title: L("importHistory.deleted", r.reports), message: msg, preferredStyle: .alert)
                 ok.addAction(UIAlertAction(title: L("common.ok"), style: .default) { _ in done() })
                 self?.present(ok, animated: true)
             } catch {
-                let e = UIAlertController(title: L("mac.deleteFailed"), message: error.localizedDescription, preferredStyle: .alert)
+                let e = UIAlertController(title: L("common.deleteFailed"), message: error.localizedDescription, preferredStyle: .alert)
                 e.addAction(UIAlertAction(title: L("common.ok"), style: .cancel))
                 self?.present(e, animated: true)
             }

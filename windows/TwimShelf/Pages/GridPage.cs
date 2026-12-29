@@ -341,7 +341,7 @@ public sealed partial class GridPage : UserControl, IShellPage
         if (Bin)
         {
             var keep = TlCore.TrashKeepDays();
-            var retention = new MenuFlyoutSubItem { Text = L("trash.autoDeleteMac", KeepTitle(keep)) };
+            var retention = new MenuFlyoutSubItem { Text = L("trash.autoDelete", KeepTitle(keep)) };
             foreach (var days in new long[] { 7, 30, 90, 365, 0 })
             {
                 var it = new ToggleMenuFlyoutItem { Text = days == 0 ? L("trash.neverShort") : KeepTitle(days), IsChecked = days == keep };

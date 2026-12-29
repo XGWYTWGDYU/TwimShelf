@@ -174,7 +174,7 @@ public static class DataHomeSettings
     public static void Section(SettingsRoot page, LibraryModel library)
     {
         page.Add(new TextBlock { Text = L("datahome.setting"), Style = (Style)Application.Current.Resources["SettingsSectionHeaderTextBlockStyle"] });
-        var open = new Button { Content = L("windows.showInExplorer") };
+        var open = new Button { Content = L("common.showInExplorer") };
         open.Click += (_, _) => { try { System.Diagnostics.Process.Start("explorer.exe", $"\"{DataHome.Path}\""); } catch { } };
         page.Add(new SettingsCard { Header = DataHome.Path, HeaderIcon = new FontIcon { Glyph = "" }, Content = open });
         var move = new SettingsCard { Header = L("datahome.move"), HeaderIcon = new FontIcon { Glyph = "" }, IsClickEnabled = true };

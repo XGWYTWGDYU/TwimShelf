@@ -54,7 +54,7 @@ Future<bool> deleteImportRecords(BuildContext context, List<String> files, Strin
     context: context,
     builder: (c) => AlertDialog(
       icon: Icon(Icons.delete_outline, color: Theme.of(c).colorScheme.error),
-      title: Text(L('mac.importHistory.deleteTitle', [what])),
+      title: Text(L('importHistory.deleteTitle', [what])),
       content: Text(L('import.deleteAll.message')),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c, false), child: Text(L('common.cancel'))),
@@ -73,7 +73,7 @@ Future<bool> deleteImportRecords(BuildContext context, List<String> files, Strin
     await showDialog<void>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text(L('mac.importHistory.deleted', [r.reports])),
+        title: Text(L('importHistory.deleted', [r.reports])),
         content: Text(r.sources > 0 ? L('import.deleted.sources', [r.sources, _bytes(r.bytes)]) : L('import.deleted.freed', [_bytes(r.bytes)])),
         actions: [FilledButton.tonal(onPressed: () => Navigator.pop(c), child: Text(L('common.ok')))],
       ),
@@ -156,7 +156,7 @@ class _ImportRecordsPageState extends State<ImportRecordsPage> {
                     subtitle: Text(_date(context, r.date), style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
                     trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                       _StatusChip(
-                        label: r.issues == 0 ? L('mac.importHistory.ok') : L('import.issuesCount', [r.issues]),
+                        label: r.issues == 0 ? L('importHistory.ok') : L('import.issuesCount', [r.issues]),
                         ok: r.issues == 0,
                       ),
                       const SizedBox(width: 4),
@@ -190,7 +190,7 @@ class _ImportRecordsPageState extends State<ImportRecordsPage> {
                 leading: const SettingsIcon(Icons.delete_outline, danger: true),
                 title: Text(L('import.deleteAll'), style: TextStyle(color: scheme.error, fontWeight: FontWeight.w500)),
                 onTap: () async {
-                  if (await deleteImportRecords(context, [for (final r in _list) r.file], L('mac.importHistory.all', [_list.length]), owned: widget.ownedRoots)) _reload();
+                  if (await deleteImportRecords(context, [for (final r in _list) r.file], L('importHistory.all', [_list.length]), owned: widget.ownedRoots)) _reload();
                 },
               ),
             ]),
@@ -307,7 +307,7 @@ class _ImportReportPageState extends State<ImportReportPage> {
   }
 
   Future<void> _deleteThis() async {
-    if (await deleteImportRecords(context, [widget.file], L('mac.importHistory.this'), owned: widget.ownedRoots) && mounted) {
+    if (await deleteImportRecords(context, [widget.file], L('importHistory.this'), owned: widget.ownedRoots) && mounted) {
       Navigator.of(context).pop();
     }
   }

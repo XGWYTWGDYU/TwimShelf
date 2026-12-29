@@ -40,8 +40,8 @@ private struct ModelPromptEditor: View {
             Text(field.note).font(.caption).foregroundStyle(.secondary)
             HStack(spacing: 8) {
                 Spacer()
-                Button(L("mac.prompt.reset")) { fill(AIEngine.Prompt.defaults) }
-                Button(L("mac.prompt.save")) { save() }.buttonStyle(.borderedProminent).accessibilityIdentifier("promptSave-" + model)
+                Button(L("prompt.reset")) { fill(AIEngine.Prompt.defaults) }
+                Button(L("prompt.save")) { save() }.buttonStyle(.borderedProminent).accessibilityIdentifier("promptSave-" + model)
             }
         }
         .onAppear {
@@ -116,11 +116,11 @@ private enum PromptField: CaseIterable {
     }
     var note: String {
         switch self {
-        case .system: L("mac.prompt.system.detail")
-        case .question: L("mac.prompt.question.detail")
-        case .existing: L("mac.prompt.existing.detail")
-        case .vocabulary: L("mac.prompt.tags.detail")
-        case .context: L("mac.prompt.text.detail")
+        case .system: L("prompt.system.detail")
+        case .question: L("prompt.question.detail")
+        case .existing: L("prompt.existing.detail")
+        case .vocabulary: L("prompt.tags.detail")
+        case .context: L("prompt.text.detail")
         }
     }
 }
@@ -196,11 +196,11 @@ final class ModelsModel: ObservableObject {
     // MARK: External models
 
     func test(_ e: ExternalModel) {
-        externalTests[e.id] = L("mac.models.testing", e.title)
+        externalTests[e.id] = L("models.testing", e.title)
         Task { @MainActor [weak self] in
             let r: String
-            do { let t = try await ExternalAI.test(e); r = L("mac.models.testOK") + (t.isEmpty ? L("models.external.noTags") : t.joined(separator: L("list.separator"))) }
-            catch { r = L("mac.models.testFailed") + error.localizedDescription }
+            do { let t = try await ExternalAI.test(e); r = L("models.testOK") + (t.isEmpty ? L("models.external.noTags") : t.joined(separator: L("list.separator"))) }
+            catch { r = L("models.testFailed") + error.localizedDescription }
             self?.externalTests[e.id] = r
         }
     }
@@ -208,7 +208,7 @@ final class ModelsModel: ObservableObject {
     func edit(_ e: ExternalModel) { draft = ExternalDraft(model: e, isNew: ExternalModels.find(e.id) == nil) }
 
     func deleteExternal(_ e: ExternalModel, _ window: NSWindow?) {
-        macChoose(window, title: L("mac.models.external.delete.title", e.title), message: L("mac.models.external.delete.message"), options: [L("common.delete")]) { [weak self] _ in
+        macChoose(window, title: L("models.external.delete.title", e.title), message: L("models.external.delete.message"), options: [L("common.delete")]) { [weak self] _ in
             ExternalModels.remove(e.id); ModelStore.shared.adoptInstalled(); self?.objectWillChange.send()
         }
     }
@@ -268,7 +268,7 @@ struct ModelsPageView: View {
                 }
                 if acts.contains(where: { $0.kind == .tagging }) {
                     let paused = AutoTagger.shared.paused
-                    ButtonRow(symbol: paused ? "play" : "pause", title: L(paused ? "models.tagging.continue" : "mac.pause")) {
+                    ButtonRow(symbol: paused ? "play" : "pause", title: L(paused ? "models.tagging.continue" : "common.pause")) {
                         paused ? AutoTagger.shared.resume() : AutoTagger.shared.pause()
                     }
                     RowDivider(inset: 38)
@@ -318,7 +318,7 @@ struct ModelsPageView: View {
             CardRow(symbol: "eye", title: L("models.tagging")) {
                 if store.taggerIds.isEmpty { ValueText(L("common.notInstalled")) }
                 else {
-                    MenuValue(options: store.taggerIds.map { ($0, store.displayName($0)) }, selected: store.activeTaggerId, placeholder: L("mac.notChosen")) { store.activeTaggerId = $0 }
+                    MenuValue(options: store.taggerIds.map { ($0, store.displayName($0)) }, selected: store.activeTaggerId, placeholder: L("common.notChosen")) { store.activeTaggerId = $0 }
                         .accessibilityIdentifier("defaultTagger")
                 }
             }
@@ -392,7 +392,7 @@ struct ModelsPageView: View {
                     CardRow(symbol: "hourglass", title: L("models.peers.querying")) { ProgressView().controlSize(.small) }
                     RowDivider(inset: 38)
                 } else if m.remote.isEmpty {
-                    CardRow(symbol: "laptopcomputer.and.iphone", title: m.remoteError ?? (SyncService.shared.reachablePeers.isEmpty ? (SyncService.shared.discoveredAccountPeers.isEmpty ? L("models.peers.none") : L("models.peers.connecting")) : (m.remoteState == "done" ? L("models.peers.nothing") : L("mac.models.peers.tap")))) { EmptyView() }
+                    CardRow(symbol: "laptopcomputer.and.iphone", title: m.remoteError ?? (SyncService.shared.reachablePeers.isEmpty ? (SyncService.shared.discoveredAccountPeers.isEmpty ? L("models.peers.none") : L("models.peers.connecting")) : (m.remoteState == "done" ? L("models.peers.nothing") : L("models.peers.tap.mac")))) { EmptyView() }
                     RowDivider(inset: 38)
                 }
                 ForEach(m.remote, id: \.info.id) { r in
@@ -474,13 +474,13 @@ private struct ExternalEditor: View {
             HStack(spacing: 12) {
                 IconTile(symbol: "network", color: .accentColor, size: 40)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(draft.isNew ? L("models.addExternal") : L("mac.models.edit", draft.model.title)).font(.system(size: 17, weight: .semibold))
-                    Text(L("mac.models.external.hint")).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(draft.isNew ? L("models.addExternal") : L("models.edit", draft.model.title)).font(.system(size: 17, weight: .semibold))
+                    Text(L("models.external.hint")).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             VStack(spacing: 10) {
                 TextField(L("models.external.name"), text: $name).accessibilityIdentifier("extName")
-                TextField(L("mac.models.external.urlPlaceholder"), text: $url).accessibilityIdentifier("extURL")
+                TextField(L("models.external.urlPlaceholder"), text: $url).accessibilityIdentifier("extURL")
                 SecureField(L("models.external.key"), text: $key).accessibilityIdentifier("extKey")
                 TextField(L("models.external.model"), text: $model).accessibilityIdentifier("extModel")
             }
@@ -489,8 +489,8 @@ private struct ExternalEditor: View {
             if let testResult { Text(testResult).font(.caption).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 // as the iPad's connection page: try the saved connection, or remove the model
-                if let test { Button(L("mac.models.test"), action: test) }
-                if let delete { Button(L("mac.deleteEllipsis"), role: .destructive, action: delete) }
+                if let test { Button(L("models.test"), action: test) }
+                if let delete { Button(L("common.deleteEllipsis"), role: .destructive, action: delete) }
                 Spacer()
                 Button(L("common.cancel"), role: .cancel) { close() }.keyboardShortcut(.cancelAction)
                 Button(L("common.save")) { save() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)

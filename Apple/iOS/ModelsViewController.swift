@@ -90,7 +90,7 @@ final class ModelsViewController: FormViewController {
             var rows: [Row] = acts.map { .custom("act-\($0.kind.rawValue)", card($0)) }
             if acts.contains(where: { $0.kind == .tagging }) {
                 let paused = AutoTagger.shared.paused
-                rows.append(.button(L(paused ? "models.tagging.continue" : "mac.pause"), icon: .init(paused ? "play.fill" : "pause.fill", .systemBlue)) {
+                rows.append(.button(L(paused ? "models.tagging.continue" : "common.pause"), icon: .init(paused ? "play.fill" : "pause.fill", .systemBlue)) {
                     paused ? AutoTagger.shared.resume() : AutoTagger.shared.pause()
                 })
             }
@@ -339,9 +339,9 @@ final class ModelPromptEditor: UIStackView {
             setCustomSpacing(12, after: note)
         }
         var reset = UIButton.Configuration.plain()
-        reset.title = L("mac.prompt.reset")
+        reset.title = L("prompt.reset")
         var save = UIButton.Configuration.borderedProminent()
-        save.title = L("mac.prompt.save")
+        save.title = L("prompt.save")
         let resetButton = UIButton(configuration: reset, primaryAction: UIAction { [weak self] _ in self?.fill(AIEngine.Prompt.defaults) })
         let saveButton = UIButton(configuration: save, primaryAction: UIAction { [weak self] _ in self?.save() })
         saveButton.accessibilityIdentifier = "promptSave"
