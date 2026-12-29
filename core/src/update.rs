@@ -11,6 +11,7 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use tokio::io::AsyncWriteExt;
 
 /// What the front end looks for.
@@ -29,12 +30,40 @@ pub struct UpdateQuery {
     #[serde(default)] pub flutter: bool,
     /// `x64` or `arm64`; an installer naming the other one is skipped.
     #[serde(default)] pub arch: Option<String>,
+    #[serde(flatten)] pub ask: Ask,
 }
+
+/// Who asks for a check, and what this device remembers of earlier ones (each app keeps the two
+/// values in its own settings). One rule for the apps and the browser extension they manage: a
+/// check nobody asked for runs at most once a day and does not offer a version that was skipped.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Ask {
+    /// 检查更新 was pressed: always looks, and also offers a skipped version.
+    #[serde(default)] pub manual: bool,
+    /// When the last check went through (Unix ms); 0: never.
+    #[serde(default)] pub last_check: i64,
+    /// The version 跳过此版本 was chosen for.
+    #[serde(default)] pub skipped: Option<String>,
+}
+
+const CHECK_EVERY_MS: i64 = 86_400_000;
+
+impl Ask {
+    /// Whether to look now.
+    pub fn due(&self, now_ms: i64) -> bool { self.manual || now_ms.saturating_sub(self.last_check) >= CHECK_EVERY_MS }
+    /// Whether a newer `version` is shown.
+    pub fn offers(&self, version: &str) -> bool { self.manual || self.skipped.as_deref() != Some(version) }
+}
+
+/// What a check gave: `checked` says it really looked (the app then remembers when).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Checked { pub checked: bool, pub info: Option<UpdateInfo> }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct UpdateInfo {
     pub version: String,
     pub page_url: String,
+    /// What the release says, as plain text (`plain_notes`).
     pub notes: String,
     pub asset_name: Option<String>,
     pub asset_url: Option<String>,
@@ -115,8 +144,54 @@ fn pick<'a>(q: &UpdateQuery, assets: &'a [Asset]) -> Option<&'a Asset> {
     None
 }
 
+/// A check by the rule of `Ask`: `info` is the newer release to offer, None when this build is
+/// current, the version was skipped, or it was not time to look yet.
+pub fn check(q: &UpdateQuery) -> anyhow::Result<Checked> {
+    if !q.ask.due(crate::store::now_ms() as i64) { return Ok(Checked { checked: false, info: None }) }
+    let info = latest(q)?.filter(|i| q.ask.offers(&i.version));
+    Ok(Checked { checked: true, info })
+}
+
+/// A release's text (Markdown, as written on GitHub) as the dialogs show it: plain text. Heading
+/// marks, emphasis and link addresses go; list items get a bullet.
+pub fn plain_notes(markdown: &str) -> String {
+    let mut text = markdown.replace("\r\n", "\n");
+    while let Some(a) = text.find("<!--") {
+        let b = text[a..].find("-->").map_or(text.len(), |b| a + b + 3);
+        text.replace_range(a..b, "");
+    }
+    let mut out: Vec<String> = vec![];
+    for line in text.lines() {
+        let body = line.trim_start();
+        let indent = &line[..line.len() - body.len()];
+        let hashes = body.chars().take_while(|c| *c == '#').count();
+        let line = if (1..=6).contains(&hashes) && body[hashes..].starts_with(' ') { body[hashes..].trim().to_string() }
+            else if let Some(item) = ["- ", "* ", "+ "].iter().find_map(|m| body.strip_prefix(m)) { format!("{indent}• {}", item.trim_start()) }
+            else { line.trim_end().to_string() };
+        let line = plain_links(&line.replace("**", "").replace('`', ""));
+        // one empty line at most between two paragraphs
+        if line.trim().is_empty() && out.last().is_none_or(|l| l.is_empty()) { continue }
+        out.push(if line.trim().is_empty() { String::new() } else { line });
+    }
+    out.join("\n").trim_end().to_string()
+}
+
+/// `[text](https://…)` → `text`.
+fn plain_links(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(a) = rest.find('[') {
+        let link = rest[a..].find("](").and_then(|m| rest[a + m..].find(')').map(|e| (a + m, a + m + e)));
+        match link {
+            Some((m, e)) if !rest[a + 1..m].contains('[') => { out += &rest[..a]; out += &rest[a + 1..m]; rest = &rest[e + 1..]; }
+            _ => { out += &rest[..a + 1]; rest = &rest[a + 1..]; }
+        }
+    }
+    out + rest
+}
+
 /// This front end's newest release when it is newer than this build; None when this build is current.
-pub fn check(q: &UpdateQuery) -> anyhow::Result<Option<UpdateInfo>> {
+fn latest(q: &UpdateQuery) -> anyhow::Result<Option<UpdateInfo>> {
     let list = releases(&q.repo)?;
     let Some((r, version)) = newest(&list, &q.product) else { return Ok(None) };
     if !newer(version, &q.current) { return Ok(None) }
@@ -124,7 +199,7 @@ pub fn check(q: &UpdateQuery) -> anyhow::Result<Option<UpdateInfo>> {
     Ok(Some(UpdateInfo {
         version: version.to_string(),
         page_url: r.html_url.clone(),
-        notes: r.body.clone().unwrap_or_default(),
+        notes: plain_notes(r.body.as_deref().unwrap_or_default()),
         asset_name: asset.map(|a| a.name.clone()),
         asset_url: asset.map(|a| a.browser_download_url.clone()),
         asset_size: asset.map_or(0, |a| a.size),
@@ -132,8 +207,38 @@ pub fn check(q: &UpdateQuery) -> anyhow::Result<Option<UpdateInfo>> {
     }))
 }
 
+/// The installer being downloaded, for a progress line: bytes so far and in all (0: not told).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Progress { pub running: bool, pub done: u64, pub total: u64 }
+
+static PROGRESS: Mutex<Progress> = Mutex::new(Progress { running: false, done: 0, total: 0 });
+pub fn progress() -> Progress { PROGRESS.lock().unwrap_or_else(|e| e.into_inner()).clone() }
+fn set_progress(running: bool, done: u64, total: u64) { *PROGRESS.lock().unwrap_or_else(|e| e.into_inner()) = Progress { running, done, total }; }
+
+/// Is `name`, in the folder updates are downloaded to, one of ours: an unfinished download, or an
+/// installer of this app (`like`: only of that kind, `.exe`)?
+fn leftover(name: &str, like: Option<&str>) -> bool {
+    let n = name.to_ascii_lowercase();
+    (n.starts_with(".update-") && n.ends_with(".partial"))
+        || (n.starts_with("twimshelf") && [".exe", ".apk", ".dmg", ".appimage"].iter().any(|e| n.ends_with(e) && like.is_none_or(|l| l.eq_ignore_ascii_case(e))))
+}
+
+/// Removes what earlier updates left in `dir`: downloads cut off when the app was closed, and
+/// installers that have done their work. `older_than`: files touched since stay (an installer
+/// that has just been started may still be running). A file in use stays for the next time.
+pub fn tidy(dir: &Path, older_than: std::time::Duration) { sweep(dir, older_than, None) }
+
+fn sweep(dir: &Path, older_than: std::time::Duration, like: Option<&str>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let old = older_than.is_zero() || e.metadata().ok().filter(|m| m.is_file()).and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|a| a >= older_than);
+        if old && e.file_type().is_ok_and(|t| t.is_file()) && leftover(&e.file_name().to_string_lossy(), like) { let _ = std::fs::remove_file(e.path()); }
+    }
+}
+
 /// Downloads the release's installer into `dir`, checks its size and digest, and returns the
-/// file. Only GitHub's own download hosts are accepted.
+/// file. Only GitHub's own download hosts are accepted. One at a time; what an earlier download
+/// left in `dir` goes first.
 pub fn download(info: &UpdateInfo, dir: &Path) -> anyhow::Result<PathBuf> {
     let (Some(url), Some(name)) = (info.asset_url.as_deref(), info.asset_name.as_deref()) else { bail!(tr!("update.noInstaller")) };
     let u = reqwest::Url::parse(url).map_err(|_| anyhow::anyhow!(tr!("update.badUrl")))?;
@@ -146,13 +251,21 @@ pub fn download(info: &UpdateInfo, dir: &Path) -> anyhow::Result<PathBuf> {
         value.strip_prefix("sha256:").filter(|digest| digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()))
             .ok_or_else(|| anyhow::anyhow!(tr!("update.digestMismatch")))
     }).transpose()?;
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     std::fs::create_dir_all(dir)?;
+    sweep(dir, std::time::Duration::ZERO, Path::new(name).extension().and_then(|e| e.to_str()).map(|e| format!(".{e}")).as_deref());
+    set_progress(true, 0, info.asset_size);
+    struct Ended;
+    impl Drop for Ended { fn drop(&mut self) { set_progress(false, 0, 0) } }
+    let _ended = Ended;
     let out = dir.join(name);
     let part = dir.join(format!(".update-{:016x}.partial", rand::random::<u64>()));
     runtime().block_on(async {
         let resp = client().get(url).send().await?;
         if !resp.status().is_success() { bail!(tr!("update.http", code = resp.status().as_u16())) }
         anyhow::ensure!(resp.content_length().is_none_or(|n| n <= limit), tr!("update.sizeMismatch"));
+        let total = if info.asset_size > 0 { info.asset_size } else { resp.content_length().unwrap_or(0) };
         let mut file = tokio::fs::File::create_new(&part).await?;
         let _cleanup = crate::library::TempFile(part.clone());
         let mut hash = Sha256::new();
@@ -164,6 +277,7 @@ pub fn download(info: &UpdateInfo, dir: &Path) -> anyhow::Result<PathBuf> {
             anyhow::ensure!(n <= limit, tr!("update.sizeMismatch"));
             hash.update(&chunk);
             file.write_all(&chunk).await?;
+            set_progress(true, n, total);
         }
         if info.asset_size > 0 && n != info.asset_size { bail!(tr!("update.sizeMismatch")) }
         if digest.is_some_and(|want| !hex::encode(hash.finalize()).eq_ignore_ascii_case(want)) {
@@ -198,6 +312,46 @@ mod tests {
         assert!(!dir.exists());
     }
 
+    #[test] fn a_check_nobody_asked_for_runs_once_a_day_and_respects_a_skip() {
+        let ask = |manual, last_check, skipped: Option<&str>| Ask { manual, last_check, skipped: skipped.map(Into::into) };
+        let day = CHECK_EVERY_MS;
+        assert!(ask(false, 0, None).due(day * 20_000));
+        assert!(!ask(false, 1000, None).due(1000 + day - 1));
+        assert!(ask(false, 1000, None).due(1000 + day));
+        assert!(ask(true, 1000, None).due(1001));
+        assert!(!ask(false, 0, Some("2.0")).offers("2.0"));
+        assert!(ask(false, 0, Some("2.0")).offers("2.1"));
+        assert!(ask(true, 0, Some("2.0")).offers("2.0"));
+        // the query carries it beside its own fields
+        let q: UpdateQuery = serde_json::from_str(r#"{"repo":"o/r","current":"1","manual":false,"last_check":5,"skipped":"2"}"#).unwrap();
+        assert_eq!((q.ask.manual, q.ask.last_check, q.ask.skipped.as_deref()), (false, 5, Some("2")));
+        // not due: it says so and asks nobody
+        let q = UpdateQuery { ask: ask(false, crate::store::now_ms() as i64, None), ..q };
+        assert_eq!(check(&q).unwrap(), Checked { checked: false, info: None });
+    }
+
+    #[test] fn notes_are_plain_text() {
+        assert_eq!(plain_notes("## 新功能\r\n\r\n\r\n- **播放器**：最高 3x\r\n  * `a` [说明](https://github.com/x)\r\n<!-- 内部 -->\r\n#不是标题 [x] 1 * 2\n\n"),
+            "新功能\n\n• 播放器：最高 3x\n  • a 说明\n\n#不是标题 [x] 1 * 2");
+        assert_eq!(plain_notes(""), "");
+        assert_eq!(plain_notes("a <!-- never closed"), "a");
+    }
+
+    #[test] fn leftovers_of_earlier_updates_go() {
+        let d = std::env::temp_dir().join(format!("tl-update-tidy-{:016x}", rand::random::<u64>()));
+        std::fs::create_dir_all(d.join("TwimShelf-folder.exe")).unwrap();
+        let all = [".update-0123456789abcdef.partial", "TwimShelf-2.2.0-windows-x64-Setup.exe", "TwimShelf-1.apk", "notes.exe", "TwimShelf-backup.zip"];
+        for n in all { std::fs::write(d.join(n), b"x").unwrap(); }
+        let left = || { let mut v: Vec<String> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect(); v.sort(); v };
+        tidy(&d, std::time::Duration::from_secs(3600));
+        assert_eq!(left().len(), 6, "just written: an installer may be running");
+        sweep(&d, std::time::Duration::ZERO, Some(".exe"));
+        assert_eq!(left(), ["TwimShelf-1.apk", "TwimShelf-backup.zip", "TwimShelf-folder.exe", "notes.exe"]);
+        tidy(&d, std::time::Duration::ZERO);
+        assert_eq!(left(), ["TwimShelf-backup.zip", "TwimShelf-folder.exe", "notes.exe"]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     #[test] fn versions() {
         assert!(newer("v1.10.0", "1.9.2"));
         assert!(newer("1.0.1", "1.0"));
@@ -227,7 +381,7 @@ mod tests {
     #[test] fn assets() {
         let a = |n: &str| Asset { name: n.into(), browser_download_url: String::new(), size: 0, digest: None };
         let list = [a("App-1.2-macos.dmg"), a("App-Flutter-1.2-macos.dmg"), a("App-Flutter-1.2-windows-arm64.msix"), a("App-Flutter-1.2-windows-x64.msix"), a("App-Flutter-1.2-android.apk")];
-        let q = |s: &[&str], flutter: bool, arch: Option<&str>| UpdateQuery { repo: "o/r".into(), current: "1".into(), product: String::new(), suffixes: s.iter().map(|x| x.to_string()).collect(), flutter, arch: arch.map(Into::into) };
+        let q = |s: &[&str], flutter: bool, arch: Option<&str>| UpdateQuery { repo: "o/r".into(), current: "1".into(), product: String::new(), suffixes: s.iter().map(|x| x.to_string()).collect(), flutter, arch: arch.map(Into::into), ask: Ask::default() };
         assert_eq!(pick(&q(&[".dmg"], false, None), &list).unwrap().name, "App-1.2-macos.dmg");
         assert_eq!(pick(&q(&[".dmg"], true, None), &list).unwrap().name, "App-Flutter-1.2-macos.dmg");
         assert_eq!(pick(&q(&[".msix", ".exe"], true, Some("x64")), &list).unwrap().name, "App-Flutter-1.2-windows-x64.msix");

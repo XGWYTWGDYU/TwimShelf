@@ -88,8 +88,9 @@ fn local(s: &Store, st: &Step) {
             if known { s.add_media(&mid(*media), &format!("p{post}"), *ordinal as i64, &MediaKind::Photo, &format!("blobs/00/{}.jpg", mid(*media)), false).unwrap(); }
         }
         Step::Claim { media, post, ordinal, .. } => {
-            // a media is always stored together with its post (as an import or download does)
-            s.upsert_post(&PostMeta { id: format!("p{post}"), ..Default::default() }).unwrap();
+            // a media is always stored together with its post (as an import or download does), and
+            // an awaited file is found, as in `ImportPost`: a binned media is shown in the bin then
+            s.upsert_post_checked(&PostMeta { id: format!("p{post}"), ..Default::default() }, |_, _| true).unwrap();
             s.add_media(&mid(*media), &format!("p{post}"), *ordinal as i64, &MediaKind::Photo, &format!("blobs/00/{}.jpg", mid(*media)), false).unwrap();
         }
         Step::Bin { media, action, .. } => {

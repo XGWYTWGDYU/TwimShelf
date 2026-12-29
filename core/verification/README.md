@@ -22,7 +22,7 @@ scripts/kani_guard.sh channel_nonces_never_wrap_or_repeat missing_range_exact
 
 The corresponding implementation checks are in `core/tests/model_fidelity.rs`,
 `core/tests/model_based.rs`, `core/tests/ai_queue.rs`, `core/tests/sync_safety.rs`,
-and the encrypted channel tests in `core/src/sync.rs`. Passing bounded rules and
+and the encrypted channel tests in `core/src/sync/mod.rs`. Passing bounded rules and
 randomized tests does not establish end-to-end crash safety or distributed liveness.
 
 ## Offloading originals (`offload.rs`)

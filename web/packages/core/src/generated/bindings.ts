@@ -19,6 +19,10 @@ export class CoreBindings {
   tl_parse_bookmarks(a0: string | null): Promise<string | null> { return this.t.call('tl_parse_bookmarks', [a0]) as Promise<string | null>; }
   tl_download_start(a0: string | null): Promise<string | null> { return this.t.call('tl_download_start', [a0]) as Promise<string | null>; }
   tl_download_status(): Promise<string | null> { return this.t.call('tl_download_status', []) as Promise<string | null>; }
+  tl_post_links(a0: string | null): Promise<string | null> { return this.t.call('tl_post_links', [a0]) as Promise<string | null>; }
+  tl_activity(): Promise<string | null> { return this.t.call('tl_activity', []) as Promise<string | null>; }
+  tl_outbox(): Promise<string | null> { return this.t.call('tl_outbox', []) as Promise<string | null>; }
+  tl_outbox_ask(a0: string | null): Promise<string | null> { return this.t.call('tl_outbox_ask', [a0]) as Promise<string | null>; }
   tl_download_cancel(): Promise<void> { return this.t.call('tl_download_cancel', []) as Promise<void>; }
   tl_set_cookies(a0: string | null, a1: string | null): Promise<void> { return this.t.call('tl_set_cookies', [a0, a1]) as Promise<void>; }
   tl_tag(a0: string | null, a1: string | null, a2: number): Promise<string | null> { return this.t.call('tl_tag', [a0, a1, a2]) as Promise<string | null>; }
@@ -27,11 +31,12 @@ export class CoreBindings {
   tl_stats(): Promise<string | null> { return this.t.call('tl_stats', []) as Promise<string | null>; }
   tl_storage_usage(a0: string | null): Promise<string | null> { return this.t.call('tl_storage_usage', [a0]) as Promise<string | null>; }
   tl_storage_group(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_storage_group', [a0, a1]) as Promise<string | null>; }
+  tl_storage_clear(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_storage_clear', [a0, a1]) as Promise<string | null>; }
   tl_report_thumbnail_failed(a0: string | null): Promise<string | null> { return this.t.call('tl_report_thumbnail_failed', [a0]) as Promise<string | null>; }
   tl_db_snapshot(a0: string | null): Promise<string | null> { return this.t.call('tl_db_snapshot', [a0]) as Promise<string | null>; }
-  tl_import_cancel(): Promise<void> { return this.t.call('tl_import_cancel', []) as Promise<void>; }
   tl_share_stage(a0: string | null, a1: string | null, a2: string | null): Promise<string | null> { return this.t.call('tl_share_stage', [a0, a1, a2]) as Promise<string | null>; }
   tl_share_pack(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_share_pack', [a0, a1]) as Promise<string | null>; }
+  tl_share_take_in(a0: string | null): Promise<string | null> { return this.t.call('tl_share_take_in', [a0]) as Promise<string | null>; }
   tl_model_catalog(a0: string | null): Promise<string | null> { return this.t.call('tl_model_catalog', [a0]) as Promise<string | null>; }
   tl_model_source(): Promise<string | null> { return this.t.call('tl_model_source', []) as Promise<string | null>; }
   tl_set_model_source(a0: string | null): Promise<string | null> { return this.t.call('tl_set_model_source', [a0]) as Promise<string | null>; }
@@ -44,6 +49,8 @@ export class CoreBindings {
   tl_secret_open(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_secret_open', [a0, a1]) as Promise<string | null>; }
   tl_update_check(a0: string | null): Promise<string | null> { return this.t.call('tl_update_check', [a0]) as Promise<string | null>; }
   tl_update_download(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_update_download', [a0, a1]) as Promise<string | null>; }
+  tl_update_progress(): Promise<string | null> { return this.t.call('tl_update_progress', []) as Promise<string | null>; }
+  tl_update_tidy(a0: string | null): Promise<string | null> { return this.t.call('tl_update_tidy', [a0]) as Promise<string | null>; }
   tl_wipe(a0: boolean): Promise<string | null> { return this.t.call('tl_wipe', [a0]) as Promise<string | null>; }
   tl_sync_new_account(): Promise<string | null> { return this.t.call('tl_sync_new_account', []) as Promise<string | null>; }
   tl_sync_start(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_sync_start', [a0, a1]) as Promise<string | null>; }
@@ -72,8 +79,6 @@ export class CoreBindings {
   tl_models_installed(): Promise<string | null> { return this.t.call('tl_models_installed', []) as Promise<string | null>; }
   tl_models_interrupted(): Promise<string | null> { return this.t.call('tl_models_interrupted', []) as Promise<string | null>; }
   tl_model_delete(a0: string | null): Promise<string | null> { return this.t.call('tl_model_delete', [a0]) as Promise<string | null>; }
-  tl_model_export_zip(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_model_export_zip', [a0, a1]) as Promise<string | null>; }
-  tl_model_import(a0: string | null): Promise<string | null> { return this.t.call('tl_model_import', [a0]) as Promise<string | null>; }
   tl_ai_pending(a0: number): Promise<string | null> { return this.t.call('tl_ai_pending', [a0]) as Promise<string | null>; }
   tl_ai_failures(): Promise<string | null> { return this.t.call('tl_ai_failures', []) as Promise<string | null>; }
   tl_ai_failures_clear(): Promise<string | null> { return this.t.call('tl_ai_failures_clear', []) as Promise<string | null>; }
@@ -144,7 +149,6 @@ export class CoreBindings {
   tl_discovery_start(a0: string | null, a1: string | null, a2: string | null): Promise<string | null> { return this.t.call('tl_discovery_start', [a0, a1, a2]) as Promise<string | null>; }
   tl_discovery_status(): Promise<string | null> { return this.t.call('tl_discovery_status', []) as Promise<string | null>; }
   tl_discovery_changed(): Promise<void> { return this.t.call('tl_discovery_changed', []) as Promise<void>; }
-  tl_discovery_sync_now(): Promise<void> { return this.t.call('tl_discovery_sync_now', []) as Promise<void>; }
   tl_discovery_rediscover(): Promise<void> { return this.t.call('tl_discovery_rediscover', []) as Promise<void>; }
   tl_discovery_stop(): Promise<void> { return this.t.call('tl_discovery_stop', []) as Promise<void>; }
   tl_ext_serve(a0: string | null): Promise<string | null> { return this.t.call('tl_ext_serve', [a0]) as Promise<string | null>; }
@@ -164,8 +168,16 @@ export class CoreBindings {
   tl_tagging_status(a0: number, a1: number, a2: boolean): Promise<string | null> { return this.t.call('tl_tagging_status', [a0, a1, a2]) as Promise<string | null>; }
   tl_tagging_frame(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_tagging_frame', [a0, a1]) as Promise<string | null>; }
   tl_ai_service_models(a0: string | null): Promise<string | null> { return this.t.call('tl_ai_service_models', [a0]) as Promise<string | null>; }
+  tl_ai_services(): Promise<string | null> { return this.t.call('tl_ai_services', []) as Promise<string | null>; }
+  tl_ai_service_save(a0: string | null): Promise<string | null> { return this.t.call('tl_ai_service_save', [a0]) as Promise<string | null>; }
+  tl_ai_service_check(a0: string | null): Promise<string | null> { return this.t.call('tl_ai_service_check', [a0]) as Promise<string | null>; }
+  tl_ai_service_remove(a0: string | null): Promise<string | null> { return this.t.call('tl_ai_service_remove', [a0]) as Promise<string | null>; }
+  tl_ai_prompt(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_ai_prompt', [a0, a1]) as Promise<string | null>; }
+  tl_ai_prompt_save(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_ai_prompt_save', [a0, a1]) as Promise<string | null>; }
+  tl_ai_tagger(a0: string | null, a1: number): Promise<string | null> { return this.t.call('tl_ai_tagger', [a0, a1]) as Promise<string | null>; }
   tl_ai_default_prompt(a0: string | null): Promise<string | null> { return this.t.call('tl_ai_default_prompt', [a0]) as Promise<string | null>; }
   tl_search(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_search', [a0, a1]) as Promise<string | null>; }
+  tl_search_suggest(a0: string | null, a1: string | null): Promise<string | null> { return this.t.call('tl_search_suggest', [a0, a1]) as Promise<string | null>; }
   tl_ai_hardware(): Promise<string | null> { return this.t.call('tl_ai_hardware', []) as Promise<string | null>; }
   tl_ai_cuda_offer(a0: string | null): Promise<string | null> { return this.t.call('tl_ai_cuda_offer', [a0]) as Promise<string | null>; }
   tl_ai_cuda_install(a0: string | null): Promise<string | null> { return this.t.call('tl_ai_cuda_install', [a0]) as Promise<string | null>; }

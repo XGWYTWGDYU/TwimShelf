@@ -4,5 +4,9 @@
 pub mod crdt;
 #[path = "../../src/rules.rs"]
 pub mod rules;
+#[path = "../../src/tags"]
+pub mod tags {
+    pub mod rules;
+}
 #[path = "../../src/offload.rs"]
 pub mod offload;

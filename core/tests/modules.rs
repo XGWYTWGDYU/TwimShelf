@@ -1,7 +1,7 @@
 //! Which parts of the core may use which: a module that was taken out of the kernel stays out.
 //!
 //! `discovery`, `download`, `ai` and `diagnostics` stand on the kernel (the library, its store and
-//! rules, the network clients …) and the kernel knows nothing of them. `ffi`, which hands every
+//! rules, the tags, the network clients …) and the kernel knows nothing of them. `ffi`, which hands every
 //! part to the apps, may use them all.
 use std::path::Path;
 
@@ -11,12 +11,15 @@ const USERS: &[(&str, &[&str])] = &[
     ("discovery", &["sync"]),
     // what goes out and what comes in know nothing of each other, only of the format (`pack`)
     ("export", &["share"]),
-    ("import", &["library", "offloader", "share", "download", "extension", "diagnostics"]),
+    ("import", &["activity", "library", "offloader", "share", "download", "extension", "diagnostics"]),
     // the browser extension and the share sheet hand links over; diagnostics names their errors
-    ("download", &["extension", "share", "diagnostics"]),
+    ("download", &["activity", "extension", "share", "diagnostics"]),
     // devices pass models on to each other; diagnostics names their errors
-    ("ai", &["sync", "diagnostics", "tagging"]),
-    ("tagging", &[]),
+    ("ai", &["activity", "sync", "diagnostics", "tagging"]),
+    ("tagging", &["activity"]),
+    ("activity", &[]),
+    // the C interface is on top: whoever needs the open library asks `library` for it
+    ("ffi", &[]),
     ("diagnostics", &[]),
 ];
 

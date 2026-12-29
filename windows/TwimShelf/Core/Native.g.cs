@@ -57,6 +57,18 @@ internal static unsafe partial class Native
     internal static partial nint tl_download_status();
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_post_links(string? @text);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_activity();
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_outbox();
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_outbox_ask(string? @json);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial void tl_download_cancel();
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
@@ -81,19 +93,22 @@ internal static unsafe partial class Native
     internal static partial nint tl_storage_group(string? @key, string? @extra_json);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_storage_clear(string? @keys_json, string? @extra_json);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_report_thumbnail_failed(string? @media_id);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_db_snapshot(string? @out_path);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial void tl_import_cancel();
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_share_stage(string? @dir, string? @urls_json, string? @route);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_share_pack(string? @dir, string? @out_path);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_share_take_in(string? @dir);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_model_catalog(string? @format);
@@ -130,6 +145,12 @@ internal static unsafe partial class Native
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_update_download(string? @info_json, string? @dir);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_update_progress();
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_update_tidy(string? @dir);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_wipe([MarshalAs(UnmanagedType.U1)] bool @include_models);
@@ -217,12 +238,6 @@ internal static unsafe partial class Native
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_model_delete(string? @id);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial nint tl_model_export_zip(string? @id, string? @out_path);
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial nint tl_model_import(string? @path);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_ai_pending(long @limit);
@@ -462,9 +477,6 @@ internal static unsafe partial class Native
     internal static partial void tl_discovery_changed();
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial void tl_discovery_sync_now();
-
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial void tl_discovery_rediscover();
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
@@ -489,7 +501,7 @@ internal static unsafe partial class Native
     internal static partial nint tl_ext_managed_status();
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial nint tl_ext_managed_check(string? @repo);
+    internal static partial nint tl_ext_managed_check(string? @query_json);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_ext_managed_install(string? @repo);
@@ -523,10 +535,34 @@ internal static unsafe partial class Native
     internal static partial nint tl_ai_service_models(string? @service_json);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_ai_services();
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_ai_service_save(string? @service_json);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_ai_service_check(string? @service_json);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_ai_service_remove(string? @id);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_ai_prompt(string? @model, string? @lang);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_ai_prompt_save(string? @model, string? @prompt_json);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_ai_tagger(string? @current, uint @memory_gb);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_ai_default_prompt(string? @lang);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_search(string? @question_json, string? @lang);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint tl_search_suggest(string? @ask_json, string? @lang);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint tl_ai_hardware();

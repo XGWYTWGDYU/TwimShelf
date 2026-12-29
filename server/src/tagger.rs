@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::Mutex;
 use std::time::Duration;
-use tl_core::ai;
+use tl_core::ai::{self, services::Service};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -40,20 +40,8 @@ fn update(cfg: &Config, f: impl FnOnce(&mut Choice)) -> anyhow::Result<Choice> {
     Ok(new)
 }
 
-#[derive(Deserialize)]
-struct Service {
-    id: String,
-    #[serde(default)] name: String,
-    #[serde(default)] url: String,
-    #[serde(default)] model: String,
-}
-
-fn setting(key: &str) -> Option<String> {
-    let k = std::ffi::CString::new(key).ok()?;
-    crate::core_json(crate::wire::take(tl_core::ffi::tl_setting(k.as_ptr())))["ok"].as_str().map(str::to_string)
-}
-
-fn services() -> Vec<Service> { setting("ai.external").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default() }
+/// The services the account's devices share.
+fn services() -> Vec<Service> { tl_core::library::current().map(|l| ai::services::list(&l.db())).unwrap_or_default() }
 
 /// The key of a service, only for the address it was entered for: the list of services syncs, so
 /// another device can change an address, and the key must not follow it there.
@@ -67,7 +55,7 @@ fn key(cfg: &Config, s: &Service) -> Option<String> {
 /// The model of this id as the core takes it, and its name.
 fn resolve(cfg: &Config, id: &str) -> Option<(Value, String)> {
     if let Some(s) = services().into_iter().find(|s| s.id == id) {
-        let title = [&s.name, &s.model, &s.url].into_iter().find(|t| !t.is_empty()).cloned().unwrap_or_default();
+        let title = s.view().title;
         return Some((json!({ "kind": "external", "id": s.id, "url": s.url, "model": s.model, "key": key(cfg, &s) }), title));
     }
     let dir = cfg.dir("models");
@@ -82,11 +70,9 @@ fn resolve(cfg: &Config, id: &str) -> Option<(Value, String)> {
 /// A tagger when there is none or the chosen one has gone: of the installed models, the one that
 /// asks least of the machine, as the other apps choose (the person can choose another).
 fn adopt(cfg: &Config, now: Choice) -> Choice {
-    let installed: Vec<String> = ai::models::installed(&cfg.dir("models")).into_iter().filter(|m| m.vision && m.format == "gguf").map(|m| m.id).collect();
-    if !now.model.is_empty() && (installed.contains(&now.model) || services().iter().any(|s| s.id == now.model)) { return now; }
-    let catalog = ai::catalog::for_format("gguf");
-    let asks = |id: &String| catalog.iter().find(|c| ai::catalog::folder(c) == *id).map_or(u32::MAX, |c| c.recommend_gb);
-    let best = installed.into_iter().min_by_key(asks).unwrap_or_default();
+    let installed: Vec<_> = ai::models::installed(&cfg.dir("models")).into_iter().filter(|m| m.format == "gguf").collect();
+    let Some(lib) = tl_core::library::current() else { return now };
+    let best = ai::services::tagger(&lib.db(), &installed, Some(&now.model), None).unwrap_or_default();
     if best == now.model { return now; }
     let gone = now.model.clone();
     // (unless a page chose one meanwhile)

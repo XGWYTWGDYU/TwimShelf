@@ -3,7 +3,8 @@
 use proptest::prelude::*;
 use tl_core::model::{MediaKind, Origin, PostMeta};
 use tl_core::oplog::VersionVector;
-use tl_core::rules::{Review, TrashAction, TrashReg};
+use tl_core::rules::{TrashAction, TrashReg};
+use tl_core::tags::rules::Review;
 use tl_core::store::Store;
 
 #[derive(Debug, Clone)]
@@ -170,7 +171,7 @@ proptest! {
         let live = feed(Default::default());
         for (rv, name) in [(Review::Unreviewed, "unreviewed"), (Review::Reviewed, "reviewed")] {
             let got = feed(tl_core::library::FeedFilter { review: rv, ..Default::default() });
-            let want: Vec<String> = live.iter().filter(|m| tl_core::rules::review_matches(&s.media_tags(m).unwrap(), rv)).cloned().collect();
+            let want: Vec<String> = live.iter().filter(|m| tl_core::tags::rules::review_matches(&s.media_tags(m).unwrap(), rv)).cloned().collect();
             prop_assert_eq!(got, want, "{} filter", name);
         }
         let got = feed(tl_core::library::FeedFilter { labels: vec![format!("l{label}")], ..Default::default() });
@@ -183,7 +184,7 @@ proptest! {
                 .into_iter().map(|i| i.media_id).collect();
             got.sort(); got.dedup();
             let want: Vec<String> = live.iter().filter(|m| s.media_tags(m).unwrap().iter()
-                .any(|(t, o)| *t == l && tl_core::rules::scope_matches(*o, mask))).cloned().collect();
+                .any(|(t, o)| *t == l && tl_core::tags::rules::scope_matches(*o, mask))).cloned().collect();
             prop_assert_eq!(got, want, "tag search, scope {:?}", scope);
         }
         // the export's media lookup never includes media outside the live set

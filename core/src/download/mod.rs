@@ -2,6 +2,7 @@
 //! interval. Where a post comes from is `cookies` (the route), `public` and `protected`.
 pub mod cookies;
 pub mod link;
+pub mod outbox;
 pub mod protected;
 pub mod public;
 mod reason;
@@ -77,6 +78,18 @@ pub struct FailedLink {
 }
 
 pub fn status() -> DownloadStatus { STATUS.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default() }
+/// The same with the paused links. While the store is busy (a feed being read at startup) the last
+/// paused count is given rather than waited for: apps poll this from their main thread, and the
+/// count changes only on pause and resume.
+pub fn status_now(lib: &Library) -> anyhow::Result<DownloadStatus> {
+    static PAUSED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let mut s = status();
+    s.paused = match lib.try_db() {
+        Some(db) => { let n = db.paused_jobs()?; PAUSED.store(n, Ordering::Relaxed); n }
+        None => PAUSED.load(Ordering::Relaxed),
+    };
+    Ok(s)
+}
 pub fn cancel() { CANCEL.store(true, Ordering::SeqCst); update(|s| s.outcome = "cancelled".into()); }
 pub fn stop(lib: &Library, pause: bool) -> anyhow::Result<usize> {
     let _guard = RUN_GUARD.lock().unwrap_or_else(|e| e.into_inner());

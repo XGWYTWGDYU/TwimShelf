@@ -45,9 +45,16 @@ class CoreBindings {
   late final tl_parse_bookmarks = library.lookupFunction<
       Pointer<Utf8> Function(Pointer<Utf8>),
       Pointer<Utf8> Function(Pointer<Utf8>)>('tl_parse_bookmarks');
-  late final tl_download_start = library.lookupFunction<
+  late final tl_post_links = library.lookupFunction<
       Pointer<Utf8> Function(Pointer<Utf8>),
-      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_download_start');
+      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_post_links');
+  late final tl_outbox_ask = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_outbox_ask');
+  late final tl_activity = library.lookupFunction<
+      Pointer<Utf8> Function(), Pointer<Utf8> Function()>('tl_activity');
+  late final tl_outbox = library.lookupFunction<
+      Pointer<Utf8> Function(), Pointer<Utf8> Function()>('tl_outbox');
   late final tl_download_status = library.lookupFunction<
       Pointer<Utf8> Function(), Pointer<Utf8> Function()>('tl_download_status');
   late final tl_download_cancel = library
@@ -71,6 +78,11 @@ class CoreBindings {
   late final tl_update_download = library.lookupFunction<
       Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>),
       Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)>('tl_update_download');
+  late final tl_update_progress = library.lookupFunction<Pointer<Utf8> Function(),
+      Pointer<Utf8> Function()>('tl_update_progress');
+  late final tl_update_tidy = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_update_tidy');
   late final tl_storage_usage = library.lookupFunction<
       Pointer<Utf8> Function(Pointer<Utf8>),
       Pointer<Utf8> Function(Pointer<Utf8>)>('tl_storage_usage');
@@ -80,7 +92,6 @@ class CoreBindings {
   late final tl_share_pack = library.lookupFunction<
       Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>),
       Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)>('tl_share_pack');
-  late final tl_import_cancel = library.lookupFunction<Void Function(), void Function()>('tl_import_cancel');
   late final tl_report_thumbnail_failed = library.lookupFunction<Pointer<Utf8> Function(Pointer<Utf8>), Pointer<Utf8> Function(Pointer<Utf8>)>('tl_report_thumbnail_failed');
   late final tl_db_snapshot = library.lookupFunction<Pointer<Utf8> Function(Pointer<Utf8>), Pointer<Utf8> Function(Pointer<Utf8>)>('tl_db_snapshot');
   late final tl_wipe = library.lookupFunction<Pointer<Utf8> Function(Bool),
@@ -191,13 +202,6 @@ class CoreBindings {
   late final tl_model_delete = library.lookupFunction<
       Pointer<Utf8> Function(Pointer<Utf8>),
       Pointer<Utf8> Function(Pointer<Utf8>)>('tl_model_delete');
-  late final tl_model_export_zip = library.lookupFunction<
-      Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>),
-      Pointer<Utf8> Function(
-          Pointer<Utf8>, Pointer<Utf8>)>('tl_model_export_zip');
-  late final tl_model_import = library.lookupFunction<
-      Pointer<Utf8> Function(Pointer<Utf8>),
-      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_model_import');
   late final tl_ai_pending = library.lookupFunction<
       Pointer<Utf8> Function(Int64),
       Pointer<Utf8> Function(int)>('tl_ai_pending');
@@ -368,12 +372,6 @@ class CoreBindings {
   late final tl_action_undo = library.lookupFunction<
       Pointer<Utf8> Function(Pointer<Utf8>),
       Pointer<Utf8> Function(Pointer<Utf8>)>('tl_action_undo');
-  late final tl_download_stop = library.lookupFunction<
-      Pointer<Utf8> Function(Bool),
-      Pointer<Utf8> Function(bool)>('tl_download_stop');
-  late final tl_download_resume = library.lookupFunction<
-      Pointer<Utf8> Function(Pointer<Utf8>),
-      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_download_resume');
   late final tl_download_failures = library.lookupFunction<
       Pointer<Utf8> Function(),
       Pointer<Utf8> Function()>('tl_download_failures');
@@ -418,8 +416,6 @@ class CoreBindings {
       Pointer<Utf8> Function(), Pointer<Utf8> Function()>('tl_discovery_status');
   late final tl_discovery_changed =
       library.lookupFunction<Void Function(), void Function()>('tl_discovery_changed');
-  late final tl_discovery_sync_now =
-      library.lookupFunction<Void Function(), void Function()>('tl_discovery_sync_now');
   late final tl_discovery_rediscover =
       library.lookupFunction<Void Function(), void Function()>('tl_discovery_rediscover');
   late final tl_discovery_stop =
@@ -447,6 +443,15 @@ class CoreBindings {
       Pointer<Utf8> Function(Pointer<Utf8>)>('tl_ext_managed_install');
   late final tl_ext_take_open_settings = library.lookupFunction<
       Bool Function(), bool Function()>('tl_ext_take_open_settings');
+  late final tl_share_take_in = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_share_take_in');
+  late final tl_storage_clear = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)>('tl_storage_clear');
+  late final tl_search_suggest = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)>('tl_search_suggest');
   late final tl_search = library.lookupFunction<
       Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>),
       Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)>('tl_search');
@@ -460,6 +465,26 @@ class CoreBindings {
   late final tl_ai_service_models = library.lookupFunction<
       Pointer<Utf8> Function(Pointer<Utf8>),
       Pointer<Utf8> Function(Pointer<Utf8>)>('tl_ai_service_models');
+  late final tl_ai_services = library.lookupFunction<
+      Pointer<Utf8> Function(), Pointer<Utf8> Function()>('tl_ai_services');
+  late final tl_ai_service_save = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_ai_service_save');
+  late final tl_ai_service_check = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_ai_service_check');
+  late final tl_ai_service_remove = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>)>('tl_ai_service_remove');
+  late final tl_ai_prompt = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)>('tl_ai_prompt');
+  late final tl_ai_prompt_save = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>),
+      Pointer<Utf8> Function(Pointer<Utf8>, Pointer<Utf8>)>('tl_ai_prompt_save');
+  late final tl_ai_tagger = library.lookupFunction<
+      Pointer<Utf8> Function(Pointer<Utf8>, Uint32),
+      Pointer<Utf8> Function(Pointer<Utf8>, int)>('tl_ai_tagger');
   late final tl_ai_default_prompt = library.lookupFunction<
       Pointer<Utf8> Function(Pointer<Utf8>),
       Pointer<Utf8> Function(Pointer<Utf8>)>('tl_ai_default_prompt');

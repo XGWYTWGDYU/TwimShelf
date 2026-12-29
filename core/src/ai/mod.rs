@@ -18,6 +18,7 @@ pub mod modelscope;
 pub mod picture;
 pub mod prompt;
 pub mod reply;
+pub mod services;
 
 use error::{AiError, AiResult, Cancel, Kind};
 use serde::{Deserialize, Serialize};

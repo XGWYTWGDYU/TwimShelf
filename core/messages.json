@@ -743,12 +743,6 @@
   "zh-Hans": "{name} 头部无法解析",
   "zh-Hant": "{name} 標頭無法解析"
  },
- "models.importedInvalid": {
-  "en": "The imported model is invalid",
-  "ja": "読み込んだモデルは無効です",
-  "zh-Hans": "导入后的模型无效",
-  "zh-Hant": "匯入後的模型無效"
- },
  "models.listFailed": {
   "en": "Couldn't read the model's file list",
   "ja": "モデルのファイル一覧を読み込めません",
@@ -760,12 +754,6 @@
   "ja": "config.json がありません",
   "zh-Hans": "缺少 config.json",
   "zh-Hant": "缺少 config.json"
- },
- "models.noFolder": {
-  "en": "No model folder found (config.json and .safetensors are needed)",
-  "ja": "モデルフォルダが見つかりません（config.json と .safetensors が必要）",
-  "zh-Hans": "找不到模型文件夹（需要 config.json 与 .safetensors）",
-  "zh-Hant": "找不到模型資料夾（需要 config.json 與 .safetensors）"
  },
  "models.noSafetensors": {
   "en": "No .safetensors weight files",
@@ -802,18 +790,6 @@
   "ja": "検証に失敗しました",
   "zh-Hans": "校验失败",
   "zh-Hant": "校驗失敗"
- },
- "models.zipTooBig": {
-  "en": "The ZIP unpacks to over {gb} GB, too big for a model",
-  "ja": "ZIP の展開後が {gb} GB を超えます。モデルではないようです",
-  "zh-Hans": "ZIP 解压后超过 {gb} GB，不像一个模型",
-  "zh-Hant": "ZIP 解壓縮後超過 {gb} GB，不像一個模型"
- },
- "models.zipTooMany": {
-  "en": "The ZIP has too many files ({n}) to be a model",
-  "ja": "ZIP のファイルが多すぎます（{n} 個）。モデルではないようです",
-  "zh-Hans": "ZIP 里的文件太多（{n} 个），不像一个模型",
-  "zh-Hant": "ZIP 裡的檔案太多（{n} 個），不像一個模型"
  },
  "net.tooLarge": {
   "en": "The response is too large",

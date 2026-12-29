@@ -230,7 +230,7 @@ impl Store {
                 }
                 Op::Tag { media_id, label, origin, mask, hlc } => {
                     self.observe_hlc(*hlc)?;
-                    self.apply_tag(media_id, label, crate::crdt::TagBits::write(*origin, *mask, *hlc))?;
+                    self.apply_tag(media_id, label, crate::tags::rules::TagBits::write(*origin, *mask, *hlc))?;
                 }
                 Op::TagSrc { media_id, label, model, present, hlc } => {
                     self.observe_hlc(*hlc)?;

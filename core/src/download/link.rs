@@ -71,6 +71,29 @@ pub fn canonical_post(url: &str) -> Option<String> {
     Some(format!("https://x.com/{user}/status/{id}"))
 }
 
+/// The post links in a text (a paste, what a share sheet gave), each once, as `canonical_post`
+/// writes them. Other sites, profile pages and addresses inside other words or addresses are not.
+pub fn in_text(text: &str) -> Vec<String> {
+    const HOSTS: [&str; 6] = ["twitter.com/", "x.com/", "fxtwitter.com/", "fixupx.com/", "vxtwitter.com/", "fixvx.com/"];
+    fn after<'a>(s: &'a str, prefixes: &[&str]) -> Option<&'a str> {
+        prefixes.iter().find(|p| s.get(..p.len()).is_some_and(|h| h.eq_ignore_ascii_case(p))).map(|p| &s[p.len()..])
+    }
+    let mut found: Vec<String> = vec![];
+    for word in text.split(|c: char| c.is_whitespace() || "<>()".contains(c)) {
+        let mut before = None;
+        for (i, c) in word.char_indices() {
+            let inside = before.replace(c).is_some_and(|b: char| b.is_ascii_alphanumeric() || "_.@/".contains(b));
+            if inside { continue; }
+            let rest = after(&word[i..], &["https://", "http://"]).unwrap_or(&word[i..]);
+            let rest = after(rest, &["www.", "mobile.", "m."]).unwrap_or(rest);
+            if after(rest, &HOSTS).is_none_or(str::is_empty) { continue; }
+            if let Some(u) = canonical_post(&word[i..]).filter(|u| !found.contains(u)) { found.push(u); }
+            break;
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,6 +129,15 @@ mod tests {
         assert_eq!(canonical_post("https://x.com/i/web/status/9").as_deref(), Some("https://x.com/i/status/9"));
         for u in ["https://x.com/home", "https://evil.com/a/status/1", "https://x.com/a b/status/1", "https://x.com/a/status/x"] {
             assert_eq!(canonical_post(u), None, "{u}");
+        }
+    }
+
+    #[test]
+    fn links_are_found_in_a_text() {
+        let t = "看这个：https://twitter.com/a/status/1?s=20，(x.com/b/status/2) HTTPS://WWW.X.COM/c/statuses/3/photo/1\nhttps://x.com/a/status/1 \"https://m.twitter.com/i/web/status/4\"";
+        assert_eq!(in_text(t), ["https://x.com/a/status/1", "https://x.com/b/status/2", "https://x.com/c/status/3", "https://x.com/i/status/4"]);
+        for none in ["", "https://x.com/home", "https://evil.org/x.com/a/status/1", "me@x.com/a/status/1", "https://user@x.com/a/status/1", "https://x.com:80/a/status/1", "netflix.com/a/status/1", "ftp://x.com/a/status/1"] {
+            assert_eq!(in_text(none), Vec::<String>::new(), "{none}");
         }
     }
 }

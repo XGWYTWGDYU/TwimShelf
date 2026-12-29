@@ -13,43 +13,12 @@ pub fn merge_tag(a: TagReg, b: TagReg) -> TagReg {
     if a.hlc != b.hlc { if a.hlc > b.hlc { a } else { b } } else if a.origin >= b.origin { a } else { b }
 }
 
-/// A tag on a media: each origin bit (USER = 1, AI = 2) is its own last-writer-wins register,
-/// so a tag added by hand on one device and proposed by AI on another keeps both bits (a single
-/// register for both lost one of them). A write changes only the bits in its mask; records of
-/// older versions change both bits, which is exactly the old single-register behaviour.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct TagBits { pub origin: u8, pub h_user: Hlc, pub h_ai: Hlc }
-
-impl TagBits {
-    /// The latest clock of either bit (for ordering by recency).
-    pub fn hlc(&self) -> Hlc { self.h_user.max(self.h_ai) }
-    /// What a write of `origin` to the bits in `mask` stands for; bits outside the mask are
-    /// left at the bottom value (unset at clock 0), which every merge ignores.
-    pub fn write(origin: u8, mask: u8, hlc: Hlc) -> TagBits {
-        TagBits { origin: origin & mask & 3, h_user: if mask & 1 != 0 { hlc } else { 0 }, h_ai: if mask & 2 != 0 { hlc } else { 0 } }
-    }
-}
-
-/// One bit: the newer clock wins; on equal clocks "set" wins (so the result never depends on order).
-fn merge_bit(a: (bool, Hlc), b: (bool, Hlc)) -> (bool, Hlc) {
-    if a.1 != b.1 { if a.1 > b.1 { a } else { b } } else { (a.0 || b.0, a.1) }
-}
-
-pub fn merge_bits(a: TagBits, b: TagBits) -> TagBits {
-    let u = merge_bit((a.origin & 1 != 0, a.h_user), (b.origin & 1 != 0, b.h_user));
-    let i = merge_bit((a.origin & 2 != 0, a.h_ai), (b.origin & 2 != 0, b.h_ai));
-    TagBits { origin: (u.0 as u8) | ((i.0 as u8) << 1), h_user: u.1, h_ai: i.1 }
-}
-
 /// Next clock value: strictly greater than `last` unless saturated at u64::MAX;
 /// tracks wall time when it is ahead. Callers must not assume strict progress at exhaustion.
 pub fn next_hlc(last: Hlc, now_ms: u64) -> Hlc {
     let wall = now_ms.saturating_mul(1 << 16);
     if wall > last { wall } else { last.saturating_add(1) }
 }
-
-/// Origin bit operations (USER = 1, AI = 2).
-pub fn add_origin(current: u8, added: u8) -> u8 { (current | added) & 3 }
 
 #[cfg(test)]
 mod tests {

@@ -16,6 +16,8 @@ pub mod legacy;
 pub mod storage;
 pub mod store;
 pub mod library;
+/// Tags on media: whose they are, their names, and which model proposed them.
+pub mod tags;
 pub mod search;
 pub mod actions;
 pub mod runtime;
@@ -34,6 +36,8 @@ pub mod discovery;
 pub mod ai;
 /// The queue that tags the library with it.
 pub mod tagging;
+/// What of all this runs now, for the apps' progress panel.
+pub mod activity;
 /// What the core reports about its own work; the module below listens.
 pub mod record;
 #[cfg(feature = "diagnostics")]

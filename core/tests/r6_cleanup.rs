@@ -116,7 +116,6 @@ fn packed_100k_round_trip_and_ui_audit() {
     measure!(tl_discovery_start, text("_twlib-debug._tcp").as_ptr(), text("Synthetic audit").as_ptr(), text("mac").as_ptr());
     measure!(tl_discovery_status);
     let begin = Instant::now(); tl_discovery_changed(); println!("AUDIT tl_discovery_changed {:.3} ms ok", begin.elapsed().as_secs_f64()*1000.);
-    let begin = Instant::now(); tl_discovery_sync_now(); println!("AUDIT tl_discovery_sync_now {:.3} ms ok", begin.elapsed().as_secs_f64()*1000.);
     let begin = Instant::now(); tl_discovery_stop(); println!("AUDIT tl_discovery_stop {:.3} ms ok", begin.elapsed().as_secs_f64()*1000.);
     let begin = Instant::now(); take(tl_sync_new_account()); println!("AUDIT tl_sync_new_account {:.3} ms ok", begin.elapsed().as_secs_f64()*1000.);
     println!("SYNTHETIC_LIBRARY {}", root.display());

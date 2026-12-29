@@ -4,12 +4,15 @@
 //! A search is a list of capsule keys (`f:author`, `k:video`, `d:Trips`, `-r:recent`), which do not
 //! depend on the language, and the text typed beside them. Only conditions become capsules; the
 //! words to find stay text (older searches may still carry them as `t:` keys, which read the
-//! same). The apps draw the field and its suggestions; what a search means is decided here
-//! (`answer`), without a library: the same question always has the same answer.
+//! same). The apps draw the field and its suggestions (`suggest` says which); what a search means is
+//! decided here (`answer`), without a library: the same question always has the same answer.
+mod suggest;
+pub use suggest::{suggest, Lists, Suggest};
+
 use crate::i18n;
 use crate::library::{FeedFilter, SearchFields};
 use crate::model::{MediaKind, SearchScope};
-use crate::rules::Review;
+use crate::tags::rules::Review;
 use serde::{Deserialize, Serialize};
 
 /// "文件夹" alone: the next word names the folder.

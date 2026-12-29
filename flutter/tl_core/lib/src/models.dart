@@ -1092,53 +1092,6 @@ class TrashItem implements JsonModel {
       };
 }
 
-class DownloadRequest implements JsonModel {
-  DownloadRequest(
-      {required List<String> urls,
-      this.concurrency = 3,
-      this.interval_ms = 500,
-      this.route = DownloadRoute.auto,
-      this.revive = false,
-      this.folder,
-      this.mark_recent = false})
-      : urls = List<String>.unmodifiable(urls.map((v) => v));
-  final List<String> urls;
-  final int concurrency;
-  final int interval_ms;
-  final DownloadRoute route;
-  final bool revive;
-  final String? folder;
-  final bool mark_recent;
-  factory DownloadRequest.fromJson(Map<String, dynamic> json) =>
-      DownloadRequest(
-        urls: (json['urls'] as List).map((v) => v as String).toList(),
-        concurrency: json['concurrency'] == null
-            ? 3
-            : (json['concurrency'] as num).toInt(),
-        interval_ms: json['interval_ms'] == null
-            ? 500
-            : (json['interval_ms'] as num).toInt(),
-        route: json['route'] == null
-            ? DownloadRoute.auto
-            : DownloadRoute.values
-                .firstWhere((v) => v.wireValue == json['route']),
-        revive: json['revive'] == null ? false : json['revive'] as bool,
-        folder: json['folder'] == null ? null : json['folder'] as String,
-        mark_recent:
-            json['mark_recent'] == null ? false : json['mark_recent'] as bool,
-      );
-  @override
-  Map<String, dynamic> toJson() => {
-        'urls': urls.map((v) => v).toList(),
-        'concurrency': concurrency,
-        'interval_ms': interval_ms,
-        'route': route.wireValue,
-        'revive': revive,
-        'folder': folder == null ? null : folder!,
-        'mark_recent': mark_recent,
-      };
-}
-
 /// A link that failed (`tl_download_failures`). [reason] is a code the app words itself:
 /// private, maybe_private, needs_cookie, cookie_rejected, gone, no_media, rate_limited, network,
 /// bad_link, other.
@@ -1901,7 +1854,16 @@ class OffloadStatus {
     required this.fullServer,
     required this.canSwitchOn,
     this.away = 0,
+    this.fewFull = false,
+    this.noBackup,
+    this.matters = false,
   });
+  /// Too few devices that keep every original were seen: nothing more is removed here.
+  final bool fewFull;
+  /// Why no backup can be made here now: offloading, coming_back.
+  final String? noBackup;
+  /// Worth showing outside an account: it is on, or originals are elsewhere.
+  final bool matters;
   /// Originals not here (offloaded, or still coming back after switching off): no backup then.
   final int away;
   final bool offloading;
@@ -1915,6 +1877,9 @@ class OffloadStatus {
   factory OffloadStatus.fromJson(Map<String, dynamic> j) => OffloadStatus(
         offloading: j['offloading'] as bool? ?? false,
         away: (j['away'] as num?)?.toInt() ?? 0,
+        fewFull: j['few_full'] as bool? ?? false,
+        noBackup: j['no_backup'] as String?,
+        matters: j['matters'] as bool? ?? false,
         policy: OffloadPolicy.fromJson(j['policy'] as Map<String, dynamic>),
         offloaded: (j['offloaded'] as num?)?.toInt() ?? 0,
         offloadedBytes: (j['offloaded_bytes'] as num?)?.toInt() ?? 0,

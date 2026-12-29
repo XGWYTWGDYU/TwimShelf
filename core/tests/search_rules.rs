@@ -4,7 +4,8 @@
 use proptest::prelude::*;
 use tl_core::library::{FeedFilter, SearchFields};
 use tl_core::model::{MediaKind, Origin, PostMeta, SearchScope};
-use tl_core::rules::{origins_for, require_matches, search_matches, Review};
+use tl_core::rules::{origins_for, require_matches, search_matches};
+use tl_core::tags::rules::Review;
 use tl_core::store::Store;
 
 const WORDS: [&str; 6] = ["猫", "白墙", "cat", "dog", "al", "墙"];

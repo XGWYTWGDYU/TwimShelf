@@ -8,7 +8,7 @@ use axum::middleware::Next;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::Json;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::json;
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 use tl_core::extension;
@@ -187,17 +187,16 @@ pub async fn ext(State(cfg): State<Shared>, method: Method, headers: HeaderMap, 
 /// The download settings the web app keeps (its queue file): a link from the browser downloads
 /// as one pasted in the web app.
 pub fn refresh_extension_options(cfg: &Config) {
-    let q: Value = std::fs::read(cfg.dir("library").join("downloads.queue.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
-    let route = match q.get("route").and_then(Value::as_str) { Some("fx") => "fx", Some("cookie") => "cookie", _ => "auto" };
+    let o = tl_core::download::outbox::options(&cfg.dir("library"));
     let is_desktop = cfg.desktop.is_some();
     let options = json!({
         "name": crate::device_name(),
         "platform": if is_desktop { if cfg!(target_os = "macos") { "macos" } else { "linux" } } else { "server" },
         "flavor": if is_desktop { "desktop" } else { "server" },
-        "route": route,
-        "concurrency": q.get("concurrency").and_then(Value::as_u64).unwrap_or(3),
-        "interval_ms": q.get("intervalMs").and_then(Value::as_u64).unwrap_or(500),
-        "folder": q.get("folder").and_then(Value::as_str),
+        "route": o.route,
+        "concurrency": o.concurrency,
+        "interval_ms": o.interval_ms,
+        "folder": o.folder,
         // the desktop app listens like the native ones (27800 or the next free port), where the
         // extension looks; its own server is on a port of its own (this computer only)
         "listen": is_desktop,

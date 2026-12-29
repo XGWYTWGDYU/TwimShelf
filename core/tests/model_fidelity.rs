@@ -6,6 +6,7 @@
 use proptest::prelude::*;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use tl_core::rules::*;
+use tl_core::tags::rules::*;
 
 fn label() -> impl Strategy<Value = String> { prop_oneof!["[a-c]{0,3}", "[猫狗墙]{1,2}", Just(String::new()), Just(" ".to_string())] }
 fn opt_reg() -> impl Strategy<Value = Option<(u64, String)>> { proptest::option::of((0u64..4, label())) }
@@ -147,7 +148,7 @@ proptest! {
     /// embedding the store relies on — a write leaves bits outside its mask untouched.
     #[test]
     fn tag_writes_touch_only_their_bits(o in 0u8..4, h_user in any::<u64>(), h_ai in any::<u64>(), w in 0u8..4, mask in 1u8..4, h in any::<u64>()) {
-        use tl_core::crdt::{merge_bits, TagBits};
+        use tl_core::tags::rules::{merge_bits, TagBits};
         let cur = TagBits { origin: o, h_user, h_ai };
         let m = merge_bits(cur, TagBits::write(w, mask, h));
         if mask & 1 == 0 { prop_assert_eq!((m.origin & 1, m.h_user), (o & 1, h_user)); }

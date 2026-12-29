@@ -73,8 +73,11 @@ impl Prompt {
     /// The prompt model `id` tags with, from the settings every device of the account shares: its
     /// own (`ai.modelPrompt.<id>`); else a prompt set assigned to it before models had their own
     /// (`ai.modelPrompts`, `ai.prompts`); else the old common one (`ai.prompt`); else the default.
-    pub fn for_model(setting: impl Fn(&str) -> Option<String>, id: &str) -> Prompt {
-        let base = Prompt::default_in(crate::i18n::language());
+    pub fn for_model(setting: impl Fn(&str) -> Option<String>, id: &str) -> Prompt { Prompt::for_model_in(setting, id, "") }
+
+    /// The same, its defaults in `lang` (empty: the app's language).
+    pub fn for_model_in(setting: impl Fn(&str) -> Option<String>, id: &str, lang: &str) -> Prompt {
+        let base = Prompt::default_in(lang);
         if let Some(p) = setting(&format!("ai.modelPrompt.{id}")).and_then(|j| base.clone().merged(&j)) { return p; }
         let assigned = setting("ai.modelPrompts").and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
             .and_then(|v| v.get(id).cloned()).filter(|v| !v.is_null());

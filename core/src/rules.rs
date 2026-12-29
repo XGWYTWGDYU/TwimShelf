@@ -1,11 +1,9 @@
-//! Pure decision rules for tags, re-tagging, export selection, sync bookkeeping and paths.
+//! Pure decision rules for search, export selection, sync bookkeeping, the recycle bin and paths
+//! (those for tags are in `tags::rules`).
 //!
 //! Everything here is free of I/O and generic over the label type, so the same code that the
 //! store executes is model-checked by Kani with small integer labels (see `proofs` below).
-//! Origin bits: USER = 1, AI = 2; 0 is a removal tombstone.
-
-pub const USER: u8 = 1;
-pub const AI: u8 = 2;
+use crate::tags::rules::{AI, USER};
 
 /// Reserve a channel nonce before encryption/decryption. Exhaustion is terminal; never
 /// wrap or saturate a counter and then reuse a nonce under the same session key.
@@ -13,65 +11,6 @@ pub fn take_channel_nonce(counter: &mut u64) -> Option<u64> {
     let nonce = *counter;
     *counter = nonce.checked_add(1)?;
     Some(nonce)
-}
-
-/// Does a tag with `origin` match a search scope mask (1 = mine, 2 = AI, 3 = both)?
-pub fn scope_matches(origin: u8, mask: u8) -> bool { origin & mask & 3 != 0 }
-
-/// New origin of one label after a re-tag. This per-label rule is all `retag_plan` decides;
-/// it is heap-free so the model checker covers every input exhaustively.
-///  * proposed again → gains the AI bit;
-///  * not proposed, `replace_old`, and AI-only (unendorsed) → removed (0);
-///  * otherwise unchanged (your own tags and endorsed AI tags are never touched).
-pub fn retag_origin(cur: u8, proposed: bool, replace_old: bool) -> u8 {
-    if proposed { (cur | AI) & 3 } else if replace_old && cur == AI { 0 } else { cur }
-}
-
-/// The change re-tagging makes to one label of one media.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RetagChange<L> {
-    pub label: L,
-    /// New origin for the label, if it changes.
-    pub origin: Option<u8>,
-    /// Whether `model` should now be recorded as a source of the label.
-    pub model_source: Option<bool>,
-    /// Remove every model source of this label (it was dropped).
-    pub clear_sources: bool,
-}
-
-/// Plans a re-tag of one media by `model` that proposed `new_labels`.
-///
-/// * Every proposed label gets the AI bit and `model` as a source.
-/// * With `replace_old`, AI-only labels (origin == AI) that were not proposed again are removed.
-/// * Labels carrying the USER bit — the user's own and endorsed AI tags — are never removed
-///   and never lose a bit. Without `replace_old`, nothing is removed at all.
-pub fn retag_plan<L: Clone + PartialEq>(existing: &[(L, u8)], new_labels: &[L], replace_old: bool) -> Vec<RetagChange<L>> {
-    let mut out: Vec<RetagChange<L>> = Vec::new();
-    for l in new_labels {
-        if out.iter().any(|c| &c.label == l) { continue; }
-        let cur = existing.iter().find(|(e, _)| e == l).map_or(0, |(_, o)| *o);
-        let next = retag_origin(cur, true, replace_old);
-        out.push(RetagChange { label: l.clone(), origin: (next != cur).then_some(next), model_source: Some(true), clear_sources: false });
-    }
-    for (l, o) in existing {
-        if new_labels.contains(l) { continue; }
-        let next = retag_origin(*o, false, replace_old);
-        if next != *o {
-            out.push(RetagChange { label: l.clone(), origin: Some(next), model_source: None, clear_sources: next == 0 });
-        }
-    }
-    out
-}
-
-/// Applies a plan to an origin table (used by tests and proofs to state invariants).
-pub fn apply_plan<L: Clone + PartialEq>(existing: &[(L, u8)], plan: &[RetagChange<L>]) -> Vec<(L, u8)> {
-    let mut v: Vec<(L, u8)> = existing.to_vec();
-    for c in plan {
-        if let Some(o) = c.origin {
-            match v.iter_mut().find(|(l, _)| *l == c.label) { Some(e) => e.1 = o, None => v.push((c.label.clone(), o)) }
-        }
-    }
-    v
 }
 
 /// Merge of one post-metadata field, a last-writer-wins register over (clock, value). `None`
@@ -95,10 +34,6 @@ pub fn export_selected<L: PartialEq>(tags: &[(L, u8)], include: &[L], exclude: &
     if exclude.iter().any(|l| live(l)) { return false; }
     include.is_empty() || include.iter().any(|l| live(l))
 }
-
-/// A media counts as "reviewed" once any live tag on it carries the USER bit: a tag you added
-/// yourself or an AI tag you endorsed.
-pub fn reviewed<L>(tags: &[(L, u8)]) -> bool { tags.iter().any(|(_, o)| o & USER != 0) }
 
 // ---------- search ----------
 
@@ -138,15 +73,6 @@ pub fn require_matches(fields: (bool, bool, bool), origins: &[u8], tags: &[(&str
         || (fields.2 && author.iter().any(|a| !a.trim().is_empty()))
 }
 
-/// Review filter of the feed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Review { #[default] Any, Unreviewed, Reviewed }
-
-pub fn review_matches<L>(tags: &[(L, u8)], r: Review) -> bool {
-    match r { Review::Any => true, Review::Unreviewed => !reviewed(tags), Review::Reviewed => reviewed(tags) }
-}
-
 // ---------- folders ----------
 
 /// Which media an import (or download) into a folder puts there: every live media of every post
@@ -156,43 +82,6 @@ pub fn review_matches<L>(tags: &[(L, u8)], r: Review) -> bool {
 pub fn import_folder_member(media: (usize, bool, bool), touched: &[bool]) -> bool {
     media.1 && (media.2 || (media.0 < touched.len() && touched[media.0]))
 }
-
-/// AI analysis attempts after which this device stops trying a media (another device still can).
-pub const MAX_AI_ATTEMPTS: i64 = 2;
-
-/// Whether this device skips a media for now: it failed `MAX_AI_ATTEMPTS` times here, or once
-/// during the current run (the SQL in `Store::media_needing_ai_for` is the same condition).
-/// `failed_at`/`run_start` are 0 when unknown.
-pub fn ai_skip(attempts: i64, failed_at: i64, run_start: i64) -> bool {
-    attempts >= MAX_AI_ATTEMPTS || (attempts > 0 && run_start > 0 && failed_at >= run_start)
-}
-
-
-
-// ---------- tag renaming ----------
-
-/// Resolves a tag through rename rules: `next[i]` is the rule "label i is now called next[i]".
-/// Chains are followed to their end. Concurrent renames can form a cycle (A→B on one device,
-/// B→A on another); then every member resolves to the smallest label of the cycle, so all
-/// devices pick the same name whatever order the rules arrived in. Heap-free and bounded
-/// (at most `next.len()` steps per walk) so the model checker covers it exhaustively.
-pub fn resolve_alias(start: usize, next: &[Option<usize>]) -> usize {
-    let n = next.len();
-    let mut cur = start;
-    let mut steps = 0;
-    while steps < n {
-        match next[cur] { None => return cur, Some(x) => { cur = x; steps += 1; } }
-    }
-    // n steps without reaching an end: `cur` lies on a cycle; return its smallest member.
-    let mut m = cur;
-    let mut x = next[cur].unwrap_or(cur);
-    let mut guard = 0;
-    while x != cur && guard < n { if x < m { m = x; } x = next[x].unwrap_or(cur); guard += 1; }
-    m
-}
-
-/// Rename-rule register: LWW over (clock, target); `None` = no rule (renaming undone).
-pub fn merge_alias<V: Ord + Clone>(a: (u64, Option<V>), b: (u64, Option<V>)) -> (u64, Option<V>) { if a >= b { a } else { b } }
 
 // ---------- file content sniffing ----------
 
@@ -255,6 +144,7 @@ pub fn is_video_path(rel: &str) -> bool {
 /// grow-only register (merge = max), so it never needs a deletion op: every device decides from
 /// its own clock whether the mark is still active, and nothing has to be synced when it expires.
 pub const RECENT_MS: u64 = 5 * 86_400_000;
+
 /// Marks more than a day ahead of this device's clock (a peer with a wrong clock) are ignored.
 pub const RECENT_MAX_FUTURE_MS: u64 = 86_400_000;
 
@@ -424,7 +314,9 @@ pub fn job_finishes(epoch_now: i64, epoch_started: i64) -> bool { epoch_now == e
 // ---------- recycle bin ----------
 
 pub const LIVE: u8 = 0;
+
 pub const TRASHED: u8 = 1;
+
 pub const PURGED: u8 = 2;
 
 /// Recycle-bin register of one media. Field order is the merge order: (incarnation, state, clock).
@@ -469,6 +361,7 @@ pub fn trash_expired(r: TrashReg, now_ms: u64, keep_ms: u64) -> bool {
 
 /// Clock difference to a peer worth warning about (the recycle bin and LWW use wall time).
 pub const SKEW_WARN_MS: i64 = 5 * 60 * 1000;
+
 /// Largest round-trip (or handshake-to-hello) delay over which a clock reading is still trusted.
 /// Anything longer (such as iOS suspending the app in the background or a slow disk scan) would
 /// mistake our own pause for the peer's clock being slow, so the sample is discarded.
@@ -599,6 +492,7 @@ pub fn media_url_ok(url: &str) -> bool {
 /// with a wrong date (or a forged op) must not push this device's clock to the end of time,
 /// which would make every later local edit tie or lose.
 pub const MAX_FUTURE_MS: u64 = 24 * 60 * 60 * 1000;
+
 pub fn hlc_ceiling(now_ms: u64) -> u64 { now_ms.saturating_add(MAX_FUTURE_MS).saturating_mul(1 << 16) | 0xFFFF }
 
 /// Our clock after seeing a remote one: it moves forward to it only within the ceiling.
@@ -607,6 +501,7 @@ pub fn hlc_ceiling(now_ms: u64) -> u64 { now_ms.saturating_add(MAX_FUTURE_MS).sa
 pub fn remote_clock_ready(remote: u64, now_ms: u64) -> bool {
     remote < u64::MAX && remote <= hlc_ceiling(now_ms)
 }
+
 pub fn observe_clock(last: u64, remote: u64, now_ms: u64) -> u64 {
     if remote > last && remote <= hlc_ceiling(now_ms) { remote } else { last }
 }
@@ -725,39 +620,12 @@ mod tests {
     }
 
     #[test]
-    fn retag_keeps_user_and_endorsed() {
-        let existing = [("墙", AI), ("猫", USER | AI), ("我的", USER), ("天空", AI)];
-        let plan = retag_plan(&existing, &["天空", "海"], true);
-        let after = apply_plan(&existing, &plan);
-        let get = |l: &str| after.iter().find(|(x, _)| *x == l).map(|(_, o)| *o);
-        assert_eq!(get("墙"), Some(0), "unendorsed old AI tag removed");
-        assert_eq!(get("猫"), Some(3), "endorsed kept");
-        assert_eq!(get("我的"), Some(1), "user tag kept");
-        assert_eq!(get("天空"), Some(AI));
-        assert_eq!(get("海"), Some(AI));
-        let keep = apply_plan(&existing, &retag_plan(&existing, &["海"], false));
-        assert_eq!(keep.iter().find(|(x, _)| *x == "墙").unwrap().1, AI, "nothing removed without replace");
-    }
-
-    #[test]
     fn export_exclude_wins() {
         let tags = [("A", USER), ("B", AI)];
         assert!(export_selected(&tags, &["A"], &[]));
         assert!(!export_selected(&tags, &["A"], &["B"]));
         assert!(export_selected(&tags, &[], &[]));
         assert!(!export_selected(&[("A", 0u8)], &["A"], &[]), "tombstone is not a tag");
-    }
-
-    #[test]
-    fn alias_resolution() {
-        // 0→1→2, 3 alone
-        assert_eq!(resolve_alias(0, &[Some(1), Some(2), None, None]), 2);
-        assert_eq!(resolve_alias(3, &[Some(1), Some(2), None, None]), 3);
-        // concurrent opposite renames: 1↔2 → both resolve to 1
-        assert_eq!(resolve_alias(2, &[None, Some(2), Some(1), None]), 1);
-        assert_eq!(resolve_alias(1, &[None, Some(2), Some(1), None]), 1);
-        // a tail into a cycle
-        assert_eq!(resolve_alias(0, &[Some(3), None, Some(3), Some(2)]), 2);
     }
 
     #[test]
@@ -788,6 +656,7 @@ mod tests {
         assert!(safe_relative_bytes(b"a/../../b").is_none());
         assert!(safe_relative_bytes(b"./").is_none());
     }
+
 }
 
 #[cfg(kani)]
@@ -812,42 +681,6 @@ mod proofs {
                 assert_eq!(initial, u64::MAX - 1);
             }
         }
-    }
-
-    /// Up to three tag registers with distinct labels from {0..3} and any origin 0…3 (no heap).
-    fn any_table() -> [(u8, u8); 3] {
-        let t: [(u8, u8); 3] = [(kani::any(), kani::any()), (kani::any(), kani::any()), (kani::any(), kani::any())];
-        for (l, o) in t.iter() { kani::assume(*l < 4 && *o <= 3); }
-        kani::assume(t[0].0 != t[1].0 && t[0].0 != t[2].0 && t[1].0 != t[2].0);
-        t
-    }
-
-    #[kani::proof]
-    fn retag_rule_never_removes_user_bits() {
-        let cur: u8 = kani::any();
-        kani::assume(cur <= 3);
-        let proposed: bool = kani::any();
-        let replace: bool = kani::any();
-        let next = retag_origin(cur, proposed, replace);
-        assert!(next <= 3);
-        // Your own tags and endorsed AI tags keep the USER bit.
-        if cur & USER != 0 { assert!(next & USER != 0); }
-        // Without replace, origins only grow.
-        if !replace { assert!(next & cur == cur); }
-        // Proposed labels carry the AI bit.
-        if proposed { assert!(next & AI != 0); }
-        // Only unendorsed AI-only tags are ever removed, and only with replace.
-        if next == 0 && cur != 0 { assert!(cur == AI && replace && !proposed); }
-    }
-
-    #[kani::proof]
-    fn retag_rule_is_idempotent() {
-        let cur: u8 = kani::any();
-        kani::assume(cur <= 3);
-        let proposed: bool = kani::any();
-        let replace: bool = kani::any();
-        let once = retag_origin(cur, proposed, replace);
-        assert_eq!(retag_origin(once, proposed, replace), once);
     }
 
     #[kani::proof]
@@ -892,7 +725,6 @@ mod proofs {
         let m = merge_owner(a, b);
         assert!((m == a || m == b) && m <= a && m <= b);
     }
-
 
     /// "最近添加": the mark merges as a semilattice (sync order never matters), is active only
     /// inside its window, and once expired it stays expired until a newer mark arrives; a newer
@@ -973,40 +805,6 @@ mod proofs {
         if m { assert!(live); }
         if live && (imported || touched[post]) { assert!(m); }
         if !imported && !touched[post] { assert!(!m); }
-    }
-
-    fn any_aliases() -> [Option<usize>; 4] {
-        let mut a: [Option<usize>; 4] = [None; 4];
-        for i in 0..4 { if kani::any() { let t: usize = kani::any(); kani::assume(t < 4); a[i] = Some(t); } }
-        a
-    }
-
-    #[kani::proof]
-    #[kani::unwind(10)]
-    fn renames_resolve_consistently() {
-        let next = any_aliases();
-        let s: usize = kani::any();
-        kani::assume(s < 4);
-        let r = resolve_alias(s, &next);
-        assert!(r < 4);
-        // the result is final: resolving it again gives itself
-        assert_eq!(resolve_alias(r, &next), r);
-        // a rule never splits a tag: a label and its rename target resolve to the same name
-        if let Some(t) = next[s] { assert_eq!(resolve_alias(t, &next), r); }
-        // the result is the end of the chain, or the smallest member of a cycle
-        match next[r] {
-            None => {}
-            Some(_) => { let mut x = next[r].unwrap(); let mut k = 0; while x != r && k < 4 { assert!(x > r); x = next[x].unwrap_or(r); k += 1; } }
-        }
-    }
-
-    #[kani::proof]
-    fn rename_rule_merge_is_a_semilattice() {
-        let pick = || -> (u64, Option<u8>) { (kani::any(), if kani::any() { Some(kani::any()) } else { None }) };
-        let (a, b, c) = (pick(), pick(), pick());
-        assert_eq!(merge_alias(a, b), merge_alias(b, a));
-        assert_eq!(merge_alias(merge_alias(a, b), c), merge_alias(a, merge_alias(b, c)));
-        assert_eq!(merge_alias(a, a), a);
     }
 
     #[kani::proof]
@@ -1107,19 +905,6 @@ mod proofs {
     }
 
     #[kani::proof]
-    #[kani::unwind(6)]
-    fn review_filter_partitions() {
-        let tags = any_table();
-        let u = review_matches(&tags, Review::Unreviewed);
-        let r = review_matches(&tags, Review::Reviewed);
-        assert!(u != r, "every media is exactly one of reviewed / unreviewed");
-        assert!(review_matches(&tags, Review::Any));
-        assert_eq!(r, tags.iter().any(|(_, o)| o & USER != 0));
-        let inc: [u8; 1] = [kani::any()];
-        let exc: [u8; 1] = [kani::any()];
-    }
-
-    #[kani::proof]
     fn clock_skew_warning() {
         let a: u64 = kani::any();
         let b: u64 = kani::any();
@@ -1132,15 +917,6 @@ mod proofs {
         if t_recv < t_send || t_recv - t_send > MAX_CLOCK_RTT_MS {
             assert_eq!(measure_clock_skew(t_send, t_recv, b), None);
         }
-    }
-
-    #[kani::proof]
-    fn scope_matching() {
-        let o: u8 = kani::any();
-        kani::assume(o <= 3);
-        assert_eq!(scope_matches(o, 3), o != 0);
-        if o == USER | AI { assert!(scope_matches(o, USER) && scope_matches(o, AI)); }
-        assert!(!scope_matches(0, kani::any()));
     }
 
     #[kani::proof]
@@ -1257,4 +1033,5 @@ mod proofs {
             }
         }
     }
+
 }

@@ -218,8 +218,9 @@ async fn call(State(cfg): State<Shared>, UrlPath(name): UrlPath<String>, body: a
     if name == "tl_open" { return Json(json!({ "r": true })).into_response(); }
     // what the server itself sets (the AI engine's folder is loaded as code; the extension
     // listener's options include the folder an extension update replaces; tagging starts through
-    // `/api/ai/tagging`, which knows the services' keys): never a client's
-    if matches!(name.as_str(), "tl_ai_set_engine_dir" | "tl_ext_serve" | "tl_tagging_start") { return (StatusCode::FORBIDDEN, "set by the server").into_response(); }
+    // `/api/ai/tagging`, which knows the services' keys; clearing and a share take any folder and
+    // empty it): never a client's
+    if matches!(name.as_str(), "tl_ai_set_engine_dir" | "tl_ext_serve" | "tl_tagging_start" | "tl_storage_clear" | "tl_share_take_in") { return (StatusCode::FORBIDDEN, "set by the server").into_response(); }
     // the app-hosted extension is the desktop app's (it writes a folder of the app)
     if matches!(name.as_str(), "tl_ext_managed_check" | "tl_ext_managed_install") && cfg.desktop.is_none() { return (StatusCode::FORBIDDEN, "desktop app only").into_response(); }
     if !paths_allowed(&cfg, &name, &args) { return (StatusCode::FORBIDDEN, "outside the data folder").into_response(); }
@@ -230,11 +231,15 @@ async fn call(State(cfg): State<Shared>, UrlPath(name): UrlPath<String>, body: a
         let desktop_paths: Option<Vec<PathBuf>> = cfg.desktop.as_ref().and_then(|_| {
             serde_json::from_str(&std::env::var("TL_DESKTOP_APP_PATHS").ok()?).ok()
         });
-        desktop_paths.unwrap_or_else(|| {
+        let mut paths = desktop_paths.unwrap_or_else(|| {
             let mut paths = vec![cfg.web.clone()];
             paths.extend(std::env::current_exe().ok());
             paths
-        })
+        });
+        // its settings and its log, beside the data folders
+        paths.extend(std::fs::read_dir(&cfg.data).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file()));
+        paths.push(cfg.dir("app"));
+        paths
     });
     let r = tokio::task::spawn_blocking(move || {
         let mut args = args;
@@ -329,10 +334,10 @@ fn paths_allowed(cfg: &Config, name: &str, args: &[Value]) -> bool {
     let output = |path| in_dir("exports", path, false);
     match name {
         "tl_import_legacy_dir" | "tl_import_loose_zip" | "tl_import_pack" | "tl_import_pack_sealed" | "tl_pack_lock" | "tl_parse_bookmarks"
-        | "tl_model_import" | "tl_import_report" | "tl_import_duplicates" => read(0),
+        | "tl_import_report" | "tl_import_duplicates" => read(0),
         "tl_db_snapshot" | "tl_export_backup" | "tl_export_backup_sealed" | "tl_export_diagnostics" => output(text(0)),
         "tl_update_download" => in_dir("exports", text(1), true),
-        "tl_model_export_zip" => output(text(1)),
+        "tl_update_tidy" => in_dir("exports", text(0), true),
         "tl_share_stage" => in_dir("uploads", text(0), false),
         // a poster the web front end made of a video and uploaded
         "tl_store_poster" => in_dir("uploads", text(1), false),

@@ -7,19 +7,21 @@
 //! With nobody there to ask (a server with no page open), a video's poster serves, and a video with
 //! none waits for a later run.
 //!
-//! Tags I added or endorsed are never removed (`rules::retag_plan`). A media that fails is counted
+//! Tags I added or endorsed are never removed (`tags::rules::retag_plan`). A media that fails is counted
 //! on this device only (`Store::ai_attempt_begin`), passed over for the rest of the run, and given up
-//! after `rules::MAX_AI_ATTEMPTS`. Several failures in a row mean the model or the device, not the
+//! after `MAX_AI_ATTEMPTS`. Several failures in a row mean the model or the device, not the
 //! pictures: the run stops, and the attempts are given back (once per launch and media).
 use crate::ai::error::{AiError, AiResult, Cancel, Kind};
 use crate::ai::{ModelRef, TagRequest};
 use crate::library::Library;
-use crate::store::MediaRef;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
+
+mod attempts;
+pub use attempts::{ai_skip, AiFailure, MediaRef, MAX_AI_ATTEMPTS};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

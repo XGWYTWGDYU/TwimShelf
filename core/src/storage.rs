@@ -216,10 +216,91 @@ fn place_size(place: &ExtraPlace, all: &[ExtraPlace]) -> (u64, u64) {
     (bytes, files)
 }
 
+/// The groups a person may clear; everything else is the library or the app itself.
+pub const CLEARABLE: [&str; 3] = ["thumbnails", "cache", "bin"];
+/// Files of the cache touched this recently stay: a share or an export may be using them.
+const IN_USE: std::time::Duration = std::time::Duration::from_secs(3600);
+
+/// Something that was not cleared, and why (`None`: it was used within the last hour). The bin has
+/// no path.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Kept { pub path: String, pub reason: Option<String> }
+
+/// Clears groups, those of `keys` that may be: the front end's places of the thumbnails (the files
+/// only: a running grid keeps writing into its folders) and of the cache, and the bin.
+pub fn clear(lib: &Library, extra: &[ExtraPlace], keys: &[String]) -> Vec<Kept> {
+    let wanted = |key: &str| CLEARABLE.contains(&key) && keys.iter().any(|k| k == key);
+    let mut kept = clear_places(extra.iter().filter(|e| wanted(&e.key)));
+    if wanted("bin") {
+        if let Err(e) = lib.empty_trash() { kept.push(Kept { path: String::new(), reason: Some(e.to_string()) }); }
+    }
+    kept
+}
+
+fn clear_places<'a>(places: impl Iterator<Item = &'a ExtraPlace>) -> Vec<Kept> {
+    let mut kept = vec![];
+    for place in places {
+        let path = PathBuf::from(&place.path);
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        // (the caches folder's entries may be listed one by one: a place may be a file)
+        let items = if !meta.is_dir() { vec![path] } else if place.key == "thumbnails" { files_in(&path) } else {
+            std::fs::read_dir(&path).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default()
+        };
+        for item in items {
+            let Ok(meta) = std::fs::symlink_metadata(&item) else { continue };
+            let recent = meta.modified().is_ok_and(|t| t.elapsed().map_or(true, |age| age < IN_USE));
+            let why = if place.key == "cache" && recent { None } else {
+                match if meta.is_dir() { std::fs::remove_dir_all(&item) } else { std::fs::remove_file(&item) } {
+                    Ok(()) => continue,
+                    Err(e) => Some(e.to_string()),
+                }
+            };
+            kept.push(Kept { path: item.to_string_lossy().into_owned(), reason: why });
+        }
+    }
+    kept
+}
+
+/// Every file under a folder (links are not followed).
+fn files_in(dir: &Path) -> Vec<PathBuf> {
+    let (mut out, mut stack) = (vec![], vec![dir.to_path_buf()]);
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let Ok(t) = e.file_type() else { continue };
+            if t.is_dir() { stack.push(e.path()) } else if t.is_file() { out.push(e.path()) }
+        }
+    }
+    out
+}
+
 fn group(key: &str) -> StorageGroup { StorageGroup { key: key.into(), bytes: 0, files: 0 } }
 
 #[cfg(test)]
 mod free_space_tests {
+    use super::*;
+
+    #[test]
+    fn clearing_leaves_what_is_in_use_and_what_may_not_be_cleared() {
+        let d = std::env::temp_dir().join(format!("tl-clear-{:016x}", rand::random::<u64>()));
+        for f in ["thumbs/a/1.jpg", "cache/old/x", "cache/new", "single", "app/program"] {
+            std::fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
+            std::fs::write(d.join(f), "x").unwrap();
+        }
+        let old = std::time::SystemTime::now() - 2 * IN_USE;
+        for f in ["cache/old", "single"] { std::fs::File::open(d.join(f)).unwrap().set_modified(old).unwrap(); }
+        let lib = Library::open(d.join("library")).unwrap();
+        let place = |key: &str, p: &str| ExtraPlace { key: key.into(), path: d.join(p).to_string_lossy().into_owned() };
+        let all = [place("thumbnails", "thumbs"), place("cache", "cache"), place("cache", "single"), place("cache", "gone"), place("app", "app")];
+        let there = |f: &str| d.join(f).exists();
+        assert_eq!(clear(&lib, &all, &["thumbnails".into(), "app".into()]), []);
+        assert!(!there("thumbs/a/1.jpg") && there("thumbs/a") && there("cache/old") && there("app/program"));
+        let new = d.join("cache/new").to_string_lossy().into_owned();
+        assert_eq!(clear(&lib, &all, &["cache".into(), "bin".into(), "photos".into()]), [Kept { path: new, reason: None }]);
+        assert!(!there("cache/old") && !there("single") && there("cache/new") && there("library/library.sqlite"));
+        drop(lib);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
     #[test]
     fn a_place_inside_another_counts_only_as_its_own() {
         let d = std::env::temp_dir().join(format!("tl-places-{:016x}", rand::random::<u64>()));

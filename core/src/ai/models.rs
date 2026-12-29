@@ -14,7 +14,7 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
-use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -54,9 +54,6 @@ pub struct ModelFile { pub name: String, pub size: u64, pub sha256: Option<Strin
 pub struct ModelDownloadStatus { pub repo: String, pub running: bool, pub total_bytes: u64, pub done_bytes: u64, pub file: String, pub error: Option<String>, pub finished: bool, pub verifying: bool }
 
 static STATUS: Mutex<Option<ModelDownloadStatus>> = Mutex::new(None);
-/// Limits for an imported model ZIP: files in it, and bytes after unpacking.
-const MAX_ZIP_ENTRIES: usize = 10_000;
-const MAX_MODEL_BYTES: u64 = 64 << 30;
 static CANCEL: AtomicBool = AtomicBool::new(false);
 
 pub fn status() -> Option<ModelDownloadStatus> { STATUS.lock().unwrap_or_else(|e| e.into_inner()).clone() }
@@ -553,94 +550,12 @@ pub(crate) fn replace_dir(new: &Path, dst: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Plain ZIP of the model folder (stored, the folder itself as the single top-level entry).
-pub fn export_zip(models_dir: &Path, id: &str, out: &Path) -> anyhow::Result<u64> {
-    let dir = models_dir.join(safe_id(id)?);
-    validate_dir(&dir)?;
-    let tmp = out.with_extension(format!("{:016x}.partial", rand::random::<u64>()));
-    let file = File::create_new(&tmp)?;
-    let _cleanup = crate::library::TempFile(tmp.clone());
-    let mut zw = zip::ZipWriter::new(BufWriter::new(file));
-    let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored).large_file(true);
-    let mut bytes = 0;
-    let mut names: Vec<String> = fs::read_dir(&dir)?.filter_map(|e| e.ok()).filter(|e| e.path().is_file())
-        .map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.') && n != "tlmodel.json").collect();
-    names.sort();
-    for n in names {
-        zw.start_file(format!("{id}/{n}"), o)?;
-        bytes += io::copy(&mut File::open(dir.join(&n))?, &mut zw)?;
-    }
-    zw.finish()?.flush()?;
-    fs::rename(&tmp, out)?;
-    Ok(bytes)
-}
-
-/// Imports a standard model folder or a ZIP of one. Files are staged, validated, then moved in.
-pub fn import(models_dir: &Path, path: &Path) -> anyhow::Result<ModelInfo> {
-    claimed(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), || import_claimed(models_dir, path))
-}
-
-fn import_claimed(models_dir: &Path, path: &Path) -> anyhow::Result<ModelInfo> {
-    fs::create_dir_all(models_dir)?;
-    let staging = models_dir.join(staging_name("import"));
-    let _ = fs::remove_dir_all(&staging);
-    fs::create_dir_all(&staging)?;
-    let r = (|| -> anyhow::Result<ModelInfo> {
-        let mut name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        if path.is_dir() {
-            for e in fs::read_dir(path)? {
-                let p = e?.path();
-                if p.is_file() && wanted(&p.file_name().unwrap_or_default().to_string_lossy()) { fs::copy(&p, staging.join(p.file_name().unwrap()))?; }
-            }
-            name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        } else {
-            let mut z = zip::ZipArchive::new(BufReader::new(File::open(path)?))?;
-            if z.len() > MAX_ZIP_ENTRIES { bail!(tr!("models.zipTooMany", n = z.len())); }
-            let mut written = 0u64;
-            for i in 0..z.len() {
-                let mut e = z.by_index(i)?;
-                if e.is_dir() { continue; }
-                let Some(rel) = crate::pack::safe_relative(&String::from_utf8_lossy(e.name_raw())) else { continue };
-                if rel.starts_with("__MACOSX") || !rel.components().all(|part| {
-                    matches!(part, std::path::Component::Normal(name) if name.to_str().is_some_and(crate::rules::portable_basename))
-                }) { continue; }
-                // only the files a model needs, and never more than a model can be (a ZIP bomb stops here)
-                if !wanted(&rel.file_name().unwrap_or_default().to_string_lossy()) { continue; }
-                let dst = staging.join(&rel);
-                fs::create_dir_all(dst.parent().unwrap())?;
-                let n = io::copy(&mut (&mut e).take(MAX_MODEL_BYTES - written + 1), &mut BufWriter::new(File::create(&dst)?))?;
-                written += n;
-                if written > MAX_MODEL_BYTES { bail!(tr!("models.zipTooBig", gb = MAX_MODEL_BYTES >> 30)); }
-            }
-        }
-        // The model root is the staging dir or its single sub-folder.
-        let mut root = staging.clone();
-        // an MLX folder has its config.json, a GGUF one its manifest
-        let is_root = |p: &Path| p.join("config.json").exists() || p.join(GGUF_MANIFEST).exists();
-        if !is_root(&root) {
-            let subs: Vec<PathBuf> = fs::read_dir(&staging)?.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| is_root(p)).collect();
-            if subs.len() != 1 { bail!(tr!("models.noFolder")); }
-            name = subs[0].file_name().unwrap().to_string_lossy().into_owned();
-            root = subs[0].clone();
-        }
-        validate_dir(&root)?;
-        let name: String = name.chars().map(|c| if c == '/' || c == '\\' { '-' } else { c }).collect();
-        let dst = models_dir.join(safe_id(name.trim_start_matches('.'))?);
-        if CANCEL.load(Ordering::SeqCst) { bail!(tr!("common.cancelled")); }
-        replace_dir(&root, &dst)?;
-        dir_info(&dst).context(tr!("models.importedInvalid"))
-    })();
-    let _ = fs::remove_dir_all(&staging);
-    r
-}
-
 #[cfg(test)]
 mod tests {
     /// Only the retired embedders go: a text model of the person's own (or another tool's, in a
     /// folder they chose) is kept, though not listed.
     #[test]
     fn only_the_retired_embedders_are_removed() {
-        let _turn = IMPORTS.lock().unwrap_or_else(|e| e.into_inner());
         let d = std::env::temp_dir().join(format!("tl-prune-{:016x}", rand::random::<u64>()));
         let mk = |name: &str, vision: bool| {
             let m = d.join(name);
@@ -663,15 +578,11 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
-    /// One model operation at a time (the app's rule): the tests that import take turns.
-    static IMPORTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    /// A GGUF model goes from one device to another as the MLX ones do: export, import, validated.
+    /// A GGUF model is listed and validated as the MLX ones are.
     #[test]
-    fn a_gguf_model_travels_between_devices() {
-        let _turn = IMPORTS.lock().unwrap_or_else(|e| e.into_inner());
+    fn a_gguf_model_is_listed_and_validated() {
         let root = std::env::temp_dir().join(format!("tl-gguf-move-{}", rand::random::<u64>()));
-        let (a, b) = (root.join("a"), root.join("b"));
+        let a = root.join("a");
         let m = a.join("ggml-org--Tiny-VL-GGUF");
         std::fs::create_dir_all(&m).unwrap();
         let file = |name: &str| { let mut v = b"GGUF".to_vec(); v.extend_from_slice(&[3, 0, 0, 0]); v.extend(std::iter::repeat(7u8).take(4096)); std::fs::write(m.join(name), v).unwrap(); };
@@ -681,9 +592,7 @@ mod tests {
         super::validate_dir(&m).unwrap();
         let listed = super::installed(&a);
         assert_eq!((listed.len(), listed[0].format.as_str(), listed[0].vision), (1, "gguf", true));
-        let zip = root.join("model.zip");
-        super::export_zip(&a, "ggml-org--Tiny-VL-GGUF", &zip).unwrap();
-        let got = super::import(&b, &zip).unwrap();
+        let got = &listed[0];
         assert_eq!((got.format.as_str(), got.weights.as_deref(), got.projector.as_deref()), ("gguf", Some("tiny-Q4_K_M.gguf"), Some("mmproj-tiny-Q8_0.gguf")));
         // a damaged copy is refused
         std::fs::write(m.join("tiny-Q4_K_M.gguf"), b"nope").unwrap();
@@ -731,35 +640,26 @@ mod tests {
     }
 
     #[test]
-    fn standard_folder_zip_roundtrip_and_validation() {
-        let _turn = IMPORTS.lock().unwrap_or_else(|e| e.into_inner());
+    fn standard_folders_are_listed_and_validated() {
         let root = std::env::temp_dir().join(format!("tl-models-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
-        let (a, b) = (root.join("a"), root.join("b"));
+        let a = root.join("a");
         fake_model(&a.join("org--m"));
         fake_model(&a.join("other"));
         let list = installed(&a);
         assert_eq!(list.len(), 2, "models coexist");
         assert_eq!(list[0].repo.as_deref(), Some("org/m"));
         assert!(list[0].vision);
-        let zip = root.join("m.zip");
-        export_zip(&a, "org--m", &zip).unwrap();
-        let got = import(&b, &zip).unwrap();
-        assert_eq!(got.id, "org--m");
-        // a plain folder imports too
-        let got2 = import(&b, &a.join("other")).unwrap();
-        assert_eq!(got2.id, "other");
-        assert_eq!(installed(&b).len(), 2);
         // truncated weights are rejected
         let bad = root.join("bad");
         fake_model(&bad);
         let w = fs::read(bad.join("model.safetensors")).unwrap();
         fs::write(bad.join("model.safetensors"), &w[..w.len() - 3]).unwrap();
-        assert!(import(&b, &bad).is_err());
+        assert!(validate_dir(&bad).is_err());
         // a partial download is not listed
-        fake_model(&b.join("half"));
-        fs::write(b.join("half").join(MARKER), "x").unwrap();
-        assert_eq!(installed(&b).len(), 2);
+        fake_model(&a.join("half"));
+        fs::write(a.join("half").join(MARKER), "x").unwrap();
+        assert_eq!(installed(&a).len(), 2);
         fs::remove_dir_all(&root).unwrap();
     }
 

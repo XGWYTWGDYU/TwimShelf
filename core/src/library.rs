@@ -1,8 +1,9 @@
 //! A library directory: SQLite metadata + content-addressed blobs.
 use crate::legacy::{meta_from_folder_name, parse_sidecar};
-use crate::model::{MediaKind, Origin, SearchScope};
+use crate::model::{MediaKind, SearchScope};
 use std::collections::HashMap;
 use crate::store::Store;
+use crate::tags::TagView;
 use rand::seq::SliceRandom;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -13,29 +14,23 @@ use std::sync::{Mutex, MutexGuard};
 
 /// Deletes incomplete temporary files on error, cancellation and task abort.
 pub(crate) struct TempFile(pub PathBuf);
+
 impl TempFile {
     pub fn into_path(mut self) -> PathBuf { std::mem::take(&mut self.0) }
 }
-impl Drop for TempFile { fn drop(&mut self) { let _ = fs::remove_file(&self.0); } }
 
-/// An analysis's labels as the core accepts them (`apply_ai_tags_at`): at least one, and none
-/// that is a fragment of a reply's syntax (`}`, `harley }`, `:`): a JSON or quoting character,
-/// a control character, or nothing but ASCII punctuation. The apps' parsers refuse these
-/// already (scripts/checks/ai_tags/cases.json); this keeps any caller from recording them.
-pub fn check_ai_labels(labels: &[String]) -> anyhow::Result<()> {
-    let labels: Vec<&str> = labels.iter().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
-    if labels.is_empty() { anyhow::bail!(tr!("ai.noTags")); }
-    let fragment = |l: &str| l.chars().any(|c| c.is_control() || "{}[]<>:\"\\`".contains(c))
-        || l.chars().all(|c| c.is_ascii_punctuation() || c.is_whitespace());
-    if labels.iter().any(|l| l.to_lowercase().chars().count() > 24 || fragment(l)) { anyhow::bail!(tr!("ai.badTags")); }
-    Ok(())
-}
+impl Drop for TempFile { fn drop(&mut self) { let _ = fs::remove_file(&self.0); } }
 
 fn checkpoint_wal(db: &Store) -> anyhow::Result<()> {
     let busy: i32 = db.conn().query_row("PRAGMA wal_checkpoint(FULL)", [], |row| row.get(0))?;
     anyhow::ensure!(busy == 0, "library WAL checkpoint could not complete");
     Ok(())
 }
+
+/// The library the app or the server has open: the C interface opens it, and the core's own listeners
+/// (the browser extension's) ask for it.
+pub(crate) static OPEN: Mutex<Option<std::sync::Arc<Library>>> = Mutex::new(None);
+pub fn current() -> Option<std::sync::Arc<Library>> { OPEN.lock().ok()?.clone() }
 
 pub struct Library {
     pub dir: PathBuf,
@@ -51,9 +46,9 @@ pub struct Library {
     pub(crate) importing: std::sync::atomic::AtomicUsize,
 }
 
-
 /// When the daily file checks of `open` last ran (ms), and how often they run.
 const FILE_CHECKS_AT: &str = "file_checks_at";
+
 /// `arrival:<id>` in meta: the original of an offloaded media is being stored. Startup looks at
 /// those media at once (not only in the daily check): a quit between storing the file and
 /// recording it must not leave it marked offloaded with its file there.
@@ -89,7 +84,7 @@ pub struct FeedFilter {
     /// Only media carrying every one of these exact tags (within the search scope).
     #[serde(default)] pub labels: Vec<String>,
     /// Reviewed = has a tag you added or endorsed; unreviewed = has none.
-    #[serde(default)] pub review: crate::rules::Review,
+    #[serde(default)] pub review: crate::tags::rules::Review,
     /// Only media in this folder.
     #[serde(default)] pub folder: Option<String>,
     /// Only loose media (imported without a post).
@@ -127,13 +122,13 @@ pub struct FeedFilter {
 impl FeedFilter {
     /// Whether anything here picks media by what they are about (rather than where they are).
     fn content(&self) -> bool {
-        self.author.as_ref().is_some_and(|a| !a.trim().is_empty()) || !self.labels.is_empty() || self.review != crate::rules::Review::Any
+        self.author.as_ref().is_some_and(|a| !a.trim().is_empty()) || !self.labels.is_empty() || self.review != crate::tags::rules::Review::Any
             || self.exclude_terms.iter().any(|t| !t.trim().is_empty()) || self.origins.is_some() || self.require.is_some()
     }
     /// Only the filters on the media themselves (type, place, state), not the search.
     fn media_filters(&self) -> FeedFilter {
         // (exclusions stay: an excluded media is left out of its whole post too)
-        FeedFilter { author: None, labels: vec![], review: crate::rules::Review::Any, origins: None, require: None, ..self.clone() }
+        FeedFilter { author: None, labels: vec![], review: crate::tags::rules::Review::Any, origins: None, require: None, ..self.clone() }
     }
 }
 
@@ -143,7 +138,9 @@ pub struct SearchFields {
     #[serde(default)] pub text: bool,
     #[serde(default)] pub author: bool,
 }
+
 impl Default for SearchFields { fn default() -> Self { SearchFields { tags: true, text: false, author: false } } }
+
 fn yes() -> bool { true }
 
 #[derive(Debug, Serialize, Clone)]
@@ -250,17 +247,15 @@ impl PackedFeed {
     }
 }
 
-#[derive(Debug, Serialize, Clone)]
-pub struct TagView { pub label: String, pub origin: u8, /// AI models that proposed this tag.
-    pub models: Vec<String> }
-
 pub use crate::import::ImportReport;
 
 /// A file refused because its content is not the media it claims to be (an HTML error page saved
 /// as .jpg…): the import's "not_media" category, told apart by this type rather than by words.
 #[derive(Debug)]
 pub struct NotMedia(pub String);
+
 impl std::fmt::Display for NotMedia { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(&self.0) } }
+
 impl std::error::Error for NotMedia {}
 
 /// Whether an error is (or wraps) a `NotMedia`.
@@ -436,6 +431,7 @@ impl Library {
     /// A small placeholder file: on a full disk even deleting needs a little room (SQLite writes
     /// its log first), so deleting media to make room releases it and tries again.
     pub(crate) fn reserve_path(&self) -> PathBuf { self.dir.join(".space-reserve") }
+
     const RESERVE_BYTES: usize = 4 << 20;
 
     /// Creates the placeholder if it is missing and there is room (best effort).
@@ -494,6 +490,7 @@ impl Library {
     pub fn trash_keep_days(&self) -> u32 {
         self.db().meta_get("trash_keep_days").ok().flatten().and_then(|v| v.parse().ok()).unwrap_or(30)
     }
+
     pub fn set_trash_keep_days(&self, days: u32) -> anyhow::Result<()> { Ok(self.db().meta_set("trash_keep_days", &days.to_string())?) }
 
     /// Deletes media that stayed in the bin longer than the retention period.
@@ -765,6 +762,7 @@ impl Library {
     /// Where the AI models are (`ai::models`): the library counts the folder's size and removes
     /// it with everything else when asked, and knows nothing of what is in it.
     pub fn models_dir(&self) -> PathBuf { self.models.lock().unwrap().clone() }
+
     pub fn set_models_dir(&self, p: PathBuf) -> anyhow::Result<()> {
         fs::create_dir_all(&p)?;
         *self.models.lock().unwrap() = p;
@@ -835,30 +833,6 @@ impl Library {
         Ok((sha, rel))
     }
 
-    /// Applies one model's labels to a media (see `rules::retag_plan`) and marks it analysed,
-    /// atomically. `replace_old` drops unendorsed AI tags the model did not propose again.
-    pub fn apply_ai_tags(&self, media_id: &str, model: &str, labels: &[String], replace_old: bool) -> anyhow::Result<()> {
-        self.apply_ai_tags_at(self.epoch(), media_id, model, labels, replace_old)
-    }
-
-    pub fn apply_ai_tags_at(&self, epoch: u64, media_id: &str, model: &str, labels: &[String], replace_old: bool) -> anyhow::Result<()> {
-        // what a model says is a result only as real tags: nothing, or pieces of its own syntax,
-        // is a failed analysis (the app counts it as one), never tags and never `AiDone`
-        check_ai_labels(labels)?;
-        let db = self.db_at(epoch)?;
-        if db.media_row(media_id)?.is_none() || db.trash_reg(media_id)?.state != crate::rules::LIVE {
-            anyhow::bail!(tr!("library.mediaGone"));
-        }
-        let tx = db.conn().unchecked_transaction()?;
-        db.retag(media_id, model, labels, replace_old)?;
-        tx.commit()?;
-        Ok(())
-    }
-
-    pub fn tag(&self, media_id: &str, label: &str, origin: Origin) -> anyhow::Result<()> {
-        Ok(self.db().tag_media(media_id, label, origin)?)
-    }
-
     /// Deletes all local data (metadata, blobs, temp files). Never recorded or synced.
     /// Deletes posts, media, tags and sync state. AI model folders are kept unless
     /// `include_models` (they are large to download again, and hold no library data).
@@ -883,20 +857,6 @@ impl Library {
         Ok(())
     }
 
-    /// Renames (or merges) a tag everywhere, atomically; see `Store::rename_tag`.
-    pub fn rename_tag(&self, from: &str, to: &str) -> anyhow::Result<String> {
-        let db = self.db();
-        let tx = db.conn().unchecked_transaction()?;
-        let n = db.rename_tag(from, to)?;
-        tx.commit()?;
-        drop(db);
-        self.diag("rename_tag", serde_json::json!({ "renames_active": self.db().renames()?.len() }));
-        Ok(n)
-    }
-
-    pub fn untag(&self, media_id: &str, label: &str) -> anyhow::Result<()> {
-        Ok(self.db().untag_media(media_id, label)?)
-    }
 }
 
 #[cfg(test)]
@@ -996,24 +956,6 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// A model's nonsense is refused before anything is written: no tags, no source, no AiDone.
-    #[test]
-    fn an_analysis_without_real_tags_is_refused() {
-        let ok = |v: &[&str]| check_ai_labels(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>()).is_ok();
-        assert!(ok(&["猫", "室内"]) && ok(&["c++", "3d", "初音 miku", "😺", "mac外国语"]));
-        assert!(!ok(&[]) && !ok(&["  "]));
-        assert!(check_ai_labels(&["猫".repeat(24)]).is_ok());
-        assert!(check_ai_labels(&["猫".repeat(25)]).is_err());
-        for bad in ["\u{7d}", ":", "harley \u{7d}", "mactw \u{7d}", "[猫]", "a\u{7}b", "..."] { assert!(!ok(&["猫", bad]), "{bad}"); }
-        let d = std::env::temp_dir().join(format!("tl-badtags-{}", rand::random::<u64>()));
-        let lib = Library::open(&d).unwrap();
-        let e = lib.apply_ai_tags_at(lib.epoch(), "missing", "m", &["\u{7d}".into()], false).unwrap_err();
-        assert_eq!(e.to_string(), tr!("ai.badTags").to_string());
-        let e = lib.apply_ai_tags_at(lib.epoch(), "missing", "m", &[], false).unwrap_err();
-        assert_eq!(e.to_string(), tr!("ai.noTags").to_string());
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
     #[test]
     fn a_right_copy_heals_a_file_that_went_bad_unnoticed() {
         let d = std::env::temp_dir().join(format!("tl-heal-{}", rand::random::<u64>()));
@@ -1054,6 +996,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::model::Origin;
     use crate::legacy::SIDECAR_NAME;
 
     /// A post with four photos, only the second tagged 猫: a search for 猫 shows the whole post
@@ -1087,6 +1030,7 @@ mod tests {
         assert_eq!(lib.feed(&all).unwrap().len(), 5);
         let _ = fs::remove_dir_all(&tmp);
     }
+
     /// A permanent deletion and a restore arriving in the same sync batch: the file of the
     /// (restored) live media must survive the clean-up of the deletion.
     #[test]
@@ -1211,4 +1155,5 @@ mod tests {
         assert!(none.is_empty());
         fs::remove_dir_all(&tmp).unwrap();
     }
+
 }

@@ -1,8 +1,7 @@
 //! What a peer (or a broken device) sends can never reach outside the library, break this
 //! device's own log, or push its clock to the end of time; wiping is a barrier; and the merge
 //! keeps what both devices meant. Each test is one case from the code review.
-use std::sync::Arc;
-use tl_core::library::{FeedRequest, Library};
+use tl_core::library::Library;
 use tl_core::model::{MediaKind, Origin, PostMeta};
 use tl_core::oplog::{LoggedOp, Op, VersionVector};
 use tl_core::store::Store;

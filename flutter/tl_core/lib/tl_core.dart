@@ -89,6 +89,30 @@ class Core {
   static List<String> aiServiceModels(Map<String, Object?> service) => _call((arena) =>
       (_readAi(_bindings.tl_ai_service_models(_string(jsonEncode(service), arena))) as List).cast<String>());
 
+  /// The services the person added (外部模型), the same on every device of the account:
+  /// `{id, name, url, model, title, host, origin}`.
+  static List<Map<String, dynamic>> aiServices() => (_read(_bindings.tl_ai_services()) as List).cast<Map<String, dynamic>>();
+  /// Adds or changes one, as [aiServices] gives it. An address that cannot be asked: an [AiError]
+  /// `badUrl`.
+  static Map<String, dynamic> aiServiceSave(Map<String, Object?> service) =>
+      _call((arena) => _readAi(_bindings.tl_ai_service_save(_string(jsonEncode(service), arena))) as Map<String, dynamic>);
+  /// One being typed, as [aiServiceSave] would give it back; nothing is kept.
+  static Map<String, dynamic> aiServiceCheck(Map<String, Object?> service) =>
+      _call((arena) => _readAi(_bindings.tl_ai_service_check(_string(jsonEncode(service), arena))) as Map<String, dynamic>);
+  /// Removes one and its prompt (the app removes its key first).
+  static void aiServiceRemove(String id) => _call((arena) {
+        _read(_bindings.tl_ai_service_remove(_string(id, arena)));
+      });
+  /// The prompt [model] tags with, as [aiDefaultPrompt].
+  static Map<String, dynamic> aiPrompt(String model, String language) =>
+      _call((arena) => _read(_bindings.tl_ai_prompt(_string(model, arena), _string(language, arena))) as Map<String, dynamic>);
+  static void aiPromptSave(String model, Map<String, String> prompt) => _call((arena) {
+        _read(_bindings.tl_ai_prompt_save(_string(model, arena), _string(jsonEncode(prompt), arena)));
+      });
+  /// The tagger to use here: [current] while it is there, else one of the installed (null: none).
+  static String? aiTagger(String? current) =>
+      _call((arena) => _read(_bindings.tl_ai_tagger(_string(current ?? '', arena), 0)) as String?);
+
   /// What this device has for on-device AI: `{engine, gpus: [{name, backend, description, type,
   /// free, total}], memory, chosen}`. No GPU: on-device AI is off (never the processor).
   static Map<String, dynamic> aiHardware() => _read(_bindings.tl_ai_hardware()) as Map<String, dynamic>;
@@ -127,9 +151,13 @@ class Core {
   /// The feed, read in the core's compact form (`PackedFeed` in core/src/library.rs: each post
   /// and tag list once, paths relative to the library), a quarter of the data for a large
   /// library; every media of a post shares one copy of its text.
-  /// Asks what a search means (`Question` in core/src/search.rs), its condition words in [language].
+  /// Asks what a search means (`Question` in core/src/search/mod.rs), its condition words in [language].
   static Object? search(Map<String, Object?> question, String language) => _call((arena) =>
       _read(_bindings.tl_search(_string(jsonEncode(question), arena), _string(language, arena))));
+
+  /// The list under the search field (`core/src/search/suggest.rs`), its condition words in [language].
+  static List<Map<String, dynamic>> searchSuggest(Map<String, Object?> ask, String language) => _call((arena) =>
+      (_read(_bindings.tl_search_suggest(_string(jsonEncode(ask), arena), _string(language, arena))) as List).cast<Map<String, dynamic>>());
 
   static List<FeedItem> feed(FeedRequest requestJson) => _call((arena) {
         final value = _read(_bindings
@@ -225,13 +253,20 @@ class Core {
         final value = _read(_bindings.tl_parse_bookmarks(_string(path, arena)));
         return (value as List).map((v) => v as String).toList();
       });
-  static int startDownload(DownloadRequest requestJson) => _call((arena) {
-        final value = _read(_bindings.tl_download_start(
-            _string(jsonEncode(requestJson.toJson()), arena)));
-        return (value as num).toInt();
-      });
-  static Future<int> startDownloadAsync(DownloadRequest requestJson) =>
-      runAsync(() => startDownload(requestJson));
+  /// The post links in a text, each once, as `https://x.com/<user>/status/<id>`. Needs no library.
+  static List<String> postLinks(String text) =>
+      _call((arena) => (_read(_bindings.tl_post_links(_string(text, arena))) as List).cast<String>());
+
+  /// What runs in the background, a card per kind of work (`core/src/activity.rs`).
+  static List<Map<String, dynamic>> activity() => (_read(_bindings.tl_activity()) as List).cast<Map<String, dynamic>>();
+
+  /// The links waiting to be downloaded, the options they go with and the download itself:
+  /// `{route, concurrency, intervalMs, folder, queue, phase, damaged, status}`.
+  static Future<Map<String, dynamic>> outboxAsync() =>
+      runAsync(() => _read(_bindings.tl_outbox()) as Map<String, dynamic>);
+  /// Changes them (`core/src/download/outbox.rs`, `Ask`); answers as [outboxAsync].
+  static Future<Map<String, dynamic>> outboxAskAsync(Map<String, Object?> ask) =>
+      runAsync(() => _call((arena) => _read(_bindings.tl_outbox_ask(_string(jsonEncode(ask), arena))) as Map<String, dynamic>));
   static DownloadStatus? downloadStatus() => _call((arena) {
         final value = _read(_bindings.tl_download_status());
         return value == null
@@ -294,13 +329,26 @@ class Core {
         final value = _read(_bindings.tl_stats());
         return LibraryStats.fromJson(value as Map<String, dynamic>);
       });
-  /// 检查更新 (GitHub builds): the newer release, null when this build is current. Blocks on
-  /// the network: run it off the UI isolate.
-  static UpdateInfo? checkUpdate({required String repo, required String current, List<String> suffixes = const [], String? arch}) => _call((arena) {
+  /// 检查更新 (GitHub builds): the newer release to offer, null when this build is current. The
+  /// core decides whether it is time to look (once a day unless [manual]; `checked`) and whether
+  /// the version is shown (not one that was [skipped]). Blocks on the network: run it off the UI
+  /// isolate.
+  static ({bool checked, UpdateInfo? info}) checkUpdate({required String repo, required String current, List<String> suffixes = const [], String? arch,
+          bool manual = false, int lastCheck = 0, String? skipped}) => _call((arena) {
         // the Flutter app's own releases (flutter-v<version>), as the version in pubspec.yaml
-        final q = {'repo': repo, 'current': current, 'suffixes': suffixes, 'flutter': true, 'arch': arch, 'product': 'flutter'};
-        final value = _read(_bindings.tl_update_check(_string(jsonEncode(q), arena)));
-        return value == null ? null : UpdateInfo.fromJson(value as Map<String, dynamic>);
+        final q = {'repo': repo, 'current': current, 'suffixes': suffixes, 'flutter': true, 'arch': arch, 'product': 'flutter', 'manual': manual, 'last_check': lastCheck, 'skipped': skipped};
+        final value = _read(_bindings.tl_update_check(_string(jsonEncode(q), arena))) as Map<String, dynamic>;
+        final info = value['info'];
+        return (checked: value['checked'] as bool, info: info == null ? null : UpdateInfo.fromJson(info as Map<String, dynamic>));
+      });
+  /// The installer being downloaded, in bytes (total 0: not told). Cheap: may be polled.
+  static ({int done, int total}) updateProgress() => _call((arena) {
+        final value = _read(_bindings.tl_update_progress()) as Map<String, dynamic>;
+        return (done: (value['done'] as num).toInt(), total: (value['total'] as num).toInt());
+      });
+  /// At launch: removes what earlier updates left in [dir] (cut-off downloads, used installers).
+  static void tidyUpdates(String dir) => _call((arena) {
+        _read(_bindings.tl_update_tidy(_string(dir, arena)));
       });
   /// Downloads and checks the release's installer into [dir]; its path. Blocks.
   static String downloadUpdate(UpdateInfo info, String dir) => _call((arena) {
@@ -310,13 +358,20 @@ class Core {
   /// 存储空间 by group; [extra] are the app's own places (key → path). Walks folders: run it
   /// off the UI isolate.
   static StorageUsage storageUsage(Map<String, List<String>> extra) => _call((arena) {
-        final places = [
-          for (final e in extra.entries)
-            for (final p in e.value) {'key': e.key, 'path': p}
-        ];
-        final value = _read(_bindings.tl_storage_usage(_string(jsonEncode(places), arena)));
+        final value = _read(_bindings.tl_storage_usage(_string(_places(extra), arena)));
         return StorageUsage.fromJson(value as Map<String, dynamic>);
       });
+
+  /// Clears groups of 存储空间 (thumbnails, cache, bin) among the app's own places; what stayed and
+  /// why (a null reason: used within the last hour; the bin has no path). Off the UI isolate too.
+  static List<({String path, String? reason})> storageClear(Set<String> keys, Map<String, List<String>> extra) => _call((arena) => [
+        for (final k in _read(_bindings.tl_storage_clear(_string(jsonEncode([...keys]), arena), _string(_places(extra), arena))) as List)
+          (path: (k as Map<String, dynamic>)['path'] as String, reason: k['reason'] as String?),
+      ]);
+  static String _places(Map<String, List<String>> extra) => jsonEncode([
+        for (final e in extra.entries)
+          for (final p in e.value) {'key': e.key, 'path': p}
+      ]);
   /// A shared link: downloads into the staging folder [dir], not the library. Blocks: off the main
   /// isolate.
   static ShareStaged shareStage(String dir, List<String> urls, {String route = 'auto'}) => _call((arena) {
@@ -332,14 +387,18 @@ class Core {
         _read(_bindings.tl_share_pack(_string(dir, arena), _string(out, arena)));
       });
 
+  /// Imports one share of the inbox and removes its folder; [failed] says why the rest stayed.
+  static ({List<ImportReport> reports, String? failed}) shareTakeIn(String dir) => _call((arena) {
+        final value = _read(_bindings.tl_share_take_in(_string(dir, arena))) as Map<String, dynamic>;
+        return (
+          reports: [for (final r in value['reports'] as List) ImportReport.fromJson(r as Map<String, dynamic>)],
+          failed: value['failed'] as String?,
+        );
+      });
+
   static void reportThumbnailFailed(String mediaId) => _call((arena) {
         _read(_bindings.tl_report_thumbnail_failed(_string(mediaId, arena)));
       });
-  /// A consistent copy of the database at [out] (off the main isolate).
-  static void dbSnapshot(String out) => _call((arena) {
-        _read(_bindings.tl_db_snapshot(_string(out, arena)));
-      });
-
   static void wipe({bool includeModels = false}) => _call((arena) {
         _read(_bindings.tl_wipe(includeModels));
       });
@@ -357,7 +416,6 @@ class Core {
       DiscoveryStatus.fromJson(_read(_bindings.tl_discovery_status()) as Map<String, dynamic>));
   /// The library changed on this device: sync shortly.
   static void discoveryChanged() => _bindings.tl_discovery_changed();
-  static void discoverySyncNow() => _bindings.tl_discovery_sync_now();
   static void discoveryRediscover() => _bindings.tl_discovery_rediscover();
   static void discoveryStop() => _bindings.tl_discovery_stop();
 
@@ -405,6 +463,10 @@ class Core {
   static void setModelSource(String name) => _call((arena) {
         _read(_bindings.tl_set_model_source(_string(name, arena)));
       });
+  /// What interrupted downloads left, bytes by repo: downloading one again goes on from there.
+  static Map<String, int> interruptedModels() => _call((arena) => {
+        for (final m in _read(_bindings.tl_models_interrupted()) as List) (m as Map)['repo'] as String: (m['bytes'] as num).toInt(),
+      });
   static HubDevice? hubDevice() => _call((arena) {
         final value = _read(_bindings.tl_hub_device());
         return value == null ? null : HubDevice.fromJson(value as Map<String, dynamic>);
@@ -439,25 +501,6 @@ class Core {
       });
   static void deleteModel(String id) => _call((arena) {
         _read(_bindings.tl_model_delete(_string(id, arena)));
-      });
-  static int exportModelZip(String id, String outPath) => _call((arena) {
-        final value = _read(_bindings.tl_model_export_zip(
-            _string(id, arena), _string(outPath, arena)));
-        return (value as num).toInt();
-      });
-  static Future<int> exportModelZipAsync(String id, String outPath) =>
-      runAsync(() => exportModelZip(id, outPath));
-  static ModelInfo importModel(String path) => _call((arena) {
-        final value = _read(_bindings.tl_model_import(_string(path, arena)));
-        return ModelInfo.fromJson(value as Map<String, dynamic>);
-      });
-  static Future<ModelInfo> importModelAsync(String path) =>
-      runAsync(() => importModel(path));
-  static List<MediaRef> aiPending(int limit) => _call((arena) {
-        final value = _read(_bindings.tl_ai_pending(limit));
-        return (value as List)
-            .map((v) => MediaRef.fromJson(v as Map<String, dynamic>))
-            .toList();
       });
   static List<AiFailure> aiFailures() => _call((arena) {
         final value = _read(_bindings.tl_ai_failures());
@@ -716,8 +759,6 @@ class Core {
         final value = _read(_bindings.tl_export_cancel());
         return value as bool;
       });
-  static void cancelImport() => _call((arena) => _bindings.tl_import_cancel());
-  static Future<void> cancelImportAsync() => runAsync(cancelImport);
   static Future<bool> cancelExportAsync() => runAsync(() => cancelExport());
   static ImportReport _rawImportLooseDir(Map<String, dynamic> json) =>
       _call((arena) {
@@ -751,19 +792,6 @@ class Core {
             .tl_action_undo(_string(jsonEncode(json.toJson()), arena)));
         return (value as num).toInt();
       });
-  static int stopDownload(bool pause) => _call((arena) {
-        final value = _read(_bindings.tl_download_stop(pause));
-        return (value as num).toInt();
-      });
-  static Future<int> stopDownloadAsync(bool pause) =>
-      runAsync(() => stopDownload(pause));
-  static int resumeDownload(DownloadRequest json) => _call((arena) {
-        final value = _read(_bindings
-            .tl_download_resume(_string(jsonEncode(json.toJson()), arena)));
-        return (value as num).toInt();
-      });
-  static Future<int> resumeDownloadAsync(DownloadRequest json) =>
-      runAsync(() => resumeDownload(json));
 
   /// The links that failed, newest first (kept until retried or removed).
   static List<FailedLink> downloadFailures() => _call((arena) {

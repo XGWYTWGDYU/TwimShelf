@@ -137,16 +137,28 @@ fn asset_version(name: &str) -> Option<String> {
     (!v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.') && v.chars().next()?.is_ascii_digit()).then(|| v.to_string())
 }
 
-/// Checks GitHub Releases for the latest extension version vs the app-hosted copy (if any).
-pub fn managed_check(lib: &Library, repo: &str) -> anyhow::Result<Value> {
+/// What an app asks for its extension copy.
+#[derive(Deserialize)]
+pub struct ManagedQuery { #[serde(default)] pub repo: String, #[serde(flatten)] pub ask: crate::update::Ask }
+
+/// Checks GitHub Releases for the latest extension version vs the app-hosted copy (if any), by
+/// the rule the apps' own updates follow (`update::Ask`). A check nobody asked for looks only when
+/// the app manages a copy.
+pub fn managed_check(lib: &Library, q: &ManagedQuery) -> anyhow::Result<Value> {
     let dir = managed_dir(lib);
     let current = managed_version(&dir);
-    let rel = fetch_extension_release(repo)?;
+    if !q.ask.due(crate::store::now_ms() as i64) || (!q.ask.manual && current.is_none()) {
+        return Ok(json!({ "checked": false, "offer": false, "installed": current.is_some(), "current": current,
+            "latest": current.clone().unwrap_or_default(), "has_update": false, "page_url": "", "dir": dir.to_string_lossy() }));
+    }
+    let rel = fetch_extension_release(&q.repo)?;
     let has_update = match current.as_deref() {
         Some(cur) => newer(&rel.version, cur),
         None => true,
     };
     Ok(json!({
+        "checked": true,
+        "offer": has_update && q.ask.offers(&rel.version),
         "installed": current.is_some(),
         "current": current,
         "latest": rel.version,
@@ -603,7 +615,7 @@ pub fn handle(lib: Option<Arc<Library>>, r: &Request) -> Reply {
 }
 
 /// [`handle`] with the open library (the server routes the extension's requests here).
-pub fn handle_open(r: &Request) -> Reply { handle(crate::ffi::current_library(), r) }
+pub fn handle_open(r: &Request) -> Reply { handle(crate::library::current(), r) }
 
 /// Headers that let the extension's own pages read the answers (only an extension's origin is
 /// named; a web page's never is): CORS and Chrome's private-network preflight.
@@ -716,7 +728,7 @@ async fn connection(mut s: tokio::net::TcpStream, _peer: SocketAddr) -> anyhow::
         return Ok(());
     } else {
         let path = target.split('?').next().unwrap_or("").to_string();
-        tokio::task::spawn_blocking(move || handle(crate::ffi::current_library(), &Request { method: &method, path: &path, token: token.as_deref(), origin: origin.as_deref(), body: &body }))
+        tokio::task::spawn_blocking(move || handle(crate::library::current(), &Request { method: &method, path: &path, token: token.as_deref(), origin: origin.as_deref(), body: &body }))
             .await.unwrap_or_else(|_| err(500, "internal"))
     };
     let text = reply.body.to_string();

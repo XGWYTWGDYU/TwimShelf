@@ -23,22 +23,34 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+/// Passing models on: the only part of sync that knows the AI module.
+mod models;
+
 /// Largest encrypted frame (after authentication). Ops are sent in batches of at most
 /// OPS_BYTES, so a batch always fits; one op is never larger than a post (its fields are limited, see PostMeta::clamped).
 const MAX_FRAME: usize = 16 << 20;
+
 /// Largest op in the log, with room for the batch around it (see `Store::record`).
 pub(crate) const MAX_OP_BYTES: usize = 15 << 20;
+
 /// Largest frame before authentication: handshake messages are tiny, and a stranger on the
 /// network must not make this device allocate megabytes per connection.
 const MAX_HANDSHAKE_FRAME: usize = 64 << 10;
+
 /// Batches of ops are cut at this many bytes as well as OPS_BATCH ops.
 const OPS_BYTES: usize = 4 << 20;
+
 /// Connections being handshaken at once (more are closed at once), and how long a handshake may take.
 const MAX_INCOMING: usize = 32;
+
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+
 const CHUNK: usize = 256 << 10;
+
 const OPS_BATCH: usize = 2000;
+
 const PAIR_TTL: Duration = Duration::from_secs(300);
+
 const PAIR_ATTEMPTS: u8 = 5;
 
 type HmacSha = Hmac<Sha256>;
@@ -185,15 +197,19 @@ pub enum EnsureState {
 pub struct EnsureStatus { #[serde(flatten)] pub state: EnsureState, pub size: u64, pub done: u64 }
 
 const ALREADY_SYNCING: &str = "already syncing with this device";
+
 fn is_busy(e: &anyhow::Error) -> bool { format!("{e:#}").contains(ALREADY_SYNCING) }
 
 fn now_s() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
+
 fn now_ms() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) }
+
 fn hmac(key: &[u8], parts: &[&[u8]]) -> Vec<u8> {
     let mut m = <HmacSha as Mac>::new_from_slice(key).unwrap();
     for p in parts { m.update(p); }
     m.finalize().into_bytes().to_vec()
 }
+
 fn hmac_ok(key: &[u8], parts: &[&[u8]], tag: &[u8]) -> bool {
     let mut m = <HmacSha as Mac>::new_from_slice(key).unwrap();
     for p in parts { m.update(p); }
@@ -205,6 +221,7 @@ fn hmac_ok(key: &[u8], parts: &[&[u8]], tag: &[u8]) -> bool {
 /// Anything a session can run over: a TCP connection in the app, an in-memory pipe with
 /// injected faults in the simulation tests.
 pub trait Wire: AsyncRead + AsyncWrite + Unpin + Send {}
+
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Wire for T {}
 
 async fn write_frame<S: AsyncWrite + Unpin + ?Sized>(s: &mut S, b: &[u8]) -> anyhow::Result<()> {
@@ -213,6 +230,7 @@ async fn write_frame<S: AsyncWrite + Unpin + ?Sized>(s: &mut S, b: &[u8]) -> any
     s.write_all(b).await?;
     Ok(())
 }
+
 async fn read_frame<S: AsyncRead + Unpin + ?Sized>(s: &mut S, max: usize) -> anyhow::Result<Vec<u8>> {
     let mut len = [0u8; 4];
     s.read_exact(&mut len).await?;
@@ -222,28 +240,10 @@ async fn read_frame<S: AsyncRead + Unpin + ?Sized>(s: &mut S, max: usize) -> any
     s.read_exact(&mut b).await?;
     Ok(b)
 }
+
 async fn send_json<T: Serialize>(s: &mut TcpStream, v: &T) -> anyhow::Result<()> { write_frame(s, &serde_json::to_vec(v)?).await }
+
 async fn recv_json<T: for<'a> Deserialize<'a>>(s: &mut TcpStream) -> anyhow::Result<T> { Ok(serde_json::from_slice(&read_frame(s, MAX_HANDSHAKE_FRAME).await?)?) }
-
-/// How long a model transfer may stay silent (no answer, no next chunk) before it is given up.
-const MODEL_SILENCE: Duration = Duration::from_secs(60);
-
-/// Waits for a peer's answer, for at most `MODEL_SILENCE`.
-async fn silence_limited<T>(f: impl std::future::Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
-    tokio::time::timeout(MODEL_SILENCE, f).await.map_err(|_| anyhow!(tr!("sync.peerSilent")))?
-}
-
-/// A step of pulling a model from a peer: ends at once when the transfer is cancelled (not only
-/// between chunks, as a peer that stops answering would otherwise hold the cancel back for as
-/// long as it likes), and gives up after `MODEL_SILENCE`.
-async fn model_wait<T>(f: impl std::future::Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
-    let cancelled = async { while !crate::ai::models::external_cancelled() { tokio::time::sleep(Duration::from_millis(100)).await; } };
-    tokio::select! {
-        biased;
-        _ = cancelled => bail!(tr!("common.cancelled")),
-        r = silence_limited(f) => r,
-    }
-}
 
 /// Encrypted, ordered channel. Nonce = 4 zero bytes || 64-bit counter; keys differ per direction.
 struct Channel { s: Box<dyn Wire>, tx: ChaCha20Poly1305, rx: ChaCha20Poly1305, tx_n: u64, rx_n: u64,
@@ -342,11 +342,14 @@ const OFFLOAD_PASS_EVERY_S: u64 = 600;
 const MAX_HAVE: usize = 5000;
 
 static IS_SERVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Says what this process is: the server (an always-on device the account trusts with every
 /// original; one confirmation from it is enough) or an app. The server sets it at startup.
 pub fn set_device_kind(kind: crate::offload::DeviceKind) { IS_SERVER.store(kind == crate::offload::DeviceKind::Server, Ordering::SeqCst); }
+
 /// Whether this process is the server (it never removes originals: the others rely on it).
 pub fn is_server() -> bool { IS_SERVER.load(Ordering::SeqCst) }
+
 fn process_kind() -> crate::offload::DeviceKind {
     if IS_SERVER.load(Ordering::SeqCst) { crate::offload::DeviceKind::Server } else { crate::offload::DeviceKind::App }
 }
@@ -357,9 +360,11 @@ pub struct FetchProgress { pub size: AtomicU64, pub done: AtomicU64, pub cancel:
 
 #[derive(Serialize, Deserialize)]
 struct Hello1 { v: u32, mode: String, account: Option<String>, device: String, nonce: Option<String>, spake: Option<String> }
+
 #[derive(Serialize, Deserialize, Default)]
 struct Hello2 { error: Option<String>, nonce: Option<String>, device: Option<String>, mac: Option<String>, spake: Option<String>, sealed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] now_ms: Option<u64> }
+
 #[derive(Serialize, Deserialize, Default)]
 struct Hello3 { mac: Option<String>, ack: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] now_ms: Option<u64> }
@@ -391,9 +396,11 @@ impl SyncNode {
 
     /// This node's kind (`set_device_kind` for the whole process, unless set here).
     pub fn set_kind(&self, kind: crate::offload::DeviceKind) { *self.kind.lock().unwrap() = Some(kind); }
+
     fn device_kind(&self) -> crate::offload::DeviceKind { self.kind.lock().unwrap().unwrap_or_else(process_kind) }
 
     fn device_id(&self) -> String { self.lib.db().device_id().unwrap_or_default() }
+
     fn account(&self) -> Option<Account> { self.account.lock().unwrap().clone() }
 
     pub fn status(&self) -> SyncStatus {
@@ -514,6 +521,7 @@ impl SyncNode {
         *self.pairing.lock().unwrap() = Some(Pairing { code: code.clone(), expires: Instant::now() + PAIR_TTL, attempts: 0 });
         Ok(code)
     }
+
     pub fn cancel_pairing(&self) { *self.pairing.lock().unwrap() = None; }
 
     // ---------- incoming ----------
@@ -594,109 +602,6 @@ impl SyncNode {
         };
         let (i2r, r2i) = session_keys(&acct.key, &ni, &nr);
         Ok(Channel { s: Box::new(s), tx: i2r, rx: r2i, tx_n: 0, rx_n: 0, epoch, revoked, handshake_skew_ms, handshake_done_ms: now_ms() })
-    }
-
-    // ---------- on-demand model sharing ----------
-
-    /// Answers one model request: a list, or the files of one model.
-    async fn serve_models(&self, mut ch: Channel) -> anyhow::Result<()> {
-        let dir = self.lib.models_dir();
-        match ch.recv().await? {
-            // every model here: the asking device keeps those of its own format (MLX on the Apple
-            // devices, GGUF elsewhere)
-            Msg::ListModels => ch.send(&Msg::Models { list: crate::ai::models::installed(&dir) }).await,
-            Msg::FetchModel { id } => {
-                let Ok(id) = crate::ai::models::checked_id(&id).map(str::to_string) else { return ch.send(&Msg::ModelError { message: tr!("models.badName").into() }).await };
-                let mdir = dir.join(&id);
-                if crate::ai::models::validate_dir(&mdir).is_err() { return ch.send(&Msg::ModelError { message: tr!("sync.noSuchModel").into() }).await; }
-                let mut names: Vec<String> = std::fs::read_dir(&mdir)?.filter_map(|e| e.ok()).filter(|e| e.path().is_file())
-                    .map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| crate::ai::models::is_wanted_file(n)).collect();
-                names.sort();
-                for n in names {
-                    let mut f = tokio::fs::File::open(mdir.join(&n)).await?;
-                    let size = f.metadata().await?.len();
-                    ch.send(&Msg::ModelFile { name: n, size }).await?;
-                    let mut buf = vec![0u8; CHUNK];
-                    let mut left = size;
-                    while left > 0 {
-                        let k = f.read(&mut buf[..(CHUNK as u64).min(left) as usize]).await?;
-                        if k == 0 { bail!("model file truncated"); }
-                        ch.send_raw(&buf[..k]).await?;
-                        left -= k as u64;
-                    }
-                }
-                ch.send(&Msg::ModelEnd).await
-            }
-            _ => bail!("protocol: models"),
-        }
-    }
-
-    /// Models installed on a peer (asks only; transfers nothing).
-    pub async fn peer_models(&self, host: &str, port: u16) -> anyhow::Result<Vec<crate::ai::models::ModelInfo>> {
-        let mut ch = self.connect_auth(host, port, "models").await?;
-        silence_limited(ch.send(&Msg::ListModels)).await?;
-        match silence_limited(ch.recv()).await? {
-            Msg::Models { list } => Ok(list.into_iter().filter(|m| m.format == crate::ai::models::local_format()).collect()),
-            _ => bail!("protocol: models"),
-        }
-    }
-
-    /// Copies one model folder from a peer, validates it, then installs it. Progress is reported
-    /// through the model-download status.
-    pub async fn pull_model(&self, host: &str, port: u16, id: &str, label: &str, total: u64) -> anyhow::Result<()> {
-        let operation = crate::ai::models::begin_external(label, total)?;
-        self.pull_model_claimed(host, port, id, operation).await
-    }
-
-    pub(crate) async fn pull_model_claimed(&self, host: &str, port: u16, id: &str, operation: crate::ai::models::ModelOperation) -> anyhow::Result<()> {
-        let r = self.pull_model_inner(host, port, id).await;
-        operation.finish(&r);
-        r
-    }
-
-    async fn pull_model_inner(&self, host: &str, port: u16, id: &str) -> anyhow::Result<()> {
-        let id = crate::ai::models::checked_id(id)?.to_string();
-        let dir = self.lib.models_dir();
-        std::fs::create_dir_all(&dir)?;
-        let staging = dir.join(crate::ai::models::staging_name(&format!("pull-{id}")));
-        let _ = std::fs::remove_dir_all(&staging);
-        std::fs::create_dir_all(&staging)?;
-        let r: anyhow::Result<()> = async {
-            let mut ch = model_wait(self.connect_auth(host, port, "models")).await?;
-            model_wait(ch.send(&Msg::FetchModel { id: id.clone() })).await?;
-            let mut done = 0u64;
-            loop {
-                match model_wait(ch.recv()).await? {
-                    Msg::ModelFile { name, size } => {
-                        if name.contains(['/', '\\', ':']) || name.contains("..") || !crate::ai::models::is_wanted_file(&name) { bail!(tr!("sync.badFileName", name = name)); }
-                        let mut f = tokio::fs::File::create(staging.join(&name)).await?;
-                        let mut left = size;
-                        while left > 0 {
-                            if crate::ai::models::external_cancelled() { bail!(tr!("common.cancelled")); }
-                            let c = model_wait(ch.recv_raw()).await?;
-                            if c.is_empty() || c.len() as u64 > left { bail!("protocol: invalid model chunk"); }
-                            f.write_all(&c).await?;
-                            left -= c.len() as u64;
-                            done += c.len() as u64;
-                            crate::ai::models::external_progress(done, &name);
-                        }
-                        f.sync_all().await?;
-                    }
-                    Msg::ModelEnd => break,
-                    Msg::ModelError { message } => bail!(message),
-                    _ => bail!("protocol: model"),
-                }
-            }
-            let _account = self.account.lock().unwrap();
-            ch.check()?;
-            let _db = self.lib.db_at(ch.epoch)?;
-            crate::ai::models::validate_dir(&staging)?;
-            let dst = dir.join(&id);
-            crate::ai::models::replace_dir(&staging, &dst)?;
-            Ok(())
-        }.await;
-        if r.is_err() { let _ = std::fs::remove_dir_all(&staging); }
-        r
     }
 
     async fn host_pairing(&self, mut s: TcpStream, h: Hello1) -> anyhow::Result<()> {
@@ -1356,6 +1261,7 @@ impl SyncNode {
         self.changes.fetch_add(1, Ordering::SeqCst);
         Ok(true)
     }
+
 }
 
 /// No answer for this long while fetching an original: the device is given up for this attempt

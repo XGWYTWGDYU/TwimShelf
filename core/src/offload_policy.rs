@@ -194,7 +194,18 @@ pub struct Status {
     /// Originals not here: offloaded, or still coming back after switching off. A backup is
     /// refused while this is above 0 or while offloading.
     pub away: u64,
+    /// Offloading while too few devices that keep every original were seen: nothing more is removed
+    /// here, and what was removed is only on them. The pages warn.
+    pub few_full: bool,
+    /// Why no backup can be made here now (it holds every original).
+    pub no_backup: Option<NoBackup>,
+    /// There is something to set or to see outside an account too: it is on, or originals are elsewhere.
+    pub matters: bool,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoBackup { Offloading, ComingBack }
 
 pub fn status(lib: &Library) -> anyhow::Result<Status> {
     let db = lib.db();
@@ -203,9 +214,14 @@ pub fn status(lib: &Library) -> anyhow::Result<Status> {
     let (full_apps, full_server) = db.full_peers(now_ms())?;
     let away = db.originals_away_count()?;
     drop(db);
+    let offloading = role == Role::Offloading;
+    let enough = full_apps >= offload::FULL_COPIES_REQUIRED || full_server;
     Ok(Status { away,
-        offloading: role == Role::Offloading, policy: policy(lib)?, offloaded, offloaded_bytes, full_apps, full_server,
-        can_switch_on: role == Role::Full && !crate::sync::is_server() && (full_apps >= offload::FULL_COPIES_REQUIRED || full_server),
+        few_full: offloading && !enough,
+        no_backup: if offloading { Some(NoBackup::Offloading) } else if away > 0 { Some(NoBackup::ComingBack) } else { None },
+        matters: offloading || offloaded > 0,
+        offloading, policy: policy(lib)?, offloaded, offloaded_bytes, full_apps, full_server,
+        can_switch_on: role == Role::Full && !crate::sync::is_server() && enough,
         server: crate::sync::is_server(),
     })
 }
@@ -354,6 +370,29 @@ mod tests {
         lib.db().conn().execute("UPDATE offload SET bytes=10", []).unwrap();
         assert_eq!(switch(&lib, false).unwrap(), Ok(()));
         assert_eq!(lib.db().residency(&id).unwrap(), Some(Residency::Wanted), "asked for again");
+    }
+
+    #[test]
+    fn the_status_says_what_the_pages_warn_about() {
+        let (_d, lib) = library();
+        let now = now_ms();
+        let told = |lib: &Library| { let s = status(lib).unwrap(); (s.few_full, s.no_backup, s.matters) };
+        assert_eq!(told(&lib), (false, None, false));
+        for d in ["a", "b"] { lib.db().copy_peer_seen(d, DeviceKind::App, now).unwrap(); lib.db().set_peer_full(d, true).unwrap(); }
+        assert_eq!(switch(&lib, true).unwrap(), Ok(()));
+        assert_eq!(told(&lib), (false, Some(NoBackup::Offloading), true));
+        // one of the two no longer keeps every original
+        lib.db().set_peer_full("b", false).unwrap();
+        assert_eq!(told(&lib), (true, Some(NoBackup::Offloading), true));
+        let id = photo(&lib, 11, 64);
+        crate::previews::make_photo_preview(&lib, &id).unwrap();
+        lib.db().set_peer_full("b", true).unwrap();
+        for d in ["a", "b"] { lib.db().record_copy(&id, d, 1, 0, now).unwrap(); }
+        assert!(crate::offloader::offload_one_at(&lib, &id, now).unwrap());
+        // off again, with an original still to come back
+        assert_eq!(switch(&lib, false).unwrap(), Ok(()));
+        let s = status(&lib).unwrap();
+        assert!(!s.offloading && s.away == 1 && !s.few_full && s.no_backup == Some(NoBackup::ComingBack));
     }
 
     #[test]

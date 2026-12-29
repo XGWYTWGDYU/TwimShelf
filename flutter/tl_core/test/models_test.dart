@@ -121,12 +121,6 @@ void main() {
         as Map<String, dynamic>;
     expect(TrashItem.fromJson(json).toJson(), json);
   });
-  test('DownloadRequest wire round trip', () {
-    final json = jsonDecode(
-            r'''{"urls": ["sample"], "concurrency": 7, "interval_ms": 7, "route": "auto", "revive": true, "folder": null, "mark_recent": true}''')
-        as Map<String, dynamic>;
-    expect(DownloadRequest.fromJson(json).toJson(), json);
-  });
   test('DownloadStatus wire round trip', () {
     final json = jsonDecode(
             r'''{"outcome": "sample", "paused": 7, "running": true, "total": 7, "done": 7, "skipped": 7, "failed": 7, "active": ["sample"], "errors": [["sample"]], "generation": 7, "recent": ["sample"]}''')

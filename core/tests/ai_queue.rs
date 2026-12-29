@@ -3,7 +3,7 @@
 //! attempt counts, nothing of it is synced, and another device's analysis still arrives.
 use tl_core::model::{MediaKind, PostMeta};
 use tl_core::oplog::VersionVector;
-use tl_core::rules::MAX_AI_ATTEMPTS;
+use tl_core::tagging::MAX_AI_ATTEMPTS;
 use tl_core::store::Store;
 
 fn replica() -> Store {
