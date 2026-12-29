@@ -5,7 +5,8 @@
 //! as 0×0, not asked again, and shown in the default shape.
 use crate::library::Library;
 use std::fs::File;
-use std::io::{BufReader, Read, Seek, SeekFrom};
+use image::ImageDecoder;
+use std::io::{BufRead, BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -64,12 +65,27 @@ pub fn fill_in_background(lib: Arc<Library>) {
     if spawned.is_err() { FILLING.store(false, Ordering::SeqCst); }
 }
 
+/// How much of a JPEG is read at first: its size and orientation come before the picture itself.
+const JPEG_HEAD: u64 = 256 << 10;
+
 fn image_size(path: &Path) -> Option<(u32, u32)> {
-    let (w, h) = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_dimensions().ok()?;
-    // EXIF orientations 5 to 8 turn the picture on its side
-    let turned = exif::Reader::new().read_from_container(&mut BufReader::new(File::open(path).ok()?)).ok()
-        .and_then(|e| e.get_field(exif::Tag::Orientation, exif::In::PRIMARY).and_then(|f| f.value.get_uint(0)))
-        .is_some_and(|o| (5..=8).contains(&o));
+    let mut file = File::open(path).ok()?;
+    let mut head = Vec::new();
+    file.by_ref().take(JPEG_HEAD).read_to_end(&mut head).ok()?;
+    // (the JPEG decoder takes in the whole of what it is given)
+    if head.starts_with(&[0xFF, 0xD8]) {
+        if let Some(size) = header_size(Cursor::new(&head)) { return Some(size); }
+    }
+    file.seek(SeekFrom::Start(0)).ok()?;
+    header_size(BufReader::new(file))
+}
+
+/// The size a picture's header gives, turned as its EXIF orientation says.
+fn header_size(input: impl BufRead + Seek) -> Option<(u32, u32)> {
+    let mut decoder = image::ImageReader::new(input).with_guessed_format().ok()?.into_decoder().ok()?;
+    let (w, h) = decoder.dimensions();
+    // orientations 5 to 8 turn the picture on its side
+    let turned = crate::thumbs::exif_orientation(&mut decoder).is_some_and(|o| (5..=8).contains(&o));
     Some(if turned { (h, w) } else { (w, h) })
 }
 
@@ -201,9 +217,13 @@ mod tests {
         let mut out = vec![0xFF, 0xD8, 0xFF, 0xE1];
         out.extend_from_slice(&((app1.len() + 2) as u16).to_be_bytes());
         out.extend_from_slice(&app1);
-        out.extend_from_slice(&enc[2..]);
         let p = tmp("turned.jpg");
-        std::fs::write(&p, out).unwrap();
+        std::fs::write(&p, [&out[..], &enc[2..]].concat()).unwrap();
+        assert_eq!(read(&p, false), Some((10, 40)));
+        // the size comes after more than is read at first (large colour profiles, an embedded preview)
+        for _ in 0..5 { out.extend_from_slice(&[0xFF, 0xE2, 0xFF, 0xFF]); out.extend_from_slice(&[0; 0xFFFD]); }
+        assert!(out.len() as u64 > JPEG_HEAD);
+        std::fs::write(&p, [&out[..], &enc[2..]].concat()).unwrap();
         assert_eq!(read(&p, false), Some((10, 40)));
     }
 

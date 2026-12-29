@@ -101,3 +101,51 @@ fn cold_start_to_first_cards() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// What the screens ask for again and again: the statistics (50,000 media), a thumbnail that was
+/// already made (also while something else holds the library), and the size of a new picture.
+#[test]
+#[ignore]
+fn statistics_thumbnails_and_picture_sizes() {
+    use image::{codecs::jpeg::JpegEncoder, Rgb, RgbImage};
+    let dir = std::env::temp_dir().join(format!("tl-perf-small-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let lib = Library::open(&dir).unwrap();
+    {
+        let db = lib.db();
+        let tx = db.conn().unchecked_transaction().unwrap();
+        for p in 0..25_000u32 {
+            db.upsert_post(&PostMeta { id: format!("p{p}"), ..Default::default() }).unwrap();
+            for k in 0..2 {
+                let id = format!("{:064x}", ((p as u64) << 8 | k).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+                let kind = if p % 9 == 0 { MediaKind::Video } else { MediaKind::Photo };
+                db.add_media(&id, &format!("p{p}"), k as i64, &kind, &format!("blobs/{}/{id}.jpg", &id[..2]), false).unwrap();
+                for j in 0..5 { db.tag_media(&id, &format!("标签{}", (p as usize * 7 + k as usize * 3 + j * j) % 2000), if j == 0 { Origin::USER } else { Origin::AI }).unwrap(); }
+            }
+        }
+        tx.commit().unwrap();
+    }
+    let mean = |name: &str, n: u32, f: &mut dyn FnMut(u32)| {
+        f(0);
+        let t = Instant::now();
+        for i in 0..n { f(i); }
+        println!("{name}: {:?}", t.elapsed() / n);
+    };
+    mean("statistics, 50,000 media", 20, &mut |_| { lib.db().stats().unwrap(); });
+
+    // 200 photos of 1200×900 (noise: as large as a photo's file)
+    let ids: Vec<(String, std::path::PathBuf)> = (0..200u32).map(|n| {
+        let mut x = n + 1;
+        let image = RgbImage::from_fn(1200, 900, |_, _| { x ^= x << 13; x ^= x >> 17; x ^= x << 5; Rgb([x as u8, (x >> 8) as u8, (x >> 16) as u8]) });
+        let mut bytes = vec![];
+        JpegEncoder::new_with_quality(&mut bytes, 80).encode_image(&image).unwrap();
+        let (sha, rel) = lib.put_blob(&bytes, "jpg").unwrap();
+        lib.db().add_media(&sha, "p1", 10 + n as i64, &MediaKind::Photo, &rel, false).unwrap();
+        (sha, lib.dir.join(rel))
+    }).collect();
+    let cache = dir.join("cache");
+    for (id, _) in &ids { tl_core::thumbs::thumbnail(&lib, id, 384, &cache).unwrap(); }
+    mean("a thumbnail already made", 2000, &mut |i| { tl_core::thumbs::thumbnail(&lib, &ids[i as usize % 200].0, 384, &cache).unwrap(); });
+    mean("a picture's size", 200, &mut |i| { assert_eq!(tl_core::media_size::read(&ids[i as usize].1, false), Some((1200, 900))); });
+    std::fs::remove_dir_all(&dir).unwrap();
+}
