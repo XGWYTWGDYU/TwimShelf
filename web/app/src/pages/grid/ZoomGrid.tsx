@@ -25,6 +25,8 @@ export interface ZoomGridProps {
   selecting: boolean;
   selected: Set<string>;
   initialLevel: number;
+  /** A tile is dragged out of the window (none: nothing here may be taken out). */
+  onDragOut?: (index: number, e: React.DragEvent, picture: HTMLCanvasElement) => void;
   /** Room at the top (the toolbar the grid runs under) and at the bottom. */
   insetTop: number;
   bottomInset?: number;
@@ -567,12 +569,29 @@ export const ZoomGrid = forwardRef<ZoomGridHandle, ZoomGridProps>(function ZoomG
     };
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', up);
+    endPress.current = () => { drag.current = null; window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); };
+  };
+  const endPress = useRef<() => void>(() => {});
+  /** A tile dragged out of the window, with its picture from the grid beside the pointer. */
+  const dragStart = (e: React.DragEvent) => {
+    const i = indexAt(e), s = scene.current, from = canvas.current;
+    // (the press ends here: no mouse-up comes after a drag)
+    endPress.current();
+    if (i == null || !s || !from || !p.current.onDragOut) { e.preventDefault(); return; }
+    const f = s.engine.restFrame(i, s.engine.rest);
+    const scale = from.width / from.getBoundingClientRect().width;
+    const side = Math.min(120, f.w);
+    const picture = document.createElement('canvas');
+    picture.width = side; picture.height = side * f.h / f.w;
+    picture.getContext('2d')!.drawImage(from, f.x * scale, f.y * scale, f.w * scale, f.h * scale, 0, 0, picture.width, picture.height);
+    p.current.onDragOut(i, e, picture);
   };
 
   return (
     <div ref={box} className="zoom-grid">
       <canvas ref={canvas} className="zoom-grid-canvas" />
       <div ref={scroller} className="zoom-grid-scroller" tabIndex={-1} onScroll={onScroll} onMouseDown={down}
+        draggable={!props.selecting && !!props.onDragOut} onDragStart={dragStart}
         onClick={(e) => {
           // a click without a mouse press (accessibility, a keyboard): open or toggle as a click does
           if (e.detail !== 0) return;

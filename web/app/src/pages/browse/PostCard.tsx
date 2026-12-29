@@ -33,15 +33,26 @@ export interface PostCardProps {
   onTagMenu?: (item: FeedItem, label: string, e: React.MouseEvent) => void;
   onFavorite?: () => void;
   onFavoriteMenu?: (item: FeedItem, e: React.MouseEvent) => void;
+  onRecent?: () => void;
   /** 添加标签 on a media of the card: the media and its post's media (the picker offers the post). */
   onAddTag?: (item: FeedItem, post: FeedItem[]) => void;
   /** Shown from elsewhere: turned to this page and briefly marked. */
   highlight?: number;
 }
 
+/** What is wrong with a media's file (Core.swift badText). */
+function badText(m: FeedItem): string {
+  switch (m.bad) {
+    case 'not_media': return m.kind === 'video' ? L('bad.notVideo') : L('bad.notPhoto');
+    case 'decode': return L('bad.decode');
+    case 'missing': return L('bad.missing');
+    default: return L('bad.damaged');
+  }
+}
+
 const savedPages = new Map<string, number>();
 
-export const PostCard = memo(function PostCard({ post, width, onOpen, onContext, onTag, onTagMenu, onFavorite, onFavoriteMenu, onAddTag, marks, highlight }: PostCardProps) {
+export const PostCard = memo(function PostCard({ post, width, onOpen, onContext, onTag, onTagMenu, onFavorite, onFavoriteMenu, onRecent, onAddTag, marks, highlight }: PostCardProps) {
   const [page, setPageState] = useState(() => savedPages.get(post.id) ?? 0);
   const setPage = (to: number) => {
     savedPages.set(post.id, to);
@@ -114,7 +125,7 @@ export const PostCard = memo(function PostCard({ post, width, onOpen, onContext,
           {/* an offloaded video's card shows its poster (Picture): the file is on other devices */}
           {m.kind === 'video' && !m.offloaded && <CardVideo item={m} />}
         </div>
-        {m.bad && <span className="card-bad">{L('card.badge.damaged')}</span>}
+        {m.bad && <span className="card-bad">{` ${badText(m)} `}</span>}
         {many && <span className="card-counter">{page + 1}/{post.media.length}</span>}
         {many && page > 0 && <button className="card-nav left" aria-label={L('viewer.previous')} onClick={(e) => { e.stopPropagation(); turn(-1); }}><ChevronLeft size={15} strokeWidth={3} /></button>}
         {many && page < post.media.length - 1 && <button className="card-nav right" aria-label={L('viewer.next')} onClick={(e) => { e.stopPropagation(); turn(1); }}><ChevronRight size={15} strokeWidth={3} /></button>}
@@ -140,16 +151,16 @@ export const PostCard = memo(function PostCard({ post, width, onOpen, onContext,
             : <span className="card-link">{m.url}</span>)}
         </div>
       )}
-      <TagStrip item={m} marks={marks} onTag={onTag} onTagMenu={onTagMenu} onFavorite={onFavorite} onFavoriteMenu={onFavoriteMenu} onAdd={onAddTag && ((it) => onAddTag(it, post.media))} />
+      <TagStrip item={m} marks={marks} onTag={onTag} onTagMenu={onTagMenu} onFavorite={onFavorite} onFavoriteMenu={onFavoriteMenu} onRecent={onRecent} onAdd={onAddTag && ((it) => onAddTag(it, post.media))} />
     </article>
   );
 });
 
 /** The tags as pills in one row that scrolls sideways (TagStripView): "★ Favorited" and "◷ Recently Added" first,
  *  then each tag with a dot in its colour (yours blue, an AI's purple, approved green), "+" last. */
-function TagStrip({ item, marks, onTag, onTagMenu, onFavorite, onFavoriteMenu, onAdd }: {
+function TagStrip({ item, marks, onTag, onTagMenu, onFavorite, onFavoriteMenu, onRecent, onAdd }: {
   item: FeedItem; marks?: Marks; onTag?: (l: string) => void; onTagMenu?: (it: FeedItem, l: string, e: React.MouseEvent) => void;
-  onFavorite?: () => void; onFavoriteMenu?: (it: FeedItem, e: React.MouseEvent) => void; onAdd?: (it: FeedItem) => void;
+  onFavorite?: () => void; onFavoriteMenu?: (it: FeedItem, e: React.MouseEvent) => void; onRecent?: () => void; onAdd?: (it: FeedItem) => void;
 }) {
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -173,7 +184,7 @@ function TagStrip({ item, marks, onTag, onTagMenu, onFavorite, onFavoriteMenu, o
           <span>{L('card.favoritePill')}</span>
         </span>
       )}
-      {item.recent && <span className="pill pill-recent">{L('card.recentPill')}</span>}
+      {item.recent && <span className="pill pill-recent" title={L('card.recent.tip')} onClick={(e) => { e.stopPropagation(); onRecent?.(); }}>{L('card.recentPill')}</span>}
       {item.tags.map((t) => {
         const mine = (t.origin & 1) !== 0, ai = (t.origin & 2) !== 0;
         const kind = mine && ai ? 'approved' : ai ? 'ai' : 'mine';

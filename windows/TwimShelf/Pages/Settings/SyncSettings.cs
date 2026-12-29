@@ -38,7 +38,7 @@ public sealed partial class SyncSettings : SettingsSubpage
         var d = Sync.Discovery;
         return string.Join('|', Sync.Joined, Sync.Note, s?.Syncing > 0, s?.Join.Running, s?.Join.Error, d?.NetworkOk, d?.Error, d?.Running,
             string.Join(',', (d?.Peers ?? []).Select(p => $"{p.Device}{p.Name}{p.Account}{p.Reachable}")),
-            string.Join(',', (s?.Peers ?? []).Select(p => $"{p.Device}{p.LastSync}{p.LastError}")));
+            string.Join(',', (s?.Peers ?? []).Select(p => $"{p.Device}{p.LastSync}{p.LastError}{SyncModel.ClockSkew(p)}")), _library.Stats?.NewerOps);
     }
 
     public static (string Glyph, string? Name) DeviceType(string? kind) => kind switch
@@ -100,13 +100,14 @@ public sealed partial class SyncSettings : SettingsSubpage
             return;
         }
         Header(L("sync.status"));
-        // only when there is someone to sync with (with no discovery or no device it did nothing)
-        var now = new Button { Content = L("sync.now"), IsEnabled = Sync.Note == null && Sync.Discovery?.Running == true && Sync.AccountPeers.Count > 0 };
-        now.Click += (_, _) => Sync.SyncNow();
-        var thisCard = Card(s.Syncing > 0 ? L("sync.syncingEllipsis") : L("sync.state.on"), string.Join(" · ", new[] { L("sync.thisDevice"), "Windows", s.DeviceName }), s.Syncing > 0 ? "" : "", now);
+        var thisCard = Card(s.Syncing > 0 ? L("sync.syncingEllipsis") : L("sync.state.on"), string.Join(" · ", new[] { L("sync.thisDevice"), "Windows", s.DeviceName }), s.Syncing > 0 ? "" : "");
         if (Clawd.On && s.Syncing == 0) thisCard.HeaderIcon = Clawd.Icon("laptop", 24);
         NetworkProblem();
         Footer(L("sync.joined.message"));
+
+        // records another device's newer version wrote, that this one cannot read yet
+        if (_library.Stats?.NewerOps is > 0 and var pending)
+            Add(new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning, Title = $"{L("sync.updateDevice")} · {L("sync.pendingRecords")} {L("common.items", pending)}", Message = L("sync.newerOps") });
 
         Header(L("sync.devices"));
         var peers = Sync.AccountPeers;
@@ -118,6 +119,8 @@ public sealed partial class SyncSettings : SettingsSubpage
             var card = Card(p.Name, string.Join(" · ", new[] { name, PeerLine(p, info) }.Where(x => x != null)), glyph);
             // in the mascot mode the crab with a phone or a computer
             if (Clawd.On && Clawd.ForDevice(p.Kind) is { } crab) card.HeaderIcon = Clawd.Icon(crab, 24);
+            if (info != null && SyncModel.ClockSkew(info) is { } skew)
+                Add(new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning, Message = skew });
         }
         Footer(L("sync.devices.footer"));
         if (s.RenewedFrom != null) Footer(L("sync.identityRenewed.note"));

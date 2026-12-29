@@ -22,6 +22,8 @@ declare global {
       toggleFullScreen?: () => void;
       saveFile?: (url: string, name: string) => Promise<string | null>;
       showItemInFolder?: (path: string) => void;
+      /** The system's own drag of these files, `picture` (a data URL) beside the pointer. */
+      dragFiles?: (paths: string[], picture: string) => void;
       openPath?: (path: string) => Promise<boolean>;
       focusWindow?: () => void;
       /** The desktop app's icon (a data URL), or ''. */

@@ -262,7 +262,6 @@ final class _IssueRowEntry extends _ReportListEntry {
 }
 
 class _ImportReportPageState extends State<ImportReportPage> {
-  String? _selectedCategory;
   bool _exporting = false;
 
   late final List<MapEntry<String, List<ImportIssue>>> _groups = _buildGroups();
@@ -284,7 +283,6 @@ class _ImportReportPageState extends State<ImportReportPage> {
   List<_ReportListEntry> _visibleEntries() {
     final out = <_ReportListEntry>[];
     for (final g in _groups) {
-      if (_selectedCategory != null && g.key != _selectedCategory) continue;
       out.add(_GroupHeaderEntry(L('format.nameDetail', [ImportReportPage.categoryTitle(g.key), g.value.length])));
       for (var i = 0; i < g.value.length; i++) {
         out.add(_IssueRowEntry(g.value[i], first: i == 0, last: i == g.value.length - 1));
@@ -373,33 +371,6 @@ class _ImportReportPageState extends State<ImportReportPage> {
                     exporting: _exporting,
                     onDuplicates: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ImportDuplicatesPage(library: widget.library, file: widget.file))),
                     onExport: _export,
-                  ),
-                ],
-                if (_groups.length > 1) ...[
-                  const SizedBox(height: 14),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(children: [
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: FilterChip(
-                          selected: _selectedCategory == null,
-                          showCheckmark: false,
-                          label: Text(L('import.filter.all', [report.issues.length])),
-                          onSelected: (_) => setState(() => _selectedCategory = null),
-                        ),
-                      ),
-                      for (final g in _groups)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: FilterChip(
-                            selected: _selectedCategory == g.key,
-                            showCheckmark: false,
-                            label: Text(L('format.nameDetail', [ImportReportPage.categoryTitle(g.key), g.value.length])),
-                            onSelected: (_) => setState(() => _selectedCategory = _selectedCategory == g.key ? null : g.key),
-                          ),
-                        ),
-                    ]),
                   ),
                 ],
               ]),

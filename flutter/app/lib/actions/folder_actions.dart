@@ -75,7 +75,7 @@ Future<void> deleteFolder(BuildContext context, LibraryModel library, String nam
 }
 
 /// What a long press or a right click on a folder offers, as the native apps'.
-Future<void> showFolderMenu(BuildContext context, LibraryModel library, String name, Offset at, {VoidCallback? onRenamed, VoidCallback? onDeleted}) async {
+Future<void> showFolderMenu(BuildContext context, LibraryModel library, String name, Offset at, {required VoidCallback onOpen, VoidCallback? onRenamed, VoidCallback? onDeleted}) async {
   MenuEntry<VoidCallback> e(IconData icon, String label, VoidCallback action, {bool danger = false, String? key}) => MenuEntry(
         key: key == null ? null : ValueKey(key),
         value: action,
@@ -90,6 +90,7 @@ Future<void> showFolderMenu(BuildContext context, LibraryModel library, String n
     context: context,
     position: RelativeRect.fromRect(at & Size.zero, Offset.zero & overlay.size),
     items: [
+      e(Icons.folder_open_outlined, L('common.open'), onOpen, key: 'folderMenu-open'),
       e(Icons.view_agenda_outlined, L('grid.revealMedia'), () => library.showInBrowse(FeedFilter(folder: name)), key: 'folderMenu-reveal'),
       e(Icons.folder_zip_outlined, L('folder.exportZip'), () => exportToFile(context, Core.mediaIdsInFolder(name), ExportOptions(tags: false, folders: false, media_only: true), '${name.replaceAll('/', '_')}.zip'), key: 'folderMenu-export'),
       e(Icons.edit_outlined, L('folder.renameEllipsis'), () => renameFolder(context, library, name, onDone: onRenamed), key: 'folderMenu-rename'),

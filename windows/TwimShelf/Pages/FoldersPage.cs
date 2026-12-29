@@ -46,7 +46,7 @@ public sealed partial class FoldersPage : UserControl, IShellPage
         _grid.RightTapped += (s, e) =>
         {
             if ((e.OriginalSource as FrameworkElement)?.DataContext is not Folder f) return;
-            FolderActions.Menu(MainWindow.Current!, f.Name, onOpen: () => _open(f.Name)).ShowAt(_grid, e.GetPosition(_grid));
+            FolderActions.Menu(MainWindow.Current!, f.Name, () => _open(f.Name)).ShowAt(_grid, e.GetPosition(_grid));
             e.Handled = true;
         };
         _empty = new TextBlock

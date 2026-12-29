@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import { L, type ImportReport } from '@twimshelf/core';
 import { core } from '../lib/core';
+import { draggedFromHere } from '../lib/dragOut';
 import { libraryChanged } from '../lib/library';
 import { removeFile } from '../pages/settings/serverFiles';
 import { pickFolder, unlockBackup } from './pickers';
@@ -30,7 +31,8 @@ export function DropImport() {
 
   useEffect(() => {
     let depth = 0;
-    const hasFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+    // (media dragged out of a grid and let go over the window: nothing to import)
+    const hasFiles = (e: DragEvent) => !draggedFromHere() && [...(e.dataTransfer?.types ?? [])].includes('Files');
     const enter = (e: DragEvent) => { if (!hasFiles(e)) return; e.preventDefault(); depth++; setOver(true); };
     const leave = (e: DragEvent) => { if (!hasFiles(e)) return; depth = Math.max(0, depth - 1); if (!depth) setOver(false); };
     const dragover = (e: DragEvent) => { if (hasFiles(e)) e.preventDefault(); };

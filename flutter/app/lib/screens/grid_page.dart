@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import '../actions/folder_actions.dart';
 import '../actions/media_actions.dart';
 import '../actions/search_export.dart';
+import '../actions/share_media.dart';
 import '../grid/zoom_grid.dart';
 import '../l10n/l10n.dart';
 import 'viewer_page.dart';
@@ -179,6 +180,25 @@ class _GridPageState extends State<GridPage> {
   }
 
   void _endSelecting() => setState(() => _selected = null);
+
+  /// Several at once are asked about first, as in the other apps.
+  Future<bool> _confirmTrash(int count) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(L('grid.trashConfirm.title')),
+          content: Text(L('grid.trashConfirm', [count])),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: Text(L('common.cancel'))),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Theme.of(c).colorScheme.error),
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(L('grid.moveToTrash')),
+            ),
+          ],
+        ),
+      ) ??
+      false;
 
   @override
   void initState() {
@@ -355,30 +375,50 @@ class _GridPageState extends State<GridPage> {
                     },
                   ),
                 ] else ...[
-                  TextButton.icon(
+                  // (five at most in a phone's width: icons, their names in the tips)
+                  IconButton(
+                    key: const ValueKey('gridShare'),
+                    tooltip: L('viewer.share'),
+                    icon: const Icon(Icons.ios_share),
+                    onPressed: () => shareItems(context, _chosen),
+                  ),
+                  IconButton(
+                    key: const ValueKey('gridAddToFolder'),
+                    tooltip: L('common.addToFolder'),
                     icon: const Icon(Icons.create_new_folder_outlined),
-                    label: Text(L('common.addToFolder')),
                     onPressed: () async {
                       await addToFolder(context, widget.library, _chosen);
                       _endSelecting();
                     },
                   ),
+                  if (widget.place.folder case final folder?)
+                    IconButton(
+                      key: const ValueKey('gridRemoveFromFolder'),
+                      tooltip: L('common.removeFromFolder'),
+                      icon: const Icon(Icons.folder_off_outlined),
+                      onPressed: () {
+                        runMediaAction(context, widget.library, ActionKind.folderRemove,
+                            media: [for (final i in _chosen) i.media_id], folder: folder, done: (n) => L('folder.removed', [n, folder]));
+                        _endSelecting();
+                      },
+                    ),
                   if (widget.place == Place.favorites)
-                    TextButton.icon(
+                    IconButton(
                       key: const ValueKey('gridUnfavorite'),
+                      tooltip: L('common.unfavorite'),
                       icon: const Icon(Icons.star_border),
-                      label: Text(L('common.unfavorite')),
                       onPressed: () {
                         runMediaAction(context, widget.library, ActionKind.unfavorite,
                             media: [for (final i in _chosen) i.media_id], done: (n) => L('favorite.removed', [n]));
                         _endSelecting();
                       },
                     ),
-                  TextButton.icon(
+                  IconButton(
                     key: const ValueKey('gridTrash'),
+                    tooltip: L('grid.moveToTrash'),
                     icon: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error),
-                    label: Text(L('grid.moveToTrash'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
-                    onPressed: () {
+                    onPressed: () async {
+                      if (!await _confirmTrash(_chosen.length) || !context.mounted) return;
                       runMediaAction(context, widget.library, ActionKind.trash, media: [for (final i in _chosen) i.media_id], done: (n) => L('trash.moved', [n]));
                       _endSelecting();
                     },

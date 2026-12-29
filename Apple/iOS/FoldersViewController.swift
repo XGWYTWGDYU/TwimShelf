@@ -303,7 +303,7 @@ final class FoldersViewController: UIViewController, UICollectionViewDelegate {
         UIMenu(children: [
             UIAction(title: L("grid.revealMedia"), image: UIImage(systemName: "rectangle.stack")) { [weak self] _ in self?.onShowInBrowse?(FeedFilter(folder: name)) },
             UIAction(title: L("folder.exportZip"), image: UIImage(systemName: "doc.zipper")) { [weak self] _ in self?.exportFolderZip(name) },
-            UIAction(title: L("folder.renameShort"), image: UIImage(systemName: "pencil")) { [weak self] _ in self?.renameFolder(name) { _ in self?.reload() } },
+            UIAction(title: L("folder.renameEllipsis"), image: UIImage(systemName: "pencil")) { [weak self] _ in self?.renameFolder(name) { _ in self?.reload() } },
             UIMenu(options: .displayInline, children: [
                 UIAction(title: L("folder.deleteEllipsis"), image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.confirmDeleteFolder(name) },
             ]),

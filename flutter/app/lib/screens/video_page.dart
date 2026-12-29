@@ -402,7 +402,7 @@ class VideoPageState extends State<VideoPage> {
     final box = buttonContext.findRenderObject() as RenderBox?;
     if (box == null) return;
     final pos = box.localToGlobal(Offset.zero);
-    const rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+    const rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0];
     final chosen = await showAppMenu<double>(
       context: buttonContext,
       position: RelativeRect.fromLTRB(pos.dx, pos.dy - 260, pos.dx + box.size.width, pos.dy),

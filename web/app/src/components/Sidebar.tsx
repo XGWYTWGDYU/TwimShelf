@@ -5,7 +5,7 @@ import { useStore } from '../lib/hooks';
 import { folders, stats } from '../lib/library';
 import { background, folderRoute, go, href, useRoute, type Route } from '../lib/router';
 import { openMenu, type MenuEntry } from './Menu';
-import { createFolder, deleteFolder, renameFolder } from '../lib/folderActions';
+import { createFolder, folderMenu } from '../lib/folderActions';
 import { MascotSwap, useMascotPress, type MascotName } from './Mascot';
 import { closeViewerImmediately } from '../viewer/Viewer';
 import './Sidebar.css';
@@ -65,9 +65,8 @@ export function Sidebar() {
     if (r.page === 'grid' && r.place === 'folder' && f && !f.folders.some((x) => x.name === r.folder)) go({ page: 'folders' });
   }, [f, r]);
 
-  const folderMenu = (name: string) => (): MenuEntry[] => [
-    { label: L('folder.renameShort'), run: () => void renameFolder(name).then((n) => { if (n && r.page === 'grid' && r.folder === name) go(folderRoute(n)); }) },
-    { label: L('folder.deleteNamed', name), run: () => void deleteFolder(name) },
+  const rowMenu = (name: string) => (): MenuEntry[] => [
+    ...folderMenu(name, (to) => { if (r.page === 'grid' && r.folder === name) go(folderRoute(to)); }),
     'separator',
     ...newFolderMenu(),
   ];
@@ -86,7 +85,7 @@ export function Sidebar() {
         <Section title={L('place.folders')} menu={newFolderMenu}>
           <Row to={{ page: 'folders' }} mascotName="folder" icon={<GalleryVerticalEnd size={z} strokeWidth={sw} />} label={L('place.folders')} menu={newFolderMenu} />
           {f?.folders.map((x) => (
-            <Row key={x.name} to={folderRoute(x.name)} mascotName="folder" icon={<Folder size={z} strokeWidth={sw} />} label={x.name} count={x.count} menu={folderMenu(x.name)} />
+            <Row key={x.name} to={folderRoute(x.name)} mascotName="folder" icon={<Folder size={z} strokeWidth={sw} />} label={x.name} count={x.count} menu={rowMenu(x.name)} />
           ))}
         </Section>
         <Section title={L('sidebar.other')}>

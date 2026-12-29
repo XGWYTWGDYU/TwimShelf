@@ -8,7 +8,7 @@ import { L, type FeedItem, type Folder, type FolderOverview } from '@twimshelf/c
 import { Toolbar, ToolButton } from '../components/Toolbar';
 import { openMenu } from '../components/Menu';
 import { core } from '../lib/core';
-import { createFolder, deleteFolder, renameFolder } from '../lib/folderActions';
+import { createFolder, folderMenu } from '../lib/folderActions';
 import { useAsync, useStore } from '../lib/hooks';
 import { libraryVersion } from '../lib/library';
 import { folderRoute, go } from '../lib/router';
@@ -64,12 +64,7 @@ function FolderTile({ f, side }: { f: Folder; side: number }) {
   return (
     <div className="folder-tile" role="button" aria-label={f.name} style={{ width: side }}
       onClick={() => go(folderRoute(f.name))}
-      onContextMenu={(e) => openMenu(e, [
-        { label: L('common.open'), run: () => go(folderRoute(f.name)) },
-        'separator',
-        { label: L('folder.renameShort'), run: () => void renameFolder(f.name) },
-        { label: L('folder.deleteEllipsis'), run: () => void deleteFolder(f.name) },
-      ])}>
+      onContextMenu={(e) => openMenu(e, folderMenu(f.name))}>
       <div className="folder-cover" style={{ height: side }}>
         {url && <img src={url} alt="" draggable={false} />}
         <div className="folder-name">{f.name}</div>

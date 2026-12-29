@@ -13,11 +13,10 @@ import { L, store, type FeedItem } from '@twimshelf/core';
 import { action } from '../lib/actions';
 import { useStore } from '../lib/hooks';
 import { libraryChanged } from '../lib/library';
-import { saveFile } from '../lib/saveFile';
-import { openMenuBelow, type MenuEntry } from '../components/Menu';
-import { toast } from '../components/toast';
-import { core } from '../lib/core';
+import { copyMedia, shareMenu } from '../lib/share';
+import { openMenuBelow } from '../components/Menu';
 import { ensureOriginal, mediaViewPath } from '../lib/offload';
+import { core } from '../lib/core';
 import { PhotoPage, previewOf, type PhotoHandle } from './PhotoPage';
 import { Player, type PlayerHandle } from './Player';
 import { Caption, captionShows } from './Caption';
@@ -287,50 +286,9 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
   }, [onWheel]);
 
   // ── share, copy ──
-  /** The original's path here: fetched first when it is on other devices (null, said why, if not). */
-  const originalHere = async (id: string): Promise<string | null> => {
-    const vp = await mediaViewPath(id);
-    if (vp?.original) return vp.path;
-    toast(L('offload.share.fetching'));
-    const res = await ensureOriginal(id);
-    if (res.kind === 'done') { libraryChanged(); return res.path; }
-    if (res.kind !== 'cancelled') toast(L('offload.share.unavailable'));
-    return null;
-  };
-  const copy = useCallback(async () => {
-    const it = items[st.current.index];
-    try {
-      const im = photos.current.get(st.current.index)?.image();
-      if (it.kind === 'photo' && im && im.complete && 'ClipboardItem' in window) {
-        const c = document.createElement('canvas');
-        c.width = im.naturalWidth; c.height = im.naturalHeight;
-        c.getContext('2d')!.drawImage(im, 0, 0);
-        const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'));
-        if (blob) { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); toast(L('viewer.copied')); return; }
-      }
-      // the original's path (fetched first when it is on other devices)
-      const path = await originalHere(it.media_id);
-      if (!path) return;
-      await navigator.clipboard.writeText(path);
-      toast(L('viewer.copied'));
-    } catch {
-      toast(L('viewer.copyFailed'));
-    }
-  }, [items]);
-  const saveAs = useCallback(async () => {
-    const it = items[st.current.index];
-    const path = await originalHere(it.media_id);
-    if (path) void saveFile(path, path.split(/[\\/]/).pop() ?? 'media').catch(() => toast(L('common.notDone')));
-  }, [items]);
-  const share = useCallback((el: Element) => {
-    const it = items[st.current.index];
-    const entries: MenuEntry[] = [
-      { label: L('viewer.copy'), run: () => void copy() },
-      { label: L('windows.viewer.saveAs'), run: saveAs },
-    ];
-    if (window.twimshelf?.showItemInFolder) entries.push('separator', { label: L('mac.showInFinder'), run: async () => { const path = await originalHere(it.media_id); if (path) window.twimshelf!.showItemInFolder!(path); } });
-    openMenuBelow(el, entries);
-  }, [items, copy, saveAs]);
+  const shownImage = () => photos.current.get(st.current.index)?.image();
+  const copy = useCallback(() => copyMedia(items[st.current.index], shownImage()), [items]);
+  const share = useCallback((el: Element) => openMenuBelow(el, shareMenu([items[st.current.index]], shownImage)), [items]);
 
   const close = useCallback(() => {
     if (closing.current) return;

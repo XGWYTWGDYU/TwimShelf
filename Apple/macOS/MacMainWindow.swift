@@ -60,6 +60,7 @@ final class MacRootViewController: NSViewController {
         view.addSubview(pet)
         main.isCollapsed = false
         sidebar.onSelect = { [weak self] p in self?.content.show(p) }
+        sidebar.onShowFolderInBrowse = { [weak self] name in self?.content.showInBrowse(folder: name) }
         content.onOpenPlace = { [weak self] p in self?.sidebar.select(p) }
     }
 
@@ -76,6 +77,7 @@ final class MacRootViewController: NSViewController {
 /// in secondary text; a folder's menu deletes it; ⇧⌘N / the 文件夹 header's menu makes one.
 final class MacSidebarViewController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate {
     var onSelect: ((MacPlace) -> Void)?
+    var onShowFolderInBrowse: ((String) -> Void)?
     /// 设置 is a window of its own: its row opens it and is never the selected one.
     var onSettings: (() -> Void)?
     private let outline = NSOutlineView()
@@ -225,10 +227,8 @@ final class MacSidebarViewController: NSViewController, NSOutlineViewDataSource,
         let m = NSMenu()
         let item = i >= 0 ? outline.item(atRow: i) : nil
         if let r = item as? Row, case .folder(let n) = r.place {
-            m.addItem(ClosureMenuItem(L("folder.renameShort")) { [weak self] in
-                MacFolderActions.rename(n, in: self?.view.window) { new in if self?.current == .folder(n) { self?.select(.folder(new)) } }
-            })
-            m.addItem(ClosureMenuItem(L("folder.deleteNamed", n)) { [weak self] in MacFolderActions.delete(n, in: self?.view.window) })
+            MacFolderActions.fill(m, n, in: view.window, open: { [weak self] in self?.select(.folder(n)) }, browse: onShowFolderInBrowse,
+                                  renamed: { [weak self] new in if self?.current == .folder(n) { self?.select(.folder(new)) } })
         }
         if item == nil || (item as? Row)?.place == .allFolders || (item as? Row)?.place.folderName != nil || (item as? Section)?.title == L("place.folders") {
             if !m.items.isEmpty { m.addItem(.separator()) }
@@ -311,6 +311,10 @@ final class MacContentController: NSViewController {
     /// The place, the selection or the counts changed: the window updates its title and toolbar.
     var onChange: (() -> Void)?
     var onOpenPlace: ((MacPlace) -> Void)?
+    func showInBrowse(folder: String) {
+        feed.showFromFolders(FeedFilter(folder: folder), title: folder)
+        onOpenPlace?(.browse)
+    }
 
     init(feed: MacFeedViewController) {
         self.feed = feed
@@ -420,6 +424,7 @@ final class MacContentController: NSViewController {
             } else {
                 o = MacFoldersOverview()
                 o.onOpen = { [weak self] name in self?.onOpenPlace?(.folder(name)) }
+                o.onShowInBrowse = { [weak self] name in self?.showInBrowse(folder: name) }
                 o.frame = pageFrame
                 o.autoresizingMask = [.width, .height]
                 view.addSubview(o, positioned: .below, relativeTo: stage)
@@ -453,6 +458,34 @@ final class MacContentController: NSViewController {
 
 /// Creating and deleting folders, from the sidebar, the overview and the menu bar.
 enum MacFolderActions {
+    /// A folder's menu, the same in the sidebar and the overview.
+    static func fill(_ m: NSMenu, _ name: String, in window: NSWindow?, open: @escaping () -> Void, browse: ((String) -> Void)?, renamed: ((String) -> Void)? = nil) {
+        m.addItem(ClosureMenuItem(L("common.open")) { open() })
+        m.addItem(ClosureMenuItem(L("grid.revealMedia")) { browse?(name) })
+        m.addItem(.separator())
+        m.addItem(ClosureMenuItem(L("folder.exportZip")) { [weak window] in exportZip(name, in: window) })
+        m.addItem(.separator())
+        m.addItem(ClosureMenuItem(L("folder.renameEllipsis")) { [weak window] in rename(name, in: window, then: renamed) })
+        m.addItem(ClosureMenuItem(L("folder.deleteEllipsis")) { [weak window] in delete(name, in: window) })
+    }
+
+    /// The folder's media alone, as a ZIP.
+    static func exportZip(_ name: String, in window: NSWindow?) {
+        let ids = Core.mediaIds(inFolder: name)
+        // originals on other devices come back first (or nothing is exported)
+        macFetchBeforeExport(window, ids) { [weak window] release in
+            let p = NSSavePanel()
+            p.nameFieldStringValue = name.replacingOccurrences(of: "/", with: "_") + ".zip"
+            p.beginSheetModal(for: window ?? NSWindow()) { [weak window] r in
+                guard r == .OK, let url = p.url else { return release() }
+                macRun(window, { defer { release() }; return try Core.exportMedia(ids, options: ExportOptions(tags: false, folders: false, mediaOnly: true), to: url) }) { r in
+                    let more = r.skippedText
+                    macAlert(window, more.isEmpty ? L("export.done") : L("export.doneIncomplete"), L("export.summaryMedia", r.media, ActivityCenter.bytes(r.bytes)) + (more.isEmpty ? "" : "\n\n" + more))
+                }
+            }
+        }
+    }
+
     static func create(in window: NSWindow?, then: ((String) -> Void)? = nil) {
         macPrompt(window, title: L("common.newFolder"), placeholder: L("common.name")) { name in
             let n = name.trimmingCharacters(in: .whitespaces)
@@ -493,6 +526,7 @@ enum MacFolderActions {
 /// under the toolbar.
 final class MacFoldersOverview: NSView, NSCollectionViewDataSource, NSCollectionViewDelegate {
     var onOpen: ((String) -> Void)?
+    var onShowInBrowse: ((String) -> Void)?
     private let scroll = NSScrollView()
     private let collection = NSCollectionView()
     private let flow = NSCollectionViewFlowLayout()
@@ -578,10 +612,7 @@ final class MacFoldersOverview: NSView, NSCollectionViewDataSource, NSCollection
         item.set(f)
         item.onMenu = { [weak self] in
             let m = NSMenu()
-            m.addItem(ClosureMenuItem(L("common.open")) { self?.onOpen?(f.name) })
-            m.addItem(.separator())
-            m.addItem(ClosureMenuItem(L("folder.renameShort")) { MacFolderActions.rename(f.name, in: self?.window) })
-            m.addItem(ClosureMenuItem(L("folder.deleteEllipsis")) { MacFolderActions.delete(f.name, in: self?.window) })
+            MacFolderActions.fill(m, f.name, in: self?.window, open: { self?.onOpen?(f.name) }, browse: self?.onShowInBrowse)
             return m
         }
         return item

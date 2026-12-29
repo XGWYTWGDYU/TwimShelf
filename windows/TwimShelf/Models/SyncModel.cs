@@ -3,6 +3,7 @@
 using Microsoft.UI.Dispatching;
 using TwimShelf.Core;
 using TwimShelf.Services;
+using static TwimShelf.Services.Strings;
 
 namespace TwimShelf.Models;
 
@@ -19,6 +20,19 @@ public sealed class SyncModel
     public event Action? Changed;
     /// Another device's changes arrived: the library reloads, without telling the others again.
     public event Action? RemoteChanges;
+
+    /// To tell the person once per device: its clock is off (deletions and merging go by time).
+    public event Action<string>? Warning;
+    readonly HashSet<string> _warned = [];
+
+    /// How far a device's clock is off, when that is worth saying.
+    public static string? ClockSkew(PeerInfo p)
+    {
+        if (!p.ClockWarning || p.ClockSkewMs is not { } ms) return null;
+        var minutes = Math.Abs(ms) / 60000.0;
+        var amount = minutes >= 120 ? L("time.hoursValue", minutes / 60) : L("time.minutesValue", minutes);
+        return L("sync.clock.skew", L(ms > 0 ? "sync.clock.ahead" : "sync.clock.behind", amount));
+    }
 
     public SyncStatus? Status { get; private set; }
     public DiscoveryStatus? Discovery { get; private set; }
@@ -66,6 +80,8 @@ public sealed class SyncModel
             _changes = s.Changes;
             Status = s;
             Discovery = d;
+            foreach (var p in s.Peers)
+                if (ClockSkew(p) is { } skew && _warned.Add(p.Device)) Warning?.Invoke(L("sync.clock.warning", p.Name, skew));
             Changed?.Invoke();
         }
         catch { }
@@ -133,7 +149,6 @@ public sealed class SyncModel
     public string BeginPairing() => TlCore.SyncPairBegin();
     public void CancelPairing() => TlCore.SyncPairCancel();
     public void Join(DiscoveredPeer peer, string code) => TlCore.SyncJoin(peer.Host!, peer.Port!.Value, code.Trim());
-    public void SyncNow() => TlCore.DiscoverySyncNow();
 
     /// The library changed here: the others hear of it in a few seconds.
     public static void LocalChange()

@@ -1,7 +1,7 @@
-// The card's context menu (matching Apple/macOS/MacFeed.swift) and the selection's.
+// The card's context menu (matching Apple/macOS/MacFeed.swift).
 import {
   BadgeCheck, CircleUserRound, CloudDownload, ExternalLink, Filter, FolderInput, FolderMinus,
-  FolderPlus, Info, Layers, Pencil, Search, Sparkles, Star, StarOff, Tag, TagsIcon, Trash2, X,
+  FolderPlus, Info, Layers, Pencil, Search, Sparkles, Star, StarOff, Tag, Trash2, X,
 } from 'lucide-react';
 import { L, termKey, type FeedItem, type MediaRef, type TagView } from '@twimshelf/core';
 import type { MenuEntry } from '../../components/Menu';
@@ -22,10 +22,6 @@ const z = 14;
 async function toFolder(o: { media?: string[]; posts?: string[] }) {
   const folder = await pickFolder();
   if (folder) await runAction('folder_add', { ...o, folder }, () => L('tags.toFolder.done', folder));
-}
-
-async function tagMany(ids: string[], title: string) {
-  await openTagPicker({ mediaIds: ids, title });
 }
 
 function toMediaRef(item: FeedItem): MediaRef {
@@ -61,6 +57,10 @@ export async function cardMenu(item: FeedItem, post: FeedItem[], host: CardMenuH
   ]);
   const currentTagger = activeTagger.get();
   const ref = toMediaRef(item);
+  const retagWith = (model: string): MenuEntry[] => [
+    { label: L('card.menu.retagAdd'), run: () => void retagMedia([ref], model, false) },
+    { label: L('card.menu.retagReplace'), run: () => void retagMedia([ref], model, true) },
+  ];
 
   return [
     ...(!loose && authorKey ? [{
@@ -97,12 +97,9 @@ export async function cardMenu(item: FeedItem, post: FeedItem[], host: CardMenuH
     ...(taggers.length ? [{
       label: L('card.menu.retag'),
       icon: <Sparkles size={z} />,
-      children: taggers.map((m) => ({
+      children: taggers.length === 1 ? retagWith(taggers[0].id) : taggers.map((m) => ({
         label: m.id === currentTagger ? `★ ${m.title}` : m.title,
-        children: [
-          { label: L('card.menu.retagAdd'), run: () => void retagMedia([ref], m.id, false) },
-          { label: L('card.menu.retagReplace'), run: () => void retagMedia([ref], m.id, true) },
-        ],
+        children: retagWith(m.id),
       })),
     }] : []),
     ...(item.tags.length ? [{
@@ -124,8 +121,8 @@ export async function cardMenu(item: FeedItem, post: FeedItem[], host: CardMenuH
       children: inFolders.map((f) => ({
         label: f, icon: <FolderMinus size={z} />,
         children: [
-          { label: L('card.menu.removeMedia'), run: () => void runAction('folder_remove', { media: [item.media_id], folder: f }, () => L('common.removeFromFolder')) },
-          ...(!loose ? [{ label: L('card.menu.removePost'), run: () => void runAction('folder_remove', { posts: [item.post_id], folder: f }, () => L('common.removeFromFolder')) }] : []),
+          { label: L('card.menu.removeMedia'), run: () => void runAction('folder_remove', { media: [item.media_id], folder: f }, (n) => L('folder.removed', n, f)) },
+          ...(!loose ? [{ label: L('card.menu.removePost'), run: () => void runAction('folder_remove', { posts: [item.post_id], folder: f }, (n) => L('folder.removed', n, f)) }] : []),
         ],
       })),
     }] : []),
@@ -146,25 +143,31 @@ export async function cardMenu(item: FeedItem, post: FeedItem[], host: CardMenuH
       },
     }] : []),
     'separator',
+    ...(item.tags.length ? [{
+      label: L('card.menu.deleteTag'), icon: <X size={z} />, danger: true,
+      children: item.tags.map((t) => ({ label: t.label, run: () => void deleteTag(item, t) })),
+    }] : []),
     { label: L('card.menu.deleteMedia'), icon: <Trash2 size={z} />, danger: true, run: () => void runAction('trash', { media: [item.media_id] }, (n) => L('trash.moved', n)) },
     ...(!loose ? [{ label: L('card.menu.deletePost'), icon: <Trash2 size={z} />, danger: true, run: () => void runAction('trash', { posts: [item.post_id] }, (n) => L('trash.moved', n)) }] : []),
   ];
 }
 
+async function deleteTag(item: FeedItem, t: TagView) {
+  await removeTag(item, t.label);
+  libraryChanged();
+  toast(L('tag.deleted', t.label), {
+    label: L('common.undo'),
+    run: async () => {
+      // the same origin back (yours, an AI's, or both)
+      if (isAI(t.origin)) await addTag(item, t.label, true);
+      if (isUser(t.origin)) await addTag(item, t.label);
+      libraryChanged();
+    },
+  });
+}
+
 /** The menu of one tag of one media (the card menu's tag rows and a right-click on a tag pill). */
 export function tagMenu(item: FeedItem, t: TagView, host: CardMenuHost): MenuEntry[] {
-  const deleteTag = async () => {
-    await removeTag(item, t.label);
-    libraryChanged();
-    toast(L('tag.deleted', t.label), {
-      label: L('common.undo'),
-      run: async () => {
-        if (isAI(t.origin)) await addTag(item, t.label, true);
-        if (isUser(t.origin)) await addTag(item, t.label);
-        libraryChanged();
-      },
-    });
-  };
   return [
     {
       label: L('card.menu.onlyTag'),
@@ -178,7 +181,7 @@ export function tagMenu(item: FeedItem, t: TagView, host: CardMenuHost): MenuEnt
       icon: <Pencil size={z} />,
       run: async () => {
         const to = await prompt(L('card.menu.renameTag'), { initial: t.label });
-        const next = to?.trim().toLowerCase();
+        const next = to?.trim();
         if (next && next !== t.label) {
           try {
             await core.read(core.b.tl_rename_tag(t.label, next));
@@ -191,7 +194,7 @@ export function tagMenu(item: FeedItem, t: TagView, host: CardMenuHost): MenuEnt
       },
     },
     'separator',
-    { label: L('card.menu.deleteTag'), icon: <X size={z} />, danger: true, run: () => void deleteTag() },
+    { label: L('card.menu.deleteTag'), icon: <X size={z} />, danger: true, run: () => void deleteTag(item, t) },
   ];
 }
 
@@ -206,15 +209,3 @@ export function favoriteMenu(item: FeedItem): MenuEntry[] {
     },
   ];
 }
-
-/** The menu for several selected posts. */
-export function selectionMenu(media: string[], posts: string[], clear: () => void): MenuEntry[] {
-  return [
-    { label: L('card.menu.tagMedia'), icon: <TagsIcon size={z} />, run: () => void tagMany(media, L('card.menu.tagMedia')) },
-    { label: L('common.addToFolder'), icon: <FolderPlus size={z} />, run: () => void toFolder({ posts }) },
-    'separator',
-    { label: L('card.menu.deletePost'), icon: <Trash2 size={z} />, danger: true, run: async () => { if (await runAction('trash', { posts }, (n) => L('trash.moved', n))) clear(); } },
-  ];
-}
-
-export { tagMany, toFolder };

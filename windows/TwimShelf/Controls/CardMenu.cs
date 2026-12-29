@@ -108,8 +108,8 @@ public static class CardMenu
             foreach (var f in inFolders)
             {
                 var fs = new MenuFlyoutSubItem { Text = f, Icon = new FontIcon { Glyph = "" } };
-                fs.Items.Add(I(L("card.menu.removeMedia"), "", () => _ = MediaActions.Run(ActionKind.FolderRemove, [item.MediaId], folder: f, done: _ => L("common.removeFromFolder"))));
-                if (!loose) fs.Items.Add(I(L("card.menu.removePost"), "", () => _ = MediaActions.Run(ActionKind.FolderRemove, posts: [item.PostId], folder: f, done: _ => L("common.removeFromFolder"))));
+                fs.Items.Add(I(L("card.menu.removeMedia"), "", () => _ = MediaActions.Run(ActionKind.FolderRemove, [item.MediaId], folder: f, done: n => L("folder.removed", n, f))));
+                if (!loose) fs.Items.Add(I(L("card.menu.removePost"), "", () => _ = MediaActions.Run(ActionKind.FolderRemove, posts: [item.PostId], folder: f, done: n => L("folder.removed", n, f))));
                 s.Items.Add(fs);
             }
             folders.Add(s);

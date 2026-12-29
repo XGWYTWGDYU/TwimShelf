@@ -85,9 +85,15 @@ final class ModelsViewController: FormViewController {
             s.append(Section(id: "sim", footer: L("models.simulator.footer"), rows: [
                 .value(L("models.simulator"), L("models.manageOnly"), icon: .init("exclamationmark.triangle.fill", .systemOrange))]))
         }
-        let acts = ActivityCenter.shared.activities.filter { $0.kind == .tagging || $0.kind == .model }
+        let acts = ActivityCenter.shared.aiWork
         if !acts.isEmpty {
             var rows: [Row] = acts.map { .custom("act-\($0.kind.rawValue)", card($0)) }
+            if acts.contains(where: { $0.kind == .tagging }) {
+                let paused = AutoTagger.shared.paused
+                rows.append(.button(L(paused ? "models.tagging.continue" : "mac.pause"), icon: .init(paused ? "play.fill" : "pause.fill", .systemBlue)) {
+                    paused ? AutoTagger.shared.resume() : AutoTagger.shared.pause()
+                })
+            }
             if acts.contains(where: { $0.kind == .tagging }) { rows.append(.button(L("models.stopTagging"), icon: .init("stop.fill", .systemRed), destructive: true) { AutoTagger.shared.stop() }) }
             if acts.contains(where: { $0.kind == .model }) { rows.append(.button(L("models.cancelDownload"), icon: .init("xmark", .systemRed), destructive: true) { Core.cancelModelDownload() }) }
             s.append(Section(id: "act", header: L("models.inProgress"), rows: rows))
@@ -462,7 +468,7 @@ final class ExternalModelViewController: FormViewController, UITextFieldDelegate
     private func save() {
         view.endEditing(true)
         let m = read()
-        guard !m.url.isEmpty, ExternalAI.endpoint(m.url, "models") != nil else { return alert(L("models.external.needURL")) }
+        guard !m.url.isEmpty, m.origin != nil else { return alert(L("models.external.needURL")) }
         let key = (keyField.text ?? "").trimmingCharacters(in: .whitespaces)
         if !key.isEmpty, m.model.isEmpty { return alert(L("models.external.needModel")) }
         m.apiKey = key.isEmpty ? nil : key

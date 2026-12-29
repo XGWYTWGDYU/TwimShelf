@@ -89,6 +89,7 @@ class _ShellState extends State<Shell> {
     library.filterRequest.addListener(_showFilter);
     library.searchRequest.addListener(_showSearch);
     QuickAction.requests.addListener(_quickDownload);
+    library.sync.warning.addListener(_syncWarning);
     _shareEvents = library.shares.events.listen(_shareEvent);
     WidgetsBinding.instance.addPostFrameCallback((_) => library.shares.pendingChoices.toList().forEach(_shareEvent));
     prefs.addListener(_changed);
@@ -105,6 +106,12 @@ class _ShellState extends State<Shell> {
   void _quickDownload() {
     Navigator.of(context, rootNavigator: true).popUntil((r) => r.isFirst);
     setState(() => _place = Place.browse);
+  }
+
+  /// A device of the account whose clock is off: said once, wherever the person is.
+  void _syncWarning() {
+    final text = library.sync.warning.value;
+    if (text != null && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 8)));
   }
 
   /// What was shared here and is not confirmed yet: the share page, one at a time.
@@ -143,6 +150,7 @@ class _ShellState extends State<Shell> {
     library.filterRequest.removeListener(_showFilter);
     library.searchRequest.removeListener(_showSearch);
     QuickAction.requests.removeListener(_quickDownload);
+    library.sync.warning.removeListener(_syncWarning);
     _shareEvents?.cancel();
     prefs.removeListener(_changed);
     ApplePlatform.instance.windowControls.removeListener(_changed);
@@ -297,7 +305,7 @@ class _ShellState extends State<Shell> {
       final folder = p.folder;
       if (folder == null) return row;
       // the folder that was open and is gone: back to all folders
-      void open(Offset at) => showFolderMenu(context, library, folder, at, onRenamed: () { if (_place == p) _select(Place.allFolders); }, onDeleted: () { if (_place == p) _select(Place.allFolders); });
+      void open(Offset at) => showFolderMenu(context, library, folder, at, onOpen: () => _select(p), onRenamed: () { if (_place == p) _select(Place.allFolders); }, onDeleted: () { if (_place == p) _select(Place.allFolders); });
       return GestureDetector(onLongPressStart: (d) => open(d.globalPosition), onSecondaryTapUp: (d) => open(d.globalPosition), child: row);
     }
 

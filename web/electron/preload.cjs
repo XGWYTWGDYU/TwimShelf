@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('twimshelf', {
   toggleFullScreen: () => ipcRenderer.send('toggle-fullscreen'),
   saveFile: (url, name) => ipcRenderer.invoke('save-file', url, name),
   showItemInFolder: (path) => ipcRenderer.send('show-item', String(path)),
+  dragFiles: (paths, picture) => ipcRenderer.send('drag-files', Array.from(paths, String), String(picture)),
   openPath: (path) => ipcRenderer.invoke('open-path', String(path)),
   focusWindow: () => ipcRenderer.send('focus-window'),
   getMascotEnabled: () => ipcRenderer.invoke('get-mascot-enabled'),

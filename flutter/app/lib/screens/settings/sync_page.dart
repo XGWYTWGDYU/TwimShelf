@@ -196,6 +196,18 @@ class _SyncPageState extends State<SyncPage> {
           final s = sync.status;
           final d = sync.discovery;
           final children = <Widget>[];
+          // records another device's newer version wrote, that this one cannot read yet
+          final pending = widget.library?.stats?.newer_ops ?? 0;
+          if (pending > 0) {
+            children.add(SettingsSection(title: L('sync.updateDevice'), footer: L('sync.newerOps'), children: [
+              ListTile(
+                key: const ValueKey('newerOps'),
+                leading: const SettingsIcon(Icons.system_update_outlined),
+                title: Text(L('sync.pendingRecords')),
+                trailing: Text(L('common.items', [pending])),
+              ),
+            ]));
+          }
           if (s == null) {
             children.add(SettingsSection(children: [ListTile(title: Text(L('sync.state.reading')))]));
           } else if (!sync.joined) {
@@ -240,16 +252,23 @@ class _SyncPageState extends State<SyncPage> {
                   subtitle: Text([L('sync.thisDevice'), ?deviceType(SyncModel.deviceKind).$2, s.device_name].join(' · ')),
                 ),
                 ?_networkProblem(d),
-                ListTile(key: const ValueKey('sync-now'), leading: const Icon(Icons.sync), title: Text(L('sync.now')), onTap: sync.syncNow),
               ]),
               SettingsSection(title: L('sync.devices'), footer: [L('sync.devices.footer'), if (s.renewed_from != null) L('sync.identityRenewed.note')].join('\n\n'), children: [
                 if (peers.isEmpty) ListTile(title: Text(L('sync.noOthers'))),
-                for (final p in peers)
+                for (final p in peers) ...[
                   ListTile(
                     leading: deviceIcon(p.kind, color: p.reachable ? null : Theme.of(context).disabledColor),
                     title: Text(p.name),
                     subtitle: Text([?deviceType(p.kind).$2, _peerLine(p, s.peers.where((x) => x.device == p.device).firstOrNull)].join(' · ')),
                   ),
+                  if (s.peers.where((x) => x.device == p.device).firstOrNull case final info? when clockSkewText(info) != null)
+                    ListTile(
+                      key: ValueKey('clock-${p.device}'),
+                      dense: true,
+                      leading: const Icon(Icons.running_with_errors, color: Colors.orange),
+                      title: Text(clockSkewText(info)!),
+                    ),
+                ],
               ]),
               SettingsSection(title: L('sync.addDevice'), footer: L('sync.addDevice.footer'), children: [
                 ListTile(key: const ValueKey('sync-show-code'), leading: const Icon(Icons.pin_outlined), title: Text(L('sync.showCodeEllipsis')), onTap: _showCode),

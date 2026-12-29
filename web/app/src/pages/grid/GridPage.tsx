@@ -2,8 +2,8 @@
 // MacMediaGridPage: the zoomable grid and nothing else; the title (on glass), the zoom, 选择 and the
 // selection's actions live in the toolbar (AppDelegate's grid / folderGrid / selecting modes).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Ellipsis, FolderMinus, FolderPlus, Minus, Plus, StarOff, Trash2, Undo2 } from 'lucide-react';
-import { folderKey, L, store, type ExportReport, type FeedItem, type FeedSort, type TrashItem } from '@twimshelf/core';
+import { Ellipsis, FolderMinus, FolderPlus, Minus, Plus, Share, StarOff, Trash2, Undo2 } from 'lucide-react';
+import { folderKey, L, store, type FeedItem, type FeedSort, type TrashItem } from '@twimshelf/core';
 import { Toolbar, ToolButton, ToolGroup, ToolSegment } from '../../components/Toolbar';
 import { openMenu, openMenuBelow, type MenuEntry } from '../../components/Menu';
 import { alertMessage, choose, openTagPicker, prompt } from '../../components/pickers';
@@ -17,10 +17,11 @@ import { useAsync, useStore } from '../../lib/hooks';
 import { folders, libraryChanged, libraryVersion, loadFirstCounts } from '../../lib/library';
 import { folderRoute, go, type GridPlace } from '../../lib/router';
 import { cachedThumb } from '../../lib/thumbs';
-import { fetchBeforeExport, holdOriginals } from '../../lib/offload';
+import { holdOriginals } from '../../lib/offload';
+import { dragOut } from '../../lib/dragOut';
+import { exportMediaZip, shareMenu } from '../../lib/share';
 import { openViewer } from '../../viewer/Viewer';
 import { revealInBrowse } from '../browse/reveal';
-import { exportFile, size } from '../settings/serverFiles';
 import { ZoomGrid, type ZoomGridHandle } from './ZoomGrid';
 import type { ZoomGridTile } from './scene';
 import './grid.css';
@@ -234,17 +235,20 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
       return m;
     }
     const loose = first.post_id.startsWith('loose:');
-    m.push({ label: loose ? L('grid.revealMedia') : L('grid.revealPost'), run: () => revealInBrowse(first) });
-    const fav = entry.some((x) => x.favorite);
+    const chosen = picked ? selectedMedia : entry;
+    if (!picked) m.push({ label: loose ? L('grid.revealMedia') : L('grid.revealPost'), run: () => revealInBrowse(first) });
+    m.push({ label: L('viewer.share'), children: shareMenu(chosen) });
+    const fav = chosen.some((x) => x.favorite);
     m.push({ label: fav ? L('common.unfavorite') : L('common.favorite'), run: () => void setFav(!fav, ids) });
     // tags and folders, as on a card in 浏览 (the same in every app)
-    m.push({ label: L('card.menu.tagMedia'), run: () => void openTagPicker({ item: first, post: entry, initialScope: 'media' }).then(libraryChanged) });
-    if (!loose) m.push({ label: L('card.menu.tagPost'), run: () => void openTagPicker({ item: first, post: entry, initialScope: 'post' }).then(libraryChanged) });
+    // (tagging is for one alone, not for several picked)
+    if (!picked) m.push({ label: L('card.menu.tagMedia'), run: () => void openTagPicker({ item: first, post: entry, initialScope: 'media' }).then(libraryChanged) });
+    if (!picked && !loose) m.push({ label: L('card.menu.tagPost'), run: () => void openTagPicker({ item: first, post: entry, initialScope: 'post' }).then(libraryChanged) });
     m.push({ label: L('common.addToFolder'), children: addToFolderMenu(ids) });
-    if (folder) m.push({ label: L('common.removeFromFolder'), run: async () => { await action('folder_remove', { media: ids, folder }).catch(() => null); libraryChanged(); } });
+    if (folder) m.push({ label: L('common.removeFromFolder'), run: () => void takeOut(ids) });
     m.push('separator');
-    m.push({ label: L('grid.trashMedia'), run: () => void trash({ media: ids }) });
-    if (!loose) m.push({ label: L('grid.trashPost'), run: () => void trash({ posts: [first.post_id] }) });
+    m.push({ label: L(ids.length > 1 ? 'grid.moveToTrash' : 'grid.trashMedia'), run: () => void trash({ media: ids }) });
+    if (!picked && !loose) m.push({ label: L('grid.trashPost'), run: () => void trash({ posts: [first.post_id] }) });
     return m;
   };
 
@@ -255,41 +259,6 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
     if (m.length) m.push('separator');
     m.push({ label: L('common.newFolderEllipsis'), run: async () => { const n = (await prompt(L('common.newFolder'), { placeholder: L('common.folderName') }))?.trim(); if (n) void addTo(ids, n); } });
     return m;
-  };
-
-  const exportFolderZip = async () => {
-    if (!folder) return;
-    const ids = entries.flatMap((e) => e.map((m) => m.media_id));
-    if (!ids.length) { toast(L('export.search.none')); return; }
-    // originals on other devices come back first, all of them (or nothing is exported)
-    const release = await fetchBeforeExport(ids);
-    if (!release) return;
-    toast(L('export.running', ids.length));
-    try {
-      const safe = folder.replace(/[\\/:*?"<>|]/g, '_');
-      const { report, status } = await exportFile<ExportReport>(
-        `${safe}.zip`,
-        (out) => core.readJson<ExportReport>('tl_export_media', {
-          media_ids: ids,
-          options: { tags: false, folders: false, media_only: true },
-          out,
-        }),
-      );
-      if (status === 'cancelled') return;
-      const summary = L('export.summaryMedia', report.media, size(report.bytes));
-      if (report.skipped.length > 0) {
-        // what was left out and why (an original on other devices, a damaged file…)
-        const lines = report.skipped.slice(0, 10).map((s) => L('export.skip.line', s.post_id, s.media_id.slice(0, 8), L(s.reason))).join('');
-        const more = report.skipped.length > 10 ? L('export.skip.more', report.skipped.length - 10) : '';
-        await alertMessage(L('export.doneIncomplete'), `${summary}\n\n${L('export.skipped', report.skipped.length)}${lines}${more}`);
-      } else {
-        toast(`${L('export.done')} · ${summary}`);
-      }
-    } catch (e) {
-      await alertMessage(L('export.failed'), e instanceof Error ? L(e.message) : L('common.notDone'));
-    } finally {
-      release();
-    }
   };
 
   useEffect(() => {
@@ -324,7 +293,7 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
       { label: L('grid.revealMedia'), run: () => void searchFor(browseKeys(place, folder)) },
     ];
     if (folder) m.push('separator',
-      { label: L('folder.exportZip'), run: () => void exportFolderZip() },
+      { label: L('folder.exportZip'), run: () => void exportMediaZip(entries.flatMap((e) => e.map((x) => x.media_id)), folder) },
       'separator',
       { label: L('folder.renameEllipsis'), run: () => void renameFolder(folder).then((n) => n && go(folderRoute(n))) },
       { label: L('folder.deleteEllipsis'), run: () => void deleteFolder(folder) });
@@ -349,6 +318,7 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
         <ToolButton label={L('common.restore')} disabled={!has} onClick={() => void restore(selectedIds)}><Undo2 size={16} strokeWidth={1.9} /></ToolButton>
         <ToolButton label={L('common.deletePermanently')} disabled={!has} onClick={() => void purge(selectedIds)}><Trash2 size={16} strokeWidth={1.9} /></ToolButton>
       </> : <>
+        <ToolButton label={L('viewer.share')} disabled={!has} onClick={(e) => openMenuBelow(e.currentTarget, shareMenu(selectedMedia))}><Share size={16} strokeWidth={1.9} /></ToolButton>
         <ToolButton label={L('common.addToFolder')} disabled={!has} onClick={(e) => openMenuBelow(e.currentTarget, addToFolderMenu())}><FolderPlus size={16} strokeWidth={1.9} /></ToolButton>
         {folder && <ToolButton label={L('common.removeFromFolder')} disabled={!has} onClick={() => void takeOut(selectedIds)}><FolderMinus size={16} strokeWidth={1.9} /></ToolButton>}
         {place === 'favorites' && <ToolButton label={L('common.unfavorite')} disabled={!has} onClick={() => void setFav(false, selectedIds)}><StarOff size={16} strokeWidth={1.9} /></ToolButton>}
@@ -389,6 +359,10 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
         }}
         onMenu={(i, e) => openMenu(e, tileMenu(i))}
         onSelected={setSelected}
+        onDragOut={bin ? undefined : (i, e, picture) => {
+          const entry = entries[i];
+          if (entry) dragOut(e, selected.has(entry[0].media_id) ? selectedMedia : entry, entry[0], picture);
+        }}
         onSettle={(l) => { setLevel(l); writePref('grid.level', String(l)); }} />
       {data.data && !entries.length && <div className="grid-empty">{bin ? L('grid.trashEmpty') : L('grid.empty')}</div>}
       <Toolbar overlay pill title={title(place, folder)} subtitle={subtitle} back={place === 'folder' && !selecting ? () => go({ page: 'folders' }) : undefined}>

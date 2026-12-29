@@ -162,10 +162,10 @@ Future<void> showCardMenu(
         for (final f in inFolders)
           _E(Icons.folder_outlined, f, children: [
             _E(Icons.photo_outlined, L('card.menu.removeMedia'),
-                action: () => runMediaAction(context, library, ActionKind.folderRemove, media: [item.media_id], folder: f, done: (_) => L('common.removeFromFolder'))),
+                action: () => runMediaAction(context, library, ActionKind.folderRemove, media: [item.media_id], folder: f, done: (n) => L('folder.removed', [n, f]))),
             if (!loose)
               _E(Icons.layers_outlined, L('card.menu.removePost'),
-                  action: () => runMediaAction(context, library, ActionKind.folderRemove, posts: [item.post_id], folder: f, done: (_) => L('common.removeFromFolder'))),
+                  action: () => runMediaAction(context, library, ActionKind.folderRemove, posts: [item.post_id], folder: f, done: (n) => L('folder.removed', [n, f]))),
           ]),
       ]),
   ];

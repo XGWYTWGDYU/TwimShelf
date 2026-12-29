@@ -132,6 +132,7 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
     const t = item.tags.find((x) => x.label === label);
     if (t) openMenu({ clientX: e.clientX, clientY: e.clientY }, tagMenu(item, t, host));
   }, [host]);
+  const onRecent = useCallback(() => addKeys(['r:recent']), [addKeys]);
   const onFavorite = useCallback(() => addKeys(['fav:favorite']), [addKeys]);
   const onFavoriteMenu = useCallback((item: FeedItem, e: React.MouseEvent) => {
     openMenu({ clientX: e.clientX, clientY: e.clientY }, favoriteMenu(item));
@@ -206,7 +207,7 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
         : posts.length === 0 ? <div className="browse-empty">{L(route.q ? 'feed.empty.noMatch' : 'feed.empty.library')}</div>
         : <Masonry ref={masonry} items={posts} active={active} density={density} keyOf={(p) => p.id} estimate={estimateCard} top={52 + 12} footer={end}
           render={(p, w) => <PostCard post={p} width={w} onOpen={openPost} onContext={onContext}
-            onTag={onTag} onTagMenu={onTagMenu} onFavorite={onFavorite} onFavoriteMenu={onFavoriteMenu} onAddTag={onAddTag}
+            onTag={onTag} onTagMenu={onTagMenu} onFavorite={onFavorite} onFavoriteMenu={onFavoriteMenu} onRecent={onRecent} onAddTag={onAddTag}
             marks={marks} highlight={flash?.id === p.id ? flash.page : undefined} />} />}
       {toolbar}
     </div>

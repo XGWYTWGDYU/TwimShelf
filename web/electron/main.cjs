@@ -1,7 +1,7 @@
 // The TwimShelf desktop app (Linux; a macOS build exists for testing only): starts the bundled
 // TwimShelf server on 127.0.0.1 with a token only this app knows, and shows the React app the
 // server serves. The window and the web page are the same code; only the server is local.
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, screen, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, nativeTheme, screen, session, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -102,12 +102,15 @@ function webFolder() {
   return process.env.TL_WEB || path.join(process.resourcesPath, 'web');
 }
 
+/** What the app takes besides the library, for 存储空间. */
 function applicationPaths() {
   const runtime = process.platform === 'darwin'
     ? [path.resolve(process.execPath, '../../..')]
     : [process.execPath, process.resourcesPath];
   if (!app.isPackaged) return [...runtime, app.getAppPath(), serverBinary(), webFolder()];
-  return process.platform === 'linux' && process.env.APPIMAGE ? [process.env.APPIMAGE] : runtime;
+  if (process.platform !== 'linux') return runtime;
+  // (with the page's own storage and caches, which Chromium keeps outside the data folder)
+  return [...(process.env.APPIMAGE ? [process.env.APPIMAGE] : runtime), app.getPath('userData')];
 }
 
 async function startServer() {
@@ -390,6 +393,16 @@ ipcMain.on('show-item', (e, p) => {
   const real = fs.realpathSync(p);
   const inside = Object.values(dataPaths()).some((d) => fs.existsSync(d) && real.startsWith(fs.realpathSync(d) + path.sep));
   if (inside) shell.showItemInFolder(real);
+});
+// media dragged out of a grid: the system's own drag of the files
+ipcMain.on('drag-files', (e, paths, picture) => {
+  if (!fromPage(e) || !Array.isArray(paths) || typeof picture !== 'string') return;
+  const roots = Object.values(dataPaths()).filter((d) => fs.existsSync(d)).map((d) => fs.realpathSync(d) + path.sep);
+  const files = paths.filter((p) => typeof p === 'string' && fs.existsSync(p)).map((p) => fs.realpathSync(p)).filter((p) => roots.some((d) => p.startsWith(d)) && fs.statSync(p).isFile());
+  if (!files.length || files.length !== paths.length) return;
+  let icon = picture.startsWith('data:image/png;') ? nativeImage.createFromDataURL(picture) : nativeImage.createEmpty();
+  if (icon.isEmpty()) icon = nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: 64 });
+  try { e.sender.startDrag({ file: files[0], files, icon }); } catch (error) { recordProblem('desktop', `drag: ${error?.stack ?? error}`); }
 });
 ipcMain.handle('open-path', async (e, p) => {
   if (!fromPage(e) || typeof p !== 'string' || !fs.existsSync(p)) return false;

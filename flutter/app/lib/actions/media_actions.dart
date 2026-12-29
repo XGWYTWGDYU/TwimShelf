@@ -6,6 +6,7 @@ import '../app/places.dart';
 import '../app/jobs.dart';
 import '../l10n/l10n.dart';
 import '../services/offload_support.dart';
+import 'share_media.dart';
 import 'tag_picker.dart';
 import '../widgets/text_menu.dart';
 import '../widgets/menus.dart';
@@ -56,6 +57,7 @@ Future<void> showMediaMenu(
       ] else ...[
         // where it is in 浏览: a loose media on its own, a post's media with its post
         entry(Icons.dynamic_feed_outlined, loose ? L('grid.revealMedia') : L('grid.revealPost'), () => library.reveal(item), key: 'menu-reveal'),
+        entry(Icons.ios_share, L('viewer.share'), () => shareItems(context, [item]), key: 'menu-share'),
         entry(item.favorite ? Icons.star_border : Icons.star, item.favorite ? L('common.unfavorite') : L('common.favorite'),
             () => runMediaAction(context, library, item.favorite ? ActionKind.unfavorite : ActionKind.favorite,
                 media: [item.media_id], done: (n) => L(item.favorite ? 'favorite.removed' : 'favorite.added', [n]))),
@@ -63,8 +65,8 @@ Future<void> showMediaMenu(
         if (!loose) entry(Icons.sell, L('card.menu.tagPost'), () => showTagPicker(context, library, item, wholePost: true)),
         entry(Icons.create_new_folder_outlined, L('common.addToFolder'), () => addToFolder(context, library, [item])),
         if (folder != null)
-          entry(Icons.folder_off_outlined, L('card.menu.removeMedia'),
-              () => runMediaAction(context, library, ActionKind.folderRemove, media: [item.media_id], folder: folder, done: (n) => L('common.removeFromFolder'))),
+          entry(Icons.folder_off_outlined, L('common.removeFromFolder'),
+              () => runMediaAction(context, library, ActionKind.folderRemove, media: [item.media_id], folder: folder, done: (n) => L('folder.removed', [n, folder]))),
         entry(Icons.delete_outline, L('grid.trashMedia'), () => runMediaAction(context, library, ActionKind.trash, media: [item.media_id], done: (n) => L('trash.moved', [n])), danger: true),
         if (!loose)
           entry(Icons.delete_sweep_outlined, L('grid.trashPost'), () => runMediaAction(context, library, ActionKind.trash, posts: [item.post_id], done: (n) => L('trash.moved', [n])), danger: true),
@@ -184,8 +186,6 @@ Future<String?> pickFolder(BuildContext context, LibraryModel library) async {
         content: SizedBox(
           width: 360,
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(L('folderPicker.message'), style: Theme.of(c).textTheme.bodySmall),
-            const SizedBox(height: 8),
             TextField(contextMenuBuilder: appTextMenu, controller: name, decoration: InputDecoration(hintText: L('common.newFolder')), onChanged: (_) => setState(() {})),
             if (typed.isNotEmpty && !folders.any((f) => f.name == typed))
               ListTile(leading: const Icon(Icons.create_new_folder_outlined), title: Text(L('folderPicker.new', [typed])), onTap: () => Navigator.pop(c, typed)),
@@ -206,13 +206,12 @@ Future<String?> pickFolder(BuildContext context, LibraryModel library) async {
   return chosen;
 }
 
-/// Puts media into a folder: each media's whole post (a loose media alone), as the native apps do.
+/// Puts the chosen media into a folder: those media only, as the grids of the other apps (a whole
+/// post has its own item on a card).
 Future<void> addToFolder(BuildContext context, LibraryModel library, List<FeedItem> items) async {
   final folder = await pickFolder(context, library);
   if (folder == null || !context.mounted) return;
-  final loose = items.where((i) => i.post_id.startsWith('loose:')).map((i) => i.media_id).toList();
-  final posts = items.where((i) => !i.post_id.startsWith('loose:')).map((i) => i.post_id).toSet().toList();
-  runMediaAction(context, library, ActionKind.folderAdd, media: loose, posts: posts, folder: folder, done: (_) => L('tags.toFolder.done', [folder]));
+  runMediaAction(context, library, ActionKind.folderAdd, media: [for (final i in items) i.media_id], folder: folder, done: (_) => L('tags.toFolder.done', [folder]));
 }
 
 /// How long [item] has left in the bin, or null when that is not known.

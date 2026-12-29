@@ -44,6 +44,8 @@ class LocalModels extends ChangeNotifier {
   AndroidChip chip = AndroidChip.none;
   List<ModelInfo> installed = const [];
   ModelDownloadStatus? download;
+  /// What interrupted downloads left, bytes by repo.
+  Map<String, int> interrupted = const {};
   /// Where models come from: `huggingface` or `modelscope` (the core keeps it beside the models).
   String source = 'huggingface';
   static const sourceNames = {'huggingface': 'Hugging Face', 'modelscope': 'ModelScope'};
@@ -100,7 +102,9 @@ class LocalModels extends ChangeNotifier {
   Future<void> refresh() async {
     final wanted = format;
     final found = await coreRunAsync(() => Core.installedModels().where((m) => m.format == wanted).toList());
+    final parts = await coreRunAsync(Core.interruptedModels);
     installed = found;
+    interrupted = parts;
     download = Core.modelStatus();
     notifyListeners();
   }

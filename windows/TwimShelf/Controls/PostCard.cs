@@ -38,6 +38,8 @@ public sealed partial class PostCard : UserControl
     readonly InlineVideo _video = new();
     readonly Button _prev, _next;
     readonly Border _counter;
+    readonly Border _bad;
+    readonly TextBlock _badText = new() { Foreground = new SolidColorBrush(Microsoft.UI.Colors.White), FontSize = 12, FontWeight = FontWeights.SemiBold };
     readonly TextBlock _counterText = new() { Foreground = new SolidColorBrush(Microsoft.UI.Colors.White), FontSize = 12, FontWeight = FontWeights.SemiBold };
     readonly TextBlock _author = new() { TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 };
     readonly RichTextBlock _text = new() { IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
@@ -75,6 +77,19 @@ public sealed partial class PostCard : UserControl
             IsHitTestVisible = false,
         };
         _mediaArea.Children.Add(_counter);
+        _bad = new Border
+        {
+            Child = _badText,
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0xD9, 0xC4, 0x2B, 0x1C)),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(7, 3, 7, 3),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(10),
+            Visibility = Visibility.Collapsed,
+            IsHitTestVisible = false,
+        };
+        _mediaArea.Children.Add(_bad);
         _mediaArea.PointerEntered += (_, _) => { _hovering = true; ShowArrows(true); };
         _mediaArea.PointerExited += (_, _) => { _hovering = false; ShowArrows(false); };
         // a tap on the media opens the viewer; one on the page arrows only turns the page
@@ -336,16 +351,57 @@ public sealed partial class PostCard : UserControl
         _mediaArea.Height = MediaHeight(item, _width);
         _counter.Visibility = Media.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         _counterText.Text = $"{Page + 1}/{Media.Count}";
+        _bad.Visibility = item.Bad != null ? Visibility.Visible : Visibility.Collapsed;
+        if (item.Bad != null) _badText.Text = BadText(item);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_counter, _counterText.Text);
         ShowArrows(_hovering);
         // tags of the page shown
         _tagShift.X = 0;
         _tags.Children.Clear();
         if (item.Favorite) _tags.Children.Add(FavoriteChip(item));
+        if (item.Recent) _tags.Children.Add(RecentChip());
         foreach (var t in item.Tags) _tags.Children.Add(Chip(t));
         var loose = Media[0].IsLoose();
-        _tagRow.Visibility = item.Tags.Count > 0 || item.Favorite || !loose ? Visibility.Visible : Visibility.Collapsed;
+        _tagRow.Visibility = item.Tags.Count > 0 || item.Favorite || item.Recent || !loose ? Visibility.Visible : Visibility.Collapsed;
         LoadMedia();
+    }
+
+    /// What is wrong with a media's file, as the other apps say it on the card.
+    static string BadText(FeedItem i) => i.Bad switch
+    {
+        "not_media" => L(i.IsVideo ? "bad.notVideo" : "bad.notPhoto"),
+        "decode" => L("bad.decode"),
+        "missing" => L("bad.missing"),
+        _ => L("bad.damaged"),
+    };
+
+    /// "◷ 最近添加" on what was downloaded lately; a click shows only those.
+    Border RecentChip()
+    {
+        var b = new Border
+        {
+            Child = new TextBlock
+            {
+                Text = L("card.recentPill"),
+                FontSize = 13,
+                Foreground = (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"],
+                FontWeight = FontWeights.Medium,
+                VerticalAlignment = VerticalAlignment.Center,
+            },
+            Height = 28,
+            Padding = new Thickness(9, 0, 10, 0),
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(1),
+        };
+        TagStyle.Box(b, ActualTheme == ElementTheme.Dark);
+        ToolTipService.SetToolTip(b, L("card.recent.tip"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, "recentBadge");
+        b.Tapped += (_, e) =>
+        {
+            e.Handled = true;
+            LibraryModel.Current.ShowInBrowse(new FeedFilter { RecentOnly = true });
+        };
+        return b;
     }
 
     Border FavoriteChip(FeedItem item)

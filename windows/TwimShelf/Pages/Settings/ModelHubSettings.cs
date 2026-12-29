@@ -102,7 +102,8 @@ public sealed partial class ModelHubSettings : SettingsSubpage
             {
                 var here = Local.Find(c.Folder) != null;
                 var entry = c;
-                var card = Card(L(c.NameKey), here ? L("hub.installed") : string.Join(" · ", L(c.NoteKey), Tier(c.Tier), Size(c.Bytes)), here ? "" : TierGlyph(c.Tier));
+                var card = Card(L(c.NameKey), here ? L("hub.installed")
+                    : string.Join(" · ", L(c.NoteKey), Tier(c.Tier), Local.Download?.Running != true && Local.Interrupted.TryGetValue(c.Repo, out var left) ? L("models.partial.resume", Size(left), Size(c.Bytes)) : Size(c.Bytes)), here ? "" : TierGlyph(c.Tier));
                 if (!here)
                 {
                     var b = new Button { Content = new FontIcon { Glyph = "", FontSize = 14 }, IsEnabled = Local.Download?.Running != true };

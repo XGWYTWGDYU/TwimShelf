@@ -1,13 +1,16 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:tl_core/tl_core.dart';
 
 import '../l10n/l10n.dart';
 import '../platform/apple_platform.dart';
 import '../platform/os.dart';
+import '../services/offload_support.dart';
 import '../widgets/menus.dart';
 
 const _channel = MethodChannel('org.twimshelf/share_inbox');
@@ -28,6 +31,49 @@ Future<void> shareMedia(BuildContext context, String path, {Rect? anchor}) async
         )
       : _menu(context, choices, anchor));
   chosen?.run();
+}
+
+/// 分享 of a grid: one media as in the viewers, several straight to the system's sheet. Originals
+/// kept on other devices come back first; those that cannot are left out, and the message says so.
+Future<void> shareItems(BuildContext context, List<FeedItem> items) async {
+  final paths = <String>[];
+  final away = <String>[];
+  for (final i in items) {
+    final here = OffloadSupport.viewPath(i.media_id);
+    here != null && here.original ? paths.add(here.path) : away.add(i.media_id);
+  }
+  if (away.isNotEmpty) {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final stop = ValueNotifier(false);
+    final done = ValueNotifier(0);
+    final route = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (c) => AlertDialog(
+        title: Text(L('offload.share.fetching')),
+        content: ValueListenableBuilder(valueListenable: done, builder: (_, n, _) => Text('$n / ${away.length}')),
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: Text(L('common.cancel')))],
+      ),
+    );
+    unawaited(navigator.push(route).whenComplete(() => stop.value = true));
+    var unavailable = 0;
+    for (final id in away) {
+      if (stop.value) return;
+      final r = await OffloadSupport.ensureOriginal(id, cancelled: stop);
+      if (stop.value) return;
+      r.kind == EnsureOutcomeKind.done && r.path != null ? paths.add(r.path!) : unavailable++;
+      done.value++;
+    }
+    if (route.isActive) navigator.removeRoute(route);
+    if (!context.mounted) return;
+    if (unavailable > 0) _toast(context, paths.isEmpty ? L('offload.share.unavailable') : L('offload.share.someUnavailable', [unavailable]));
+  }
+  if (paths.isEmpty || !context.mounted) return;
+  if (paths.length == 1) return shareMedia(context, paths.single);
+  if (await ApplePlatform.instance.share(paths)) return;
+  try {
+    await SharePlus.instance.share(ShareParams(files: [for (final p in paths) XFile(p)]));
+  } catch (_) {}
 }
 
 Future<_Choice?> _menu(BuildContext context, List<_Choice> choices, Rect? anchor) {

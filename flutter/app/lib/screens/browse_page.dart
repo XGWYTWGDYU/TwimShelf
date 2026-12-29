@@ -662,6 +662,21 @@ class _PostCardState extends State<PostCard> {
                 ),
               ),
             ),
+            if (current.bad != null)
+              Positioned(
+                top: 10,
+                left: 10,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    key: const ValueKey('badBadge'),
+                    decoration: BoxDecoration(color: const Color(0xD9FF3B30), borderRadius: BorderRadius.circular(12)),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      child: Text(_badText(current), style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                ),
+              ),
             if (widget.media.length > 1)
               Positioned(
                 top: 10,
@@ -701,7 +716,7 @@ class _PostCardState extends State<PostCard> {
                 child: Text(first.url!, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.primary)),
               ),
             ],
-            if (tags.isNotEmpty || current.favorite || !loose) ...[
+            if (tags.isNotEmpty || current.favorite || current.recent || !loose) ...[
               const SizedBox(height: 10),
               // one row of tags that scrolls sideways, the + at its end (as native)
               Row(children: [
@@ -710,7 +725,7 @@ class _PostCardState extends State<PostCard> {
                     height: tagRowHeight(MediaQuery.textScalerOf(context)),
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
-                      itemCount: (current.favorite ? 1 : 0) + tags.length,
+                      itemCount: (current.favorite ? 1 : 0) + (current.recent ? 1 : 0) + tags.length,
                       separatorBuilder: (_, _) => const SizedBox(width: 6),
                       itemBuilder: (context, i) {
                         if (current.favorite && i == 0) {
@@ -720,7 +735,11 @@ class _PostCardState extends State<PostCard> {
                                 media: [current.media_id], done: (n) => L('favorite.removed', [n])),
                           );
                         }
-                        final tag = tags[i - (current.favorite ? 1 : 0)];
+                        final before = current.favorite ? 1 : 0;
+                        if (current.recent && i == before) {
+                          return _RecentChip(onTap: () => widget.library.search(TokenQuery.keysFor(FeedFilter(recent_only: true))));
+                        }
+                        final tag = tags[i - before - (current.recent ? 1 : 0)];
                         return _TagChip(
                           tag: tag,
                           marks: widget.marks?.tags ?? const [],
@@ -778,7 +797,7 @@ class CardHeights {
     final text = first.text ?? '';
     if (text.isNotEmpty) h += _gap + m.lines(text, width - _sides - _caret) * m.body;
     if (first.url != null) h += _gap + m.small;
-    if (media[at].tags.isNotEmpty || media[at].favorite || !loose) h += _tagsGap + m.tags;
+    if (media[at].tags.isNotEmpty || media[at].favorite || media[at].recent || !loose) h += _tagsGap + m.tags;
     return h + _bottom;
   }
 }
@@ -1046,6 +1065,47 @@ class _FavoriteChip extends StatelessWidget {
             Icon(Icons.star, size: font * 0.92, color: const Color(0xFFF5B800)),
             SizedBox(width: font * 0.36),
             Text(L('card.favoritePill'), style: TextStyle(color: scheme.onSurface, fontSize: 13, fontWeight: FontWeight.w500)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// What is wrong with a media's file, as the native cards say it.
+String _badText(FeedItem item) => switch (item.bad) {
+      'not_media' => item.kind == MediaKind.video ? L('bad.notVideo') : L('bad.notPhoto'),
+      'decode' => L('bad.decode'),
+      'missing' => L('bad.missing'),
+      _ => L('bad.damaged'),
+    };
+
+/// 最近添加, for five days after a download: not a tag (it cannot be edited or removed), the same
+/// box with an orange dot.
+class _RecentChip extends StatelessWidget {
+  const _RecentChip({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final scaler = MediaQuery.textScalerOf(context);
+    final h = tagRowHeight(scaler), font = scaler.scale(13);
+    return Semantics(
+      label: L('place.recent'),
+      button: true,
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          key: const ValueKey('recentBadge'),
+          height: h,
+          decoration: _tagBox(scheme, h),
+          padding: EdgeInsets.only(left: font * 0.7, right: font * 0.78),
+          child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
+            Container(width: font * 0.54, height: font * 0.54, decoration: const BoxDecoration(color: Color(0xFFFF9500), shape: BoxShape.circle)),
+            SizedBox(width: font * 0.46),
+            Text(L('place.recent'), style: TextStyle(color: scheme.onSurface, fontSize: 13, fontWeight: FontWeight.w500)),
           ]),
         ),
       ),

@@ -4,7 +4,7 @@ import TLLocalAI
 import UIKit
 #endif
 
-/// The app's side of tagging: the queue itself is the core's (core/src/tagging.rs). Here is when it
+/// The app's side of tagging: the queue itself is the core's (core/src/tagging/). Here is when it
 /// may run on this device (not in the background, not while the app starts, not with a model that
 /// does not fit in memory), the pictures the core cannot make itself (a video's frame, HEIF), and how
 /// far it is, for the screens.
@@ -14,6 +14,8 @@ final class AutoTagger {
     static let progressChanged = Notification.Name("AutoTaggerProgress")
 
     private(set) var running = false
+    /// Paused by the person, until they go on or stop (not the pause of an app in the background).
+    private(set) var paused = false
     private(set) var outcome = "idle"
     private(set) var done = 0
     private(set) var total = 0
@@ -40,7 +42,11 @@ final class AutoTagger {
             MainActor.assumeIsolated { self.active = false; Core.taggingControl(.pause) }
         }
         nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { self.active = true; Core.taggingControl(.resume); self.follow(); self.startIfEnabled() }
+            MainActor.assumeIsolated { 
+                self.active = true
+                if !self.paused { Core.taggingControl(.resume) }
+                self.follow(); self.startIfEnabled()
+            }
         }
         #endif
         // New media (download, import, sync) → analyse it; ignore our own notifications.
@@ -114,7 +120,10 @@ final class AutoTagger {
     }
 
     /// The person's stop: automatic tagging too, until they ask for tagging again.
-    func stop() { Core.taggingControl(.stop) }
+    func stop() { paused = false; Core.taggingControl(.stop); post() }
+    /// Rests after the media it is on, until `resume`.
+    func pause() { paused = true; Core.taggingControl(.pause); post() }
+    func resume() { paused = false; Core.taggingControl(.resume); follow(); post() }
     /// Stops for now (the memory is needed, a model is deleted): the next change to the library goes on.
     func interrupt() { Core.taggingControl(.cancel) }
 

@@ -106,7 +106,6 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
     /// The field's own magnifier, kept while the mascot's takes its place.
     var plainSearchIcon: UIView?
     /// Tags for the suggestions, read once per search.
-    var tagCache: [TagCount] = []
     var folderCache: [(name: String, count: Int)] = []
     /// The L("place.folders") tab: its own navigation stack (folder → media), under the home's bar.
     private let emptyLabel = UILabel()
@@ -1509,14 +1508,13 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
                 UIMenu(title: t.label, image: UIImage(systemName: t.isAI ? (t.isUser ? "checkmark.seal.fill" : "sparkles") : "tag"), children: self.tagActions(t, item: item))
             }
             var folderItems: [UIMenuElement] = [self.folderAddMenu(title: L("common.addToFolder"), image: "folder.badge.plus", media: [item.mediaId])]
-            folderItems.append(self.folderAddMenu(title: L("card.menu.postToFolder"), image: "folder.fill.badge.plus", posts: [item.postId]))
+            if !item.isLoose { folderItems.append(self.folderAddMenu(title: L("card.menu.postToFolder"), image: "folder.fill.badge.plus", posts: [item.postId])) }
             let inFolders = Core.mediaFolders(item.mediaId)
             if !inFolders.isEmpty {
                 folderItems.append(UIMenu(title: L("common.removeFromFolder"), image: UIImage(systemName: "folder.badge.minus"), children: inFolders.map { f in
-                    UIMenu(title: f, image: UIImage(systemName: "folder"), children: [
-                        UIAction(title: L("card.menu.removeMedia")) { _ in _ = try? Core.removeFromFolder(f, media: [item.mediaId]); NotificationCenter.default.post(name: .libraryChanged, object: nil); self.reload(keepPosition: true) },
-                        UIAction(title: L("card.menu.removePost")) { _ in _ = try? Core.removeFromFolder(f, posts: [item.postId]); NotificationCenter.default.post(name: .libraryChanged, object: nil); self.reload(keepPosition: true) },
-                    ])
+                    let media = UIAction(title: L("card.menu.removeMedia")) { _ in self.removeFromFolder(f, media: [item.mediaId]) }
+                    let post = UIAction(title: L("card.menu.removePost")) { _ in self.removeFromFolder(f, posts: [item.postId]) }
+                    return UIMenu(title: f, image: UIImage(systemName: "folder"), children: item.isLoose ? [media] : [media, post])
                 }))
             }
             let redownload = UIAction(title: item.bad == nil ? L("card.menu.redownload") : L("card.menu.redownloadBad"), image: UIImage(systemName: "arrow.clockwise.icloud"),
@@ -1528,8 +1526,8 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
                 }))
             }
             delete.append(UIAction(title: L("card.menu.deleteMedia"), image: UIImage(systemName: "trash"), attributes: .destructive) { _ in self.deleteMedia([item]) })
-            delete.append(UIAction(title: L("card.menu.deletePost"), image: UIImage(systemName: "trash.square"), attributes: .destructive) { _ in
-                self.deletePost(item) })
+            if !item.isLoose { delete.append(UIAction(title: L("card.menu.deletePost"), image: UIImage(systemName: "trash.square"), attributes: .destructive) { _ in
+                self.deletePost(item) }) }
             var children: [UIMenuElement] = []
             if !top.isEmpty { children.append(UIMenu(title: "", options: .displayInline, children: top)) }
             let favAction = UIAction(title: item.isFavorite ? L("common.unfavorite") : L("common.favorite"),
@@ -1543,6 +1541,16 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
             children.append(UIMenu(title: "", options: .displayInline, children: delete))
             return UIMenu(children: children)
         })
+    }
+
+    private func removeFromFolder(_ folder: String, media: [String] = [], posts: [String] = []) {
+        guard let receipt = try? Core.action(.folderRemove, media: media, posts: posts, folder: folder), receipt.count > 0 else { return }
+        NotificationCenter.default.post(name: .libraryChanged, object: nil)
+        reload(keepPosition: true)
+        toast.show(L("folder.removed", receipt.count, folder), action: L("common.undo")) { [weak self] in
+            do { self?.toast.show(try Core.undo(receipt)) } catch { self?.toast.show(error.localizedDescription) }
+            NotificationCenter.default.post(name: .libraryChanged, object: nil)
+        }
     }
 
     /// Actions for one tag of one media (card menu and the tag chip's own long-press menu).

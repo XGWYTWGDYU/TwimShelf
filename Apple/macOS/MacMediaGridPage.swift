@@ -204,6 +204,13 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
         if let first = entry.first, !picked, onRevealPost != nil {
             m.addItem(ClosureMenuItem(first.isLoose ? L("grid.revealMedia") : L("grid.revealPost")) { [weak self] in self?.onRevealPost?(first) })
         }
+        m.addItem(ClosureMenuItem(L("viewer.share")) { [weak self] in
+            guard let self, let first = entry.first else { return }
+            let files = self.shareURLsFetchingTheRest(picked ? nil : entry)
+            guard !files.isEmpty else { return }
+            let tile = self.grid.viewerSourceFrame(for: first.mediaId).map { self.convert($0, from: nil) } ?? NSRect(x: self.bounds.midX, y: self.bounds.midY, width: 1, height: 1)
+            NSSharingServicePicker(items: files).show(relativeTo: tile, of: self, preferredEdge: .minY)
+        })
         // tags and folders, as on a card in 浏览 (the same in every app)
         if let first = entry.first {
             let fav = (picked ? selectedMedia : entry).contains(where: \.isFavorite)
@@ -218,10 +225,7 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
         addTo.submenu = addToFolderMenu(ids)
         m.addItem(addTo)
         if let folder {
-            m.addItem(ClosureMenuItem(L("common.removeFromFolder")) {
-                _ = try? Core.removeFromFolder(folder, media: ids)
-                NotificationCenter.default.post(name: .libraryChanged, object: nil)
-            })
+            m.addItem(ClosureMenuItem(L("common.removeFromFolder")) { [weak self] in self?.remove(ids, from: folder) })
         }
         m.addItem(.separator())
         m.addItem(ClosureMenuItem(L(ids.count > 1 ? "grid.moveToTrash" : "grid.trashMedia")) { [weak self] in
@@ -380,10 +384,11 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
 
     var selectedURLs: [URL] { selectedMedia.map(\.fileURL).filter { FileManager.default.fileExists(atPath: $0.path) } }
 
-    /// What the toolbar's Share hands over now (it cannot wait): the originals here. Offloaded ones
+    /// What Share hands over now (it cannot wait): the originals here of `media` (the selection when nil). Offloaded ones
     /// are fetched meanwhile, and the toast says when sharing again includes them.
-    func shareURLsFetchingTheRest() -> [URL] {
-        let missing = selectedMedia.filter { !FileManager.default.fileExists(atPath: $0.fileURL.path) }.map(\.mediaId)
+    func shareURLsFetchingTheRest(_ media: [FeedItem]? = nil) -> [URL] {
+        let media = media ?? selectedMedia
+        let missing = media.filter { !FileManager.default.fileExists(atPath: $0.fileURL.path) }.map(\.mediaId)
         if !missing.isEmpty {
             toast.show(L("offload.share.fetching"))
             Task { [weak self] in
@@ -399,7 +404,7 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
                 }
             }
         }
-        return selectedURLs
+        return media.map(\.fileURL).filter { FileManager.default.fileExists(atPath: $0.path) }
     }
     var hasSelection: Bool { !selectedMedia.isEmpty }
     var canZoomIn: Bool { grid.level < grid.levelCount - 1 }
@@ -442,19 +447,25 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
 
     private func add(_ ids: [String], to name: String) {
         do {
-            let n = try Core.addToFolder(name, media: ids)
+            let receipt = try Core.action(.folderAdd, media: ids, folder: name), n = receipt.count
             NotificationCenter.default.post(name: .libraryChanged, object: nil)
             clearSelection()
-            toast.show(n == 0 ? L("folder.allAlready", name) : L("folder.added", n, name))
+            toast.show(n == 0 ? L("folder.allAlready", name) : L("folder.added", n, name), action: n == 0 ? nil : L("common.undo")) { [weak self] in
+                do { self?.toast.show(try Core.undo(receipt)) } catch { self?.toast.show(error.localizedDescription) }
+                NotificationCenter.default.post(name: .libraryChanged, object: nil)
+            }
         } catch { macAlert(window, L("common.couldNotAddToFolder"), error.localizedDescription) }
     }
 
     func removeSelectedFromFolder() {
         guard let folder else { return }
-        let ids = selectedMedia.map(\.mediaId)
-        guard let receipt = try? Core.action(.folderRemove, media: ids, folder: folder) else { return }
-        NotificationCenter.default.post(name: .libraryChanged, object: nil)
+        remove(selectedMedia.map(\.mediaId), from: folder)
         clearSelection()
+    }
+
+    private func remove(_ ids: [String], from folder: String) {
+        guard let receipt = try? Core.action(.folderRemove, media: ids, folder: folder), receipt.count > 0 else { return }
+        NotificationCenter.default.post(name: .libraryChanged, object: nil)
         toast.show(L("folder.removed", receipt.count, folder), action: L("common.undo")) { [weak self] in
             do { self?.toast.show(try Core.undo(receipt)) } catch { self?.toast.show(error.localizedDescription) }
             NotificationCenter.default.post(name: .libraryChanged, object: nil)
@@ -498,7 +509,7 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
         })
         if let folder {
             m.addItem(.separator())
-            m.addItem(ClosureMenuItem(L("folder.exportZip")) { [weak self] in self?.exportZip(folder) })
+            m.addItem(ClosureMenuItem(L("folder.exportZip")) { [weak self] in MacFolderActions.exportZip(folder, in: self?.window) })
             m.addItem(ClosureMenuItem(L("folder.renameEllipsis")) { [weak self] in MacFolderActions.rename(folder, in: self?.window) { self?.onFolderRenamed?($0) } })
             m.addItem(ClosureMenuItem(L("folder.deleteEllipsis")) { [weak self] in MacFolderActions.delete(folder, in: self?.window) })
         }
@@ -529,22 +540,6 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
         item.submenu = sub
         item.setAccessibilityIdentifier("gridSort")
         return item
-    }
-
-    private func exportZip(_ name: String) {
-        let ids = Core.mediaIds(inFolder: name)
-        // originals on other devices come back first (or nothing is exported)
-        macFetchBeforeExport(window, ids) { [weak self] release in
-        let p = NSSavePanel()
-        p.nameFieldStringValue = name.replacingOccurrences(of: "/", with: "_") + ".zip"
-        p.beginSheetModal(for: self?.window ?? NSWindow()) { [weak self] r in
-            guard r == .OK, let url = p.url else { return release() }
-            macRun(self?.window, { defer { release() }; return try Core.exportMedia(ids, options: ExportOptions(tags: false, folders: false, mediaOnly: true), to: url) }) { r in
-                let more = r.skippedText
-                macAlert(self?.window, more.isEmpty ? L("export.done") : L("export.doneIncomplete"), L("export.summaryMedia", r.media, ActivityCenter.bytes(r.bytes)) + (more.isEmpty ? "" : "\n\n" + more))
-            }
-        }
-        }
     }
 }
 

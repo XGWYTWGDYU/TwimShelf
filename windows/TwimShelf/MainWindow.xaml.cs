@@ -75,6 +75,7 @@ public sealed partial class MainWindow : Window
         Viewer.Opened += OnViewerChanged;
         Viewer.Closed += OnViewerChanged;
         library.Changed += BuildSidebar;
+        library.Sync.Warning += message => Dialogs.Toast(this, message);
         Prefs.Instance.Changed += BuildSidebar;
         library.RevealRequested += _ => Go(Place.Browse);
         library.FilterRequested += _ => Go(Place.Browse);
@@ -251,7 +252,7 @@ public sealed partial class MainWindow : Window
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, count == null ? p.Title : L("format.commaJoin", p.Title, count));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(item, "side-" + p.Id);
         if (p.Folder is { } name)
-            item.ContextFlyout = FolderActions.Menu(this, name, onRenamed: n => { if (_place == p) Go(Place.OfFolder(n)); });
+            item.ContextFlyout = FolderActions.Menu(this, name, () => Go(p), onRenamed: n => { if (_place == p) Go(Place.OfFolder(n)); });
         else if (p == Place.AllFolders)
             item.ContextFlyout = FolderActions.NewMenu(this);
         return item;

@@ -14,9 +14,13 @@ public static class MediaActions
 
     public static bool IsLoose(this FeedItem i) => i.PostId.StartsWith("loose:");
 
-    /// The menu of one media (in a grid or on a card); folder: the folder the grid shows.
-    public static MenuFlyout Menu(FeedItem item, Place? place = null, IList<FeedItem>? post = null)
+    /// The menu of a media (in a grid, on a card, in the viewer), for `all` it stands for: the media
+    /// of its tile, or the several picked (`picked`), which leaves out what is for one alone.
+    public static MenuFlyout Menu(FeedItem item, Place? place = null, IReadOnlyList<FeedItem>? all = null, bool picked = false)
     {
+        all ??= [item];
+        var ids = all.Select(i => i.MediaId).ToList();
+        var fav = all.Any(i => i.Favorite);
         var lib = LibraryModel.Current;
         var m = new MenuFlyout();
         var I = FolderActions.Item;
@@ -27,20 +31,23 @@ public static class MediaActions
             return m;
         }
         // where it is in 浏览: a loose media on its own, a post's media with its post (as the other apps)
-        m.Items.Add(I(item.IsLoose() ? L("grid.revealMedia") : L("grid.revealPost"), "", () => lib.Reveal(item)));
+        if (!picked) m.Items.Add(I(item.IsLoose() ? L("grid.revealMedia") : L("grid.revealPost"), "", () => lib.Reveal(item)));
         m.Items.Add(I(
-            item.Favorite ? L("common.unfavorite") : L("common.favorite"),
-            item.Favorite ? "\uE8D9" : "\uE735",
-            () => _ = Run(item.Favorite ? ActionKind.Unfavorite : ActionKind.Favorite, media: [item.MediaId], done: n => L(item.Favorite ? "favorite.removed" : "favorite.added", n))));
-        m.Items.Add(I(L("card.menu.tagMedia"), "", () => _ = TagPicker.Show(item, wholePost: false)));
-        if (!item.IsLoose()) m.Items.Add(I(L("card.menu.tagPost"), "", () => _ = TagPicker.Show(item, wholePost: true)));
-        m.Items.Add(I(L("common.addToFolder"), "", () => _ = AddToFolder([item])));
+            fav ? L("common.unfavorite") : L("common.favorite"),
+            fav ? "\uE8D9" : "\uE735",
+            () => _ = Run(fav ? ActionKind.Unfavorite : ActionKind.Favorite, media: ids, done: n => L(fav ? "favorite.removed" : "favorite.added", n))));
+        if (!picked) m.Items.Add(I(L("card.menu.tagMedia"), "", () => _ = TagPicker.Show(item, wholePost: false)));
+        if (!picked && !item.IsLoose()) m.Items.Add(I(L("card.menu.tagPost"), "", () => _ = TagPicker.Show(item, wholePost: true)));
+        m.Items.Add(I(L("common.addToFolder"), "", () => _ = AddToFolder(all)));
         if (place?.Folder is { } folder)
-            m.Items.Add(I(L("card.menu.removeMedia"), "", () => _ = Run(ActionKind.FolderRemove, media: [item.MediaId], folder: folder, done: _ => L("common.removeFromFolder"))));
+            m.Items.Add(I(L("common.removeFromFolder"), "", () => _ = Run(ActionKind.FolderRemove, media: ids, folder: folder, done: n => L("folder.removed", n, folder))));
         // (no "show in Explorer": the library's own files are not for moving or deleting by hand)
+        var share = new MenuFlyoutSubItem { Text = L("viewer.share"), Icon = new FontIcon { Glyph = "\uE72D" } };
+        ShareMenu.Fill(share.Items, () => all);
+        m.Items.Add(share);
         m.Items.Add(new MenuFlyoutSeparator());
-        m.Items.Add(I(L("grid.trashMedia"), "", () => _ = Run(ActionKind.Trash, media: [item.MediaId], done: n => L("trash.moved", n))));
-        if (!item.IsLoose()) m.Items.Add(I(L("grid.trashPost"), "", () => _ = Run(ActionKind.Trash, posts: [item.PostId], done: n => L("trash.moved", n))));
+        m.Items.Add(I(L(ids.Count > 1 ? "grid.moveToTrash" : "grid.trashMedia"), "", () => _ = Run(ActionKind.Trash, media: ids, done: n => L("trash.moved", n))));
+        if (!picked && !item.IsLoose()) m.Items.Add(I(L("grid.trashPost"), "", () => _ = Run(ActionKind.Trash, posts: [item.PostId], done: n => L("trash.moved", n))));
         return m;
     }
 

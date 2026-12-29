@@ -287,7 +287,7 @@ export default function ModelHubPage() {
                       title={L(entry.name_key)}
                       detail={
                         part != null
-                          ? L('mac.models.partial', size(part), size(entry.bytes))
+                          ? L('models.partial.resume', size(part), size(entry.bytes))
                           : `${L(entry.note_key)} · ${size(entry.bytes)}`
                       }
                       trailing={

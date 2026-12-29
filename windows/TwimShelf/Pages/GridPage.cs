@@ -223,7 +223,7 @@ public sealed partial class GridPage : UserControl, IShellPage
             return m;
         }
         // the shared media menu, then this grid's own
-        var shared = MediaActions.Menu(e.First, _place);
+        var shared = MediaActions.Menu(e.First, _place, picked ? SelectedMedia : e.Items, picked);
         m.Items.Add(new MenuFlyoutSeparator());
         while (shared.Items.Count > 0) { var it = shared.Items[0]; shared.Items.RemoveAt(0); m.Items.Add(it); }
         return m;
@@ -287,6 +287,11 @@ public sealed partial class GridPage : UserControl, IShellPage
             else
             {
                 bar.PrimaryCommands.Add(B("\uE8F4", L("common.addToFolder"), async () => { await MediaActions.AddToFolder(SelectedMedia); SetSelecting(false); }, any));
+                var share = B("\uE72D", L("viewer.share"), () => { }, any);
+                var shareMenu = new MenuFlyout();
+                ShareMenu.Fill(shareMenu.Items, () => SelectedMedia);
+                share.Flyout = shareMenu;
+                bar.PrimaryCommands.Add(share);
                 if (_place == Place.Favorites)
                     bar.PrimaryCommands.Add(B("\uE8D9", L("common.unfavorite"), async () =>
                     {
@@ -359,7 +364,7 @@ public sealed partial class GridPage : UserControl, IShellPage
         if (_place.Folder is { } folder)
         {
             m.Items.Add(new MenuFlyoutSeparator());
-            m.Items.Add(I(L("folder.exportZip"), "\uE7B8", () => _ = ExportZip(folder)));
+            m.Items.Add(I(L("folder.exportZip"), "\uE7B8", () => _ = FolderActions.ExportZip(folder)));
             m.Items.Add(I(L("folder.renameEllipsis"), "\uE8AC", async () => { if (await FolderActions.Rename(MainWindow.Current!, folder) is { } n) MainWindow.Current!.Go(Place.OfFolder(n)); }));
             m.Items.Add(I(L("folder.deleteEllipsis"), "\uE74D", () => _ = FolderActions.Delete(MainWindow.Current!, folder)));
         }
@@ -395,25 +400,6 @@ public sealed partial class GridPage : UserControl, IShellPage
     static string SortTitle(string key) => key switch { "added" => L("grid.sort.added"), "posted" => L("grid.sort.posted"), _ => L("grid.sort.default") };
 
     static string KeepTitle(long days) => days switch { 0 => L("trash.neverShort"), 7 or 30 or 90 or 365 => L("trash.keep." + days), _ => L("trash.keep.days", days) };
-
-    async Task ExportZip(string name)
-    {
-        var w = MainWindow.Current!;
-        var ids = await TlCore.Run(() => TlCore.MediaIds(name));
-        // originals on other devices come back first, all of them (or nothing is exported)
-        if (await Offload.FetchBeforeExport(ids) is not { } release) return;
-        var path = await Pickers.SaveFile(w, string.Concat(name.Split(Path.GetInvalidFileNameChars())) + ".zip", ("ZIP", ".zip"));
-        if (path == null) { release(); return; }
-        try
-        {
-            var r = await Dialogs.Progress(w, L("export.running", _items.Count), () => TlCore.ExportMedia(ids, path, new ExportOptions { Tags = false, Folders = false, MediaOnly = true }),
-                () => TlCore.ExportStatus() is { Total: > 0 } p ? L("settings.backup.progress", p.Done, p.Total, Format.Bytes(p.Bytes)) : null, () => TlCore.CancelExport());
-            var more = Format.Skipped(r);
-            await Dialogs.Alert(w, more.Length == 0 ? L("export.done") : L("export.doneIncomplete"), L("export.summaryMedia", r.Media, Format.Bytes(r.Bytes)) + (more.Length == 0 ? "" : "\n\n" + more));
-        }
-        catch (Exception e) { await Dialogs.Alert(w, L("common.notDone"), e.Message); }
-        finally { release(); }
-    }
 
     public void Shown()
     {

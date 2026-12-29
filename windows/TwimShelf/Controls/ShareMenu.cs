@@ -1,4 +1,4 @@
-// The viewers' 分享: a small card with 另存为… (a copy where the person chooses) and 复制 (the file on
+// 分享 (the viewers and the grids): a small card with 另存为… (a copy where the person chooses) and 复制 (the file on
 // the clipboard, to paste in Explorer or another app; a photo's picture too).
 using Microsoft.UI.Xaml.Controls;
 using Windows.ApplicationModel.DataTransfer;
@@ -13,9 +13,19 @@ public static class ShareMenu
     public static MenuFlyout For(Func<Core.FeedItem> current)
     {
         var m = new MenuFlyout();
-        m.Items.Add(FolderActions.Item(L("windows.viewer.saveAs"), "", () => _ = SaveAs(current())));
-        m.Items.Add(FolderActions.Item(L("windows.viewer.copy"), "", () => _ = Copy(current())));
+        Fill(m.Items, () => [current()]);
         return m;
+    }
+
+    /// The same entries for what `chosen` gives; several are saved together as a ZIP.
+    public static void Fill(IList<MenuFlyoutItemBase> items, Func<IReadOnlyList<Core.FeedItem>> chosen)
+    {
+        items.Add(FolderActions.Item(L("windows.viewer.saveAs"), "", () =>
+        {
+            var c = chosen();
+            _ = c.Count == 1 ? SaveAs(c[0]) : FolderActions.ExportMedia([.. c.Select(i => i.MediaId)], L("export.search.fileNameAll"));
+        }));
+        items.Add(FolderActions.Item(L("windows.viewer.copy"), "", () => _ = Copy([.. chosen()])));
     }
 
     /// The original here before it is saved or copied: an offloaded one is fetched from another
@@ -52,16 +62,17 @@ public static class ShareMenu
         catch (Exception e) { Services.Diagnostics.Log("save as: " + e.Message); Dialogs.Toast(w, L("viewer.copyFailed")); }
     }
 
-    public static async Task Copy(Core.FeedItem item)
+    public static async Task Copy(params Core.FeedItem[] items)
     {
         var w = MainWindow.Current!;
-        if (!await OriginalHere(item)) return;
+        foreach (var item in items) if (!await OriginalHere(item)) return;
         try
         {
-            var file = await StorageFile.GetFileFromPathAsync(Path.GetFullPath(item.Path));
+            var files = new List<IStorageItem>();
+            foreach (var item in items) files.Add(await StorageFile.GetFileFromPathAsync(Path.GetFullPath(item.Path)));
             var data = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
-            data.SetStorageItems(new List<IStorageItem> { file });
-            if (!item.IsVideo) data.SetBitmap(RandomAccessStreamReference.CreateFromFile(file));
+            data.SetStorageItems(files);
+            if (items is [{ IsVideo: false }]) data.SetBitmap(RandomAccessStreamReference.CreateFromFile((StorageFile)files[0]));
             Clipboard.SetContent(data);
             Clipboard.Flush();
             Dialogs.Toast(w, L("viewer.copied"));

@@ -128,8 +128,8 @@ class _FolderRow extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final f = folder;
     return GestureDetector(
-      onLongPressStart: (d) => showFolderMenu(context, library, f.name, d.globalPosition),
-      onSecondaryTapUp: (d) => showFolderMenu(context, library, f.name, d.globalPosition),
+      onLongPressStart: (d) => showFolderMenu(context, library, f.name, d.globalPosition, onOpen: onOpen),
+      onSecondaryTapUp: (d) => showFolderMenu(context, library, f.name, d.globalPosition, onOpen: onOpen),
       child: ListTile(
         key: ValueKey('folder-${f.name}'),
         // the names in line with the rows of the other sections, whose icons are narrower

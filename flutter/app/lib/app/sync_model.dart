@@ -4,10 +4,21 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:tl_core/tl_core.dart';
 
+import '../l10n/l10n.dart';
 import '../platform/secrets.dart';
 import '../platform/apple_platform.dart';
 import '../platform/multicast.dart';
 import '../platform/os.dart';
+
+/// How far a device's clock is off, when that is enough to matter (the bin's dates and merging
+/// go by it); null otherwise.
+String? clockSkewText(PeerInfo p) {
+  final ms = p.clock_skew_ms;
+  if (!p.clock_warning || ms == null) return null;
+  final minutes = ms.abs() / 60000;
+  final amount = minutes >= 120 ? L('time.hoursValue', [minutes / 60]) : L('time.minutesValue', [minutes]);
+  return L('sync.clock.skew', [L(ms > 0 ? 'sync.clock.ahead' : 'sync.clock.behind', [amount])]);
+}
 
 /// LAN sync for the Flutter app: the account key (in the platform's secret store, as the native
 /// apps keep it in the Keychain), the core's listener, and the core's discovery, which finds the
@@ -31,6 +42,9 @@ class SyncModel extends ChangeNotifier {
   /// library reloads, without telling the others about it again.
   final remoteChanges = ValueNotifier<int>(0);
   int? _changes;
+  /// What the person should know now, wherever they are in the app (a clock that is off).
+  final warning = ValueNotifier<String?>(null);
+  final _warnedSkew = <String>{};
 
   /// The name the others show; on Apple platforms the native apps' (the runner knows it).
   static String deviceName = _hostName();
@@ -104,6 +118,10 @@ class SyncModel extends ChangeNotifier {
       _changes = s.changes;
       status = s;
       discovery = d;
+      for (final p in s.peers) {
+        final skew = clockSkewText(p);
+        if (skew != null && _warnedSkew.add(p.device)) warning.value = L('sync.clock.warning', [p.name, skew]);
+      }
       notifyListeners();
     } catch (_) {}
   }
@@ -185,7 +203,6 @@ class SyncModel extends ChangeNotifier {
   /// Joins the account of [peer] with the code it shows; the key arrives through the status.
   void join(DiscoveredPeer peer, String code) => Core.syncJoin(peer.host!, peer.port!, code.trim());
 
-  void syncNow() => Core.discoverySyncNow();
 
   /// The library changed here: the others hear of it in a few seconds.
   static void localChange() {

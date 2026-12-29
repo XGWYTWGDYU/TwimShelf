@@ -163,12 +163,13 @@ class _ModelHubPageState extends State<ModelHubPage> {
 
   Widget _curatedTile(CatalogEntry c, ColorScheme scheme) {
     final here = local.find(c.folder) != null;
+    final part = local.interrupted[c.repo];
     final (icon, color) = here ? (Icons.check_circle, Colors.green) : _tierIcon(c.tier, scheme);
     return ListTile(
       key: ValueKey('hub-curated-${c.folder}'),
       leading: Icon(icon, color: color),
       title: Text(c.name),
-      subtitle: Text(here ? L('hub.installed') : [c.note, _tierTitle(c.tier), _size(c.bytes)].join(' · ')),
+      subtitle: Text(here ? L('hub.installed') : part != null ? L('models.partial.resume', [_size(part), _size(c.bytes)]) : [c.note, _tierTitle(c.tier), _size(c.bytes)].join(' · ')),
       trailing: here ? null : IconButton(tooltip: L('common.download'), icon: const Icon(Icons.download), onPressed: local.download?.running == true ? null : () => _offer(c)),
     );
   }

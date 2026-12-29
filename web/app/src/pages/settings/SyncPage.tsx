@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { L, type DiscoveredPeer, type DiscoveryStatus, type OffloadStatus, type PeerInfo, type SyncStatus } from '@twimshelf/core';
+import { L, type DiscoveredPeer, type DiscoveryStatus, type OffloadStatus, type SyncStatus } from '@twimshelf/core';
 import {
   ArrowUpCircle, ClockAlert, CloudDownload, Laptop, LogOut, Monitor,
   Plus, Scan, Smartphone, Tablet, TriangleAlert,
@@ -9,6 +9,7 @@ import { Button, Spinner } from '../../components/ui';
 import type { MascotName } from '../../components/Mascot';
 import { change, LoadState, useTask } from '../../components/libraryControls';
 import { alertMessage, choose, prompt } from '../../components/pickers';
+import { clockSkewText } from '../../lib/clock';
 import { core } from '../../lib/core';
 import { useAsync, useInterval, useStore } from '../../lib/hooks';
 import { libraryChanged, stats } from '../../lib/library';
@@ -98,15 +99,6 @@ function formatAgo(seconds: number): string {
   if (diff < 3600) return L('time.minutesAgo', Math.floor(diff / 60));
   if (diff < 86400) return L('time.hoursAgo', Math.floor(diff / 3600));
   return L('time.daysAgo', Math.floor(diff / 86400));
-}
-
-function clockSkewText(p?: PeerInfo): string | null {
-  if (!p?.clock_warning || p.clock_skew_ms == null) return null;
-  const mins = Math.abs(p.clock_skew_ms) / 60_000;
-  const amount = mins >= 120
-    ? L('time.hoursValue', Math.round(mins / 60))
-    : L('time.minutesValue', Math.round(mins));
-  return L('sync.clock.skew', p.clock_skew_ms > 0 ? L('sync.clock.ahead', amount) : L('sync.clock.behind', amount));
 }
 
 export default function SyncPage() {
@@ -257,7 +249,8 @@ export default function SyncPage() {
               <CardRow
                 icon={<ArrowUpCircle size={15} strokeWidth={2} />}
                 color="orange"
-                title={L('sync.updateMac', counts!.newer_ops)}
+                title={L('sync.updateDevice')}
+                trailing={<span style={{ whiteSpace: 'nowrap' }}>{L('sync.pendingRecords')} · {L('common.items', counts!.newer_ops)}</span>}
                 detail={L('sync.newerOps').replaceAll('{app}', L('web.appName'))}
               />
             </Card>

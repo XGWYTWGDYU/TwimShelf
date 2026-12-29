@@ -1,10 +1,14 @@
 // Creating, renaming and deleting folders, from the sidebar, the overview, the grid's More menu and
 // the menu bar (MacFolderActions): the same alerts and the same rules (a name that is taken merges
 // the two, asked first).
-import { L } from '@twimshelf/core';
+import { folderKey, L } from '@twimshelf/core';
+import type { MenuEntry } from '../components/Menu';
 import { alertMessage, choose, prompt } from '../components/pickers';
 import { core } from './core';
 import { folders, libraryChanged } from './library';
+import { folderRoute, go } from './router';
+import { searchFor } from './search';
+import { exportMediaZip } from './share';
 
 const message = (e: unknown) => L(String((e as Error)?.message ?? e));
 
@@ -46,4 +50,17 @@ export async function deleteFolder(name: string): Promise<boolean> {
   try { await core.read(core.b.tl_delete_folder(name)); } catch { /* gone already */ }
   libraryChanged();
   return true;
+}
+
+/** A folder's menu, the same in the sidebar and the overview. */
+export function folderMenu(name: string, onRenamed?: (to: string) => void): MenuEntry[] {
+  return [
+    { label: L('common.open'), run: () => go(folderRoute(name)) },
+    { label: L('grid.revealMedia'), run: () => void searchFor([folderKey(name)]) },
+    'separator',
+    { label: L('folder.exportZip'), run: () => void core.feed({ filter: { folder: name } }).then((items) => exportMediaZip(items.map((i) => i.media_id), name)) },
+    'separator',
+    { label: L('folder.renameEllipsis'), run: () => void renameFolder(name).then((to) => { if (to) onRenamed?.(to); }) },
+    { label: L('folder.deleteEllipsis'), run: () => void deleteFolder(name) },
+  ];
 }

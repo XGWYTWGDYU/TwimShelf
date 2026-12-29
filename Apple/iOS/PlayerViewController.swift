@@ -788,7 +788,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         stack.translatesAutoresizingMaskIntoConstraints = false
         glass.contentView.addSubview(stack)
 
-        let rates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+        let rates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0]
         for (idx, r) in rates.enumerated() {
             if idx > 0 {
                 let sep = UIView()

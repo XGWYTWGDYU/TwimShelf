@@ -1681,9 +1681,10 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
             let retag = NSMenuItem(title: L("card.menu.retag"), action: nil, keyEquivalent: "")
             let sub = NSMenu()
             for id in taggers {
-                let modelMenu = NSMenu()
+                let modelMenu = taggers.count == 1 ? sub : NSMenu()
                 modelMenu.addItem(ClosureMenuItem(L("card.menu.retagAdd")) { AutoTagger.shared.retag([ref], model: id, replaceOld: false) })
                 modelMenu.addItem(ClosureMenuItem(L("card.menu.retagReplace")) { AutoTagger.shared.retag([ref], model: id, replaceOld: true) })
+                if taggers.count == 1 { break }
                 let mi = NSMenuItem(title: (id == ModelStore.shared.activeTaggerId ? "★ " : "") + ModelStore.shared.displayName(id), action: nil, keyEquivalent: "")
                 mi.submenu = modelMenu
                 sub.addItem(mi)
@@ -1701,14 +1702,14 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         }
         menu.addItem(.separator())
         menu.addItem(folderMenuItem(L("common.addToFolder"), media: [item.mediaId]))
-        menu.addItem(folderMenuItem(L("card.menu.postToFolder"), posts: [item.postId]))
+        if !item.isLoose { menu.addItem(folderMenuItem(L("card.menu.postToFolder"), posts: [item.postId])) }
         let inFolders = Core.mediaFolders(item.mediaId)
         if !inFolders.isEmpty {
             let out = NSMenuItem(title: L("common.removeFromFolder"), action: nil, keyEquivalent: "")
             let sub = NSMenu()
             for f in inFolders {
-                sub.addItem(ClosureMenuItem(L("mac.folder.removeMedia", f)) { [weak self] in _ = try? Core.removeFromFolder(f, media: [item.mediaId]); self?.reload(keepPosition: true) })
-                sub.addItem(ClosureMenuItem(L("mac.folder.removePost", f)) { [weak self] in _ = try? Core.removeFromFolder(f, posts: [item.postId]); self?.reload(keepPosition: true) })
+                sub.addItem(ClosureMenuItem(L("mac.folder.removeMedia", f)) { [weak self] in self?.removeFromFolder(f, media: [item.mediaId]) })
+                if !item.isLoose { sub.addItem(ClosureMenuItem(L("mac.folder.removePost", f)) { [weak self] in self?.removeFromFolder(f, posts: [item.postId]) }) }
             }
             out.submenu = sub
             menu.addItem(out)
@@ -1726,7 +1727,7 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
             menu.addItem(del)
         }
         menu.addItem(ClosureMenuItem(L("card.menu.deleteMedia")) { [weak self] in self?.deleteMedia([item]) })
-        menu.addItem(ClosureMenuItem(L("card.menu.deletePost")) { [weak self] in self?.deletePost(item) })
+        if !item.isLoose { menu.addItem(ClosureMenuItem(L("card.menu.deletePost")) { [weak self] in self?.deletePost(item) }) }
     }
 
     /// Menu for one tag of one media (card menu and right-click on a tag pill).
@@ -1743,6 +1744,16 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         sub.addItem(.separator())
         sub.addItem(ClosureMenuItem(L("card.menu.deleteTag")) { [weak self] in self?.deleteTag(t, from: item) })
         return sub
+    }
+
+    private func removeFromFolder(_ folder: String, media: [String] = [], posts: [String] = []) {
+        guard let receipt = try? Core.action(.folderRemove, media: media, posts: posts, folder: folder), receipt.count > 0 else { return }
+        NotificationCenter.default.post(name: .libraryChanged, object: nil)
+        reload(keepPosition: true)
+        toast.show(L("folder.removed", receipt.count, folder), action: L("common.undo")) { [weak self] in
+            do { self?.toast.show(try Core.undo(receipt)) } catch { self?.toast.show(error.localizedDescription) }
+            NotificationCenter.default.post(name: .libraryChanged, object: nil)
+        }
     }
 
     private func favoriteMenu(item: FeedItem) -> NSMenu {

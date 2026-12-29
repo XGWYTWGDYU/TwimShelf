@@ -23,6 +23,8 @@ public sealed class LocalModels
     /// null where there is none (on-device AI is then off).
     public string? Devices { get; private set; }
     public List<ModelInfo> Installed { get; private set; } = [];
+    /// Bytes by repo that interrupted downloads left.
+    public Dictionary<string, long> Interrupted { get; private set; } = [];
     public ModelDownloadStatus? Download { get; private set; }
     /// CUDA on a computer with an NVIDIA card (null: nothing to say about it). State is absent,
     /// driver (too old), ready, failed, unused or removing.
@@ -89,6 +91,7 @@ public sealed class LocalModels
         try
         {
             Installed = await TlCore.Run(() => TlCore.InstalledModels().Where(m => m.Format == Format).ToList());
+            Interrupted = await TlCore.Run(() => TlCore.InterruptedModels().ToDictionary(m => m.Repo, m => m.Bytes));
             Download = TlCore.ModelStatus();
         }
         catch { }
