@@ -1,6 +1,6 @@
 /* The sidebar in the Antigravity concept's look (15c2013), the same on the web and in the desktop
-   app: a grey panel, uppercase section titles, rows 32 high with a 9 gap, the selected row raised
-   on white with a hairline and its icon in the accent colour, counts in small monospaced digits.
+   app: a grey panel, quiet section titles, rows 32 high with a 9 gap, the selected row raised
+   on white with a hairline and its icon in the accent colour, counts in small digits of one width.
    The places and their order are the native sidebar's. */
 .sidebar { position: relative; flex: none; height: 100%; display: flex; flex-direction: column; background: var(--bg-sidebar); border-right: 1px solid var(--line); }
 .side-top { display: none; }
@@ -16,14 +16,16 @@
 .side-library-stat span { font-size: var(--text-xs); color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .side-library-gear { flex: none; color: var(--fg-3); }
 .side-library:hover .side-library-gear { color: var(--fg-2); }
-.side-title { font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--fg-3); padding: var(--sp-4) var(--sp-3) var(--sp-1); }
-.side-section:first-child .side-title { padding-top: var(--sp-1); }
+.side-title { font-size: var(--text-xs); font-weight: 600; color: var(--fg-3); padding: var(--sp-4) var(--sp-3) var(--sp-1); }
+/* a group whose first row says what it is has no title, only the space above it */
+.side-section.untitled { padding-top: var(--sp-3); }
+.side-section.untitled:first-child { padding-top: var(--sp-1); }
 .side-row { display: flex; align-items: center; gap: 9px; height: 32px; margin-bottom: 2px; padding: 0 var(--sp-3); border-radius: var(--r-sm); color: var(--fg-2); font-weight: 500; }
 .side-row.on { background: var(--bg-elevated); color: var(--fg); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 0 0 1px var(--line); }
 .side-icon { display: grid; place-items: center; flex: none; color: var(--fg-3); }
 .side-row.on .side-icon { color: var(--accent); }
 .side-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side-count { font-family: var(--font-mono); font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--fg-3); }
+.side-count { font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--fg-3); }
 .side-row.on .side-count { color: var(--fg-2); }
 .side-resize { position: absolute; top: 0; right: -3px; width: 6px; height: 100%; -webkit-app-region: no-drag; z-index: 5; }
 .side-resize, .side-resize * { cursor: col-resize !important; }

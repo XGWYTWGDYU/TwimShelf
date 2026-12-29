@@ -42,10 +42,11 @@ function Row({ to, icon, mascotName, label, count, menu }: { to: Route; icon: Re
   );
 }
 
-function Section({ title, children, menu }: { title: string; children: ReactNode; menu?: () => MenuEntry[] }) {
+/** `untitled`: its first row already says what the group is; the title is only read aloud. */
+function Section({ title, untitled, children }: { title: string; untitled?: boolean; children: ReactNode }) {
   return (
-    <div className="side-section" role="group">
-      <div className="side-title" onContextMenu={menu ? (e) => openMenu(e, menu()) : undefined}>{title}</div>
+    <div className={`side-section${untitled ? ' untitled' : ''}`} role="group" aria-label={title}>
+      {!untitled && <div className="side-title">{title}</div>}
       {children}
     </div>
   );
@@ -75,14 +76,14 @@ export function Sidebar() {
     <nav className="sidebar" style={{ width: w }} role="tree" aria-label="sidebar">
       <div className="side-top" />
       <div className="side-scroll">
-        <Section title={L('sidebar.library')}>
+        <Section title={L('sidebar.library')} untitled>
           <Row to={{ page: 'browse' }} mascotName="home" icon={<Layers2 size={z} strokeWidth={sw} />} label={L('place.browse')} />
         </Section>
         <Section title={L('sidebar.mediaTypes')}>
           <Row to={{ page: 'grid', place: 'photos' }} mascotName="image" icon={<Image size={z} strokeWidth={sw} />} label={L('place.photos')} count={f?.photos ?? s?.photos} />
           <Row to={{ page: 'grid', place: 'videos' }} mascotName="video" icon={<Video size={z} strokeWidth={sw} />} label={L('place.videos')} count={f?.videos ?? s?.videos} />
         </Section>
-        <Section title={L('place.folders')} menu={newFolderMenu}>
+        <Section title={L('place.folders')} untitled>
           <Row to={{ page: 'folders' }} mascotName="folder" icon={<GalleryVerticalEnd size={z} strokeWidth={sw} />} label={L('place.folders')} menu={newFolderMenu} />
           {f?.folders.map((x) => (
             <Row key={x.name} to={folderRoute(x.name)} mascotName="folder" icon={<Folder size={z} strokeWidth={sw} />} label={x.name} count={x.count} menu={rowMenu(x.name)} />
