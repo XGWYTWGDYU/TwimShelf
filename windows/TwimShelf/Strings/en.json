@@ -991,7 +991,7 @@
   "tags.sort.ai": "AI Tags",
   "tags.sort.count": "Items",
   "tags.sort.mine": "My Tags",
-  "tags.sortBy": "Sort by",
+  "tags.sortBy": "Sort by ",
   "tags.toFolder.done": "Put in “%@”",
   "tags.toFolder.message": "Every item in the library with this tag goes in (not those in Recently Deleted).",
   "tags.toFolder.partly": {

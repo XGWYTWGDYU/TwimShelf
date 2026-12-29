@@ -5,6 +5,7 @@
 // fast scroll does not queue hundreds of requests; results are remembered for the session.
 import type { FeedItem } from '@twimshelf/core';
 import { core } from './core';
+import { libraryChanged } from './library';
 import { mediaViewPath } from './offload';
 import { removeFile, upload } from '../pages/settings/serverFiles';
 
@@ -115,9 +116,24 @@ function pump(): void {
     running[l]++;
     make(w.item, w.side, w.kind).then(
       (url) => { failed.delete(key); done.set(key, url); w.resolve(url); },
-      (e) => { failed.set(key, Date.now()); w.reject(e); },
+      (e) => { failed.set(key, Date.now()); void reportIfBroken(w.item, w.side); w.reject(e); },
     ).finally(() => { running[l]--; pump(); });
   }
+}
+
+/** A photo that could not be shown is reported once per page: the core checks the file and records
+ *  the damage, and the card says so and offers a new download. Only when the server read the file
+ *  and could not decode it (422): a lost connection or a stopped server is no sign of damage. A
+ *  video that gives no frame may still play, so it is left alone. */
+const reported = new Set<string>();
+async function reportIfBroken(item: FeedItem, side: number): Promise<void> {
+  if (item.kind !== 'photo' || item.offloaded || item.bad || reported.has(item.media_id)) return;
+  reported.add(item.media_id);
+  try {
+    const answer = await fetch(`${core.transport.base}/api/scaled?path=${encodeURIComponent(item.path)}&side=${side}`, { credentials: 'same-origin' });
+    if (answer.status !== 422) { reported.delete(item.media_id); return; }
+    if (await core.read<string | null>(core.b.tl_report_thumbnail_failed(item.media_id))) libraryChanged();
+  } catch { reported.delete(item.media_id); }
 }
 
 async function make(item: FeedItem, side: number, kind: PictureKind): Promise<string> {

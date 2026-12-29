@@ -1001,7 +1001,7 @@
   "tags.sort.ai": "AI Tags",
   "tags.sort.count": "Items",
   "tags.sort.mine": "My Tags",
-  "tags.sortBy": "Sort by",
+  "tags.sortBy": "Sort by ",
   "tags.toFolder.done": "Put in “%@”",
   "tags.toFolder.partly": {
     "one": "%lld item newly added (the rest were already there)",
