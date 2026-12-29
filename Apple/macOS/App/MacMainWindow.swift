@@ -628,8 +628,6 @@ final class MacFoldersOverview: NSView, NSCollectionViewDataSource, NSCollection
 private final class FolderCoverItem: NSCollectionViewItem {
     static let id = NSUserInterfaceItemIdentifier("folderCover")
     private let cover = NSView()
-    private let scrim = NSView()
-    private let scrimGrad = CAGradientLayer()
     private let name = NSTextField(labelWithString: "")
     private var path: String?
     var onMenu: (() -> NSMenu)?
@@ -642,34 +640,23 @@ private final class FolderCoverItem: NSCollectionViewItem {
         cover.layer?.cornerCurve = .continuous
         cover.layer?.masksToBounds = true
         cover.layer?.contentsGravity = .resizeAspectFill
-        scrim.wantsLayer = true
-        scrimGrad.colors = [NSColor.clear.cgColor, NSColor.black.withAlphaComponent(0.55).cgColor]
-        scrim.layer?.addSublayer(scrimGrad)
         name.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
         name.textColor = .white
         name.lineBreakMode = .byTruncatingTail
-        name.shadow = { let s = NSShadow(); s.shadowColor = NSColor.black.withAlphaComponent(0.45); s.shadowBlurRadius = 3; s.shadowOffset = NSSize(width: 0, height: -1); return s }()
+        // the picture stays as it is: only the letters have a shadow, to be read on a light cover
+        name.shadow = { let s = NSShadow(); s.shadowColor = NSColor.black.withAlphaComponent(0.75); s.shadowBlurRadius = 4; s.shadowOffset = NSSize(width: 0, height: -1); return s }()
         cover.translatesAutoresizingMaskIntoConstraints = false
-        scrim.translatesAutoresizingMaskIntoConstraints = false
         name.translatesAutoresizingMaskIntoConstraints = false
         v.addSubview(cover)
-        cover.addSubview(scrim)
         cover.addSubview(name)
         NSLayoutConstraint.activate([
             cover.topAnchor.constraint(equalTo: v.topAnchor), cover.leadingAnchor.constraint(equalTo: v.leadingAnchor),
             cover.trailingAnchor.constraint(equalTo: v.trailingAnchor), cover.bottomAnchor.constraint(equalTo: v.bottomAnchor),
-            scrim.leadingAnchor.constraint(equalTo: cover.leadingAnchor), scrim.trailingAnchor.constraint(equalTo: cover.trailingAnchor),
-            scrim.bottomAnchor.constraint(equalTo: cover.bottomAnchor), scrim.heightAnchor.constraint(equalToConstant: 48),
             name.leadingAnchor.constraint(equalTo: cover.leadingAnchor, constant: 10),
             name.trailingAnchor.constraint(lessThanOrEqualTo: cover.trailingAnchor, constant: -10),
             name.bottomAnchor.constraint(equalTo: cover.bottomAnchor, constant: -8),
         ])
         view = v
-    }
-
-    override func viewDidLayout() {
-        super.viewDidLayout()
-        scrimGrad.frame = scrim.bounds
     }
 
     func set(_ f: FolderOverview.Folder) {
