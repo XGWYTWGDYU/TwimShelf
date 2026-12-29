@@ -15,23 +15,23 @@
 .toolbar-clear, .toolbar-clear .toolbar-space { pointer-events: none; }
 .toolbar-clear > :not(.toolbar-space), .toolbar-clear .toolbar-space > * { pointer-events: auto; }
 .toolbar-titles { min-width: 0; display: flex; flex-direction: column; justify-content: center; padding-left: 4px; }
-.toolbar-title { font-size: 15px; font-weight: 600; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
-.toolbar-subtitle { font-size: 11px; line-height: 13px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.toolbar-pill { height: 36px; max-width: 320px; padding: 0 14px; border-radius: 18px; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
-.toolbar-pill .toolbar-title { font-size: 13px; line-height: 16px; }
+.toolbar-title { font-size: var(--text-md); font-weight: 600; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
+.toolbar-subtitle { font-size: var(--text-xs); line-height: 13px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toolbar-pill { height: 36px; max-width: 320px; padding: 0 14px; border-radius: var(--r-pill); display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+.toolbar-pill .toolbar-title { font-size: var(--text-base); line-height: 16px; }
 .toolbar-items { display: flex; align-items: center; gap: 8px; }
 
 /* glass: the capsule material of the macOS 26 toolbar */
 .glass { background: var(--glass); backdrop-filter: blur(20px) saturate(1.6); -webkit-backdrop-filter: blur(20px) saturate(1.6); box-shadow: 0 0 0 0.5px var(--glass-edge), 0 1px 4px rgba(0, 0, 0, 0.06); }
-.tool-btn { height: 36px; min-width: 36px; padding: 0 10px; border: 0; border-radius: 18px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: var(--fg); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.tool-btn { height: 36px; min-width: 36px; padding: 0 10px; border: 0; border-radius: var(--r-pill); display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: var(--fg); font-size: var(--text-base); font-weight: 500; white-space: nowrap; }
 .tool-btn:active:not(:disabled) { background: color-mix(in srgb, var(--glass) 70%, var(--fg) 12%); }
-.tool-btn:disabled { color: var(--fg-3); }
+.tool-btn:disabled { color: var(--fg-disabled); }
 .tool-btn.tool-text { padding: 0 14px; }
 .tool-btn.tool-prominent { background: var(--accent); color: #fff; box-shadow: none; }
 .tool-btn.tool-prominent:active { filter: brightness(0.92); background: var(--accent); }
 .tool-btn.on { color: var(--accent); }
-.tool-group { height: 36px; border-radius: 18px; display: inline-flex; align-items: center; overflow: hidden; }
+.tool-group { height: 36px; border-radius: var(--r-pill); display: inline-flex; align-items: center; overflow: hidden; }
 .tool-seg { width: 38px; height: 36px; border: 0; background: none; display: grid; place-items: center; color: var(--fg); }
 .tool-seg + .tool-seg { box-shadow: -0.5px 0 0 var(--line); }
 .tool-seg:active:not(:disabled) { background: var(--bg-active); }
-.tool-seg:disabled { color: var(--fg-3); }
+.tool-seg:disabled { color: var(--fg-disabled); }

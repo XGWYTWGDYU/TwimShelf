@@ -361,7 +361,7 @@ export default function SyncPage() {
                       )}
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                      <span style={{ fontSize: 12.5, color: 'var(--fg-2)' }}>{L('sync.addDevice.detail')}</span>
+                      <span style={{ fontSize: 13, color: 'var(--fg-2)' }}>{L('sync.addDevice.detail')}</span>
                       <Button
                         kind="danger"
                         disabled={task.busy}
@@ -419,7 +419,7 @@ export default function SyncPage() {
                   <IconTile icon={<UserPlus size={20} strokeWidth={2} />} color="green" size={44} />
                   <div className="card-row-texts" style={{ gap: 4 }}>
                     <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--fg)' }}>{L('sync.first')}</div>
-                    <div className="card-row-detail" style={{ fontSize: 12.5 }}>{L('sync.first.footer')}</div>
+                    <div className="card-row-detail" style={{ fontSize: 13 }}>{L('sync.first.footer')}</div>
                   </div>
                   <Button
                     kind="primary"
@@ -459,7 +459,7 @@ export default function SyncPage() {
                     joinGroups.map((g, gi) => (
                       <div key={g.account} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                         {gi > 0 && <RowDivider />}
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600, color: 'var(--fg-2)' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: 'var(--fg-2)' }}>
                           <Users size={14} strokeWidth={2} />
                           <span>{g.title}</span>
                         </div>

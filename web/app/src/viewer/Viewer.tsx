@@ -480,9 +480,9 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
           </div>
         )}
         {ensureState.error && (
-          <div onMouseDown={(e) => e.stopPropagation()} style={{ position: 'absolute', top: 14, left: '50%', transform: 'translateX(-50%)', zIndex: 10, display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px', borderRadius: 16, background: 'rgba(20,20,22,0.82)', color: '#fff', fontSize: 13 }}>
+          <div onMouseDown={(e) => e.stopPropagation()} style={{ position: 'absolute', top: 14, left: '50%', transform: 'translateX(-50%)', zIndex: 10, display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px', borderRadius: 14, background: 'rgba(20,20,22,0.82)', color: '#fff', fontSize: 13 }}>
             <span>{ensureState.error}</span>
-            <button onClick={() => setRetryTick((n) => n + 1)} style={{ border: 0, borderRadius: 7, padding: '4px 10px', background: 'rgba(96,165,250,0.22)', color: '#60a5fa', fontWeight: 600, cursor: 'pointer' }}>{L('offload.retry')}</button>
+            <button onClick={() => setRetryTick((n) => n + 1)} style={{ border: 0, borderRadius: 6, padding: '4px 10px', background: 'rgba(96,165,250,0.22)', color: '#60a5fa', fontWeight: 600, cursor: 'pointer' }}>{L('offload.retry')}</button>
           </div>
         )}
         {/* back, at the top left (photo and video alike) */}

@@ -92,7 +92,7 @@ export function SearchExportDialog({
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <div>
-            <div style={{ fontSize: 13.5, fontWeight: 500 }}>{L('export.option.mediaOnly')}</div>
+            <div style={{ fontSize: 14, fontWeight: 500 }}>{L('export.option.mediaOnly')}</div>
             <div style={{ fontSize: 12, color: 'var(--fg-2)' }}>{L('export.option.mediaOnly.detail')}</div>
           </div>
           <Toggle label={L('export.option.mediaOnly')} checked={mediaOnly} disabled={busy} onChange={setMediaOnly} />
@@ -102,7 +102,7 @@ export function SearchExportDialog({
           <>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
               <div>
-                <div style={{ fontSize: 13.5, fontWeight: 500 }}>{L('export.option.tags')}</div>
+                <div style={{ fontSize: 14, fontWeight: 500 }}>{L('export.option.tags')}</div>
                 <div style={{ fontSize: 12, color: 'var(--fg-2)' }}>{L('export.option.tags.detail')}</div>
               </div>
               <Toggle label={L('export.option.tags')} checked={includeTags} disabled={busy} onChange={setIncludeTags} />
@@ -110,7 +110,7 @@ export function SearchExportDialog({
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
               <div>
-                <div style={{ fontSize: 13.5, fontWeight: 500 }}>{L('export.option.folders')}</div>
+                <div style={{ fontSize: 14, fontWeight: 500 }}>{L('export.option.folders')}</div>
                 <div style={{ fontSize: 12, color: 'var(--fg-2)' }}>{L('export.option.folders.detail')}</div>
               </div>
               <Toggle label={L('export.option.folders')} checked={includeFolders} disabled={busy} onChange={setIncludeFolders} />

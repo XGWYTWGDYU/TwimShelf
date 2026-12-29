@@ -722,7 +722,7 @@ function ExternalModelEditor({ initial, isNew, onClose }: {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <IconTile icon={<Network size={19} strokeWidth={2} />} color="accent" size={40} />
           <div className="card-row-texts">
-            <div className="card-row-detail" style={{ fontSize: 12.5 }}>{L('models.external.hint')}</div>
+            <div className="card-row-detail" style={{ fontSize: 13 }}>{L('models.external.hint')}</div>
           </div>
         </div>
 
@@ -750,7 +750,7 @@ function ExternalModelEditor({ initial, isNew, onClose }: {
           />
           {!isNew && hasKey && (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 2px' }}>
-              <span style={{ fontSize: 12.5, color: 'var(--fg-2)' }}>{L('web.ai.clearKey')}</span>
+              <span style={{ fontSize: 13, color: 'var(--fg-2)' }}>{L('web.ai.clearKey')}</span>
               <Toggle label={L('web.ai.clearKey')} checked={clear} onChange={setClear} />
             </div>
           )}

@@ -175,7 +175,7 @@ function RichTagPicker({ opts, done }: { opts: TagPickerOptions; done: () => voi
 
       {added.length > 0 && (
         <div style={{ marginTop: 10 }}>
-          <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--fg-2)', marginBottom: 6 }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-2)', marginBottom: 6 }}>
             {L('tagPicker.justAdded')}
           </div>
           <div className="picker-chips">
@@ -197,7 +197,7 @@ function RichTagPicker({ opts, done }: { opts: TagPickerOptions; done: () => voi
       )}
 
       <div style={{ marginTop: 10 }}>
-        <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--fg-2)', marginBottom: 6 }}>
+        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-2)', marginBottom: 6 }}>
           {q ? L('tagPicker.matching') : L('tagPicker.frequent')}
         </div>
         <div className="picker-list" style={{ maxHeight: 240, overflowY: 'auto' }}>

@@ -6,5 +6,5 @@
 .zoom-grid-scroller { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; outline: none; overscroll-behavior: contain; }
 .zoom-grid-scroller:focus-visible { outline: none; }
 .zoom-grid-spacer { position: relative; width: 100%; }
-.zoom-grid-footer { position: absolute; left: 0; right: 0; height: 18px; text-align: center; font-size: 12px; line-height: 18px; color: var(--fg-2); transition: opacity 0.2s; pointer-events: none; }
-.grid-empty { position: absolute; inset: 0; display: grid; place-items: center; font-size: 15px; color: var(--fg-2); pointer-events: none; }
+.zoom-grid-footer { position: absolute; left: 0; right: 0; height: 18px; text-align: center; font-size: var(--text-sm); line-height: 18px; color: var(--fg-2); transition: opacity 0.2s; pointer-events: none; }
+.grid-empty { position: absolute; inset: 0; display: grid; place-items: center; font-size: var(--text-md); color: var(--fg-2); pointer-events: none; }

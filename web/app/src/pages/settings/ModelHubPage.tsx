@@ -340,7 +340,7 @@ export default function ModelHubPage() {
                   size={34}
                 />
                 <div className="card-row-texts" style={{ gap: 4 }}>
-                  <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--fg)' }}>{shortName(r.repo)}</div>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--fg)' }}>{shortName(r.repo)}</div>
                   <div style={{ fontSize: 11, color: 'var(--fg-2)' }}>{r.repo.split('/')[0]}</div>
                   <div className="chips-row" style={{ gap: 5 }}>
                     <Pill text={L(`hub.tier.${r.tier}`)} color={tierColor(r.tier)} />
@@ -357,7 +357,7 @@ export default function ModelHubPage() {
         </div>
 
         {loading && (
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '4px 4px', color: 'var(--fg-2)', fontSize: 12.5 }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '4px 4px', color: 'var(--fg-2)', fontSize: 13 }}>
             <Spinner />
             <span>{L('hub.loading')}</span>
           </div>
@@ -383,7 +383,7 @@ export default function ModelHubPage() {
             type="button"
             className="nav-row-btn"
             onClick={() => setShowHidden(!showHidden)}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', color: 'var(--fg-2)', fontSize: 12.5 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', color: 'var(--fg-2)', fontSize: 13 }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                 <EyeOff size={14} strokeWidth={2} />
                 <span>{L('hub.hidden', hidden.length)}</span>
@@ -399,7 +399,7 @@ export default function ModelHubPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 4 }}>
               {hidden.map((h) => (
                 <div key={h.repo} style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                  <div className="selectable" style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--fg)' }}>{h.repo}</div>
+                  <div className="selectable" style={{ fontSize: 12, fontWeight: 500, color: 'var(--fg)' }}>{h.repo}</div>
                   <div style={{ fontSize: 11, color: 'var(--fg-2)' }}>{L(h.reason)}</div>
                 </div>
               ))}
@@ -487,7 +487,7 @@ function ModelHubRepoScreen({ repo, status, installed, busy, reloadStatus, onBac
           <Button onClick={detail.reload}>{L('models.retry')}</Button>
         </div>
       ) : !d ? (
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: 'var(--fg-2)', fontSize: 12.5 }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: 'var(--fg-2)', fontSize: 13 }}>
           <Spinner />
           <span>{L('hub.loading')}</span>
         </div>
@@ -548,7 +548,7 @@ function ModelHubRepoScreen({ repo, status, installed, busy, reloadStatus, onBac
               <Card spacing={8}>
                 {d.skipped.map((s) => (
                   <div key={s.name} style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                    <div className="selectable" style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--fg)' }}>{s.name}</div>
+                    <div className="selectable" style={{ fontSize: 12, fontWeight: 500, color: 'var(--fg)' }}>{s.name}</div>
                     <div style={{ fontSize: 11, color: 'var(--fg-2)' }}>{L(s.reason)}</div>
                   </div>
                 ))}

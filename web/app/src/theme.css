@@ -13,6 +13,7 @@
   --text-lg: 16px;
   --text-xl: 20px;
   --text-2xl: 24px;
+  --text-display: 32px; /* one big number or code on its own */
 
   --sp-1: 4px;
   --sp-2: 8px;
@@ -22,6 +23,7 @@
   --sp-6: 24px;
   --sp-8: 32px;
 
+  --r-xs: 4px;          /* only inside an --r-sm box */
   --r-sm: 6px;
   --r-md: 10px;
   --r-lg: 14px;
@@ -52,7 +54,8 @@
 
   --fg: #141416;
   --fg-2: #5c5d63;
-  --fg-3: #8d8e95;
+  --fg-3: #6c6d74;      /* the quietest text: still 4.5:1 on every surface */
+  --fg-disabled: #8d8e95;
   --line: rgba(18, 20, 24, 0.08);
   --line-strong: rgba(18, 20, 24, 0.14);
 
@@ -84,8 +87,6 @@
 
   /* older names some pages use */
   --bg-group: var(--bg-subtle);
-  --radius: var(--r-md);
-  --radius-lg: var(--r-lg);
   --shadow: var(--shadow-menu);
   color-scheme: light;
 }
@@ -109,7 +110,8 @@
     --placeholder-tile: #232328;
     --fg: #f4f4f5;
     --fg-2: #a1a1aa;
-    --fg-3: #71717a;
+    --fg-3: #8b8b94;
+    --fg-disabled: #71717a;
     --line: rgba(255, 255, 255, 0.08);
     --line-strong: rgba(255, 255, 255, 0.15);
     --accent: #3b82f6;

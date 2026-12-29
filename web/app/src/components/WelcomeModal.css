@@ -3,6 +3,7 @@
    zero sample media, light & dark adaptive). */
 
 .welcome-backdrop {
+  --fg-3: var(--fg-disabled); /* its drawings keep their light lines */
   position: fixed;
   inset: 0;
   z-index: 950;
