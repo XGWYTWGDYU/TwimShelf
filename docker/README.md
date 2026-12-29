@@ -1,19 +1,8 @@
-# TwimShelf Linux 服务器（Docker）
+# TwimShelf server with Docker
 
-虽然没谁的Nas有一块Nvidia GPU，但还是做了这个项目
+English | [简体中文](README.zh-CN.md)
 
-## 目录和端口
-
-| 容器内 | 内容 |
-| --- | --- |
-| `/app` | 程序本体，随镜像更新 |
-| `/data` | 全部数据：`library`（资料库和媒体）、`cache`（缩略图、视频封面、字体）、`models`、`exports`（备份和导出）、`uploads`（导入时上传的文件）、`app`（密钥、登录密码、设置） |
-| `2778` | 高雅端口 |
-
-如果你用过docker，应该知道端口和数据目录都可以自由映射，例如 `-p 8080:2778 -v /srv/twimshelf:/data`。
-
-## 安装
-
+## Install
 
 ```bash
 docker run -d --name twimshelf --restart unless-stopped \
@@ -22,80 +11,87 @@ docker run -d --name twimshelf --restart unless-stopped \
   ghcr.io/xgwytwgdyu/twimshelf:latest
 ```
 
-或者用 [`compose.yaml`](compose.yaml)（默认使用 host 网络，局域网同步需要它）：
+Or use [`compose.yaml`](compose.yaml). It uses host networking, which syncing with other devices needs:
 
 ```bash
 docker compose -f docker/compose.yaml up -d
 ```
 
-在浏览器访问 `http://<服务器地址>:2778`。
+Then open `http://<server address>:2778` in a browser.
 
-也可以从源码构建，版本号取自服务器自己的 `server/Cargo.toml`，镜像打包后放在构建目录的 `apps` 里：
+To build the image yourself, run the command below. The finished image is in `build/apps`.
 
 ```bash
 scripts/build.sh docker
 ```
 
-## 登录
+## Folders and port
 
-第一次启动会生成一个随机密码，打印在容器日志里，同时保存在 `/data/app/initial-password.txt`：
+| In the container | What it is |
+| --- | --- |
+| `/app` | The program. It is replaced with every update |
+| `/data` | Everything you keep: `library` (posts and media), `cache` (thumbnails, video covers, fonts), `models`, `exports` (backups and exports), `uploads` (files uploaded for import), `app` (keys, password, settings) |
+| `2778` | The port of the web page |
+
+You can map both to whatever you like, for example `-p 8080:2778 -v /srv/twimshelf:/data`.
+
+## Password
+
+The first start makes a random password. It is in the log, and in `/data/app/initial-password.txt`:
 
 ```bash
 docker logs twimshelf
 ```
 
-改成自己的密码（需要至少 8 位）：
+Set your own, with at least 8 characters:
 
 ```bash
 docker exec -it twimshelf twimshelf passwd
 ```
 
-- `twimshelf passwd --random` 生成新的随机密码。
-- 修改密码后所有已有会话需要重新登录，`initial-password.txt` 也会被删除。
+For a new random one, add `--random`. After a change, every browser has to sign in again, and `initial-password.txt` is deleted.
 
-## 环境变量
+## Settings
 
-| 变量 | 默认 | 说明 |
+Set these as environment variables:
+
+| Variable | Default | What it does |
 | --- | --- | --- |
-| `PUID`、`PGID` | `1000` | 以这个用户运行，并把 `/data` 交给它。也可以用 compose 的 `user:` |
-| `TL_PASSWORD` | 无 | 设置后就用它作为登录密码，每次启动都以它为准 |
-| `TL_ALLOW_PUBLIC` | `false` | 默认只接受局域网访问（包括 Tailscale 的 100.64.0.0/10）；设为 `true` 接受公网。警告，这很危险 |
-| `TL_DEVICE_NAME` | `TwimShelf Linux Server` | 局域网同步和浏览器扩展里显示的名字 |
-| `TL_PORT` | `2778` | 容器内的端口 |
-| `TL_DATA`、`TL_WEB` | `/data`、`/app/web` |  |
+| `PUID`, `PGID` | `1000` | The user the server runs as, who also gets to own `/data`. In compose you can use `user:` instead |
+| `TL_PASSWORD` | none | Sets the password |
+| `TL_ALLOW_PUBLIC` | `false` | Only the local network can connect, including Tailscale (100.64.0.0/10). `true` lets the whole internet in, which is dangerous |
+| `TL_DEVICE_NAME` | `TwimShelf Linux Server` | The name other devices and the browser extension see |
+| `TL_PORT` | `2778` | The port inside the container |
+| `TL_DATA` | `/data` | The data folder inside the container |
+| `TL_WEB` | `/app/web` | The folder with the web pages inside the container |
 
-## 功能
+## Features
 
-和electron app完全相同。
+The same as the Linux desktop app. Several browsers and devices can use it at the same time without harming the data.
 
+## Browser extension
 
-## 浏览器扩展
+Open **Settings → Browser Extension → Bind a Browser** on the web page, copy the binding text and paste it into the extension. More is in [extension/README.md](../extension/README.md) (Chinese).
 
-在网页「设置 → 浏览器扩展 → 绑定浏览器」里复制绑定文本，粘贴到扩展里即可，详见 [extension/README.md](../extension/README.md)。
+## Sync with other devices
 
-## 局域网同步
+Devices find each other over the local network with mDNS. This only reaches the container with host networking (`network_mode: host` or `--network host`). With `-p`, the web page works as usual, but other devices are not found.
 
-同步靠 mDNS 发现设备，组播只有在 host 网络（`network_mode: host` 或 `--network host`）下才能到达容器。用 `-p` 映射端口时网页版一切正常，只是发现不了局域网里的其他设备。
+If you use a firewall, allow TCP connections to the container and UDP port 5353. The port for syncing is chosen automatically.
 
-同步端口由核心自动选择。如果开了防火墙，请放行容器的 TCP 连接和 UDP 5353（mDNS）。
+## Access from the internet
 
-## 多人同时访问
+Connections from the internet are refused by default, also when they come through a reverse proxy. To allow them:
 
-可以在多个浏览器、多台设备上同时打开。核心对数据库的操作是串行的，不会损坏数据。
+1. Set `TL_ALLOW_PUBLIC=true`.
+2. Put the server behind an HTTPS reverse proxy, such as Caddy, Nginx or Cloudflare Tunnel.
+3. Set a strong password of your own with `twimshelf passwd`.
 
-## 公网访问
+There is no guarantee that the server cannot be used to break into your network.
 
-默认拒绝来自公网地址的请求，也会检查反向代理传来的 `X-Forwarded-For` 等请求头。需要从公网访问时：
+## Update
 
-1. 设置 `TL_ALLOW_PUBLIC=true`。
-2. 放在 HTTPS 反向代理之后，例如 Caddy、Nginx 或 Cloudflare Tunnel。
-3. 用 `twimshelf passwd` 换成自己的强密码。
-
-警告：不能保证程序不会成为网络攻击的入口
-
-## 更新
-
-镜像是程序，容器是运行中的程序，`/data` 是数据。用新镜像重建容器，映射相同的`/data` 即可。资料库格式的升级在启动时自动完成。
+Your data is in `/data`, outside the container. Get the new image and create the container again with the same `/data`. If the library needs converting, this happens by itself at the next start.
 
 ```bash
 docker compose -f docker/compose.yaml pull
@@ -105,29 +101,54 @@ docker compose -f docker/compose.yaml pull
 docker compose -f docker/compose.yaml up -d
 ```
 
-用 `docker run` 安装的：先 `docker pull ghcr.io/xgwytwgdyu/twimshelf:latest`，再 `docker rm -f twimshelf`，最后用原来的 `-p`、`-v`、`-e` 参数重新 `docker run`。
+If you used `docker run`: run `docker pull ghcr.io/xgwytwgdyu/twimshelf:latest`, then `docker rm -f twimshelf`, then your first `docker run` command again with the same options.
 
 ## GPU
 
-考虑到功耗原因，本地模型只在 GPU 上运行，不会fallback到CPU，你需要映射一个可用的来自NV，AMD和Intel的GPU
+Local models only run on a GPU, never on the CPU, because of the power it would use. Give the container an NVIDIA, AMD or Intel GPU. Without one, an external model is the better choice.
 
-**AMD 和 Intel**：映射 `/dev/dri`。镜像里是 Mesa 的 Vulkan 驱动，支持近几年的显卡和核显。
+### AMD and Intel
+
+Pass `/dev/dri` to the container. Graphics cards and built-in graphics from recent years work.
 
 ```bash
 docker run -d --name twimshelf --device /dev/dri -p 2778:2778 -v /path/to/data:/data ghcr.io/xgwytwgdyu/twimshelf:latest
 ```
 
-compose 里取消 `devices:` 那两行的注释。容器以 `PUID` 的身份运行时，会自动加入 `/dev/dri` 设备所属的用户组（render、video），不用另外设置权限。
+With compose, turn on these lines in [`compose.yaml`](compose.yaml). They are already there; remove the `# ` in front:
 
-**NVIDIA**：确保你安装了 NVIDIA 驱动 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)，再加上 `--gpus all`。然后在网页的 AI 页面下载 CUDA 组件：只需下载一次，它保存在 `/data` 里，更新镜像后仍会保留。2.3.0 及更早的镜像自带 CUDA，更新后需要这样下载一次。面向 RTX 20 系及以后的显卡。
-
-```bash
-docker run -d --name twimshelf --gpus all -p 2778:2778 -v /path/to/data:/data ghcr.io/xgwytwgdyu/twimshelf:latest
+```yaml
+    devices:
+      - /dev/dri:/dev/dri
 ```
 
-compose 里取消 `deploy:` 那一段的注释。
+You don't have to set permissions. The server joins the groups that own `/dev/dri` by itself.
 
-**多个 GPU**（或者一块 NVIDIA 显卡，它同时以 CUDA 和 Vulkan 两个设备出现）：程序使用真实任务在不同GPU上进行测试，选择最快的GPU。GPU 有增减时，下一次标记会重新比较。日志相关记录： `local ai: CUDA0 (…) 412 ms` 
+### NVIDIA
 
+For RTX 20 cards and later.
 
-对于没有GPU的设备，使用外部模型是更好选择
+1. Install the NVIDIA driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+2. Start the container with `--gpus all`:
+
+   ```bash
+   docker run -d --name twimshelf --gpus all -p 2778:2778 -v /path/to/data:/data ghcr.io/xgwytwgdyu/twimshelf:latest
+   ```
+
+   With compose, turn on these lines in [`compose.yaml`](compose.yaml):
+
+   ```yaml
+       deploy:
+         resources:
+           reservations:
+             devices:
+               - driver: nvidia
+                 count: all
+                 capabilities: [gpu]
+   ```
+
+3. Download the CUDA component on the AI page. It is kept in `/data`, so you only do this once. Images up to 2.3.0 had CUDA built in; after updating from one of them, download it once.
+
+### More than one GPU
+
+The server times each GPU on a real task and uses the fastest. It compares them again when a GPU is added or removed. An NVIDIA card can appear twice, once with CUDA and once with Vulkan. The results are in the log, for example `local ai: CUDA0 (…) 412 ms`.

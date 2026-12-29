@@ -2,77 +2,74 @@
 
 <h1 align="center">TwimShelf</h1>
 
-<p align="center">本地X帖子媒体库</p>
+<p align="center">Your own library of posts from X</p>
 
-TwimShelf 是一个本地的帖子存储库，基于rust后端和多种不同的前端技术构建，完全开源，代码可审查
+<p align="center">English | <a href="README.zh-CN.md">简体中文</a></p>
 
-## 注意
+TwimShelf saves posts from X, with their photos and videos, in a library on your own devices. It has a Rust core and a separate app for each platform. All of the code is open for anyone to read.
 
-程序目前处于早期预览状态，可能存在未知的问题，但主要是前端问题，后端经过大量测试、形式化验证和LLM审查
+## What it does
 
-## 功能
+- **Save posts**: paste a link to download a post, or import the JSON of your bookmarks from Twitter Web Exporter to download many at once. Add your cookies to download posts from locked accounts that you are allowed to see.
+- **Browse and search**: the home page shows your posts in random order, so there is something new each time. Search by tag, text, author and more, and combine them.
+- **Tag with AI**: tags are added automatically from the pictures and the text. Download a model from the built-in store and run it on your device, or connect an external API.
+- **Sync your devices**: they sync directly with each other over your local network, without iCloud.
+- **Back up**: export the media you choose, or the whole library as one package.
+- **Run it on a Linux server**: put it on a NAS or home server and use it in the browser.
+- **Browser extension**: download posts with one click on X.
 
-- **收集媒体**：粘贴链接下载帖子或导入Twitter Web Exporter脚本导出的收藏夹 JSON 进行批量下载。对于锁定账户，添加cookie后可以下载你有权查看的锁定帖子
-- **浏览与搜索**：主页采用随机展示，每次打开都有新鲜感。支持按标签、正文、作者等条件组合筛选
-- **AI 标记**：根据媒体和帖子内容自动打标签。可以从内置的模型商店下载本地模型，也可以接入外部 API
-- **设备间同步**：在局域网内去中心化同步，无需iCloud
-- **备份与维护**：可按筛选条件批量导出媒体，也可以导出完整包做冷备份
-- **Linux 服务器**：可在局域网内的 NAS 或任何 HomeLab 上部署，用浏览器访问网页版前端
-- **浏览器扩展**：在 X 网页上一键下载
+## Download
 
-## 计划中的变更
+Get it from the [Releases](https://github.com/XGWYTWGDYU/TwimShelf/releases) page. GitHub Actions builds every package from the public source code.
 
-更进一步的设计、UI细节和性能优化正在准备，此项目还将具有本地相册衍生项目
+- **macOS**: needs macOS 27 or later and Apple silicon. The app is ad-hoc signed and not notarized.
+- **iPhone and iPad**: the `.ipa` is not signed. Sign and install it with a sideloading tool of your own.
+- **Android**: `arm64-v8a` only.
+- **Windows**: run `setup.exe`.
+- **Linux**: make the `.AppImage` executable with `chmod +x`, then run it.
+- **Linux server**: use the Docker image, see below.
+- **Browser extension**: best installed through the desktop app, see below.
 
+## Docker
 
-
-## 下载
-
-在 [Releases](https://github.com/XGWYTWGDYU/TwimShelf/releases) 页面下载（每个平台分别发布，有各自的版本号）。所有安装包都由 GitHub Actions 从公开源码自动构建
-
-- **macOS**：需要 macOS 27 或更新，仅支持 Apple 芯片。安装包采用ad-hoc签名，未经公证。首次打开时系统会阻止，使用xattr命令清除隔离标签即可
-- **iPhone、iPad**：`.ipa` 没有签名，需要用自己的侧载工具重新签名后安装
-- **Android**：仅支持`arm64-v8a`
-- **Windows**：由于签名问题和媒体库转移功能的存在，msix打包的版本将在之后提供，现阶段请下载setup.exe。带有Flutter字样的安装包是兼容产物，实际上是native版本的副本
-- **Linux**：`chmod +x` 之后直接运行 `.AppImage`
-- **Linux 服务器**：Docker 镜像发布在 GitHub Container Registry，见下文
-- **浏览器扩展**：建议使用桌面程序托管
-
-应用程序具有未经验证的更新检查和自动安装功能（仅限可实现此功能的平台），资料库不会丢失，不要降级
-
-## docker版本
-
-支持部署在你的Nas，HomeLab，j1900软路由上
+Run TwimShelf on a NAS, a home server or even your router, and open it in a browser.
 
 ```bash
 docker run -d --name twimshelf --restart unless-stopped -p 2778:2778 -v /srv/twimshelf:/data ghcr.io/xgwytwgdyu/twimshelf:latest
 ```
 
-1. 用浏览器打开 `http://<服务器地址>:2778`。
-2. 默认登录密码在 `docker logs twimshelf`
-3. 使用命令 `docker exec -it twimshelf twimshelf passwd` 可改成自己的密码。
+1. Open `http://<server address>:2778` in a browser.
+2. Find the first password with `docker logs twimshelf`.
+3. Set your own with `docker exec -it twimshelf twimshelf passwd`.
 
-程序在容器的 `/app`，数据都在 `/data`，端口和数据目录可以随意映射。默认只接受局域网访问；局域网同步需要 host 网络（`--network host`）。如需在容器里使用本地 AI 标记，启动时需要透传 GPU（NVIDIA 加 `--gpus all`，AMD / Intel 加 `--device /dev/dri`）。更新时拉取新镜像、重建容器即可，数据不动。环境变量、公网访问、更新和 GPU 的详细说明见 [docker/README.md](docker/README.md)。
+The program is in `/app` inside the container and all your data is in `/data`. You can map the port and the data folder to whatever you like.
 
-## 浏览器扩展
+- **Access**: only your local network can connect by default.
+- **Sync**: syncing with other devices needs host networking (`--network host`).
+- **AI on the server**: pass a GPU to the container, with `--gpus all` for NVIDIA or `--device /dev/dri` for AMD and Intel.
+- **Updates**: pull the new image and create the container again. Your data stays.
 
-在网页上添加下载按钮，点击可发送到绑定的设备下载。支持绑定浏览器扩展的版本有：Windows、Linux、macOS 上的桌面版 App，和docker版本。
+More about settings, access from the internet, updates and GPUs is in [docker/README.md](docker/README.md).
 
-1. **安装**：
-   - **桌面程序托管方案**：在 Windows、macOS 或 Linux 桌面版 App 里打开「设置 → 浏览器扩展」，点击 **「下载扩展」**，扩展会保存到应用的数据目录。随后在 Chrome 或 Edge 打开 `chrome://extensions`，开启「开发者模式」，点击「加载已解压的扩展程序」并选择该目录即可（请勿删除该目录）。
-   - **仅使用 Linux 服务器 / 手动安装**：从 GitHub Releases 下载 `TwimShelf-extension-<版本>.zip` 解压（或直接使用本仓库的 `extension` 目录），同样加载已解压的扩展程序。
-2. **绑定**：在 TwimShelf 里打开「设置 → 浏览器扩展 → 绑定浏览器」。
-   - 同一台电脑上的 App：在扩展里输入 6 位绑定码。
-   - 其他电脑或 Linux 服务器：复制「绑定文本」，粘贴到扩展里。
-3. **更新**：
-   - 通过桌面版 App 下载并托管的扩展，App 每天会自动检查一次更新，你也可以在「设置 → 浏览器扩展」或已绑定浏览器旁手动点击「检查更新」。检测到新版本后点击更新，App 会直接覆盖托管目录中的文件，**无需退出浏览器**，更新完成后到 `chrome://extensions` 点击扩展卡片上的刷新按钮即可生效。扩展自身检测到新版本时，点弹窗里的「更新」也会直接跳转到桌面版 App 的扩展页面完成更新。
-   - 如果你此前已经把扩展手动放在其他目录安装，App 不会改动或接管你的原有目录。如需改由 App 托管，只需在 App 中重新点击「下载扩展」并在浏览器里改从该目录加载即可。
+## Browser extension
 
-桌面版 App 打开时才能接收（端口 27800 起，只接受本机和局域网），Linux 服务器随时接收。详见 [extension/README.md](extension/README.md)。
+It adds a download button to posts on X. It works with the desktop apps for Windows, macOS and Linux, and with the Docker version.
 
-## 从源码构建
+1. **Install**
+   - **With a desktop app**: open **Settings → Browser Extension** and click **Download Extension**. Then open `chrome://extensions` in Chrome or Edge, turn on **Developer mode**, click **Load unpacked** and choose the folder the app shows. Don't delete that folder.
+   - **With only a server, or by hand**: download `TwimShelf-extension-<version>.zip` from Releases and unzip it, or use the `extension` folder of this repository. Load it the same way.
+2. **Connect**: in TwimShelf, open **Settings → Browser Extension → Bind a Browser**.
+   - App on the same computer: type the 6-digit code into the extension.
+   - Another computer or a server: copy the binding text and paste it into the extension.
+3. **Update**
+   - If a desktop app downloaded the extension, the app looks for updates once a day. You can also click **Check for Updates**. You don't have to close the browser; the extension reloads itself about a minute after the update.
+   - If you put the extension in a folder of your own, the app leaves it alone. To let the app manage it, click **Download Extension** in the app and load the extension from the new folder.
 
-克隆后运行脚本，或者打开 Xcode 选择自己的开发者账号点击构建即可
+A desktop app has to be open to receive downloads. It listens on port 27800 or the next free one, for this computer and the local network only. A server receives them at any time. More is in [extension/README.md](extension/README.md) (Chinese).
+
+## Build it yourself
+
+Clone the repository and run the script. For the Apple apps, you can also open the project in Xcode, choose your developer account and build.
 
 ```bash
 git clone https://github.com/XGWYTWGDYU/TwimShelf.git
@@ -86,60 +83,63 @@ cd TwimShelf
 scripts/build.sh
 ```
 
-Windows 上运行 `powershell -ExecutionPolicy Bypass -File scripts\build.ps1`。详细说明、Xcode 的用法和常见问题见 **[构建指南](docs/BUILDING.md)**。
+On Windows, run `powershell -ExecutionPolicy Bypass -File scripts\build.ps1`. The [build guide](docs/BUILDING.md) (Chinese) covers the details, Xcode and common problems.
 
-自己的开发团队、签名、Bundle ID 和分享扩展开关写进 `Local.xcconfig`（见[构建指南](docs/BUILDING.md#本机设置localxcconfig)）。完整构建所需磁盘空间非常大，可以把 `build` 换成指向其他磁盘的符号链接
+- **Apple apps**: your team, signing, bundle ID and the share extension can be set in `Local.xcconfig`. The file is optional and stays out of Git ([how](docs/BUILDING.md#本机设置localxcconfig)).
+- **Disk space**: building everything takes tens of GB. `build` can be a symbolic link to a folder on another disk, or a junction on Windows ([how](docs/BUILDING.md#构建目录)).
 
-## 源码结构
+## What is in the source code
 
-| 目录 | 内容 |
+| Folder | Contents |
 | --- | --- |
-| `core` | Rust 核心：数据库、下载、导入、同步、搜索、资料库管理（和 `server` 同属根目录的 Cargo workspace）；`include/tl_core.h` 是它的 C 接口，`engines` 是它调用的本地模型引擎（`llama` 为 llama.cpp，`mlx` 为苹果设备上的 MLX） |
-| `Apple` | 原生苹果版（工程由 XcodeGen 按 `Apple/project.yml` 生成）：`Shared` 共享代码，`iOS`、`macOS` 平台界面，`ShareExtension` 分享扩展 |
-| `flutter/app` | Flutter 版应用（Android/iOS/iPadOS） |
-| `web` | React 前端：网页版（服务器提供）和 Linux 桌面版（`web/electron`） |
-| `windows` | 原生 Windows 版：`TwimShelf`，`Setup/stub` 安装包外壳 |
-| `flutter/tl_core`、`tl_native`、`tl_llama` | Flutter 插件：Rust 核心绑定、平台能力、llama.cpp 推理 |
-| `server` | docker版本 |
-| `docker` | Docker 镜像和 compose 示例 |
-| `extension` | Chromium 浏览器扩展源码（随 GitHub Release 打包，并由桌面版 App 托管下载与更新） |
-| `scripts` | 构建准备、打包和检查脚本 |
-| `.github/workflows` | 自动构建和发布 |
+| `core` | The Rust core: database, downloads, import, sync and search. `include/tl_core.h` is its C interface; `engines` holds the engines for local models (llama.cpp, and MLX on Apple devices) |
+| `Apple` | The native Mac, iPhone and iPad apps |
+| `windows` | The native Windows app and its installer |
+| `flutter/app` | The Flutter app for Android, iPhone and iPad |
+| `flutter/tl_core`, `tl_native`, `tl_llama` | Flutter plugins: the core, system features, and llama.cpp |
+| `web` | The web app, and the Linux desktop app (`web/electron`) |
+| `server` | The server in the Docker version |
+| `docker` | The Docker image and a compose example |
+| `extension` | The browser extension |
+| `scripts` | Scripts for building, packaging and checking |
+| `.github/workflows` | Automatic builds and releases |
 
-## 参与贡献
+## Contributing
 
-欢迎通过 Issue 反馈问题，或者通过 Pull Request 提交改进。个人签名设置请写进 `Local.xcconfig`
-## 关于本地 AI 功能
+Report problems in Issues and send improvements as pull requests. Keep your own signing settings in `Local.xcconfig`.
 
-- **安卓版本**：在天玑 9600 Pro、骁龙 8EE6、骁龙 8E 上通过测试，分别使用 llama+Vulkan 和 OpenCL
-- **Linux 版本**：在 NVIDIA 5090、NVIDIA 3090 上通过测试，分别使用 llama+CUDA 和 Vulkan
-- **Mac 版本**：在 Apple M3、Apple M4 上通过测试，使用 MLX
-- **iOS 版本**：在 Apple M3、Apple A19 上通过测试，使用 MLX
-- **Windows 版本**：在 AMD 6650 XT、RX 580 上通过测试，使用 llama+Vulkan
+## AI on your device
 
-上述测试主要使用的是 Qwen 2.5 模型，Apple 设备使用 MLX 模型，其余均为 GGUF 模型，所有非 Apple 桌面设备都是 x64 构建。
+Tested on:
 
-由于高通方面和 llama.cpp 对高通设备的支持不完全，Vulkan 无法正常推理，应用程序不得不使用 OpenCL，但它也无法完全运行在 GPU 上，速度极慢，在 8EE6 上测得 3 tokens/s 的成绩，prefill 速度更惊人。阿里 MNN 等方案经评估无法使用，具体情况请在 App 内部查看，总之不建议在高通 GPU 上使用该功能。
-在 9600 Pro 设备上的测试显示推理速度偏慢。
+| Platform | Hardware | Runs with |
+| --- | --- | --- |
+| Android | Dimensity 9600 Pro | llama.cpp, Vulkan |
+| Android | Snapdragon 8EE6, 8E | llama.cpp, OpenCL |
+| Linux | NVIDIA 5090, 3090 | llama.cpp, CUDA and Vulkan |
+| Windows | AMD 6650 XT, RX 580 | llama.cpp, Vulkan |
+| Mac | Apple M3, M4 | MLX |
+| iPhone and iPad | Apple M3, A19 | MLX |
 
-对于安卓端未提到的处理器平台，都使用 Vulkan 模式，但未经验证。对于 Windows 和 Linux，应用程序不在 NVIDIA、AMD、Intel 之外的 GPU 上进行推理；如果存在多个 GPU，程序会自动使用真实任务进行基准测试，当 GPU 被移除时，会自动 fallback 到剩余 GPU 中最快的一块。所有版本的程序都拒绝 fallback 到 CPU，经测试，即便是数十个核心的服务器 CPU，体验也不佳。验证时使用的所有操作系统版本都是当下最新的大版本。WOA 设备由于硬件特殊且我没有对应设备，本地 AI 功能已被关闭。应用程序也不对老设备的运行效率和可靠性作出保证。
+Most tests used Qwen 2.5 models: MLX models on Apple devices, GGUF models everywhere else. The Windows and Linux builds were x64.
 
-对于 NVIDIA GPU，可以在 AI 页面下载 CUDA 组件来加速，这能获得更好的速度；不下载时使用 Vulkan。所有 Apple 设备都被限定为仅使用 GPU，这对 M6 设备而言可能是体验降级。
+- **Snapdragon phones**: not recommended for now. Vulkan does not give correct results on these GPUs, so the app uses OpenCL, which cannot run everything on the GPU. We measured 3 tokens/s on the 8EE6, and reading the prompt is slow too. Alibaba's MNN did not work for this either; the app explains why. Other engines are being looked at.
+- **Dimensity 9600 Pro**: works, but on the slow side.
+- **Other Android chips**: use Vulkan, but have not been tested.
+- **Windows and Linux**: only NVIDIA, AMD and Intel GPUs are used. With several GPUs, the app times each one on a real task and picks the fastest. If that one is removed, it moves to the fastest of the rest.
+- **NVIDIA**: download the CUDA component on the AI page for more speed. Without it, Vulkan is used.
+- **No GPU**: local models never run on the CPU, on any platform.
 
-Apple 设备之间可以互传模型，GGUF 设备之间也可以。
+Devices that use the same model format can send models to each other.
 
-下载应用后建议首先修改提示词，对于小模型而言，贴切内容类型的提示词效果有明显改善。
+Change the prompt before you start. With small models, a prompt that fits your kind of pictures makes a clear difference. If a few pictures get many useless tags, the model is simply not smart enough.
 
-如果在少量媒体中观察到大量不必要标签，这是模型智能程度影响所致。
+## The interface
 
-## 关于 UI
-程序在 Windows、iPhone、iPad、Mac 上具有原生 UI，在 Android 设备上具有原生体验，在 Linux 和 Web 上采用 Web 技术，实际资源占用等方面不存在缺陷
+The apps for Windows, Mac, iPhone and iPad are fully native, and the Android app feels at home on Android. Linux and the browser use web technology, without a noticeable cost in memory or speed.
 
-所有的原生版本和 Flutter 版本都在真实设备上进行相对全面的测试。因设备差异，不保证在用户的设备上绝对不会出错。Linux 的 Electron 版本在 Chrome OS 上进行过初步观察，不存在明显问题。Web 和 Electron 共享绝大部分前端代码，经测试无明显问题。
+## License
 
+The code is under the [MIT License](LICENSE). Third-party libraries, and models you download in the app, have their own licenses. Every release comes with a `THIRD-PARTY-NOTICES.txt`.
 
-## 许可证
-
-项目代码采用 [MIT 许可证](LICENSE)。第三方依赖和应用内下载的模型适用各自的许可证，每个发布版本都附有 `THIRD-PARTY-NOTICES.txt`。
-
-TwimShelf 是独立项目，与 Twitter / X 没有隶属关系。保存内容的权利仍属于各自的权利人，仅供个人使用，不要用于再分发。
+TwimShelf is an independent project and is not affiliated with Twitter / X. What you save still belongs to its owners. Keep it for personal use and don't redistribute it.

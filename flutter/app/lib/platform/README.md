@@ -1,48 +1,60 @@
-# Platform integration hooks
+# Phone and tablet features
 
-What the helpers here expect of their callers. Both are wired in `lib/app/library.dart` (after
-the core opens) and `lib/services/downloads.dart`; keep these rules when changing that code.
+The files here use what Android and iOS offer beyond Flutter itself, such as picture in picture,
+background work and the share menu. Most of them explain themselves. Two need some background.
 
-## Secrets
+## Passwords and keys: `secrets.dart`
 
-After WidgetsFlutterBinding.ensureInitialized and successful Core.open, call:
+`Secrets.read`, `write` and `delete` keep small secrets in the system's own safe place: the Keychain
+on iOS, the Keystore on Android. If that fails, the result is `SecretsUnavailable`; the
+secret is never saved as plain text instead. Writing an empty value deletes it.
+
+When the app runs on a test library (`TL_LIBRARY_DIR`), secrets are only kept until it closes.
+
+The cookies of the X account are not here. They are in the library.
+
+## Things shared to the app: `share_inbox.dart`
+
+This handles photos, videos and links that arrive from Android's share menu, and files dropped on
+the app on an iPad.
+
+What happens to them:
+
+1. They are copied into `Shares/Inbox`, one folder for each share.
+2. The app shows the share page, where the user picks a folder or cancels. Links are downloaded
+   into `Shares/Staging` meanwhile, not into the library.
+3. After the user confirms, everything goes into the library. After cancelling, the copies are
+   deleted.
+
+If an import fails, the share stays in the inbox, and the app tries again the next time it is
+opened. Half-copied shares are deleted after a day.
+
+Only links to posts on X are accepted, including the fx and vx versions of its address.
+
+### Using it in code
+
+`lib/app/library.dart` and `lib/services/downloads.dart` already do this. Open the library first,
+listen for events, and only then call `start()`:
 
 ```dart
-final result = await Session.applyStoredCookies();
-if (result is SecretsUnavailable<void>) {
-  // Show the UI's localized secrets-unavailable state.
-}
-```
-
-Import platform/secrets.dart (use an import prefix if your UI also has a Session type). Secrets.read/write/delete return typed results; they never expose backend exception text. Cookie keys are auth_token and ct0. Empty writes delete a key. Reapply both cookies after edits. No plaintext fallback exists, including debug. Secrets live in the Keychain (iOS) and the Keystore (Android).
-
-## Shares
-
-`share_inbox.dart` receives what Android's share sheet hands over, and media dropped on the window (Android, iOS).
-Create one ShareInbox after the core library is opened, subscribe first, then await inbox.start(). It observes resume automatically. Dispose the subscription and inbox at shutdown.
-
-```dart
-final inbox = ShareInbox();
-final subscription = inbox.events.listen((event) async {
-  if (event is ShareLinksReady) {
-    // Pass event.links to the download flow; persist/enqueue successfully first.
-    // Use event.id as an idempotency key, since delivery is at least once.
-    await enqueueLinks(event.id, event.links);
-    await inbox.acknowledgeLinks(event.id);
-  } else if (event is ShareFilesImported) {
-    // Refresh stats/feed and show the catalog-based import summary.
-    refreshLibrary(event.report);
-  } else if (event is ShareInboxFailure) {
-    // Localized failure state. The source remains queued for the next resume.
+final inbox = ShareInbox(asks: true);
+inbox.events.listen((event) async {
+  switch (event) {
+    case ShareNeedsChoice():
+      // show the share page, then call inbox.confirm(event) or inbox.discard(event)
+    case ShareLinksReady():
+      await enqueueLinks(event.id, event.links);
+      await inbox.acknowledgeLinks(event.id);
+    case ShareFilesImported():
+      // new posts are in the library: reload
+    case ShareInboxFailure():
+      // tell the user; it is tried again later
   }
 });
 await inbox.start();
 ```
 
-No automatic downloads happen in the receiver/helper: the UI owns queue policy and cookie prompts. Files import through Core.importLooseDirAsync(consume:true,keepTo:...). Handle callback failures without acknowledging the links. Do not acknowledge merely because a dialog opened. A restart/resume can redeliver an unacknowledged event; the UI/download queue must deduplicate by event.id.
+Call `acknowledgeLinks` only once the links are saved in the download queue. Until then the same
+links can arrive again, even after a restart, so that none get lost.
 
-Native Android storage is filesDir/Shares-Debug for debug, filesDir/Shares otherwise. It follows Shares/Inbox/<id>.partial -> <id> atomic publication and Shares/Kept/<id> problem-file retention. Content resolver streams are copied to regular local files while URI grants are active. Text shares ignore Chrome preview-image URIs; only image/video MIME intents may copy media attachments. No retained content URI, storage permission or network work is used. Published text links use an additive _links.json sidecar (native Apple inbox defines only files); Dart moves it to Shares/Links/<id>.json before importing the flat media folder. That file is deleted only by acknowledgeLinks. Include the selected Shares root among owned source roots when deleting import-history records, as in the native app.
-
-Only post links on x.com/twitter.com and the core's fx/vx mirror hosts are accepted. They normalize to https://x.com/<user>/status/<id> and discard tracking queries. Profile/unrelated/spoofed links and non-content attachments are rejected. Unfinished partial shares are ignored; abandoned ones older than a day are removed. Failed imports stay queued and are retried on a future resume. Symlinks are never imported.
-
-Chooser labels are generated from assets/l10n catalogs by generateShareCatalog; the cold-start activity reads the same bundled catalog for its confirmation. No translation duplicates are maintained. Debug entry lib/dev/share_smoke.dart logs only event counts, acknowledges synthetic links without downloading, and imports synthetic file shares.
+In debug builds the folder is called `Shares-Debug` on Android.

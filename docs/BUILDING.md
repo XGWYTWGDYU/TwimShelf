@@ -99,7 +99,7 @@ open flutter/app/ios/Runner.xcworkspace
 
 ### 安装到真机和本机（命令行）
 
-先在 `Local.xcconfig` 里填好 `TL_TEAM`。产物放进构建目录，要给 `xcodebuild` 指定 `-derivedDataPath`，否则会落到 Xcode 默认的 DerivedData：
+先在 `Local.xcconfig` 里填好 `TL_TEAM`。不指定 `-derivedDataPath` 时，产物在构建目录的 `cache/xcode/native` 里，文件夹名由 Xcode 决定；这里指定它，是为了让产物的路径固定（这份缓存是单独的，第一次会重新下载 Swift 依赖）：
 
 ```bash
 C=$(python3 scripts/apply.py where cache)
@@ -117,7 +117,7 @@ xcrun devicectl list devices
 xcrun devicectl device install app --device <设备 UDID> "$C/xcode/TwimShelf/Build/Products/Release-iphoneos/TwimShelf.app"
 ```
 
-Mac 版把 scheme 换成 `TwimShelf-macOS`、destination 换成 `'platform=macOS,arch=arm64'`，产物在 `Release/TwimShelf.app`，拷到「应用程序」即可。Flutter 版用 `flutter install -d <设备 UDID> --release`（在 `flutter/app` 里运行；`flutter/app/build` 是指向构建目录的链接）。
+Mac 版把 scheme 换成 `TwimShelf-macOS`、destination 换成 `'platform=macOS,arch=arm64'`，产物在 `Release/TwimShelf.app`，拷到「应用程序」即可。Flutter 版在 `flutter/app` 里先运行 `flutter build ios --release`，再运行 `flutter install -d <设备 UDID> --release`（`flutter/app/build` 是指向构建目录的链接）。
 
 ## 服务器、网页版和 Docker
 
@@ -137,7 +137,7 @@ scripts/build.sh docker
 docker build -f docker/Dockerfile --build-arg VERSION="$(python3 scripts/apply.py version server)" --build-arg RUST_VERSION="$(sed -nE 's/^channel *= *"([^"]+)".*/\1/p' rust-toolchain.toml)" --build-arg NODE_VERSION="$(tr -d ' \n' < web/.node-version)" -t twimshelf .
 ```
 
-运行、登录、更新和公网访问见 [docker/README.md](../docker/README.md)。
+运行、登录、更新和公网访问见 [docker/README.zh-CN.md](../docker/README.zh-CN.md)。
 
 ### 不用 Docker 开发
 
@@ -154,7 +154,7 @@ cargo build -p tl-server --release
 ```
 
 ```bash
-TL_DATA=/某个测试目录 TL_WEB=web/app/dist TL_PORT=2778 "$(python3 scripts/apply.py where cache)/cargo/release/twimshelf-server"
+TL_DATA=/某个测试目录 TL_WEB=web/app/dist TL_PORT=2778 "$(python3 scripts/apply.py where cache)/cargo-target/release/twimshelf-server"
 ```
 
 `core` 和 `server` 是同一个 Cargo workspace（根目录的 `Cargo.toml`），共用一份 `Cargo.lock`。
@@ -163,7 +163,7 @@ TL_DATA=/某个测试目录 TL_WEB=web/app/dist TL_PORT=2778 "$(python3 scripts/
 
 ## 浏览器扩展
 
-`extension` 目录是独立的 Chromium 扩展（Manifest V3），和主项目没有关联：没有构建步骤。扩展和每个前端一样有自己的版本号，就是 `manifest.json` 里的 `version`：改了扩展就手动提高它，推送后单独发布为 `extension-v<版本>`。发布时打包成 `TwimShelf-extension-<扩展版本>.zip`，桌面版 App 在所有 Release 里按这个文件名找最新的扩展。其余内容构建脚本都不处理。在 `chrome://extensions` 打开开发者模式，选择「加载已解压的扩展程序」并选中这个目录；改了代码后在同一页面点刷新。扩展和 App 之间的接口在 `core/src/extension.rs`：桌面版 App 监听 27800–27809 端口（仅本机和局域网），服务器在自己的端口下提供 `/ext/`。
+`extension` 目录是独立的 Chromium 扩展（Manifest V3），和主项目没有关联：没有构建步骤。扩展和每个前端一样有自己的版本号，就是 `manifest.json` 里的 `version`：改了扩展就手动提高它，推送后单独发布为 `extension-v<版本>`。发布时打包成 `TwimShelf-extension-<扩展版本>.zip`，桌面版 App 在所有 Release 里按这个文件名找最新的扩展。其余内容构建脚本都不处理。在 `chrome://extensions` 打开开发者模式，选择「加载已解压的扩展程序」并选中这个目录；改了 `manifest.json` 的版本号，扩展会在一分钟左右自动重新加载；只改了代码时，在同一页面点刷新。扩展和 App 之间的接口在 `core/src/extension.rs`：桌面版 App 监听 27800–27809 端口（仅本机和局域网），服务器在自己的端口下提供 `/ext/`。
 
 ## 其他平台
 
@@ -315,6 +315,14 @@ scripts/flutter/test.sh
 ```bash
 cargo test -p tl-server
 ```
+
+网页版（类型检查和测试）：
+
+```bash
+npm run check --prefix web
+```
+
+核心里最不能出错的规则另有形式化证明，见 [core/verification/README.md](../core/verification/README.md)。
 
 网格缩放回放测试在 Xcode 里运行 `GridTests` scheme。标记为 `#[ignore]` 的 Rust 测试要联网或者要真实账号，运行前先看一下源码，需要的帖子链接和 Cookie 通过环境变量传入。
 

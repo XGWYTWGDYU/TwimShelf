@@ -1,15 +1,19 @@
-# HEIC and AVIF
+# HEIC and AVIF pictures
 
-The `heif` feature of the core, on in every build except the native Apple apps': the Flutter
-app, the native Windows app (`build.ps1`) and the server (a default feature of
-`server/Cargo.toml`, so Docker and the Electron app have it too). `fetch.cmake` fetches these, each
-checked against its hash, into `<cargo target>/heif-src`; `../build.rs` builds them with CMake and
-links them in statically, so no target needs a system library.
+This folder lets the Flutter app, the Windows app, the Linux app and the server open HEIC and AVIF
+pictures. The native Mac, iPhone and iPad apps don't need it, because Apple's systems can already
+open them.
 
-| Part | Version | Licence | For |
-|---|---|---|---|
-| libheif | 1.23.7 | LGPL-3.0-or-later | reads the files |
-| libde265 | 1.1.3 | LGPL-3.0-or-later | HEVC (HEIC) |
-| dav1d | 1.5.3 | BSD-2-Clause | AV1 (AVIF); C only, see `dav1d/CMakeLists.txt` |
+These libraries do the work:
 
-The native Apple apps do not use it: they have ImageIO.
+| Library | Version | Licence | What it does |
+| --- | --- | --- | --- |
+| libheif | 1.23.7 | LGPL-3.0-or-later | opens the file |
+| libde265 | 1.1.3 | LGPL-3.0-or-later | decodes HEIC |
+| dav1d | 1.5.3 | BSD-2-Clause | decodes AVIF |
+
+There is nothing to install by hand for them. The build downloads their source code, checks that it
+is the expected one, and builds it into the app.
+
+To update a library, change its version and checksum in `fetch.cmake`, its version in
+`core/build.rs`, and the table above.

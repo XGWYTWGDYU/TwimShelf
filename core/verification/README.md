@@ -1,51 +1,61 @@
-# Pure-rule verification
+# Checking the rules that protect the library
 
-This crate imports `crdt.rs`, `rules.rs` and `offload.rs` directly from the production
-source tree. It avoids compiling SQLite, image codecs, networking and the FFI just
-to verify pure rules. It does **not** verify those omitted modules or the SQL implementation.
+Some rules in TwimShelf must never be wrong. For example, a device may delete its own copy of a
+photo to save space only if other devices still have it. Ordinary tests try a few cases. The
+checks here go through every case within a set limit.
 
-From the repository root, with Cargo/Kani on PATH:
+They cover these files in `core/src`:
 
-```sh
-export CARGO_TARGET_DIR="$(python3 scripts/apply.py where cache)/kani"
-cargo kani --manifest-path core/verification/Cargo.toml --lib --default-unwind 12
+| File | Its rules decide |
+| --- | --- |
+| `crdt.rs` | which change wins when two devices sync |
+| `tags/rules.rs` | whose a tag is, renamed tags, and what tagging again may remove |
+| `rules.rs` | smaller things, such as which changes another device still needs, which file names are safe, and when the bin is emptied |
+| `offload.rs` | when a device may delete its copy of a photo or video, and how it gets it back |
+
+Run the commands below from the root of the repository.
+
+## Prove single rules
+
+This needs [Kani](https://model-checking.github.io/kani/), a tool that proves things about Rust
+code.
+
+```bash
+CARGO_TARGET_DIR="$(python3 scripts/apply.py where cache)/kani" cargo kani --manifest-path core/verification/Cargo.toml --lib --default-unwind 12
 ```
 
-Harness-specific unwind annotations still apply. Keep unwinding assertions enabled:
-an insufficient bound is a failed verification, not a proof.
+To check only some of them, give their names. This also stops a check that takes more than 4 GB of
+memory or 10 minutes:
 
-For selected harnesses with the existing process-tree memory/time guard:
-
-```sh
+```bash
 core/verification/kani_guard.sh channel_nonces_never_wrap_or_repeat missing_range_exact
 ```
 
-The corresponding implementation checks are in `core/tests/model_fidelity.rs`,
-`core/tests/model_based.rs`, `core/tests/ai_queue.rs`, `core/tests/sync_safety.rs`,
-and the encrypted channel tests in `core/src/sync/mod.rs`. Passing bounded rules and
-randomized tests does not establish end-to-end crash safety or distributed liveness.
+If Kani reports an "unwinding assertion", it did not look far enough. That counts as a failure.
 
-## Offloading originals (`offload.rs`)
+After moving or renaming a rule, run this. It only checks that the proofs still compile, takes a
+moment and does not need Kani:
 
-Kani harnesses in `core/src/offload.rs` (`mod proofs`): the residency state machine, honest
-`Have` answers, confirmation validity (current role epoch, current recycle-bin incarnation,
-seen within 10 days), the copies rule (two distinct full apps or one server), the removal
-conditions, restore only where the original is, crash reconciliation, and the space policy's
-choice (small stand-in ranges; `core/tests/model_fidelity.rs` checks real types and sizes).
-
-`tests/offload_explore.rs` explores every reachable state of 2–3 devices and one media through
-the production rules: role switches, `Have` answers in flight or lost, removals split at the
-crash point, crashes, fetches, the recycle bin and its sync, and expiring confirmations. No disk
-is lost in it (a lost disk is outside what is proven; `k = 2` is a margin for it). It checks that no live media loses its last original, that full devices never offload,
-that residency matches the disk, and that an offloaded live media can always be fetched. Each
-`*_is_caught` test weakens one rule and must find a violation, so the explorer is shown able to
-fail. Run it optimized:
-
-```sh
-export CARGO_TARGET_DIR="$(python3 scripts/apply.py where cache)/verification-target"
-cargo test --release --manifest-path core/verification/Cargo.toml --test offload_explore -- --nocapture
+```bash
+python3 scripts/checks/proofs.py
 ```
 
-It is bounded (role switches per device, recycle-bin actions, answers in flight; see `BOUNDS`)
-and models the protocol, not the store or the session code: those are covered by the
-property-based and simulation tests of plan stages B and C.
+## Try everything that can happen between devices
+
+This plays through what two or three devices can do with one photo: delete their copy, fetch it
+back, put it in the bin, lose a message or crash halfway. After each step it checks that a
+photo that is not in the bin still exists somewhere and can be fetched.
+
+```bash
+CARGO_TARGET_DIR="$(python3 scripts/apply.py where cache)/verification-target" cargo test --release --manifest-path core/verification/Cargo.toml --test offload_explore -- --nocapture
+```
+
+This can take half an hour.
+
+The tests whose names contain `caught` break a rule on purpose, to show that the check would
+notice.
+
+## What this does not tell you
+
+Only the rules are checked here, not the database, the network or the files on disk. Those have
+ordinary tests in `core/tests`. It also assumes that no device loses its disk.

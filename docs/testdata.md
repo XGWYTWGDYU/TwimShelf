@@ -1,44 +1,102 @@
-# Synthetic libraries
+# A fake library for testing
 
-Generate without downloads (Python standard library; optional local ffmpeg adds JPEG/MP4):
+To try out the app while working on it, don't use your own library. Make a fake one: a script
+draws simple coloured pictures and writes made-up posts around them. Nothing is downloaded.
 
+## 1. Make the fake posts
+
+```bash
+python3 scripts/make_seed.py /tmp/tl-seed
 ```
-python3 scripts/make_seed.py /tmp/tl-seed --seed 2026
-# ~2,000 photos, plus loose/damaged/video fixtures:
-python3 scripts/make_seed.py /tmp/tl-big --big
-```
 
-Outputs are deterministic for the same arguments and ffmpeg version/presence. The generator refuses nonempty destinations. seed.json records all fixture hashes. Text/tag/folder names are synthetic test content, not application UI. No fixture is bundled in release assets. Without ffmpeg, PNGs are generated and video is explicitly skipped.
+This makes 12 posts. Add `--big` for 2,000. The folder must be new or empty.
 
-The UI owner must call `await seedIfRequested()` from `lib/dev/seed.dart` **after Core.open succeeds and before loading feed/stats**. The helper returns immediately outside debug builds. For validation without touching the UI, use `--target lib/dev/seed_smoke.dart`. Its only screen is the catalog-formatted stats line. The helper imports posts and loose files, adds mine/AI/both tags and a collection, and places one item in the bin. The damaged fixture is explicitly flagged through Core.reportBad. The existing core marks recent only during downloads; legacy/loose imports do not create recent entries, so this seed deliberately leaves recent empty (no network downloads or new core API). A marker in the selected library makes subsequent launches skip seeding. Always use a fresh test library, never your personal library. Before importing, the helper refuses a nonempty library (including bin items), so an omitted test-directory override cannot seed an existing personal collection. If initialization was interrupted before its completion marker, start again with a fresh test library.
+What you get:
 
-The Flutter app runs on Android and iOS/iPadOS only. Build output goes to build/ in the repository (scripts/apply.py links the Flutter build folders there). The other apps (native Apple, native Windows, the server and the Electron app) have no seed helper: import the generated `posts` folder through their own import, into an empty library chosen with `TL_LIBRARY_DIR` (the native Mac app reads it in Debug builds only) or, for the server and the Electron app, `TL_DATA`.
+| In the folder | What it is |
+| --- | --- |
+| `posts` | the posts, one folder each: a text and a picture. One also has a broken picture, to test how the app deals with it |
+| `loose` | one picture that belongs to no post |
+| `seed.json` | a list of all the files, which the Flutter app needs |
 
-## iOS simulator / native iPad test build
+If `ffmpeg` is installed, some pictures are JPEGs and one post has a video. Without it, there are
+only PNGs and no video.
 
-Create a seed on the host, then launch the installed simulator app with:
+## 2. Open them in an app
 
-```
-SIMCTL_CHILD_TL_LIBRARY_DIR=/tmp/tl-ios-test-library \
-SIMCTL_CHILD_TL_IMPORT_DIR=/tmp/tl-seed \
+Always give the app a new, empty folder as its library, so that it cannot touch your real one.
+
+### Mac, Windows, Linux desktop, server
+
+Start the app with one of these set to the empty folder, then import the `posts` folder from
+inside the app, as a user would.
+
+| App | Set this |
+| --- | --- |
+| Mac (Debug build only) | `TL_LIBRARY_DIR` |
+| Windows | `TL_LIBRARY_DIR` |
+| Linux desktop, server | `TL_DATA` |
+
+### Native iPhone and iPad app, in the simulator
+
+Install a Debug build in the simulator, then:
+
+```bash
+SIMCTL_CHILD_TL_LIBRARY_DIR=/tmp/tl-ios-library \
+SIMCTL_CHILD_TL_IMPORT_DIR=/tmp/tl-seed/posts \
   xcrun simctl launch booted <bundle-id>
 ```
 
-Simulator paths are on the host. Use an accessible container directory if sandboxing is enabled. Flutter mobile builds also accept `--dart-define=TL_SEED=1 --dart-define=TL_IMPORT_DIR=<container-path>`. For physical iPad, copy the seed into the debug app's Documents/seed through Xcode Devices, and enable TL_SEED for Flutter. For existing native UI tests, point TEST_RUNNER_TL_IMPORT_DIR at the generated **posts** subdirectory and TEST_RUNNER_TL_LIBRARY_DIR at an empty directory; native TL_DEMO_TAGS supplies its own tags. No native app source is changed here.
+It imports the posts as it starts. It does so at every start, so leave out the
+`TL_IMPORT_DIR` line the next time. Add `SIMCTL_CHILD_TL_DEMO_TAGS=1` for some sample tags.
 
-## Android emulator
+For the UI tests, set `TEST_RUNNER_TL_LIBRARY_DIR` and `TEST_RUNNER_TL_IMPORT_DIR` to the same
+two folders.
 
-Build/install the debug APK with `--dart-define=TL_SEED=1`. The default location is Documents/seed as returned by path_provider (Android: app_flutter/seed). Copy generated fixtures using adb to shared temporary storage, then into the private debug sandbox:
+### Flutter app, on an Android emulator
 
-```
-adb push /tmp/tl-seed /data/local/tmp/tl-seed
-adb shell run-as <applicationId> mkdir -p app_flutter/seed
-adb shell 'tar -C /data/local/tmp/tl-seed -cf - .' | \
-  adb shell run-as <applicationId> tar -C app_flutter/seed -xf -
-```
+1. In `flutter/app`, build and install a debug version that looks for the fake posts:
 
-Alternatively supply `--dart-define=TL_IMPORT_DIR=/data/user/0/<applicationId>/files/seed` and copy there with run-as. Relaunch the app after copying. `adb logcat` includes the isolated host's `seed-smoke` counts. Use an emulator/test app data only; reset its data to repeat the first-launch scenario.
+   ```bash
+   flutter build apk --debug --dart-define=TL_SEED=1
+   ```
 
-## Release exclusion
+   ```bash
+   adb install build/app/outputs/flutter-apk/app-debug.apk
+   ```
 
-Build the isolated host with `flutter build apk --release --target lib/dev/seed_smoke.dart` and inspect `lib/arm64-v8a/libapp.so` inside the APK for `dev.seed.missingManifest`, `.synthetic-seed-v1` and `synthetic-seed`. The debug-only helper's body and fixture strings must be absent. Do not use --no-tree-shake-icons as evidence about Dart tree shaking: the relevant guard is kDebugMode. No debug seed assets are declared in pubspec.yaml.
+2. Copy the fake posts into the app's own folder. `<id>` is the `applicationId` in
+   `flutter/app/android/app/build.gradle.kts` with `.debug` at the end:
+
+   ```bash
+   adb push /tmp/tl-seed /data/local/tmp/tl-seed
+   ```
+
+   ```bash
+   adb shell run-as <id> mkdir -p app_flutter/seed
+   ```
+
+   ```bash
+   adb shell 'tar -C /data/local/tmp/tl-seed -cf - .' | adb shell run-as <id> tar -C app_flutter/seed -xf -
+   ```
+
+3. Start the app. If you opened it before copying, close it completely and open it again.
+
+The app then fills its library by itself: posts, tags, a collection, one broken picture and one
+item in the bin. 最近添加 stays empty, because only downloaded posts appear there.
+
+### Flutter app, on an iPhone or iPad
+
+Also build with `--dart-define=TL_SEED=1`, and use Xcode's Devices window to copy the contents of
+`/tmp/tl-seed` into `Documents/seed` of the app.
+
+## If something goes wrong (Flutter)
+
+- **Nothing happens**: the library was already filled once. This is done only one time. Clear the
+  app's data to start over.
+- **`dev.seed.requiresEmptyLibrary`**: the library already has something in it, so the app left it
+  alone. Use an empty one. The same goes for a first start that was interrupted halfway.
+- **`dev.seed.missingManifest`**: `seed.json` is not where the app looks. Check step 2.
+
+None of this is in the released Flutter app: the code that fills the library runs in debug builds
+only.
