@@ -504,7 +504,12 @@ mod tests {
     async fn the_first_address_that_answers_is_used() {
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = l.local_addr().unwrap().port();
-        // 192.0.2.1 (TEST-NET-1) never answers
+        // 192.0.2.1 (TEST-NET-1) never answers, except behind a VPN that takes every connection itself
+        let test_net = tokio::net::TcpStream::connect(("192.0.2.1", port));
+        if matches!(tokio::time::timeout(Duration::from_secs(1), test_net).await, Ok(Ok(_))) {
+            eprintln!("not checked: a VPN on this computer answers for every address");
+            return;
+        }
         let got = first_reachable(&ips(&["192.0.2.1", "127.0.0.1"]), port).await;
         assert_eq!(got, Some("127.0.0.1".parse().unwrap()));
         assert_eq!(first_reachable(&ips(&["192.0.2.1"]), port).await, None);
