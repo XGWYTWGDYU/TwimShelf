@@ -17,6 +17,8 @@ python3 scripts/apply.py versions --check
 # the bindings made from the core's header (core/include/tl_core.h) are current
 python3 scripts/bindings/windows.py --check
 python3 scripts/bindings/web.py --check
+# the proofs of the core's rules still compile (an ordinary build skips them)
+python3 scripts/checks/proofs.py
 
 # interface text: each app's catalog is complete, and every key its code uses is in it
 python3 scripts/catalog.py check

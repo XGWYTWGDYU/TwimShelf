@@ -662,6 +662,7 @@ mod tests {
 #[cfg(kani)]
 mod proofs {
     use super::*;
+    use crate::tags::rules::proofs::any_table;
 
     #[kani::proof]
     fn channel_nonces_never_wrap_or_repeat() {

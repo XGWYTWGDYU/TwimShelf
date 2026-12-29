@@ -169,11 +169,12 @@ mod tests {
 }
 
 #[cfg(kani)]
-mod proofs {
+pub(crate) mod proofs {
     use super::*;
+    use crate::crdt::{merge_tag, TagReg};
 
     /// Up to three tag registers with distinct labels from {0..3} and any origin 0…3 (no heap).
-    fn any_table() -> [(u8, u8); 3] {
+    pub(crate) fn any_table() -> [(u8, u8); 3] {
         let t: [(u8, u8); 3] = [(kani::any(), kani::any()), (kani::any(), kani::any()), (kani::any(), kani::any())];
         for (l, o) in t.iter() { kani::assume(*l < 4 && *o <= 3); }
         kani::assume(t[0].0 != t[1].0 && t[0].0 != t[2].0 && t[1].0 != t[2].0);
@@ -251,8 +252,6 @@ mod proofs {
         assert!(u != r, "every media is exactly one of reviewed / unreviewed");
         assert!(review_matches(&tags, Review::Any));
         assert_eq!(r, tags.iter().any(|(_, o)| o & USER != 0));
-        let inc: [u8; 1] = [kani::any()];
-        let exc: [u8; 1] = [kani::any()];
     }
 
     #[kani::proof]
@@ -264,4 +263,55 @@ mod proofs {
         assert!(!scope_matches(0, kani::any()));
     }
 
+    fn any_bits() -> TagBits { let o: u8 = kani::any(); kani::assume(o <= 3); TagBits { origin: o, h_user: kani::any(), h_ai: kani::any() } }
+
+    #[kani::proof]
+    fn tag_bits_merge_is_a_semilattice() {
+        let (a, b, c) = (any_bits(), any_bits(), any_bits());
+        assert_eq!(merge_bits(a, b), merge_bits(b, a));
+        assert_eq!(merge_bits(merge_bits(a, b), c), merge_bits(a, merge_bits(b, c)));
+        assert_eq!(merge_bits(a, a), a);
+        // the empty state is neutral: a write that leaves a bit out never touches it
+        assert_eq!(merge_bits(a, TagBits::default()), a);
+    }
+
+    #[kani::proof]
+    fn concurrent_user_and_ai_tags_both_survive() {
+        let (h1, h2): (u64, u64) = (kani::any(), kani::any());
+        kani::assume(h1 > 0 && h2 > 0);
+        // a hand-added tag on one device, the same tag from AI on another, in either order
+        let m = merge_bits(TagBits::write(1, 1, h1), TagBits::write(2, 2, h2));
+        assert!(m.origin == 3);
+        // removing it everywhere (both bits) after both clears it
+        let h3: u64 = kani::any();
+        kani::assume(h3 > h1 && h3 > h2);
+        assert!(merge_bits(m, TagBits::write(0, 3, h3)).origin == 0);
+        // and a removal older than one of the adds keeps that add
+        kani::assume(h1 > h2);
+        let h4: u64 = kani::any();
+        kani::assume(h4 > h2 && h4 < h1);
+        assert!(merge_bits(m, TagBits::write(0, 3, h4)).origin == 1);
+    }
+
+    #[kani::proof]
+    fn full_writes_behave_like_the_old_register() {
+        // records from older versions write both bits; with distinct clocks the result is what
+        // the single register gave (so devices that synced before the change agree after it)
+        let (o1, o2): (u8, u8) = (kani::any(), kani::any());
+        kani::assume(o1 <= 3 && o2 <= 3);
+        let (h1, h2): (u64, u64) = (kani::any(), kani::any());
+        kani::assume(h1 != h2);
+        let new = merge_bits(TagBits::write(o1, 3, h1), TagBits::write(o2, 3, h2));
+        let old = merge_tag(TagReg { origin: o1, hlc: h1 }, TagReg { origin: o2, hlc: h2 });
+        assert!(new.origin == old.origin && new.hlc() == old.hlc);
+    }
+
+    #[kani::proof]
+    fn endorsement_matches_every_scope() {
+        let o: u8 = kani::any();
+        kani::assume(o & 2 != 0);
+        let e = add_origin(o, 1);
+        assert!(e & 1 != 0 && e & 2 != 0);
+        assert!(add_origin(o, 0) & !3 == 0);
+    }
 }
