@@ -33,14 +33,33 @@ public static class Thumbnails
         _ = Task.Run(() => { try { TlCore.WarmThumbnails(list, side, dir); } catch { } });
     }
 
+    static readonly HashSet<string> Checked = [];
+
+    /// A photo a card or the viewer could not show (UI thread): when the core cannot decode its file
+    /// either, the damage is recorded and the card says so. Asked once; Windows may only lack the
+    /// decoder, and a thumbnail kept from before says nothing of the file now, so one is made anew.
+    public static async void PhotoFailed(FeedItem item)
+    {
+        if (item.IsVideo || item.Bad != null || !Offload.OriginalHere(item)) return;
+        lock (Checked) if (!Checked.Add(item.MediaId)) return;
+        var dir = Path.Combine(CacheDir, "check");
+        var reason = await Task.Run(() =>
+        {
+            try { File.Delete(TlCore.Thumbnail(item.MediaId, SmallSide, dir).Path); return null; }
+            catch (ThumbnailNotDecodableException) { }
+            catch { return null; }
+            try { return TlCore.ReportThumbnailFailed(item.MediaId); } catch { return null; }
+        });
+        if (reason != null) _ = Models.LibraryModel.Current.Refresh(local: false, startTagging: false);
+    }
+
     public static void NotifyCleared()
     {
-        lock (Failed) Failed.Clear();
+        ForgetFailures();
         try { TlCore.CancelThumbnailsWarm(); } catch { }
         Cleared?.Invoke();
     }
 
-    /// Downloads (or another device) may have replaced damaged files: they get another try.
     /// 清除所有数据: every cached picture goes. False when some could not be removed.
     public static bool Clear()
     {
@@ -54,7 +73,12 @@ public static class Thumbnails
         catch { return false; }
     }
 
-    public static void ForgetFailures() { lock (Failed) Failed.Clear(); }
+    /// Downloads (or another device) may have replaced damaged files: they get another try.
+    public static void ForgetFailures()
+    {
+        lock (Failed) Failed.Clear();
+        lock (Checked) Checked.Clear();
+    }
 
     public static void Init()
     {

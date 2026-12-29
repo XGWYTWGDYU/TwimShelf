@@ -421,7 +421,7 @@ public static unsafe class TlCore
         "from_peers" => RepairResult.FromPeers,
         _ => RepairResult.Replaced,
     };
-    public static void ReportThumbnailFailed(string mediaId) => Done(Native.tl_report_thumbnail_failed(mediaId));
+    public static string? ReportThumbnailFailed(string mediaId) => OkStringOrNull(Native.tl_report_thumbnail_failed(mediaId));
 
     // ---- thumbnails, images ----------------------------------------------------------------------
 

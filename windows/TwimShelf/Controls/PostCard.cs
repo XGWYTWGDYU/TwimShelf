@@ -367,7 +367,7 @@ public sealed partial class PostCard : UserControl
     }
 
     /// What is wrong with a media's file, as the other apps say it on the card.
-    static string BadText(FeedItem i) => i.Bad switch
+    public static string BadText(FeedItem i) => i.Bad switch
     {
         "not_media" => L(i.IsVideo ? "bad.notVideo" : "bad.notPhoto"),
         "decode" => L("bad.decode"),
@@ -526,7 +526,10 @@ public sealed partial class PostCard : UserControl
         var px = (int)Math.Clamp(_width * (XamlRoot?.RasterizationScale ?? 1), 256, 2048);
         try
         {
-            _image.Source = new BitmapImage { DecodePixelWidth = px, DecodePixelType = DecodePixelType.Physical, UriSource = new Uri(path) };
+            var bmp = new BitmapImage { DecodePixelWidth = px, DecodePixelType = DecodePixelType.Physical };
+            bmp.ImageFailed += (_, _) => Thumbnails.PhotoFailed(item);
+            bmp.UriSource = new Uri(path);
+            _image.Source = bmp;
         }
         catch { }
     }

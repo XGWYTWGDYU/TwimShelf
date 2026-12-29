@@ -166,13 +166,34 @@ public sealed partial class ViewerPhotoPage : Grid, IFetchingPage
             _preview.Visibility = Visibility.Collapsed;
             MarkPreviewReady();
         };
-        bmp.ImageFailed += (_, _) => MarkPreviewReady();
+        bmp.ImageFailed += (_, _) =>
+        {
+            MarkPreviewReady();
+            if (ct.IsCancellationRequested) return;
+            Thumbnails.PhotoFailed(Item);
+            // nothing of it to show: say so, not a black page
+            if (_preview.Source is not BitmapImage { PixelWidth: > 0 }) ShowBroken();
+        };
         try
         {
             bmp.UriSource = new Uri(path);
             _full.Source = bmp;
         }
         catch { MarkPreviewReady(); }
+    }
+
+    TextBlock? _broken;
+
+    void ShowBroken()
+    {
+        if (_broken != null) return;
+        _broken = new TextBlock
+        {
+            Text = Item.Bad != null ? PostCard.BadText(Item) : Strings.L("bad.decode"), FontSize = 16, IsHitTestVisible = false,
+            Foreground = new SolidColorBrush(Microsoft.UI.Colors.White), Opacity = 0.8,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        };
+        Children.Add(_broken);
     }
 
     void StartFetch()
