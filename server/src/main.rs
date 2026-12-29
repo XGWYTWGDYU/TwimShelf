@@ -3,7 +3,8 @@
 //!
 //! * `/` — the web app (`TL_WEB`, default `/app/web`).
 //! * `POST /api/call/<function>` — one call of the core: a JSON array of arguments in, `{"r": …}`
-//!   out (the functions and their order are the C ABI's, see `dispatch.rs`, generated).
+//!   out, or, for a request with `x-tl-text`, a text result as it is (the functions and their order
+//!   are the C ABI's, see `dispatch.rs`, generated).
 //! * `GET /api/info` — where the data lives, for the web app to pass on to the core.
 //! * `GET /f/<path>` — a file of the data folder (media, thumbnails, exports), with ranges, so
 //!   videos stream and seek.
@@ -27,7 +28,7 @@ mod wire;
 
 use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, Request, State};
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -135,7 +136,8 @@ async fn main() -> anyhow::Result<()> {
     let app = api
         .fallback_service(web)
         .layer(middleware::from_fn_with_state(config.clone(), gate::gate))
-        .layer(tower_http::compression::CompressionLayer::new())
+        // (the desktop app's window is on this computer: compressing would only take time)
+        .layer(tower_http::compression::CompressionLayer::new().gzip(config.desktop.is_none()))
         .with_state(config.clone());
 
     // the desktop app's server ends with the app, even when the app was killed: the app holds
@@ -208,8 +210,11 @@ async fn info(State(cfg): State<Shared>) -> Json<Value> {
     }))
 }
 
+/// In a call: the page takes a text result as it is. In the answer: this is one.
+const AS_TEXT: header::HeaderName = header::HeaderName::from_static("x-tl-text");
+
 /// One call of the core, on a blocking thread (some calls import or export for minutes).
-async fn call(State(cfg): State<Shared>, UrlPath(name): UrlPath<String>, body: axum::body::Bytes) -> Response {
+async fn call(State(cfg): State<Shared>, UrlPath(name): UrlPath<String>, headers: HeaderMap, body: axum::body::Bytes) -> Response {
     if !dispatch::NAMES.contains(&name.as_str()) { return (StatusCode::NOT_FOUND, "no such function").into_response(); }
     let args: Vec<Value> = if body.is_empty() { vec![] } else {
         match serde_json::from_slice(&body) { Ok(Value::Array(a)) => a, _ => return (StatusCode::BAD_REQUEST, "arguments: a JSON array").into_response() }
@@ -263,6 +268,10 @@ async fn call(State(cfg): State<Shared>, UrlPath(name): UrlPath<String>, body: a
         dispatch::call(&name, &wire::Args(args))
     }).await;
     match r {
+        // most results are JSON texts, some of many megabytes (the feed): not wrapped and escaped
+        // in another JSON, which the page would have to take apart again
+        Ok(Ok(Value::String(text))) if headers.contains_key(AS_TEXT) =>
+            ([(header::CONTENT_TYPE, "text/plain; charset=utf-8"), (AS_TEXT, "1")], text).into_response(),
         Ok(Ok(v)) => Json(json!({ "r": v })).into_response(),
         Ok(Err(e)) => (StatusCode::BAD_REQUEST, format!("{e:#}")).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("{e}")).into_response(),
@@ -839,6 +848,36 @@ pub(crate) mod tests {
         assert!(paths.iter().all(|path| !path.exists()));
         assert!(archive.is_file());
         assert!(!upload.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_text_result_comes_as_it_is_only_when_asked_for() {
+        let dir = data_dir();
+        let app = routes(&dir);
+        let ask = |name: &str, args: Value, plain: bool| {
+            let mut request = Request::builder().method("POST").uri(format!("/api/call/{name}")).header(header::COOKIE, "tl_desktop=test-desktop-token")
+                .extension(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 1000))));
+            if plain { request = request.header(AS_TEXT, "1"); }
+            let answer = app.clone().oneshot(request.body(Body::from(args.to_string())).unwrap());
+            async move {
+                let answer = answer.await.unwrap();
+                assert_eq!(answer.status(), StatusCode::OK);
+                let as_text = answer.headers().contains_key(AS_TEXT);
+                (as_text, String::from_utf8(axum::body::to_bytes(answer.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap())
+            }
+        };
+        let (as_text, text) = ask("tl_search", json!(["{\"ask\":\"nothing \\\"known\\\" 墙\"}", "zh-Hans"]), true).await;
+        assert!(as_text && serde_json::from_str::<Value>(&text).unwrap().is_object());
+        let (as_text, wrapped) = ask("tl_search", json!(["{\"ask\":\"nothing \\\"known\\\" 墙\"}", "zh-Hans"]), false).await;
+        assert!(!as_text);
+        assert_eq!(serde_json::from_str::<Value>(&wrapped).unwrap(), json!({ "r": text }));
+        // a result that is no text (or none) is always wrapped
+        for plain in [true, false] {
+            let (as_text, none) = ask("tl_set_language", json!(["zh-Hans"]), plain).await;
+            assert!(!as_text);
+            assert_eq!(none, r#"{"r":null}"#);
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 
