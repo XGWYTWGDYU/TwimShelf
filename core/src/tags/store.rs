@@ -409,6 +409,13 @@ impl Store {
         v
     }
 
+    /// How many tags `all_tags` lists, without counting their media: each tag is looked at only
+    /// until a live media that carries it is found.
+    pub fn tag_count(&self) -> rusqlite::Result<i64> {
+        self.conn().query_row(&format!("SELECT count(DISTINCT t.id) FROM tag_c t WHERE EXISTS(\
+            SELECT 1 FROM tag_media x JOIN media m ON m.id=x.media_id WHERE x.tag_id=t.raw_id AND x.origin!=0 AND {})", crate::store::LIVE_SQL), [], |r| r.get(0))
+    }
+
     /// Every tag with how many live media carry it, by origin bit; most used first.
     ///
     /// Counted here rather than in SQL: a GROUP BY with three DISTINCT counts over every tagging

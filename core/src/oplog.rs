@@ -154,7 +154,8 @@ impl Store {
     /// Of those, the ones only a newer version understands (the rest wait for another device's
     /// clock, which is ahead: updating the app would not help).
     pub fn newer_op_count(&self) -> rusqlite::Result<i64> {
-        let mut st = self.conn().prepare_cached("SELECT o.body FROM op_pending p JOIN op o ON o.device=p.device AND o.seq=p.seq")?;
+        // (CROSS JOIN: from the few that wait, not through the whole log)
+        let mut st = self.conn().prepare_cached("SELECT o.body FROM op_pending p CROSS JOIN op o ON o.device=p.device AND o.seq=p.seq")?;
         let bodies = st.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
         Ok(bodies.iter().filter(|b| !matches!(serde_json::from_str::<serde_json::Value>(b).map_err(drop).and_then(|v| parse_op(v).map_err(drop)), Ok(op) if !matches!(op, Op::Unknown(_)))).count() as i64)
     }

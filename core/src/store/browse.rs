@@ -278,10 +278,12 @@ impl Store {
 
     pub fn stats(&self) -> rusqlite::Result<Stats> {
         let q = |sql: &str| self.conn.query_row(sql, [], |r| r.get::<_, i64>(0));
-        Ok(Stats { posts: q(&format!("SELECT count(DISTINCT m.post_id) FROM media m WHERE {LIVE_SQL}"))?,
-            photos: q(&format!("SELECT count(*) FROM media m WHERE m.kind='photo' AND {LIVE_SQL}"))?,
-            videos: q(&format!("SELECT count(*) FROM media m WHERE m.kind='video' AND {LIVE_SQL}"))?,
-            tags: self.all_tags()?.len() as i64,
+        let (posts, photos, videos) = self.conn.query_row(
+            &format!("SELECT count(*), coalesce(sum(photos),0), coalesce(sum(videos),0) FROM (\
+                SELECT count(*) FILTER (WHERE m.kind='photo') AS photos, count(*) FILTER (WHERE m.kind='video') AS videos FROM media m WHERE {LIVE_SQL} GROUP BY m.post_id)"),
+            [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(Stats { posts, photos, videos,
+            tags: self.tag_count()?,
             pending_jobs: q("SELECT count(*) FROM job WHERE status='pending'")?, failed_jobs: q("SELECT count(*) FROM job WHERE status='failed'")?,
             trashed: q("SELECT count(*) FROM trash x JOIN media m ON m.id=x.media_id WHERE x.state=1")?,   // as listed (awaited files are not shown)
             bad: q(&format!("SELECT count(*) FROM bad_media b JOIN media m ON m.id=b.media_id WHERE {LIVE_SQL}"))?,
