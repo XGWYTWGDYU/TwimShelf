@@ -118,6 +118,9 @@ struct State {
     unanswered: HashSet<String>,
     /// When an app last asked for the status and could give a picture.
     listening: Option<Instant>,
+    /// How many media waited when none of them could be read, and when that was: with nobody there,
+    /// the same ones are not all looked at again at once.
+    barren: Option<(usize, Instant)>,
     /// When a run last ended for a reason of the model or the device: automatic runs rest a while.
     ailing: Option<Instant>,
     /// The app's answer to `Status::wants`: a copy of its picture, or none.
@@ -138,6 +141,8 @@ const VOCABULARY: usize = 150;
 /// Failures of the model in a row that end a run, and pictures in a row nothing could read.
 const MODEL_FAILURES: usize = 3;
 const UNREADABLE: usize = 10;
+/// How long media that could not be read are left before all are looked at again (`State::barren`).
+const BARREN: Duration = Duration::from_secs(300);
 
 /// The queue of this app.
 pub fn tagger() -> &'static Arc<Tagger> {
@@ -268,13 +273,30 @@ impl Tagger {
 
     /// Whether an automatic run would find something it can read.
     fn something_new(&self, lib: &Library, model: &str) -> anyhow::Result<bool> {
-        let (listening, unanswered) = { let s = self.lock(); (self.listening(&s), s.unanswered.clone()) };
-        let pending = lib.db().media_needing_ai_for(model, 0, 2000)?;
-        Ok(pending.iter().any(|m| match source(lib, m) {
+        // all of them: what cannot be read now must not hide what can
+        let mut pending = lib.db().media_needing_ai_for(model, 0, -1)?;
+        {
+            let s = self.lock();
+            if !self.listening(&s) && s.barren.is_some_and(|(n, at)| n == pending.len() && at.elapsed() < BARREN) { return Ok(false); }
+        }
+        // (the photos first: nearly always the first one answers)
+        pending.sort_by_key(|m| m.kind == "video");
+        let any = pending.iter().any(|m| self.readable(lib, m, &source(lib, m)));
+        self.lock().barren = (!any).then(|| (pending.len(), Instant::now()));
+        Ok(any)
+    }
+
+    /// Whether there is a picture of `m` to be had now: its own, a video's frame from an app that is
+    /// there, or its poster.
+    fn readable(&self, lib: &Library, m: &MediaRef, source: &Source) -> bool {
+        match source {
             Source::Picture(_) => true,
-            Source::Video(_) => (listening && !unanswered.contains(&m.media_id)) || poster(lib, &m.media_id).is_some(),
+            Source::Video(_) => {
+                let asked = { let s = self.lock(); self.listening(&s) && !s.unanswered.contains(&m.media_id) };
+                asked || poster(lib, &m.media_id).is_some()
+            }
             Source::None => false,
-        }))
+        }
     }
 
     /// Ends what runs and drops what waits. `hold`: until a person asks again.
@@ -404,7 +426,9 @@ impl Tagger {
             while !cancel.cancelled() {
                 let batch: Vec<MediaRef> = match scope {
                     Scope::New => lib.db().media_needing_ai_for(model, since, 32 + passed.len() as i64)?
-                        .into_iter().filter(|m| !passed.contains(&m.media_id)).take(16).collect(),
+                        .into_iter().filter(|m| !passed.contains(&m.media_id))
+                        // (more at a time behind many that were passed over: they are read again with each batch)
+                        .take((passed.len() / 2).clamp(16, 512)).collect(),
                     Scope::All => lib.db().media_page(&after, 16)?,
                     Scope::Media => {
                         let Some(id) = chosen.pop_front() else { break };
@@ -423,7 +447,7 @@ impl Tagger {
                     // its original is not removed while it is read (optimize storage)
                     let _lease = crate::offloader::lease(&m.media_id);
                     let source = source(lib, m);
-                    if let Source::None = source {
+                    if !self.readable(lib, m, &source) {
                         passed.insert(m.media_id.clone());
                         self.through(scope, m, false);
                         continue;
@@ -476,6 +500,12 @@ impl Tagger {
                         Done::Tags(labels) => {
                             if let Err(e) = lib.apply_ai_tags_at(epoch, &m.media_id, model, &labels, job.start.replace_old) {
                                 undo(&m.media_id);
+                                // deleted while the model looked at it: only this one is over
+                                if lib.epoch() == epoch && lib.db().media_ref(&m.media_id)?.is_none() {
+                                    passed.insert(m.media_id.clone());
+                                    self.through(scope, m, false);
+                                    continue;
+                                }
                                 return Err(Stop(Failure { ai: None, message: format!("{e:#}") }));
                             }
                             failed.clear();

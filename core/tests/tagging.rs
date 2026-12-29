@@ -377,3 +377,39 @@ fn an_app_that_never_answers_holds_nothing_up() {
     assert_eq!((settled(&t).outcome, b.tagged()), ("succeeded", vec![0]));
     assert!(b.attempts().is_empty());
 }
+
+#[test]
+fn a_photo_behind_thousands_nobody_can_read_now_still_starts_a_run() {
+    // (videos with nobody to take a frame of them, as on a server with no page open)
+    let b = bench(0, 1);
+    {
+        let db = b.lib.db();
+        let tx = db.conn().unchecked_transaction().unwrap();
+        for n in 1..2100 { db.add_media(&id(n), "p", n as i64, &MediaKind::Video, &format!("blobs/00/{}.mp4", id(n)), false).unwrap(); }
+        db.add_media(&id(2100), "p", 2100, &MediaKind::Photo, &format!("blobs/00/{}.jpg", id(2100)), false).unwrap();
+        tx.commit().unwrap();
+    }
+    std::fs::write(b.dir.join(format!("blobs/00/{}.jpg", id(2100))), "2100").unwrap();
+    let t = tagger(|_, _| Ok(vec!["cat".into()]));
+    t.start(b.lib.clone(), start("new", &[], serde_json::json!({ "auto": true }))).unwrap();
+    // (each one passed over is a change of the status: waited for by time)
+    let end = std::time::Instant::now() + Duration::from_secs(30);
+    while b.tags(2100).is_empty() && std::time::Instant::now() < end && t.status(0, Duration::ZERO, false).running { std::thread::sleep(Duration::from_millis(10)); }
+    let st = settled(&t);
+    assert_eq!((st.outcome, b.tags(2100)), ("succeeded", vec!["cat".to_string()]), "{st:?}");
+}
+
+#[test]
+fn a_picture_deleted_while_the_model_looks_at_it_does_not_end_the_run() {
+    let b = bench(3, 0);
+    let gate = Gate::default();
+    let g = gate.clone();
+    let t = tagger(move |r, c| { if number(r) == 1 { g.hold(Some(c)); } Ok(vec!["cat".into()]) });
+    t.start(b.lib.clone(), start("new", &[], plain())).unwrap();
+    gate.entered();
+    b.lib.trash_apply(&[id(1)], tl_core::rules::TrashAction::Trash).unwrap();
+    gate.open();
+    let st = settled(&t);
+    assert_eq!((st.outcome, st.done, b.tagged()), ("succeeded", 2, vec![0, 2]), "{st:?}");
+    assert!(b.attempts().is_empty());
+}
