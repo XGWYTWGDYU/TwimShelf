@@ -42,7 +42,7 @@ export class Core {
     return this.read(this.b.tl_search_suggest(JSON.stringify(ask), currentLanguage()));
   }
 
-  /** The feed, in the core's compact form (PackedFeed in core/src/library.rs). */
+  /** The feed, in the core's compact form (PackedFeed in core/src/library/feed.rs). */
   async feed(request: FeedQuery = {}): Promise<FeedItem[]> {
     return unpackFeed(await this.read<PackedFeed>(this.b.tl_feed_packed(JSON.stringify(feedRequest(request)))));
   }

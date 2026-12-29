@@ -103,7 +103,7 @@ public static unsafe class TlCore
     public static void SetAppName(string name) => Native.tl_set_app_name(name);
     public static bool Open(string dir) => Native.tl_open(dir);
 
-    /// The feed, read in the core's compact form (PackedFeed in core/src/library.rs).
+    /// The feed, read in the core's compact form (PackedFeed in core/src/library/feed.rs).
     public static List<FeedItem> Feed(FeedRequest request) => UnpackFeed(Ok(Native.tl_feed_packed(Json(request, J.FeedRequest))));
 
     // ---- search (core/src/search/mod.rs): what the search field's capsules and words mean ----------
