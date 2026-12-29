@@ -138,7 +138,7 @@ public sealed class DownloadService
             "cancelling" => DownloadPhase.Cancelling, "cancelled" => DownloadPhase.Cancelled, "failed" => DownloadPhase.Failed, _ => DownloadPhase.Idle,
         };
         DamagedQueue = v.GetProperty("damaged").GetString();
-        Status = v.GetProperty("status").Deserialize(J.DownloadStatus);
+        Status = v.GetProperty("status").Deserialize(CoreJson.Default.DownloadStatus);
     }
 
     async Task Ask(JsonObject what)
