@@ -396,9 +396,9 @@ class Core {
         );
       });
 
-  static void reportThumbnailFailed(String mediaId) => _call((arena) {
-        _read(_bindings.tl_report_thumbnail_failed(_string(mediaId, arena)));
-      });
+  /// Why the media is marked damaged, or null when nothing is wrong with its file.
+  static String? reportThumbnailFailed(String mediaId) => _call((arena) =>
+      _read(_bindings.tl_report_thumbnail_failed(_string(mediaId, arena))) as String?);
   static void wipe({bool includeModels = false}) => _call((arena) {
         _read(_bindings.tl_wipe(includeModels));
       });

@@ -87,7 +87,7 @@ class LibraryModel extends ChangeNotifier {
     m.thumbs = await ThumbStore.create();
     // what cannot be decoded joins 只看损坏 and the check's count (a format this core has no decoder
     // for only has its file checked)
-    m.thumbs.onFailed = (id) => unawaited(coreRunAsync(() => Core.reportThumbnailFailed(id)).catchError((Object _) {}));
+    m.thumbs.onFailed = (id) => unawaited(coreRunAsync(() => Core.reportThumbnailFailed(id)).then<void>((_) {}, onError: (Object _) {}));
     // shares from other apps (Android today): files are imported, links wait in the queue for
     // the download flow (they are acknowledged there, so none is lost)
     m.shares = ShareInbox(asks: true);
@@ -155,6 +155,29 @@ class LibraryModel extends ChangeNotifier {
     if (thumbStore != null) unawaited(OffloadSupport.ensureVideoPosters(directory, thumbStore.cacheDir));
     revision++;
     notifyListeners();
+  }
+
+  final _photosChecked = <String>{};
+
+  /// A photo a card or the viewer could not show: when the core cannot decode its file either, the
+  /// damage is recorded and the card says so. Asked once per launch. A thumbnail kept from before
+  /// says nothing of the file now, so one is made anew, apart from the others.
+  Future<void> photoFailed(FeedItem item) async {
+    final store = thumbsIfReady;
+    if (store == null || item.offloaded || item.bad != null || !_photosChecked.add(item.media_id)) return;
+    final id = item.media_id, side = store.smallSide, dir = '${store.cacheDir}${OS.pathSeparator}check';
+    try {
+      final reason = await coreRunAsync(() {
+        try {
+          final made = Core.thumbnail(id, side, dir);
+          if (made is ThumbnailImage) File(made.path).deleteSync();
+          return null;
+        } on ThumbnailNotDecodable {
+          return Core.reportThumbnailFailed(id);
+        }
+      });
+      if (reason != null) await refresh(local: false, startTagging: false);
+    } catch (_) {}
   }
 
   /// Before the data folder moves: nothing downloads, tags or syncs while it is copied. The app

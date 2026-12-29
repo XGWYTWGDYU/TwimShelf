@@ -907,9 +907,12 @@ class _CardMediaState extends State<_CardMedia> {
         image: mediaImage(_shownPath(widget.item), cacheWidth: px, maxSide: 2048),
         fit: BoxFit.contain,
         gaplessPlayback: true,
-        errorBuilder: (_, _, _) => Center(
-          child: Icon(Icons.broken_image_outlined, color: Theme.of(context).colorScheme.onSurfaceVariant),
-        ),
+        errorBuilder: (_, _, _) {
+          unawaited(widget.library.photoFailed(widget.item));
+          return Center(
+            child: Icon(Icons.broken_image_outlined, color: Theme.of(context).colorScheme.onSurfaceVariant),
+          );
+        },
       );
     });
     return ValueListenableBuilder<String?>(
