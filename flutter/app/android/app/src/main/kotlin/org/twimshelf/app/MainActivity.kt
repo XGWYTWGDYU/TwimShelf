@@ -9,6 +9,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.util.Rational
 import androidx.core.content.FileProvider
+import io.flutter.embedding.android.FlutterFragment
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
@@ -28,6 +29,10 @@ class MainActivity : FlutterFragmentActivity() {
         FlutterEngineCache.getInstance().get("twimshelf.main")
             ?: FlutterEngine(context.applicationContext).also { FlutterEngineCache.getInstance().put("twimshelf.main", it) }
     override fun shouldDestroyEngineWithHost(): Boolean = false
+    // The fragment around the engine has a say of its own, and one made for a new engine always
+    // destroys it: the app then crashed when it was opened again after 返回.
+    override fun createFlutterFragment(): FlutterFragment =
+        super.createFlutterFragment().apply { arguments?.putBoolean("destroy_engine_with_fragment", false) }
     // The app lock: the library stays out of the picture the system keeps for its recent apps.
     override fun onPause() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
