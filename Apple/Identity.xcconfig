@@ -1,5 +1,5 @@
 // The native apps' ids, signing and share extensions: the public values. This computer's own go
-// into Local.xcconfig at the root of the repository (not in git; BUILDING.md「本机设置」), which
+// into Local.xcconfig at the root of the repository (not in git; docs/BUILDING.md「本机设置」), which
 // overrides them. Without that file the apps build as they do on GitHub.
 TL_BUNDLE_ID = org.twimshelf.release.b82168e857475
 TL_TEAM =
@@ -25,10 +25,10 @@ TL_APP_GROUP_IOS = $(TL_APP_GROUP_IOS_$(TL_SHARE_IOS))
 TL_APP_GROUP_MAC_YES = $(TL_TEAM).$(TL_BUNDLE_ID)
 TL_APP_GROUP_MAC_NO =
 TL_APP_GROUP_MAC = $(TL_APP_GROUP_MAC_$(TL_SHARE_MAC))
-TL_IOS_ENTITLEMENTS_YES = Apple/iOS/TwimShelf.entitlements
+TL_IOS_ENTITLEMENTS_YES = iOS/TwimShelf.entitlements
 TL_IOS_ENTITLEMENTS_NO =
 TL_IOS_ENTITLEMENTS = $(TL_IOS_ENTITLEMENTS_$(TL_SHARE_IOS))
-TL_MAC_ENTITLEMENTS_YES = Apple/macOS/TwimShelf.entitlements
+TL_MAC_ENTITLEMENTS_YES = macOS/TwimShelf.entitlements
 TL_MAC_ENTITLEMENTS_NO =
 TL_MAC_ENTITLEMENTS = $(TL_MAC_ENTITLEMENTS_$(TL_SHARE_MAC))
 TL_SHARE_EXCLUDE_YES =

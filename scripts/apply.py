@@ -126,7 +126,7 @@ def paths():
     # Xcode's Derived Data (products, intermediates, Swift package checkouts, index): the
     # project's own setting for this user (File › Project Settings › Derived Data), which Xcode
     # and xcodebuild both follow. Xcode reads it when it opens the project.
-    for workspace, name in (('TwimShelf.xcodeproj/project.xcworkspace', 'native'),
+    for workspace, name in (('Apple/TwimShelf.xcodeproj/project.xcworkspace', 'native'),
                             ('flutter/app/ios/Runner.xcworkspace', 'flutter-ios')):
         if not (ROOT / workspace).exists():
             continue
@@ -153,18 +153,18 @@ def paths():
 
 
 def native_project(state):
-    """TwimShelf.xcodeproj from project.yml (XcodeGen), when it is missing, project.yml changed or
+    """Apple/TwimShelf.xcodeproj from Apple/project.yml (XcodeGen), when it is missing, project.yml changed or
     a file was added to or removed from Apple/ (XcodeGen lists every source file by name)."""
     if sys.platform != 'darwin':
         return
     names = sorted(str(p.relative_to(ROOT)) for p in (ROOT / 'Apple').rglob('*')
-                   if p.is_file() and p.name != '.DS_Store' and not p.name.endswith('.xcconfig'))
-    stamp = hashlib.sha256((file_hash('project.yml') + '\n' + '\n'.join(names)).encode()).hexdigest()
-    if (ROOT / 'TwimShelf.xcodeproj/project.pbxproj').exists() and state.get('project') == stamp:
+                   if p.is_file() and '.xcodeproj/' not in p.as_posix() and p.name not in ('.DS_Store', '.applied.json') and not p.name.endswith('.xcconfig'))
+    stamp = hashlib.sha256((file_hash('Apple/project.yml') + '\n' + '\n'.join(names)).encode()).hexdigest()
+    if (ROOT / 'Apple/TwimShelf.xcodeproj/project.pbxproj').exists() and state.get('project') == stamp:
         return
     if not shutil.which('xcodegen'):
-        sys.exit('apply: the Xcode project is made from project.yml by XcodeGen: brew install xcodegen (./build.sh --check)')
-    subprocess.check_call(['xcodegen', 'generate', '--quiet'], cwd=ROOT)
+        sys.exit('apply: the Xcode project is made from project.yml by XcodeGen: brew install xcodegen (scripts/build.sh --check)')
+    subprocess.check_call(['xcodegen', 'generate', '--quiet'], cwd=ROOT / 'Apple')
     state['project'] = stamp
     print('apply: TwimShelf.xcodeproj made from project.yml')
 
@@ -189,7 +189,7 @@ def windows():
 # group and the build number, where there is one, as its second). Raise it there to release that
 # front end (tag <product>-v<version>, see .github/workflows/build.yml).
 VERSIONS = {
-    'apple': ('project.yml', r'^    MARKETING_VERSION: (\S+)\n    CURRENT_PROJECT_VERSION: (\d+)$'),
+    'apple': ('Apple/project.yml', r'^    MARKETING_VERSION: (\S+)\n    CURRENT_PROJECT_VERSION: (\d+)$'),
     'flutter': ('flutter/app/pubspec.yaml', r'^version: ([^+\s]+)\+(\d+)$'),
     'windows': ('windows/TwimShelf/TwimShelf.csproj', r'^    <Version>([^<]+)</Version>$'),
     'desktop': ('web/electron/package.json', r'^  "version": "([^"]+)"'),

@@ -17,7 +17,7 @@ This front end shares nothing with the other apps except the backend (the core a
 - `packages/core/src/strings/*.json`: its own UI strings (four languages), checked by `python3 scripts/catalog.py check`.
 - `packages/core/src/models.ts`: the TypeScript types of the core's JSON, kept by hand.
 - `packages/core/src/generated/bindings.ts` and the server's `server/src/dispatch.rs` are generated
-  from the core's C header (`core/include/tl_core.h`) by `python3 scripts/gen_web_bindings.py`; never edit them by hand.
+  from the core's C header (`core/include/tl_core.h`) by `python3 scripts/bindings/web.py`; never edit them by hand.
 
 ## Talking to the core
 
@@ -74,10 +74,10 @@ TL_DATA=/path/to/test-data TL_WEB=web/app/dist TL_PASSWORD=dev TL_PORT=8080 buil
 
 | Part | Files | Native reference |
 |---|---|---|
-| Window: sidebar, toolbar, menu bar, alerts | `app/src/components/*`, `app/src/lib/commands.ts` | `Apple/macOS/MacMainWindow.swift`, `AppDelegate.swift` |
-| 浏览: masonry, search capsule, cards | `app/src/pages/browse/*` | `Apple/macOS/MacFeed.swift`, `MacSearch.swift` |
+| Window: sidebar, toolbar, menu bar, alerts | `app/src/components/*`, `app/src/lib/commands.ts` | `Apple/macOS/App/MacMainWindow.swift`, `AppDelegate.swift` |
+| 浏览: masonry, search capsule, cards | `app/src/pages/browse/*` | `Apple/macOS/Browse/MacFeed.swift`, `MacSearch.swift` |
 | Zoomable grid (folders, media kinds, collections, bin) | `app/src/pages/grid/*` (`zoom.ts`, `scene.ts` are ports) | `Apple/Shared/Grid/*`, `Apple/macOS/MacMediaGrid*.swift` |
-| Viewer and player | `app/src/viewer/*` | `Apple/macOS/MacPlayer.swift`, `Apple/Shared/PostCaptionView.swift` |
+| Viewer and player | `app/src/viewer/*` | `Apple/macOS/Player/MacPlayer.swift`, `Apple/Shared/Library/PostCaptionView.swift` |
 | Folders overview | `app/src/pages/FoldersPage.tsx` | `MacFoldersOverview` in `MacMainWindow.swift` |
-| Settings | `app/src/pages/settings/*` | `Apple/macOS/MacSettings*.swift` |
+| Settings | `app/src/pages/settings/*` | `Apple/macOS/Settings/*.swift` |
 | Electron | `web/electron` (name, id and version from its own `package.json`; the icon is the committed `web/electron/icon.png`) | — |

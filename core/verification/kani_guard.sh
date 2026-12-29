@@ -2,11 +2,11 @@
 # Runs Kani harnesses one at a time with a memory cap and a time limit. Only the processes this
 # script started are measured and stopped (never another cbmc on the machine). Exits non-zero
 # unless every harness reports VERIFICATION:- SUCCESSFUL, so it can gate a release.
-# Usage: scripts/kani_guard.sh harness1 harness2 ...   (from anywhere)
+# Usage: core/verification/kani_guard.sh harness1 harness2 ...   (from anywhere)
 [ "$#" -gt 0 ] || { echo "No harnesses supplied" >&2; exit 2; }
 LIMIT_MB=${LIMIT_MB:-4096}
 TIMEOUT_S=${TIMEOUT_S:-600}
-cd "$(dirname "$0")/../core" || exit 1
+cd "$(dirname "$0")/.." || exit 1
 TL_KANI_CACHE=$(python3 ../scripts/apply.py where cache) || exit 1
 export CARGO_TARGET_DIR="$TL_KANI_CACHE/kani"
 

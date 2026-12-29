@@ -17,7 +17,7 @@ an insufficient bound is a failed verification, not a proof.
 For selected harnesses with the existing process-tree memory/time guard:
 
 ```sh
-scripts/kani_guard.sh channel_nonces_never_wrap_or_repeat missing_range_exact
+core/verification/kani_guard.sh channel_nonces_never_wrap_or_repeat missing_range_exact
 ```
 
 The corresponding implementation checks are in `core/tests/model_fidelity.rs`,

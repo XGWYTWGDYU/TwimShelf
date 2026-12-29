@@ -1,7 +1,7 @@
 # The Rust code: the core every app links, and the Linux server built on it.
 [workspace]
 members = ["core", "server"]
-# the Kani proofs build on their own (scripts/kani_guard.sh)
+# the Kani proofs build on their own (core/verification/kani_guard.sh)
 exclude = ["core/verification"]
 resolver = "2"
 

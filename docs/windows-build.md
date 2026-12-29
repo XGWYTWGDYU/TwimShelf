@@ -4,10 +4,10 @@ The Windows app is native: `windows/TwimShelf`, WinUI 3 (Windows App SDK) on .NE
 AOT, not packaged (no MSIX, no app container). One command on Windows 11:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File build.ps1 windows
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1 windows
 ```
 
-It checks the tools (Visual Studio Build Tools with C++, Rust, the .NET SDK of `global.json`, the
+It checks the tools (Visual Studio Build Tools with C++, Rust, the .NET SDK of `windows/global.json`, the
 Vulkan SDK for GPU AI), offers to install what is missing with winget, builds the Rust core,
 llama.cpp, the app and the setup (version from `TwimShelf.csproj`, icon from the committed
 `windows/TwimShelf/Assets/AppIcon.ico`), and writes `TwimShelf-<version>-windows-<arch>-setup.exe`
@@ -15,11 +15,11 @@ to `build\apps`. `-Check` only checks.
 It builds for the machine it runs on: x64, or ARM64 on an ARM64 Windows (without local models:
 no llama.cpp, no Vulkan SDK; external models still work).
 
-To work on it in Visual Studio, run `build.ps1 windows` once: it writes the generated
+To work on it in Visual Studio, run `scripts\build.ps1 windows` once: it writes the generated
 `product.json` (also `python scripts/apply.py`) and puts the Rust core into
 `windows\TwimShelf\lib`. Then open `windows\TwimShelf\TwimShelf.csproj`.
 
-- The core's functions are bound from the core's header `core/include/tl_core.h` by `scripts/windows_bindings.py`
+- The core's functions are bound from the core's header `core/include/tl_core.h` by `scripts/bindings/windows.py`
   (`Core/Native.g.cs`; `--check` says whether it is current).
 - Interface texts are the app's own, `windows/TwimShelf/Strings/*.json` (four languages), embedded
   at build time and checked by `scripts/catalog.py check`.

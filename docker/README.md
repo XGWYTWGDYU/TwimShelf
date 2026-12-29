@@ -33,7 +33,7 @@ docker compose -f docker/compose.yaml up -d
 也可以从源码构建，版本号取自服务器自己的 `server/Cargo.toml`，镜像打包后放在构建目录的 `apps` 里：
 
 ```bash
-./build.sh docker
+scripts/build.sh docker
 ```
 
 ## 登录

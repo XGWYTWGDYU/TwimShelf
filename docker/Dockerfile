@@ -1,13 +1,13 @@
 # TwimShelf Linux server: the Rust core and the web app on one port.
 #
-#   ./build.sh docker            (passes the pinned Rust and Node versions, see below)
+#   scripts/build.sh docker            (passes the pinned Rust and Node versions, see below)
 #   docker run -d -p 2778:2778 -v /path/to/data:/data twimshelf
 #
 # /app holds the program (server + web app), /data everything it keeps (see docker/README.md).
 # The version is the server's own (server/Cargo.toml), which the server reports and the image's
-# tags and label carry (./build.sh docker builds and saves it; pass it as VERSION by hand).
+# tags and label carry (scripts/build.sh docker builds and saves it; pass it as VERSION by hand).
 # The tools are the repository's pinned ones: RUST_VERSION from rust-toolchain.toml, NODE_VERSION
-# from .node-version (docker build --build-arg RUST_VERSION=… --build-arg NODE_VERSION=… by hand).
+# from web/.node-version (docker build --build-arg RUST_VERSION=… --build-arg NODE_VERSION=… by hand).
 #
 # On-device AI tagging runs on the GPU the container is given (docker/README.md, GPU), one image
 # for all of them, amd64 and arm64: AMD and Intel through /dev/dri (Vulkan, Mesa's drivers), NVIDIA

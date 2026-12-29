@@ -832,7 +832,7 @@
   background: var(--approved);
 }
 
-/* StorageUsageView (Apple/Shared/StorageUsageView.swift: maxWidth 560, ring 200x200, card radius 26) */
+/* StorageUsageView (Apple/Shared/Views/StorageUsageView.swift: maxWidth 560, ring 200x200, card radius 26) */
 .storage-wrap {
   max-width: 560px;
   width: 100%;

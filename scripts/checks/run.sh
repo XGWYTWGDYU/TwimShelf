@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../.."
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 
-swiftc -module-cache-path "$out/cache" -o "$out/key" scripts/checks/external_key_binding/main.swift Apple/Shared/AI/ExternalModels.swift Apple/Shared/L10n.swift
+swiftc -module-cache-path "$out/cache" -o "$out/key" scripts/checks/external_key_binding/main.swift Apple/Shared/AI/ExternalModels.swift Apple/Shared/Core/L10n.swift
 "$out/key"
 
 python3 scripts/checks/frontend_contracts/run.py
@@ -15,8 +15,8 @@ python3 scripts/checks/icons.py
 # every front end's version can be read, and Cargo.lock has the server's
 python3 scripts/apply.py versions --check
 # the bindings made from the core's header (core/include/tl_core.h) are current
-python3 scripts/windows_bindings.py --check
-python3 scripts/gen_web_bindings.py --check
+python3 scripts/bindings/windows.py --check
+python3 scripts/bindings/web.py --check
 
 # interface text: each app's catalog is complete, and every key its code uses is in it
 python3 scripts/catalog.py check

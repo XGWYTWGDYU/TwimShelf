@@ -1,4 +1,4 @@
-// The card's context menu (matching Apple/macOS/MacFeed.swift).
+// The card's context menu (matching Apple/macOS/Browse/MacFeed.swift).
 import {
   BadgeCheck, CircleUserRound, CloudDownload, ExternalLink, Filter, FolderInput, FolderMinus,
   FolderPlus, Info, Layers, Pencil, Search, Sparkles, Star, StarOff, Tag, Trash2, X,

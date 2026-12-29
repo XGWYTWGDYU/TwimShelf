@@ -15,20 +15,20 @@
 ## 最快的方式：运行脚本
 
 ```bash
-./build.sh
+scripts/build.sh
 ```
 
-macOS 和 Linux 上用 `build.sh`，Windows 上用 `build.ps1`。脚本会构建这台电脑能构建的所有版本，安装包放在 `build/apps`。
+macOS 和 Linux 上用 `scripts/build.sh`，Windows 上用 `scripts/build.ps1`。脚本会构建这台电脑能构建的所有版本，安装包放在 `build/apps`。
 
 缺少的工具会询问是否安装（Rust、Flutter、Android SDK 等），不回答「是」就不会安装。执行时加上 `--yes` 可以全部自动同意。
 
 | 命令 | 作用 |
 | --- | --- |
-| `./build.sh --list` | 列出所有构建目标，以及各自能在什么系统上构建 |
-| `./build.sh native-macos flutter-android` | 只构建指定的目标 |
-| `./build.sh --check` | 只检查工具是否齐全，不安装也不构建 |
-| `./build.sh --configure` | 只生成 Xcode 工程、准备构建目录，不构建 |
-| `./build.sh --yes` | 缺什么都自动安装 |
+| `scripts/build.sh --list` | 列出所有构建目标，以及各自能在什么系统上构建 |
+| `scripts/build.sh native-macos flutter-android` | 只构建指定的目标 |
+| `scripts/build.sh --check` | 只检查工具是否齐全，不安装也不构建 |
+| `scripts/build.sh --configure` | 只生成 Xcode 工程、准备构建目录，不构建 |
+| `scripts/build.sh --yes` | 缺什么都自动安装 |
 
 | 构建目标 | 产物 | 构建环境 |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ macOS 和 Linux 上用 `build.sh`，Windows 上用 `build.ps1`。脚本会构建
 | `electron-macos` | 同一个桌面版的 Mac 测试包（不默认构建、不发布） | Mac |
 | `windows` | 原生 Windows 版 `setup.exe`（WinUI 3），本机架构（x64 或 ARM64） | Windows 11（`build.ps1`） |
 
-本机模型只在 GPU 上运行，从不使用处理器。Windows、Linux 和 Docker 的安装包只带 Vulkan 后端（AMD、Intel、NVIDIA）。CUDA（NVIDIA，更快）是单独的组件，由用户在 AI 页面下载，放在模型文件夹的 `.cuda` 里，更新应用后保留；两者都有时由程序选择更快的那个。组件用 `./build.sh cuda-pack`（Linux）或 `build.ps1 cuda-pack`（Windows x64）构建，需要 CUDA 工具包（`nvcc`、`CUDA_PATH`）。它必须和引擎配套：名字写在 `core/engines/llama/cuda-pack.txt`，升级 llama.cpp 或 CUDA 时要改名，否则测试不通过。CI 发现这个名字还没有发布时，会构建并发布到 `cuda-<名字>` 这个 Release；这个 Release 不能删，正在使用的应用要从那里下载。Windows ARM64 版没有本机模型（这类设备的显卡是高通的），不构建 llama.cpp，外部模型照常可用。
+本机模型只在 GPU 上运行，从不使用处理器。Windows、Linux 和 Docker 的安装包只带 Vulkan 后端（AMD、Intel、NVIDIA）。CUDA（NVIDIA，更快）是单独的组件，由用户在 AI 页面下载，放在模型文件夹的 `.cuda` 里，更新应用后保留；两者都有时由程序选择更快的那个。组件用 `scripts/build.sh cuda-pack`（Linux）或 `build.ps1 cuda-pack`（Windows x64）构建，需要 CUDA 工具包（`nvcc`、`CUDA_PATH`）。它必须和引擎配套：名字写在 `core/engines/llama/cuda-pack.txt`，升级 llama.cpp 或 CUDA 时要改名，否则测试不通过。CI 发现这个名字还没有发布时，会构建并发布到 `cuda-<名字>` 这个 Release；这个 Release 不能删，正在使用的应用要从那里下载。Windows ARM64 版没有本机模型（这类设备的显卡是高通的），不构建 llama.cpp，外部模型照常可用。
 
 构建脚本无法帮你安装的前提条件：
 
@@ -51,28 +51,28 @@ macOS 和 Linux 上用 `build.sh`，Windows 上用 `build.ps1`。脚本会构建
 
 | 环境变量 | 作用 |
 | --- | --- |
-| `FLUTTER_ROOT` | 已有的 Flutter SDK（版本应与 `.fvmrc` 一致，不一致时脚本会提醒） |
+| `FLUTTER_ROOT` | 已有的 Flutter SDK（版本应与 `flutter/.fvmrc` 一致，不一致时脚本会提醒） |
 | `ANDROID_HOME` | 已有的 Android SDK |
 | `TL_UPDATE_REPO` | `owner/name`，打开「检查更新」。本地构建通常留空，这时应用不会联网检查更新 |
 
 ## 用 Xcode 构建和运行
 
-第一次打开前，先检查工具，再运行一次 `--configure`。原生版的 Xcode 工程不在 Git 里，由 XcodeGen 按 `project.yml` 生成；这一步还会让所有产物都放到构建目录：
+第一次打开前，先检查工具，再运行一次 `--configure`。原生版的 Xcode 工程不在 Git 里，由 XcodeGen 按 `Apple/project.yml` 生成；这一步还会让所有产物都放到构建目录：
 
 ```bash
-./build.sh --check
+scripts/build.sh --check
 ```
 
 ```bash
-./build.sh --configure
+scripts/build.sh --configure
 ```
 
-`--check` 只列出缺少的工具（Rust、XcodeGen、Flutter、CocoaPods 等），不安装；加上 `--yes`（`./build.sh --check --yes`）会把缺少的装上。Xcode 的构建按钮本身不安装任何工具，缺少时会提示运行它。
+`--check` 只列出缺少的工具（Rust、XcodeGen、Flutter、CocoaPods 等），不安装；加上 `--yes`（`scripts/build.sh --check --yes`）会把缺少的装上。Xcode 的构建按钮本身不安装任何工具，缺少时会提示运行它。
 
 ### 原生版
 
 ```bash
-open TwimShelf.xcodeproj
+open Apple/TwimShelf.xcodeproj
 ```
 
 - **Mac 版**：选择 `TwimShelf-macOS` scheme，点击运行。**不需要任何开发者账号**，默认使用临时签名，可以直接在这台 Mac 上运行。
@@ -89,7 +89,7 @@ Rust 核心会在构建时自动编译，使用 `rust-toolchain.toml` 固定的 
 open flutter/app/ios/Runner.xcworkspace
 ```
 
-选择 `Runner` scheme 点击运行即可。scheme 的预处理步骤会准备好配置、Dart 依赖、Rust 核心和 CocoaPods；Flutter SDK、Rust、CocoaPods 和 CMake 需要先装好（`./build.sh --check flutter-ios`）。这些步骤的输出在 `build/cache/logs/xcode-prepare.log` 里。
+选择 `Runner` scheme 点击运行即可。scheme 的预处理步骤会准备好配置、Dart 依赖、Rust 核心和 CocoaPods；Flutter SDK、Rust、CocoaPods 和 CMake 需要先装好（`scripts/build.sh --check flutter-ios`）。这些步骤的输出在 `build/cache/logs/xcode-prepare.log` 里。
 
 签名方式和原生版相同：iOS 真机在 `Runner` target 里选择自己的 Team。
 
@@ -106,7 +106,7 @@ C=$(python3 scripts/apply.py where cache)
 ```
 
 ```bash
-xcodebuild -project TwimShelf.xcodeproj -scheme TwimShelf-iOS -configuration Release -destination generic/platform=iOS -derivedDataPath "$C/xcode/TwimShelf" -allowProvisioningUpdates build
+xcodebuild -project Apple/TwimShelf.xcodeproj -scheme TwimShelf-iOS -configuration Release -destination generic/platform=iOS -derivedDataPath "$C/xcode/TwimShelf" -allowProvisioningUpdates build
 ```
 
 ```bash
@@ -124,7 +124,7 @@ Mac 版把 scheme 换成 `TwimShelf-macOS`、destination 换成 `'platform=macOS
 ### Docker 镜像（Linux 服务器）
 
 ```bash
-./build.sh docker
+scripts/build.sh docker
 ```
 
 - **版本号**：服务器自己的版本号，取自 `server/Cargo.toml`，写进镜像标签 `twimshelf:<version>`、镜像元数据和服务器报告的版本（见下文「版本号」）。
@@ -134,14 +134,14 @@ Mac 版把 scheme 换成 `TwimShelf-macOS`、destination 换成 `'platform=macOS
 全部编译都在镜像里完成（Rust 服务器和 React 网页版），本机只需要 Docker，不需要 Rust 或 Node。Docker 自己的构建缓存放在 Docker（或 OrbStack）的磁盘镜像里，不在 `build` 里，要换磁盘请在 Docker 的设置里移动它的数据位置。不用脚本时也可以直接构建：
 
 ```bash
-docker build -f docker/Dockerfile --build-arg VERSION="$(python3 scripts/apply.py version server)" --build-arg RUST_VERSION="$(sed -nE 's/^channel *= *"([^"]+)".*/\1/p' rust-toolchain.toml)" --build-arg NODE_VERSION="$(tr -d ' \n' < .node-version)" -t twimshelf .
+docker build -f docker/Dockerfile --build-arg VERSION="$(python3 scripts/apply.py version server)" --build-arg RUST_VERSION="$(sed -nE 's/^channel *= *"([^"]+)".*/\1/p' rust-toolchain.toml)" --build-arg NODE_VERSION="$(tr -d ' \n' < web/.node-version)" -t twimshelf .
 ```
 
-运行、登录、更新和公网访问见 [docker/README.md](docker/README.md)。
+运行、登录、更新和公网访问见 [docker/README.md](../docker/README.md)。
 
 ### 不用 Docker 开发
 
-网页版（React，构建到 `web/app/dist`；Node 的版本在 `.node-version`）。开发时也可以用 `npm run dev`，见 [web/README.md](web/README.md)：
+网页版（React，构建到 `web/app/dist`；Node 的版本在 `web/.node-version`）。开发时也可以用 `npm run dev`，见 [web/README.md](../web/README.md)：
 
 ```bash
 cd web && npm ci && npm run build
@@ -159,7 +159,7 @@ TL_DATA=/某个测试目录 TL_WEB=web/app/dist TL_PORT=2778 "$(python3 scripts/
 
 `core` 和 `server` 是同一个 Cargo workspace（根目录的 `Cargo.toml`），共用一份 `Cargo.lock`。
 
-服务器报告的版本就是 `server/Cargo.toml` 的版本，也是 Docker 镜像的版本。网页版的远程调用（`web/packages/core/src/generated/bindings.ts`）和服务器的分发表（`server/src/dispatch.rs`）由 `scripts/gen_web_bindings.py` 从核心的 C 头文件 `core/include/tl_core.h` 生成，给核心加了新函数后运行一次（Windows 版的 `windows/TwimShelf/Core/Native.g.cs` 同样由 `scripts/windows_bindings.py` 从它生成）。网页版的数据类型 `web/packages/core/src/models.ts` 是手写的，核心的类型变了要同步修改。
+服务器报告的版本就是 `server/Cargo.toml` 的版本，也是 Docker 镜像的版本。网页版的远程调用（`web/packages/core/src/generated/bindings.ts`）和服务器的分发表（`server/src/dispatch.rs`）由 `scripts/bindings/web.py` 从核心的 C 头文件 `core/include/tl_core.h` 生成，给核心加了新函数后运行一次（Windows 版的 `windows/TwimShelf/Core/Native.g.cs` 同样由 `scripts/bindings/windows.py` 从它生成）。网页版的数据类型 `web/packages/core/src/models.ts` 是手写的，核心的类型变了要同步修改。
 
 ## 浏览器扩展
 
@@ -170,12 +170,12 @@ TL_DATA=/某个测试目录 TL_WEB=web/app/dist TL_PORT=2778 "$(python3 scripts/
 ### Android
 
 ```bash
-./build.sh flutter-android
+scripts/build.sh flutter-android
 ```
 
 可以在 macOS、Linux 或 Windows 上构建，脚本会询问并下载 Android SDK 和 NDK（约 3 GB）。**项目路径里不能有空格**，原因见[常见问题](#常见问题)。
 
-默认使用调试密钥签名，适合自己使用。需要用自己的发布密钥时，在 Mac 上把密钥库放到 `~/.android/keys/twimshelf-release.jks`（别名 `twimshelf`），密码存进钥匙串。`./build.sh flutter-android` 发现这个密钥库就会使用它：从钥匙串取出密码，只为这次构建写一份 `flutter/app/android/key.properties`，构建结束后删除：
+默认使用调试密钥签名，适合自己使用。需要用自己的发布密钥时，在 Mac 上把密钥库放到 `~/.android/keys/twimshelf-release.jks`（别名 `twimshelf`），密码存进钥匙串。`scripts/build.sh flutter-android` 发现这个密钥库就会使用它：从钥匙串取出密码，只为这次构建写一份 `flutter/app/android/key.properties`，构建结束后删除：
 
 ```bash
 security add-generic-password -s "TwimShelf Android release key" -a twimshelf -w
@@ -186,20 +186,20 @@ security add-generic-password -s "TwimShelf Android release key" -a twimshelf -w
 ### Linux 桌面版
 
 ```bash
-./build.sh electron-linux
+scripts/build.sh electron-linux
 ```
 
-Linux 桌面版是 React 前端（`web/app`，和网页版同一份代码，外观和功能一样）装在 Electron 里（`web/electron`），自带服务器程序，只在本机 127.0.0.1 上运行。脚本需要 Rust 和 `.node-version` 指定的 Node（缺少时询问并下载）。应用的名称、ID（`appId`）和版本号都在 `web/electron/package.json`；图标直接放在 `web/electron/icon.png`。数据放在 `~/.local/share/TwimShelf`；从原来的 Flutter Linux 版升级时，原来的资料库会被找到并继续使用。
+Linux 桌面版是 React 前端（`web/app`，和网页版同一份代码，外观和功能一样）装在 Electron 里（`web/electron`），自带服务器程序，只在本机 127.0.0.1 上运行。脚本需要 Rust 和 `web/.node-version` 指定的 Node（缺少时询问并下载）。应用的名称、ID（`appId`）和版本号都在 `web/electron/package.json`；图标直接放在 `web/electron/icon.png`。数据放在 `~/.local/share/TwimShelf`；从原来的 Flutter Linux 版升级时，原来的资料库会被找到并继续使用。
 
-在 Mac 上可以用 `./build.sh electron-macos` 打一个同样的测试包（`TwimShelf Electron.app`，不签名、不发布），只用来在 Mac 上检查桌面版的界面。
+在 Mac 上可以用 `scripts/build.sh electron-macos` 打一个同样的测试包（`TwimShelf Electron.app`，不签名、不发布），只用来在 Mac 上检查桌面版的界面。
 
 ### Windows
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File build.ps1 windows
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1 windows
 ```
 
-Windows 版是原生的（`windows/TwimShelf`，WinUI 3、.NET 原生 AOT），需要 Windows 11。脚本通过 winget 询问并安装 Visual Studio 生成工具（含 C++）、Rust、`global.json` 指定的 .NET SDK 和 Vulkan SDK。只有构建 CUDA 组件（`build.ps1 cuda-pack`）才需要 CUDA 工具包，要自己安装（[NVIDIA](https://developer.nvidia.com/cuda-downloads)，约 3 GB，安装程序会设置 `CUDA_PATH`）。在 ARM64 的 Windows 上运行时构建 ARM64 版（没有本机模型，不需要 Vulkan SDK 和 CUDA）。不带参数时还会构建 Android 版（需要 Flutter）。更多说明见 [docs/windows-build.md](docs/windows-build.md)。
+Windows 版是原生的（`windows/TwimShelf`，WinUI 3、.NET 原生 AOT），需要 Windows 11。脚本通过 winget 询问并安装 Visual Studio 生成工具（含 C++）、Rust、`windows/global.json` 指定的 .NET SDK 和 Vulkan SDK。只有构建 CUDA 组件（`build.ps1 cuda-pack`）才需要 CUDA 工具包，要自己安装（[NVIDIA](https://developer.nvidia.com/cuda-downloads)，约 3 GB，安装程序会设置 `CUDA_PATH`）。在 ARM64 的 Windows 上运行时构建 ARM64 版（没有本机模型，不需要 Vulkan SDK 和 CUDA）。不带参数时还会构建 Android 版（需要 Flutter）。更多说明见 [docs/windows-build.md](windows-build.md)。
 
 下载不了 llama.cpp 源码时（受限网络），先在别处取得 `core/engines/llama/CMakeLists.txt` 里写的那个版本的源码，再用 `TL_LLAMA_SOURCE` 指向它：
 
@@ -219,7 +219,7 @@ $env:TL_LLAMA_SOURCE = 'D:\src\llama.cpp-0.8.0'
 | Android | `flutter/app/android/app/build.gradle.kts` | `applicationId` |
 | Linux 桌面版 | `web/electron/package.json` | `appId` |
 
-应用名称 TwimShelf 直接写在代码里。原生版的 Xcode 工程和 Windows 的 `product.json` 由 `scripts/apply.py` 生成，不进 Git；`build.sh`、`build.ps1` 和 Xcode 的构建按钮都会先运行它，新克隆下来先运行一次 `./build.sh --configure`。
+应用名称 TwimShelf 直接写在代码里。原生版的 Xcode 工程和 Windows 的 `product.json` 由 `scripts/apply.py` 生成，不进 Git；`build.sh`、`build.ps1` 和 Xcode 的构建按钮都会先运行它，新克隆下来先运行一次 `scripts/build.sh --configure`。
 
 **图标**：各平台使用各自独立的图标文件，直接保存在仓库对应位置（Apple 原生：`Apple/Resources/AppIcon.icon`；Windows：`windows/TwimShelf/Assets/AppIcon.{ico,png}`；Android / Flutter：`flutter/app/android/...`、`flutter/app/ios/...`、`flutter/app/assets/`；浏览器扩展：`extension/icons/`；网页版与 Linux 桌面版：`web/app/public/`、`web/electron/icon.png`）。
 
@@ -249,7 +249,7 @@ TL_FLUTTER_BUNDLE_ID = com.example.twimshelf.flutter
 
 ### 工具版本
 
-Rust 的版本固定在 `rust-toolchain.toml`，Flutter 的版本固定在 `.fvmrc`。构建脚本、Xcode 的预处理步骤、Docker 镜像和 GitHub Actions 都读这两个文件；升级时只改这里。
+Rust 的版本固定在 `rust-toolchain.toml`，Flutter 的版本固定在 `flutter/.fvmrc`。构建脚本、Xcode 的预处理步骤、Docker 镜像和 GitHub Actions 都读这两个文件；升级时只改这里。
 
 ## 构建目录
 
@@ -261,7 +261,7 @@ Rust 的版本固定在 `rust-toolchain.toml`，Flutter 的版本固定在 `.fvm
 | `build/apps` | 安装包 |
 | `build/symbols` | 每个安装包的符号文件（`…-symbols.zip`），用来把崩溃报告里的地址还原成代码行。不在安装包里；GitHub Actions 上是名为 `symbols-…` 的构建产物，保留 90 天，不随 Release 发布 |
 
-完整构建所有平台大约需要几十 GB。直接删除 `build` 目录就能清理。空间不够时可以把它放到其他磁盘上：把 `build` 换成指向那里的符号链接（Windows 上用目录联接：`mklink /J build D:\TwimShelfBuild`），再运行一次 `./build.sh --configure`：
+完整构建所有平台大约需要几十 GB。直接删除 `build` 目录就能清理。空间不够时可以把它放到其他磁盘上：把 `build` 换成指向那里的符号链接（Windows 上用目录联接：`mklink /J build D:\TwimShelfBuild`），再运行一次 `scripts/build.sh --configure`：
 
 ```bash
 ln -s /其他磁盘上的文件夹 build
@@ -305,7 +305,7 @@ scripts/checks/run.sh
 Flutter 版：
 
 ```bash
-scripts/flutter_test.sh
+scripts/flutter/test.sh
 ```
 
 它先编译本机用的核心（搜索框的含义由核心判断），再运行 `flutter test`；后面的参数原样传给 `flutter test`。
@@ -318,11 +318,11 @@ cargo test -p tl-server
 
 网格缩放回放测试在 Xcode 里运行 `GridTests` scheme。标记为 `#[ignore]` 的 Rust 测试要联网或者要真实账号，运行前先看一下源码，需要的帖子链接和 Cookie 通过环境变量传入。
 
-调试时请使用合成资料库，不要指向真实数据：[docs/testdata.md](docs/testdata.md) 说明了如何生成，以及如何用 `TL_LIBRARY_DIR` 隔离。Mac 的 Debug 版是独立的应用，有自己的 Bundle ID 和数据目录，不会碰到已安装的正式版。
+调试时请使用合成资料库，不要指向真实数据：[docs/testdata.md](testdata.md) 说明了如何生成，以及如何用 `TL_LIBRARY_DIR` 隔离。Mac 的 Debug 版是独立的应用，有自己的 Bundle ID 和数据目录，不会碰到已安装的正式版。
 
 ## GitHub Actions 自动构建和发布
 
-[`.github/workflows/build.yml`](.github/workflows/build.yml) 在 GitHub 的机器上构建所有平台的所有版本，并运行 Rust 测试。
+[`.github/workflows/build.yml`](../.github/workflows/build.yml) 在 GitHub 的机器上构建所有平台的所有版本，并运行 Rust 测试。
 
 | 触发方式 | 结果 |
 | --- | --- |
@@ -338,7 +338,7 @@ cargo test -p tl-server
 
 | 前端 | Tag | 版本号在哪里 |
 | --- | --- | --- |
-| 原生 macOS、iOS / iPadOS（含分享扩展） | `apple-v<version>` | `project.yml` 的 `MARKETING_VERSION`（构建号 `CURRENT_PROJECT_VERSION`） |
+| 原生 macOS、iOS / iPadOS（含分享扩展） | `apple-v<version>` | `Apple/project.yml` 的 `MARKETING_VERSION`（构建号 `CURRENT_PROJECT_VERSION`） |
 | Flutter 版：Android、iOS / iPadOS | `flutter-v<version>` | `flutter/app/pubspec.yaml` 的 `version: <版本>+<构建号>`（构建号就是 Android 的 versionCode 和 iOS 的 CFBundleVersion） |
 | 原生 Windows 版（含安装和卸载程序） | `windows-v<version>` | `windows/TwimShelf/TwimShelf.csproj` 的 `<Version>` |
 | Linux 桌面版（Electron） | `desktop-v<version>` | `web/electron/package.json` 的 `version` |
@@ -412,6 +412,6 @@ CocoaPods 需要 UTF-8 环境，运行 `export LANG=en_US.UTF-8 LC_ALL=en_US.UTF
 
 自己构建或下载的临时签名版本都会这样。到「系统设置 › 隐私与安全性」选择「仍要打开」。
 
-**提示需要 XcodeGen，或者找不到 `TwimShelf.xcodeproj`**
+**提示需要 XcodeGen，或者找不到 `Apple/TwimShelf.xcodeproj`**
 
-原生版的工程由 XcodeGen 生成：运行 `./build.sh --check --yes`（会安装 XcodeGen；不加 `--yes` 只报告缺什么），然后运行 `./build.sh --configure`。
+原生版的工程由 XcodeGen 生成：运行 `scripts/build.sh --check --yes`（会安装 XcodeGen；不加 `--yes` 只报告缺什么），然后运行 `scripts/build.sh --configure`。

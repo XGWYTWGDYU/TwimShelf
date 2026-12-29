@@ -6,14 +6,14 @@ options:
 packages:
   # the MLX engine, shared with the Flutter app's Apple runner (it brings mlx-swift-lm and
   # swift-transformers)
-  TLLocalAI: { path: core/engines/mlx }
+  TLLocalAI: { path: ../core/engines/mlx }
   # the Mac settings window: its index of pages, search and navigation (the look is the app's own)
   SettingsKit: { url: "https://github.com/Aeastr/SettingsKit", exactVersion: 4.0.0 }
 # The Xcode project is made from this file (scripts/apply.py runs XcodeGen; it is not in git).
-# bundle ids, team, app groups, share extensions: Apple/Identity.xcconfig, and Local.xcconfig over it
+# bundle ids, team, app groups, share extensions: Identity.xcconfig, and Local.xcconfig over it
 configFiles:
-  Debug: Apple/Identity.xcconfig
-  Release: Apple/Identity.xcconfig
+  Debug: Identity.xcconfig
+  Release: Identity.xcconfig
 settings:
   base:
     # The native apps' own version (iOS, iPadOS, macOS and their share extensions): raise it to
@@ -22,7 +22,7 @@ settings:
     MARKETING_VERSION: 2.3.0
     CURRENT_PROJECT_VERSION: 23
     SWIFT_VERSION: "5.0"
-    SWIFT_OBJC_BRIDGING_HEADER: core/include/tl_core.h
+    SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/../core/include/tl_core.h
     OTHER_LDFLAGS: -ltl_core
     LIBRARY_SEARCH_PATHS: $(BUILT_PRODUCTS_DIR)
     CODE_SIGN_IDENTITY: "-"
@@ -31,7 +31,7 @@ settings:
     TL_UPDATE_REPO: ""
     SWIFT_STRICT_CONCURRENCY: minimal
 targetTemplates:
-  # Apple native icon: Apple/Resources/AppIcon.icon (Icon Composer bundle: Light, Dark, Tinted)
+  # Apple native icon: Resources/AppIcon.icon (Icon Composer bundle: Light, Dark, Tinted)
   Icon:
     settings:
       base:
@@ -40,7 +40,7 @@ targetTemplates:
     templates: [Icon]
     dependencies:
       - { package: TLLocalAI }
-    preBuildScripts: [{ name: Build Rust core, script: "\"$SRCROOT/scripts/build_core.sh\"", basedOnDependencyAnalysis: false }]
+    preBuildScripts: [{ name: Build Rust core, script: "\"$SRCROOT/../scripts/apple/build_core.sh\"", basedOnDependencyAnalysis: false }]
 targets:
   TwimShelf-iOS:
     templates: [App]
@@ -48,15 +48,15 @@ targets:
     platform: iOS
     deploymentTarget: "18.0"
     sources:
-      - Apple/Shared
-      - Apple/iOS
-      - path: Apple/Resources
+      - Shared
+      - iOS
+      - path: Resources
         excludes: [AppIcon.icon]
-      - path: Apple/Resources/AppIcon.icon
+      - path: Resources/AppIcon.icon
         type: file
         buildPhase: resources
-      - Apple/ShareExtension/ShareCollector.swift
-      - Apple/ShareExtension/ShareSheet.swift
+      - ShareExtension/ShareCollector.swift
+      - ShareExtension/ShareSheet.swift
     # the share extension is always built; TL_SHARE decides whether it is signed and embedded
     dependencies: [{ target: TwimShelf-iOSShare, embed: true, codeSign: true }]
     settings:
@@ -71,7 +71,7 @@ targets:
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: YES
         "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
     info:
-      path: Apple/iOS/Info.plist
+      path: iOS/Info.plist
       properties: &plist
         CFBundleDisplayName: TwimShelf
         TLAppGroup: $(TL_APP_GROUP_IOS)
@@ -106,15 +106,15 @@ targets:
     platform: macOS
     deploymentTarget: "27.0"
     sources:
-      - Apple/Shared
-      - Apple/macOS
-      - path: Apple/Resources
+      - Shared
+      - macOS
+      - path: Resources
         excludes: [AppIcon.icon]
-      - path: Apple/Resources/AppIcon.icon
+      - path: Resources/AppIcon.icon
         type: file
         buildPhase: resources
-      - Apple/ShareExtension/ShareCollector.swift
-      - Apple/ShareExtension/ShareSheet.swift
+      - ShareExtension/ShareCollector.swift
+      - ShareExtension/ShareSheet.swift
     dependencies:
       - { target: TwimShelf-macOSShare, embed: true, codeSign: true }
       - { package: SettingsKit }
@@ -133,7 +133,7 @@ targets:
         CODE_SIGN_IDENTITY: $(TL_MAC_SIGN_IDENTITY)
         DEVELOPMENT_TEAM: $(TL_TEAM)
     info:
-      path: Apple/macOS/Info.plist
+      path: macOS/Info.plist
       properties:
         CFBundleDisplayName: TwimShelf
         TLAppGroup: $(TL_APP_GROUP_MAC)
@@ -158,16 +158,16 @@ targets:
     templates: [Icon]
     type: app-extension
     platform: iOS
-    preBuildScripts: [{ name: Build Rust core, script: "\"$SRCROOT/scripts/build_core.sh\"", basedOnDependencyAnalysis: false }]
+    preBuildScripts: [{ name: Build Rust core, script: "\"$SRCROOT/../scripts/apple/build_core.sh\"", basedOnDependencyAnalysis: false }]
     deploymentTarget: "18.0"
     sources:
-      - Apple/ShareExtension/ShareCollector.swift
-      - Apple/ShareExtension/ShareSheet.swift
-      - Apple/ShareExtension/InfoPlist.xcstrings
-      - Apple/ShareExtension/iOS
-      - Apple/Shared/L10n.swift
-      - Apple/Resources/Localizable.xcstrings
-      - path: Apple/Resources/AppIcon.icon   # the icon in the share menu
+      - ShareExtension/ShareCollector.swift
+      - ShareExtension/ShareSheet.swift
+      - ShareExtension/InfoPlist.xcstrings
+      - ShareExtension/iOS
+      - Shared/Core/L10n.swift
+      - Resources/Localizable.xcstrings
+      - path: Resources/AppIcon.icon   # the icon in the share menu
         type: file
         buildPhase: resources
     settings:
@@ -178,11 +178,11 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(TL_BUNDLE_ID).ios.share
         PRODUCT_NAME: TwimShelfShare
         CODE_SIGNING_ALLOWED: $(TL_SHARE_IOS)
-        CODE_SIGN_ENTITLEMENTS: Apple/ShareExtension/iOS/Share.entitlements
+        CODE_SIGN_ENTITLEMENTS: ShareExtension/iOS/Share.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
     info:
-      path: Apple/ShareExtension/iOS/Info.plist
+      path: ShareExtension/iOS/Info.plist
       properties:
         CFBundleDisplayName: Import to TwimShelf
         TLAppName: TwimShelf
@@ -198,16 +198,16 @@ targets:
     templates: [Icon]
     type: app-extension
     platform: macOS
-    preBuildScripts: [{ name: Build Rust core, script: "\"$SRCROOT/scripts/build_core.sh\"", basedOnDependencyAnalysis: false }]
+    preBuildScripts: [{ name: Build Rust core, script: "\"$SRCROOT/../scripts/apple/build_core.sh\"", basedOnDependencyAnalysis: false }]
     deploymentTarget: "27.0"
     sources:
-      - Apple/ShareExtension/ShareCollector.swift
-      - Apple/ShareExtension/ShareSheet.swift
-      - Apple/ShareExtension/InfoPlist.xcstrings
-      - Apple/ShareExtension/macOS
-      - Apple/Shared/L10n.swift
-      - Apple/Resources/Localizable.xcstrings
-      - path: Apple/Resources/AppIcon.icon   # the icon in the share menu
+      - ShareExtension/ShareCollector.swift
+      - ShareExtension/ShareSheet.swift
+      - ShareExtension/InfoPlist.xcstrings
+      - ShareExtension/macOS
+      - Shared/Core/L10n.swift
+      - Resources/Localizable.xcstrings
+      - path: Resources/AppIcon.icon   # the icon in the share menu
         type: file
         buildPhase: resources
     settings:
@@ -218,14 +218,14 @@ targets:
         PRODUCT_NAME: TwimShelfShare
         CODE_SIGNING_ALLOWED: $(TL_SHARE_MAC)
         ARCHS: arm64
-        CODE_SIGN_ENTITLEMENTS: Apple/ShareExtension/macOS/Share.entitlements
+        CODE_SIGN_ENTITLEMENTS: ShareExtension/macOS/Share.entitlements
         TL_URL_SCHEME: twimshelf
         CODE_SIGN_STYLE: $(TL_MAC_SIGN_STYLE)
         CODE_SIGN_IDENTITY: $(TL_MAC_SIGN_IDENTITY)
         DEVELOPMENT_TEAM: $(TL_TEAM)
         ENABLE_APP_SANDBOX: YES
     info:
-      path: Apple/ShareExtension/macOS/Info.plist
+      path: ShareExtension/macOS/Info.plist
       properties:
         CFBundleDisplayName: Import to TwimShelf
         TLAppName: TwimShelf
@@ -242,7 +242,7 @@ targets:
     type: bundle.ui-testing
     platform: iOS
     deploymentTarget: "18.0"
-    sources: [Apple/iOSUITests]
+    sources: [iOSUITests]
     dependencies: [{ target: TwimShelf-iOS }]
     settings:
       base:
@@ -258,10 +258,10 @@ targets:
     platform: macOS
     deploymentTarget: "27.0"
     sources:
-      - path: Apple/GridTests
+      - path: GridTests
         excludes: [Fixtures]
-      - Apple/Shared/Grid/GridConfig.swift
-      - Apple/Shared/Grid/ZoomEngine.swift
+      - Shared/Grid/GridConfig.swift
+      - Shared/Grid/ZoomEngine.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
@@ -275,7 +275,7 @@ schemes:
       targets: { TwimShelf-iOS: all, TwimShelf-iOSUITests: [test] }
       # the build folders, and this project again when this file or the list of sources changed
       preActions:
-        - script: python3 "$SRCROOT/scripts/apply.py" native
+        - script: python3 "$SRCROOT/../scripts/apply.py" native
           settingsTarget: TwimShelf-iOS
     test: { targets: [TwimShelf-iOSUITests] }
   TwimShelf-macOS:
@@ -283,7 +283,7 @@ schemes:
       targets: { TwimShelf-macOS: all }
       # the build folders, and this project again when this file or the list of sources changed
       preActions:
-        - script: python3 "$SRCROOT/scripts/apply.py" native
+        - script: python3 "$SRCROOT/../scripts/apply.py" native
           settingsTarget: TwimShelf-macOS
   GridTests:
     build: { targets: { GridTests: [test] } }

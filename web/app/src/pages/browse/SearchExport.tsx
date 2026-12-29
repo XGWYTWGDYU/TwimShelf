@@ -1,4 +1,4 @@
-// Export Search Results dialog (matching native SearchExportView in Apple/Shared/SearchQuery.swift).
+// Export Search Results dialog (matching native SearchExportView in Apple/Shared/Library/SearchQuery.swift).
 import { useState } from 'react';
 import { L, type ExportReport } from '@twimshelf/core';
 import { Button, Dialog, Toggle } from '../../components/ui';

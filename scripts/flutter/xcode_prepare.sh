@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run by the Flutter app's Xcode schemes before every build: the build folders, the Dart packages, the
 # Rust core library and the pods are put in place first. It installs no tools: a missing one is
-# named (./build.sh --check flutter-ios lists them; with --yes it installs them).
+# named (scripts/build.sh --check flutter-ios lists them; with --yes it installs them).
 # Xcode does not show a pre-action's output: it goes to build/cache/logs/xcode-prepare.log, and a
 # failure also shows as a notification.
 #   xcode_prepare.sh [ios]
@@ -22,7 +22,7 @@ export PATH="$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:/us
 # Xcode runs pre-actions without a locale; CocoaPods needs UTF-8
 export LANG="${LANG:-en_US.UTF-8}" LC_ALL="${LC_ALL:-en_US.UTF-8}"
 
-command -v cargo >/dev/null || fail "Rust is missing: run ./build.sh --check"
+command -v cargo >/dev/null || fail "Rust is missing: run scripts/build.sh --check"
 
 # Flutter: the one this checkout was prepared with, one on PATH, or the one build.sh put in build/cache/sdk
 gen="$ROOT/flutter/app/ios/Flutter/Generated.xcconfig"
@@ -31,7 +31,7 @@ if [[ ! -x "${FLUTTER_ROOT:-/nonexistent}/bin/flutter" ]]; then
   if command -v flutter >/dev/null; then FLUTTER_ROOT="$(cd "$(dirname "$(readlink -f "$(command -v flutter)")")/.." && pwd)"
   else
     FLUTTER_ROOT="$CACHE/sdk/flutter"
-    [[ -x "$FLUTTER_ROOT/bin/flutter" ]] || fail "Flutter is missing: run ./build.sh --check"
+    [[ -x "$FLUTTER_ROOT/bin/flutter" ]] || fail "Flutter is missing: run scripts/build.sh --check"
   fi
 fi
 FLUTTER="$FLUTTER_ROOT/bin/flutter"
@@ -54,7 +54,7 @@ fi
 
 # CocoaPods (the plugins that are not Swift packages yet)
 if [[ -f "$ROOT/flutter/app/$platform/Podfile" ]]; then
-  command -v pod >/dev/null || fail "CocoaPods is missing: run ./build.sh --check"
+  command -v pod >/dev/null || fail "CocoaPods is missing: run scripts/build.sh --check"
   # CocoaPods reads the engine's files: a fresh Flutter SDK has to fetch them first
   "$FLUTTER" precache --"$platform" || fail "Could not download the Flutter engine"
   # without INFOPLIST_FILE: Xcode exports the app target's to this pre-action, and with it set

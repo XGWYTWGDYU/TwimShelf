@@ -4,7 +4,6 @@
 **/node_modules
 .git
 Apple
-TwimShelf.xcodeproj
 flutter/app/android
 flutter/app/ios
 windows

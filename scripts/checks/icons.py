@@ -70,11 +70,11 @@ for forbidden in ("icon.png", "Apple/Resources/Assets.xcassets/AppIconLocal.appi
     if (ROOT / forbidden).exists():
         problems.append(f"{forbidden}: legacy centralized icon file should not exist")
 
-if "TL_APP_ICON" in (ROOT / "project.yml").read_text(encoding="utf-8"):
+if "TL_APP_ICON" in (ROOT / "Apple/project.yml").read_text(encoding="utf-8"):
     problems.append("project.yml: still references TL_APP_ICON")
 if "Assets\\AppIcon.ico" not in (ROOT / "windows/TwimShelf/TwimShelf.csproj").read_text(encoding="utf-8"):
     problems.append("windows/TwimShelf/TwimShelf.csproj: does not reference Assets\\AppIcon.ico")
-if "AppIcon.ico" not in (ROOT / "build.ps1").read_text(encoding="utf-8"):
+if "AppIcon.ico" not in (ROOT / "scripts/build.ps1").read_text(encoding="utf-8"):
     problems.append("build.ps1: setup stub does not reference AppIcon.ico")
 
 if problems:

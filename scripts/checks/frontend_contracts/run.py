@@ -2,9 +2,9 @@
 from pathlib import Path
 import json, subprocess, tempfile, os
 root = Path(__file__).resolve().parents[3]
-activity = (root / 'Apple/Shared/ActivityCenter.swift').read_text()
-core = (root / 'Apple/Shared/Core.swift').read_text()
-sync = (root / 'Apple/Shared/SyncService.swift').read_text()
+activity = (root / 'Apple/Shared/Services/ActivityCenter.swift').read_text()
+core = (root / 'Apple/Shared/Core/Core.swift').read_text()
+sync = (root / 'Apple/Shared/Services/SyncService.swift').read_text()
 def section(s, start, end): return s[s.index(start):s.index(end, s.index(start))]
 source = 'import Foundation\n' + section(activity, 'struct CoreActivity:', '/// Polls every source')
 # stand-ins for what the cards ask of the rest of the app

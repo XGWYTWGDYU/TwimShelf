@@ -1,5 +1,5 @@
 // The Flutter iOS app's id and signing: the public values. This computer's own go
-// into Local.xcconfig at the root of the repository (not in git; BUILDING.md「本机设置」), which
+// into Local.xcconfig at the root of the repository (not in git; docs/BUILDING.md「本机设置」), which
 // overrides them. Without that file the app builds as it does on GitHub.
 TL_FLUTTER_BUNDLE_ID = org.twimshelf.flutter.a426e3d2bf2bc7
 TL_TEAM =

@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # One step from a fresh checkout to installable packages, on macOS and Linux.
 #
-#   ./build.sh                 everything this computer can build
-#   ./build.sh flutter-android native-macos …
-#   ./build.sh docker          the Linux server with the web app, as a Docker image (AMD, Intel and
+#   scripts/build.sh                 everything this computer can build
+#   scripts/build.sh flutter-android native-macos …
+#   scripts/build.sh docker          the Linux server with the web app, as a Docker image (AMD, Intel and
 #                              NVIDIA GPUs alike)
-#   ./build.sh --list          the targets and where each can be built
-#   ./build.sh --check         only check the tools; install nothing, build nothing
-#   ./build.sh --configure     only prepare: the Xcode project and the build folders
+#   scripts/build.sh --list          the targets and where each can be built
+#   scripts/build.sh --check         only check the tools; install nothing, build nothing
+#   scripts/build.sh --configure     only prepare: the Xcode project and the build folders
 #
 # This computer's own team, bundle ids and share extensions (Apple) go into Local.xcconfig, see
-# BUILDING.md.
+# docs/BUILDING.md.
 #
 # Each missing tool is named with what installing it takes; nothing is installed without a yes
 # (or --yes). Everything goes to build/ in the repository: every cache (Rust, Xcode, Flutter,
@@ -20,7 +20,7 @@
 #   TL_UPDATE_REPO  owner/name: makes a GitHub build (检查更新); leave empty for local builds
 # Windows builds use build.ps1 on Windows.
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OS=$(uname -s)
 CACHE="$(python3 "$ROOT/scripts/apply.py" where cache)"
 DIST="$(python3 "$ROOT/scripts/apply.py" where apps)"
@@ -28,8 +28,8 @@ SDK="$CACHE/sdk"
 YES=0; CHECK=0; TARGETS=()
 
 # pinned versions: a build made today and one made in a year use the same tools
-# (Flutter in .fvmrc, Rust in rust-toolchain.toml; rustup installs that one on first use)
-FLUTTER_VERSION=$(sed -nE 's/.*"flutter": *"([^"]+)".*/\1/p' "$ROOT/.fvmrc")
+# (Flutter in flutter/.fvmrc, Rust in rust-toolchain.toml; rustup installs that one on first use)
+FLUTTER_VERSION=$(sed -nE 's/.*"flutter": *"([^"]+)".*/\1/p' "$ROOT/flutter/.fvmrc")
 RUST_TOOLCHAIN=$(sed -nE 's/^channel *= *"([^"]+)".*/\1/p' "$ROOT/rust-toolchain.toml")
 ANDROID_PLATFORM=android-36
 ANDROID_BUILD_TOOLS=36.0.0
@@ -72,7 +72,7 @@ need_tool() {   # need_tool <command> <what> <brew> <apt> <dnf> <pacman>
 }
 
 need_rust() {
-  # rustup.rs puts Rust in ~/.cargo/bin; Homebrew's rustup is not linked into its bin (as scripts/build_core.sh)
+  # rustup.rs puts Rust in ~/.cargo/bin; Homebrew's rustup is not linked into its bin (as scripts/apple/build_core.sh)
   export PATH="$HOME/.cargo/bin:$PATH:/opt/homebrew/opt/rustup/bin:/usr/local/opt/rustup/bin"
   if ! have rustup; then
     say "Missing: Rust (rustup, about 300 MB)"
@@ -172,7 +172,7 @@ version() { python3 "$ROOT/scripts/apply.py" version "$1"; }
 # product directory instead of maintaining a second hard-coded cache layout.
 native_products() {
   local scheme=$1 destination=$2
-  xcodebuild -project "$ROOT/TwimShelf.xcodeproj" -scheme "$scheme" -configuration Release \
+  xcodebuild -project "$ROOT/Apple/TwimShelf.xcodeproj" -scheme "$scheme" -configuration Release \
     -destination "$destination" -showBuildSettings -json |
     python3 -c 'import json,sys; rows=json.load(sys.stdin); print(next(r["buildSettings"]["BUILT_PRODUCTS_DIR"] for r in rows if r["target"] == sys.argv[1]))' "$scheme"
 }
@@ -181,9 +181,9 @@ flutter_defines() {
   [[ -z "${TL_UPDATE_REPO:-}" ]] || echo "--dart-define=TL_UPDATE_REPO=$TL_UPDATE_REPO"
 }
 
-# Node (React front end, Electron): the version in .node-version, from PATH or the build cache
+# Node (React front end, Electron): the version in web/.node-version, from PATH or the build cache
 need_node() {
-  local want; want=$(tr -d ' \n' < "$ROOT/.node-version")
+  local want; want=$(tr -d ' \n' < "$ROOT/web/.node-version")
   if [[ -x "$SDK/node-$want/bin/node" ]]; then export PATH="$SDK/node-$want/bin:$PATH"; fi
   if have node && [[ $(node -v) == "v$want" ]]; then return 0; fi
   local os arch; os=$( [[ $OS == Darwin ]] && echo darwin || echo linux ); arch=$(uname -m)
@@ -291,18 +291,18 @@ build_target() {
   case "$t" in
     native-macos)
       need_xcode; need_rust; v=$(version apple)
-      xcodebuild -project "$ROOT/TwimShelf.xcodeproj" -scheme TwimShelf-macOS -configuration Release \
+      xcodebuild -project "$ROOT/Apple/TwimShelf.xcodeproj" -scheme TwimShelf-macOS -configuration Release \
         -destination 'platform=macOS,arch=arm64' ${TL_UPDATE_REPO:+TL_UPDATE_REPO=$TL_UPDATE_REPO} build
       local products; products=$(native_products TwimShelf-macOS 'platform=macOS,arch=arm64')
       keep_symbols "TwimShelf-$v-macOS-arm64" "$products"/*.dSYM
-      "$ROOT/scripts/package_dmg.sh" "$products/TwimShelf.app" "$DIST/TwimShelf-$v-macOS-arm64.dmg" ;;
+      "$ROOT/scripts/apple/package_dmg.sh" "$products/TwimShelf.app" "$DIST/TwimShelf-$v-macOS-arm64.dmg" ;;
     native-ios)
       need_xcode; need_rust; v=$(version apple)
-      xcodebuild -project "$ROOT/TwimShelf.xcodeproj" -scheme TwimShelf-iOS -configuration Release -destination generic/platform=iOS \
+      xcodebuild -project "$ROOT/Apple/TwimShelf.xcodeproj" -scheme TwimShelf-iOS -configuration Release -destination generic/platform=iOS \
         ${TL_UPDATE_REPO:+TL_UPDATE_REPO=$TL_UPDATE_REPO} CODE_SIGNING_ALLOWED=NO build
       local products; products=$(native_products TwimShelf-iOS 'generic/platform=iOS')
       keep_symbols "TwimShelf-$v-iOS" "$products"/*.dSYM
-      "$ROOT/scripts/package_ipa.sh" "$products/TwimShelf.app" "$DIST/TwimShelf-$v-iOS-unsigned.ipa" ;;
+      "$ROOT/scripts/apple/package_ipa.sh" "$products/TwimShelf.app" "$DIST/TwimShelf-$v-iOS-unsigned.ipa" ;;
     flutter-ios)
       need_xcode; need_rust; need_flutter; need_flutter_apple; v=$(version flutter)
       core_for "${t#flutter-}"
@@ -313,7 +313,7 @@ build_target() {
       (cd "$ROOT/flutter/app" && "$FLUTTER" build "${t#flutter-}" --release $( [[ $t == flutter-ios ]] && echo --no-codesign ) $(flutter_defines))
       # (Dart's own traces carry their names already)
       keep_symbols "TwimShelf-Flutter-$v-iOS" "$ROOT"/flutter/app/build/ios/Release-iphoneos/*.dSYM
-      "$ROOT/scripts/package_ipa.sh" "$ROOT/flutter/app/build/ios/iphoneos/Runner.app" "$DIST/TwimShelf-Flutter-$v-iOS-unsigned.ipa" ;;
+      "$ROOT/scripts/apple/package_ipa.sh" "$ROOT/flutter/app/build/ios/iphoneos/Runner.app" "$DIST/TwimShelf-Flutter-$v-iOS-unsigned.ipa" ;;
     flutter-android)
       need_rust; need_flutter; need_android; v=$(version flutter)
       [[ $OS == Darwin ]] && android_key
@@ -345,7 +345,7 @@ build_target() {
       # every GPU (Vulkan); on NVIDIA cards the web app offers CUDA as a download
       have docker || fail "Docker is needed: https://docs.docker.com/get-docker/ (or OrbStack, Colima)"
       v=$(version server)
-      docker build -f "$ROOT/docker/Dockerfile" --build-arg VERSION="$v" --build-arg RUST_VERSION="$RUST_TOOLCHAIN" --build-arg NODE_VERSION="$(tr -d ' \n' < "$ROOT/.node-version")" -t "twimshelf:$v" -t "twimshelf:latest" "$ROOT"
+      docker build -f "$ROOT/docker/Dockerfile" --build-arg VERSION="$v" --build-arg RUST_VERSION="$RUST_TOOLCHAIN" --build-arg NODE_VERSION="$(tr -d ' \n' < "$ROOT/web/.node-version")" -t "twimshelf:$v" -t "twimshelf:latest" "$ROOT"
       local arch; arch=$(docker image inspect --format '{{.Architecture}}' "twimshelf:$v")
       docker save "twimshelf:$v" | gzip > "$DIST/TwimShelf-$v-docker-linux-$arch.tar.gz" ;;
     windows) fail "the Windows app (native, WinUI 3) builds on Windows: build.ps1 windows" ;;

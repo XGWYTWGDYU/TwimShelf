@@ -6,7 +6,7 @@
 #   Run workflow (by hand)  the same as a push
 #
 # Each front end has its own version, in its own manifest, and is released on its own:
-#   apple      project.yml (MARKETING_VERSION, CURRENT_PROJECT_VERSION)  the native macOS and iOS apps
+#   apple      Apple/project.yml (MARKETING_VERSION, CURRENT_PROJECT_VERSION)  the native macOS and iOS apps
 #   flutter    flutter/app/pubspec.yaml (version: <version>+<build>)      Android and the Flutter iOS app
 #   windows    windows/TwimShelf/TwimShelf.csproj (<Version>)              the native Windows app
 #   desktop    web/electron/package.json                                    the Linux desktop app (Electron)
@@ -112,8 +112,8 @@ jobs:
           python3 scripts/checks/icons.py
           python3 scripts/apply.py versions --check
           python3 scripts/catalog.py check
-          python3 scripts/windows_bindings.py --check
-          python3 scripts/gen_web_bindings.py --check
+          python3 scripts/bindings/windows.py --check
+          python3 scripts/bindings/web.py --check
 
   apple:
     runs-on: xcode-27
@@ -147,7 +147,7 @@ jobs:
           key: deps-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'flutter/app/pubspec.lock') }}
           restore-keys: deps-${{ matrix.target }}-
       - name: Build
-        run: ./build.sh --yes ${{ matrix.target }}
+        run: scripts/build.sh --yes ${{ matrix.target }}
       - name: Licenses of everything in the packages
         if: matrix.target == 'flutter-ios'
         run: python3 scripts/third_party_notices.py build/notices/THIRD-PARTY-NOTICES.txt
@@ -210,7 +210,7 @@ jobs:
           printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
             "$RUNNER_TEMP/release.jks" "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > flutter/app/android/key.properties
       - name: Build
-        run: ./build.sh --yes flutter-android
+        run: scripts/build.sh --yes flutter-android
       - uses: actions/upload-artifact@v4
         with:
           name: flutter-android
@@ -241,7 +241,7 @@ jobs:
       - run: rustup toolchain install   # the one in rust-toolchain.toml
       - uses: actions/setup-node@v4
         with:
-          node-version-file: .node-version
+          node-version-file: web/.node-version
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -260,7 +260,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends glslc libvulkan-dev spirv-headers
       - name: Build
-        run: ./build.sh --yes electron-linux
+        run: scripts/build.sh --yes electron-linux
       - uses: actions/upload-artifact@v4
         with:
           name: electron-linux-${{ matrix.arch }}
@@ -293,7 +293,7 @@ jobs:
           python-version: '3.12'
       - uses: actions/setup-dotnet@v4
         with:
-          global-json-file: global.json   # the pinned .NET SDK
+          global-json-file: windows/global.json   # the pinned .NET SDK
       - uses: actions/cache@v4
         with:
           path: |
@@ -310,7 +310,7 @@ jobs:
           "VULKAN_SDK=C:\VulkanSDK" >> $env:GITHUB_ENV
           "C:\VulkanSDK\Bin" >> $env:GITHUB_PATH
       - name: Build
-        run: powershell -ExecutionPolicy Bypass -File build.ps1 -Yes windows
+        run: powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Yes windows
       - name: Smoke test (install, first start, install again, uninstall)
         shell: pwsh
         run: |
@@ -381,7 +381,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build cuda-nvcc-12-9 cuda-cudart-dev-12-9 libcublas-dev-12-9
           echo /usr/local/cuda-12.9/bin >> "$GITHUB_PATH"
-      - run: ./build.sh --yes cuda-pack
+      - run: scripts/build.sh --yes cuda-pack
       - uses: actions/upload-artifact@v4
         with:
           name: cuda-linux-${{ matrix.arch }}
@@ -405,7 +405,7 @@ jobs:
           cuda: '12.9.1'
           method: network
           sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "visual_studio_integration"]'
-      - run: powershell -ExecutionPolicy Bypass -File build.ps1 -Yes cuda-pack
+      - run: powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Yes cuda-pack
       - uses: actions/upload-artifact@v4
         with:
           name: cuda-windows-x64
@@ -466,7 +466,7 @@ jobs:
           output=--load
           [[ "$RELEASE" == true ]] && output=--push
           rust=$(sed -nE 's/^channel *= *"([^"]+)".*/\1/p' rust-toolchain.toml)
-          node=$(tr -d ' \n' < .node-version)
+          node=$(tr -d ' \n' < web/.node-version)
           docker buildx build -f docker/Dockerfile --build-arg VERSION="$VERSION" \
             --build-arg RUST_VERSION="$rust" --build-arg NODE_VERSION="$node" --build-arg TL_UPDATE_REPO="$TL_UPDATE_REPO" \
             --cache-from "type=gha,scope=docker-${{ matrix.arch }}" \

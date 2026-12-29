@@ -1,9 +1,9 @@
 ﻿# One step from a fresh checkout to installable packages, on Windows 11 (the Android app also
 # builds on Windows 10).
 #
-#   powershell -ExecutionPolicy Bypass -File build.ps1                    windows + android
-#   powershell -ExecutionPolicy Bypass -File build.ps1 windows            the native Windows app (WinUI 3)
-#   powershell -ExecutionPolicy Bypass -File build.ps1 cuda-pack          the CUDA component the app downloads
+#   powershell -ExecutionPolicy Bypass -File scripts\build.ps1                    windows + android
+#   powershell -ExecutionPolicy Bypass -File scripts\build.ps1 windows            the native Windows app (WinUI 3)
+#   powershell -ExecutionPolicy Bypass -File scripts\build.ps1 cuda-pack          the CUDA component the app downloads
 #   … -Check     only check the tools      … -Yes     install what is missing without asking
 #
 # Each missing tool is named with what installing it takes; nothing is installed without a yes.
@@ -16,11 +16,11 @@
 #                   for networks that cannot download it
 param([string[]]$Targets = @(), [switch]$Check, [switch]$Yes)
 $ErrorActionPreference = 'Stop'
-$Root = (Resolve-Path "$PSScriptRoot").Path
-# pinned: Flutter in .fvmrc, Rust in rust-toolchain.toml (rustup installs that one on first use),
-# .NET in global.json
-$FlutterVersion = (Get-Content "$Root\.fvmrc" -Raw | ConvertFrom-Json).flutter
-$DotNetVersion = (Get-Content "$Root\global.json" -Raw | ConvertFrom-Json).sdk.version
+$Root = (Resolve-Path "$PSScriptRoot\..").Path
+# pinned: Flutter in flutter\.fvmrc, Rust in rust-toolchain.toml (rustup installs that one on first use),
+# .NET in windows\global.json
+$FlutterVersion = (Get-Content "$Root\flutter\.fvmrc" -Raw | ConvertFrom-Json).flutter
+$DotNetVersion = (Get-Content "$Root\windows\global.json" -Raw | ConvertFrom-Json).sdk.version
 # builds for the machine they run on: an ARM64 Windows makes the ARM64 app, x64 the x64 one
 $Arm = $env:PROCESSOR_ARCHITECTURE -eq 'ARM64'
 $Arch = if ($Arm) { 'arm64' } else { 'x64' }

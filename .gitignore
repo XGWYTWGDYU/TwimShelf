@@ -25,25 +25,25 @@ __pycache__/
 /flutter/tl_core/android/src/main/jniLibs
 /flutter/tl_*/pubspec.lock
 /flutter/app/android/local.properties
-# this computer's own values (BUILDING.md) and private files
+# this computer's own values (docs/BUILDING.md) and private files
 /Local.xcconfig
 /.local/
 
 # made by scripts/apply.py: never edit, never commit
-/TwimShelf.xcodeproj/*
+/Apple/TwimShelf.xcodeproj/*
 # …except the Swift packages' pinned versions, which Xcode keeps inside it
-!/TwimShelf.xcodeproj/project.xcworkspace/
-/TwimShelf.xcodeproj/project.xcworkspace/*
-!/TwimShelf.xcodeproj/project.xcworkspace/xcshareddata/
-/TwimShelf.xcodeproj/project.xcworkspace/xcshareddata/*
-!/TwimShelf.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
+!/Apple/TwimShelf.xcodeproj/project.xcworkspace/
+/Apple/TwimShelf.xcodeproj/project.xcworkspace/*
+!/Apple/TwimShelf.xcodeproj/project.xcworkspace/xcshareddata/
+/Apple/TwimShelf.xcodeproj/project.xcworkspace/xcshareddata/*
+!/Apple/TwimShelf.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
 **/BuildLocation.xcconfig
 /Apple/.applied.json
 
 # Rust (the workspace's own target folder; scripts build into build/cache instead)
 /target/
 
-# signing keys never live here (see BUILDING.md); a build writes key.properties only for itself
+# signing keys never live here (see docs/BUILDING.md); a build writes key.properties only for itself
 /flutter/app/android/key.properties
 *.jks
 *.keystore

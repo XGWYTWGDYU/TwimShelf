@@ -27,7 +27,7 @@ Future<R> runAsync<R>(R Function() work) => Isolate.run(work);
 DynamicLibrary openCoreLibrary() {
   if (Platform.isAndroid) return DynamicLibrary.open('libtl_core.so');
   if (Platform.isIOS) return DynamicLibrary.process();
-  // the tests run on the computer, with the core built for it (scripts/flutter_test.sh)
+  // the tests run on the computer, with the core built for it (scripts/flutter/test.sh)
   if (Platform.environment['TL_CORE_LIBRARY'] case final path?) return DynamicLibrary.open(path);
   throw UnsupportedError('core.unsupportedPlatform');
 }
