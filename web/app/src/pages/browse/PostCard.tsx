@@ -40,7 +40,7 @@ export interface PostCardProps {
   highlight?: number;
 }
 
-/** What is wrong with a media's file (Core.swift badText). */
+/** What is wrong with a media's file (CoreTypes.swift badText). */
 function badText(m: FeedItem): string {
   switch (m.bad) {
     case 'not_media': return m.kind === 'video' ? L('bad.notVideo') : L('bad.notPhoto');
