@@ -60,7 +60,7 @@ class TlNativePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 val file = File(path)
                 if (file.parentFile?.canonicalPath != File(ctx.cacheDir, "updates").canonicalPath) return result.error("arguments", null, null)
                 if (android.os.Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
-                    ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + ctx.packageName))
+                    if (call.argument<Boolean>("ask") != false) ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + ctx.packageName))
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                     return result.success(false)
                 }

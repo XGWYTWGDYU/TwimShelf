@@ -120,13 +120,14 @@ class Updates {
   }
 
   /// Hands the APK to the system's installer. When this app may not install packages yet, the
-  /// system's page for allowing it opens instead, and the installer follows once back here.
+  /// system's page for allowing it opens instead, and the installer follows once back here (when
+  /// it was allowed: the page does not open a second time).
   static Future<void> _openApk(String file) async {
     if (await TlNative.installApk(file)) return;
     late final AppLifecycleListener back;
     back = AppLifecycleListener(onResume: () {
       back.dispose();
-      unawaited(TlNative.installApk(file));
+      unawaited(TlNative.installApk(file, ask: false));
     });
   }
 

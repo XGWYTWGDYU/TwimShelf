@@ -63,11 +63,11 @@ class TlNative {
   }
 
   /// Android: hands the APK to the system's installer. False when the app may not install
-  /// packages yet (the system's page for allowing it was opened instead).
-  static Future<bool> installApk(String path) async {
+  /// packages yet; the system's page for allowing it was opened instead, if [ask].
+  static Future<bool> installApk(String path, {bool ask = true}) async {
     if (!Platform.isAndroid) return false;
     try {
-      return await _channel.invokeMethod<bool>('installApk', {'path': path}) ?? false;
+      return await _channel.invokeMethod<bool>('installApk', {'path': path, 'ask': ask}) ?? false;
     } on PlatformException {
       return false;
     }
