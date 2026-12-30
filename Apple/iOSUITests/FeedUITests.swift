@@ -995,14 +995,7 @@ final class FeedUITests: XCTestCase {
         XCTAssertTrue(shuffle.waitForExistence(timeout: 3))
         el("tab-folders").tap()
         XCTAssertTrue(app.navigationBars["UI测试夹"].waitForExistence(timeout: 3), "the folder stays open")
-        // "在浏览中查看" switches tabs with the folder's filter
-        el("gridMore").tap()
-        app.buttons["在浏览中查看"].tap()
-        XCTAssertTrue(el("chip-folder").waitForExistence(timeout: 3))
-        XCTAssertTrue(shuffle.exists)
-        el("chip-folder").tap()
         // clean up
-        el("tab-folders").tap()
         el("gridMore").tap()
         app.buttons["删除文件夹…"].tap()
         app.alerts.buttons["删除文件夹"].tap()

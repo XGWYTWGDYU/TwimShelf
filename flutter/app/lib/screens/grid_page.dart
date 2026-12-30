@@ -61,7 +61,7 @@ class _GridPageState extends State<GridPage> {
           e(Icons.delete_forever_outlined, L('trash.emptyEllipsis'), () => purgeMedia(context, widget.library, [for (final i in items) i.media_id]), danger: true),
         ] else ...[
           e(Icons.swap_vert, '${L('grid.sort')}: ${_sortTitle(Prefs.instance.gridSortKey)}', _chooseSort, key: 'gridSort'),
-          if (widget.place.filter != null)
+          if (widget.place.filter != null && folder == null && !Place.mediaKinds.contains(widget.place))
             e(Icons.view_agenda_outlined, L('grid.revealMedia'), () {
               widget.library.showInBrowse(widget.place.filter!);
               Navigator.of(context).popUntil((r) => r.isFirst);

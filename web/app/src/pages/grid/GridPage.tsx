@@ -3,7 +3,7 @@
 // selection's actions live in the toolbar (AppDelegate's grid / folderGrid / selecting modes).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ellipsis, FolderMinus, FolderPlus, Minus, Plus, Share, StarOff, Trash2, Undo2 } from 'lucide-react';
-import { folderKey, L, store, type FeedItem, type FeedSort, type TrashItem } from '@twimshelf/core';
+import { L, store, type FeedItem, type FeedSort, type TrashItem } from '@twimshelf/core';
 import { Toolbar, ToolButton, ToolGroup, ToolSegment } from '../../components/Toolbar';
 import { openMenu, openMenuBelow, type MenuEntry } from '../../components/Menu';
 import { alertMessage, choose, openTagPicker, prompt } from '../../components/pickers';
@@ -47,12 +47,9 @@ const feedSort = (s: { key: SortKey; newest: boolean }): FeedSort =>
   s.key === 'none' ? 'none' : `${s.key}_${s.newest ? 'newest' : 'oldest'}` as FeedSort;
 const sortTitle = (k: SortKey) => L(k === 'none' ? 'grid.sort.default' : `grid.sort.${k}`);
 
-/** The search in 浏览 that shows what a grid shows (its 在浏览中查看). */
-function browseKeys(place: GridPlace, folder?: string): string[] {
+/** The search in 浏览 that shows what a grid shows (its 在浏览中查看); none for a media kind or a folder. */
+function browseKeys(place: GridPlace): string[] {
   switch (place) {
-    case 'photos': return ['k:photo'];
-    case 'videos': return ['k:video'];
-    case 'folder': return [folderKey(folder ?? '')];
     case 'loose': return ['x:external'];
     case 'album': return ['a:album'];
     case 'favorites': return ['fav:favorite'];
@@ -289,9 +286,9 @@ export default function GridPage({ place, folder, active = true }: { place: Grid
         { label: L('grid.sort.newest'), checked: timed && sortChoice.newest, disabled: !timed, run: () => setGridSort({ newest: true }) },
         { label: L('grid.sort.oldest'), checked: timed && !sortChoice.newest, disabled: !timed, run: () => setGridSort({ newest: false }) },
       ] },
-      'separator',
-      { label: L('grid.revealMedia'), run: () => void searchFor(browseKeys(place, folder)) },
     ];
+    const keys = browseKeys(place);
+    if (keys.length) m.push('separator', { label: L('grid.revealMedia'), run: () => void searchFor(keys) });
     if (folder) m.push('separator',
       { label: L('folder.exportZip'), run: () => void exportMediaZip(entries.flatMap((e) => e.map((x) => x.media_id)), folder) },
       'separator',

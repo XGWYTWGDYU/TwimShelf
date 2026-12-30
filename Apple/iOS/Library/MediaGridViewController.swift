@@ -577,14 +577,15 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
             more.accessibilityIdentifier = "gridMore"
             let select = UIBarButtonItem(title: L("common.select"), primaryAction: UIAction { [weak self] _ in self?.setSelecting(true) })
             select.accessibilityIdentifier = "gridSelect"
-            var right: [UIBarButtonItem] = [select, .fixedSpace(8)]
+            var right: [UIBarButtonItem] = [select]
             if !bin {
                 let sort = UIBarButtonItem(image: UIImage(systemName: "arrow.up.arrow.down"), menu: UIMenu(children: [UIDeferredMenuElement.uncached { done in done(Self.sortMenu().children) }]))
                 sort.accessibilityLabel = L("grid.sort")
                 sort.accessibilityIdentifier = "gridSort"
-                right += [sort, .fixedSpace(8)]
+                right += [.fixedSpace(8), sort]
             }
-            navigationItem.rightBarButtonItems = right + [more]
+            // (a media kind has nothing more to offer)
+            navigationItem.rightBarButtonItems = filter.kind == nil || bin ? right + [.fixedSpace(8), more] : right
             navigationItem.leftBarButtonItem = nil
             navigationItem.hidesBackButton = isTopLevel
         }
@@ -850,7 +851,8 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
     }
 
     private func menuItems() -> [UIMenuElement] {
-        var acts: [UIMenuElement] = bin ? binMenuItems() : [
+        // (a media kind or a folder is not offered in 浏览)
+        var acts: [UIMenuElement] = bin ? binMenuItems() : folder != nil || filter.kind != nil ? [] : [
             UIAction(title: L("grid.revealMedia"), image: UIImage(systemName: "rectangle.stack")) { [weak self] _ in
                 guard let self else { return }
                 self.onShowInBrowse?(self.filter)

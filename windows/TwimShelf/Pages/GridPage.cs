@@ -324,7 +324,7 @@ public sealed partial class GridPage : UserControl, IShellPage
             bar.PrimaryCommands.Add(B("\uE71F", L("grid.zoomOut"), () => _grid.Step(1), _grid.CanZoomOut, iconOnly: true));
             bar.PrimaryCommands.Add(B("\uE8A3", L("grid.zoomIn"), () => _grid.Step(-1), _grid.CanZoomIn, iconOnly: true));
             bar.PrimaryCommands.Add(B("\uE762", L("common.select"), () => SetSelecting(true), _entries.Count > 0));
-            if (!Bin && _place.Filter != null)
+            if (!Bin && _place.Filter != null && _place.Folder == null && !Place.MediaKinds.Contains(_place))
                 bar.PrimaryCommands.Add(B("\uE8A1", L("grid.revealMedia"), () => _library.ShowInBrowse(_place.Filter!)));
             var more = new AppBarButton { Icon = new FontIcon { Glyph = "\uE712" }, Label = L("grid.more"), LabelPosition = CommandBarLabelPosition.Collapsed, Flyout = MoreMenu() };
             ToolTipService.SetToolTip(more, L("grid.more"));

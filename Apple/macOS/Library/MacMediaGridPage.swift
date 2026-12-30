@@ -493,8 +493,8 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
 
     // MARK: Menu
 
-    /// The toolbar's More menu: 浏览 view of this collection and, for a folder, its export
-    /// and deletion. (放大 / 缩小 have their own toolbar buttons and View menu items.)
+    /// The toolbar's More menu: 浏览 view of a special collection (not of a media kind or a folder)
+    /// and, for a folder, its export and deletion. (放大 / 缩小 have their own toolbar buttons and View menu items.)
     /// The folder shown here was renamed (the window goes to it under its new name).
     var onFolderRenamed: ((String) -> Void)?
 
@@ -502,11 +502,13 @@ final class MacMediaGridPage: NSView, MacMediaGridDelegate {
         if bin { return binMenu() }
         let m = NSMenu()
         m.addItem(Self.sortMenuItem())
-        m.addItem(.separator())
-        m.addItem(ClosureMenuItem(L("grid.revealMedia")) { [weak self] in
-            guard let self else { return }
-            self.onShowInBrowse?(self.filter, self.title)
-        })
+        if folder == nil, filter.kind == nil {
+            m.addItem(.separator())
+            m.addItem(ClosureMenuItem(L("grid.revealMedia")) { [weak self] in
+                guard let self else { return }
+                self.onShowInBrowse?(self.filter, self.title)
+            })
+        }
         if let folder {
             m.addItem(.separator())
             m.addItem(ClosureMenuItem(L("folder.exportZip")) { [weak self] in MacFolderActions.exportZip(folder, in: self?.window) })
