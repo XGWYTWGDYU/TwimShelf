@@ -13,6 +13,11 @@ namespace TwimShelf.Controls;
 
 public static class TagPicker
 {
+    /// The library's tags offered while one is typed: those not there yet, yours first, then by use.
+    public static IEnumerable<TagCount> Suggest(IEnumerable<TagCount> all, string typed, Func<string, bool> has) =>
+        all.Where(t => (typed.Length == 0 || t.Label.Contains(typed)) && !has(t.Label))
+            .OrderByDescending(t => t.User > 0 ? 1 : 0).ThenByDescending(t => t.Count);
+
     public static async Task Show(FeedItem media, bool wholePost)
     {
         var w = MainWindow.Current!;
@@ -87,8 +92,7 @@ public static class TagPicker
                 foreach (var t in added.ToList()) list.Children.Add(Row("", accent, t, L("common.undo"), () => UndoAdd(t)));
             }
             list.Children.Add(Header(q.Length == 0 ? L("tagPicker.frequent") : L("tagPicker.matching")));
-            var suggestions = all.Where(t => !existing.Contains(t.Label) && (q.Length == 0 || t.Label.Contains(q)))
-                .OrderByDescending(t => t.User > 0 ? 1 : 0).ThenByDescending(t => t.Count).Take(40);
+            var suggestions = Suggest(all, q, existing.Contains).Take(40);
             foreach (var t in suggestions)
                 list.Children.Add(Row(t.User > 0 ? "" : "", t.User > 0 ? accent : null, t.Label, L("tagPicker.tagged", Tagged(t.Label), Targets().Count), () => Add(t.Label)));
         }

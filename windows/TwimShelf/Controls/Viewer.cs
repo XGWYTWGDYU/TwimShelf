@@ -42,17 +42,14 @@ public sealed class ViewerOpenOptions
     public Place? Place { get; init; }
     /// Resolves `item`'s current rect in `MainWindow.Current.ViewerHost` coordinates (null if off-screen).
     public Func<FeedItem, Rect?>? SourceRect { get; init; }
-    /// Notifies the underlying Grid or Browse page which `mediaId` is currently displayed (null when closed).
+    /// Which media is on screen now, for the page underneath to hide its picture (null: show it again).
+    /// Said again right before the close target is measured.
     public Action<string?>? ActiveMediaChanged { get; init; }
     /// Notifies the underlying Grid when the opaque Viewer fully covers or reveals it (prevents SwapChainPanel bleed-through).
     public Action<bool>? UnderlayCoveredChanged { get; init; }
-    /// Optional hook called right before measuring the close target (e.g., sync a visible multi-media Browse card's page).
-    public Action<FeedItem>? SyncBeforeClose { get; init; }
     public double SourceCornerRadius { get; init; }
-    /// True: the viewer appears and disappears at once (no zoom and no fade), as in Browse.
+    /// True: the viewer appears and disappears at once (no zoom and no fade): there is no picture it comes out of.
     public bool Instant { get; init; }
-    /// Opened from Browse: the post beside the media (author, text, link, tags).
-    public bool FromBrowse { get; init; }
     /// True when the source crops the media to fill its rect (a square grid tile).
     public bool CropSource { get; init; }
     /// Optional already-decoded ImageSource from a Browse card for instant Frame-0 display.
@@ -79,7 +76,7 @@ public sealed partial class Viewer : UserControl
     //   _surface   -> UIElement.Scale & UIElement.Translation (never overwritten by XAML layout!)
     //     _clipHost -> CompositionVisual.Clip (rounded-rect clip in strict local 0..W, 0..H coords)
     //       _strip  -> 3-page Canvas (neighbors collapsed during transition & dismiss drag!)
-    //   _chromeLayer -> top counter, side arrows, bottom shade/caption/controls
+    //   _chromeLayer -> side arrows, the buttons at the top right, the post's text, the video's bar
     readonly Grid _rootGrid = new() { Background = new SolidColorBrush(Colors.Transparent) };
     readonly Border _backdrop = new() { Background = new SolidColorBrush(Colors.Black), Opacity = 0, IsHitTestVisible = false };
     readonly Grid _surface = new() { Background = new SolidColorBrush(Colors.Transparent), CenterPoint = Vector3.Zero };
@@ -111,59 +108,35 @@ public sealed partial class Viewer : UserControl
         VerticalAlignment = VerticalAlignment.Center,
         Margin = new Thickness(8, 0, 0, 0),
     };
-    /// Where the media is among its post's: dots (below the media beside the panel, above the
-    /// caption's text otherwise).
-    readonly Border _dotsHost = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom };
-    /// The post beside the media (opened from Browse, in a window wide enough).
+    /// The media's part, and the tags beside it while they are open.
     readonly Grid _outer = new();
-    readonly Border _panel = new() { Width = 340, BorderThickness = new Thickness(1, 0, 0, 0) };
-    const double PanelMinWindow = 760;
+    readonly Border _panel = new()
+    {
+        Width = 0,
+        BorderThickness = new Thickness(1, 0, 0, 0),
+        BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0x33, 0x33, 0x33)),
+        Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0x20, 0x20, 0x20)),
+        Visibility = Visibility.Collapsed,
+    };
+    ViewerTagsPanel? _tagsPanel;
+    bool _tagsOpen;
+    double _tagsShown;
+    string? _tagsRead;
+    readonly Dictionary<string, IReadOnlyList<TagView>> _tagsNow = [];
 
     // Navigation arrows
     readonly Button _prev, _next;
 
-    // Bottom chrome: caption in media area + Twitter-style black video dock (top-edge scrubber) +
-    // Fluent 2 photo card (landscape) / black photo dock (portrait)
-    readonly Grid _bottom;
+    // The post at the bottom left, the video's bar at the bottom centre, the buttons at the top right
+    const double BarBottom = 20;
     readonly ViewerCaption _caption = new() { VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Stretch };
-    readonly Grid _videoDock = new() { VerticalAlignment = VerticalAlignment.Bottom, RequestedTheme = ElementTheme.Dark };
-    readonly Grid _scrubHit = new() { Height = 36, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -18, 0, 0), Background = new SolidColorBrush(Colors.Transparent) };
-    readonly Border _scrubTrack = new() { Height = 2.5, VerticalAlignment = VerticalAlignment.Center, Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x47, 255, 255, 255)) };
-    readonly Border _scrubFill = new() { Height = 2.5, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Background = new SolidColorBrush(Colors.White), Width = 0 };
-    readonly TextBlock _scrubTimeText = new()
-    {
-        FontSize = 22,
-        FontWeight = FontWeights.Medium,
-        Foreground = new SolidColorBrush(Colors.White),
-        HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = VerticalAlignment.Bottom,
-        Margin = new Thickness(0, 0, 0, 88),
-        Visibility = Visibility.Collapsed,
-        IsHitTestVisible = false,
-    };
-    readonly Grid _videoRow = new() { ColumnSpacing = 8, Padding = new Thickness(18, 0, 18, 0), Height = 52 };
-    readonly Button _play, _speed, _mute, _videoFavorite, _videoShare;
-    readonly TextBlock _timeText = TimeText();
-    double _scrubFraction;
-    bool _scrubHover;
-    readonly Border _photoCard;
-    readonly Button _photoFavorite, _photoShare;
-    readonly Grid _photoDock = new() { Height = 52, Padding = new Thickness(18, 0, 18, 0), Background = DockBrush(), VerticalAlignment = VerticalAlignment.Bottom, RequestedTheme = ElementTheme.Dark };
-
-    /// The bottom bars: a black veil over a live blur of what is under them (in-app acrylic: the
-    /// video where it reaches the bar, else the black around it).
-    static AcrylicBrush DockBrush() => new()
-    {
-        TintColor = Windows.UI.Color.FromArgb(0xFF, 0, 0, 0),
-        TintOpacity = 0.55,
-        TintLuminosityOpacity = 0.5,
-        FallbackColor = Windows.UI.Color.FromArgb(0xE6, 0, 0, 0),
-    };
-    readonly Button _dockFavorite, _dockShare;
+    readonly ViewerPostStrip _postStrip = new();
+    readonly ViewerVideoBar _bar = new() { Margin = new Thickness(0, 0, 0, BarBottom) };
+    readonly Button _tagsButton, _favorite, _share;
+    readonly TextBlock _tagsCount = new() { FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Colors.White), VerticalAlignment = VerticalAlignment.Center };
     readonly Dictionary<string, bool> _favoriteOverrides = [];
     bool _initialPagesCreated;
     bool _underlayCovered;
-    bool IsPortraitLayout => _viewW > 0 && _viewH >= _viewW;
 
     // 3-page strip state
     readonly Dictionary<int, FrameworkElement> _pages = [];
@@ -225,8 +198,11 @@ public sealed partial class Viewer : UserControl
     GestureMode _dragGesture;
 
     // Chrome visibility
-    bool _videoIdle;
-    bool _scrubbing;
+    double _lastActive;
+    bool _controlsResting;
+    double _controlsShown = 1, _chromeShown;
+    Point _mouseAt;
+    static readonly bool Animated = new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
 
     // Lent player from Browse card
     MediaPlayer? _lent;
@@ -296,118 +272,40 @@ public sealed partial class Viewer : UserControl
         _next.VerticalAlignment = VerticalAlignment.Center;
         _next.Margin = new Thickness(16);
 
-        // Twitter-style solid black bottom dock for videos, with full-width progress bar flush on top edge
-        _play = IconButton("\uE768", L("viewer.play"), () => ActiveVideo?.TogglePlay(showHud: false), "videoPlay");
-        _speed = new Button
+        _bar.PlayPressed += () => ActiveVideo?.TogglePlay(showHud: false);
+        _bar.MutePressed += () => ActiveVideo?.ToggleMute();
+        _bar.Seek += f => { ActiveVideo?.SeekToFraction(f); WakeControls(); };
+        _bar.RatePicked += r => { ViewerVideoPage.SavedRate = r; ActiveVideo?.SetRate(r); };
+        _postStrip.Selected += i => JumpTo(PostRange().First + i);
+        _caption.Header = _postStrip;
+
+        _tagsButton = ViewerButtons.Icon("", L("viewer.tags.tip"), () => SetTags(!_tagsOpen), "viewerTags");
+        _tagsButton.Content = new StackPanel
         {
-            Content = new TextBlock
-            {
-                Text = FormatSpeed(ViewerVideoPage.SavedRate),
-                Foreground = new SolidColorBrush(Colors.White),
-                FontSize = 16,
-                FontWeight = FontWeights.SemiBold,
-                TextLineBounds = TextLineBounds.Tight,
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Margin = new Thickness(0, -2, 0, 0),
-            },
-            Background = new SolidColorBrush(Colors.Transparent),
-            BorderThickness = new Thickness(0),
-            MinWidth = 42,
-            Height = 36,
-            Padding = new Thickness(8, 0, 8, 0),
-            CornerRadius = new CornerRadius(6),
-            VerticalAlignment = VerticalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            HorizontalContentAlignment = HorizontalAlignment.Center,
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children = { new FontIcon { Glyph = "\uE8EC", FontSize = 16, Foreground = new SolidColorBrush(Colors.White) }, _tagsCount },
         };
-        ApplySubtleResources(_speed);
-        ToolTipService.SetToolTip(_speed, L("player.speed"));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_speed, L("player.speed"));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_speed, "videoSpeed");
-        _speed.Flyout = SpeedMenu();
-
-        _mute = IconButton("\uE767", L("audio.turnOn"), () => ActiveVideo?.ToggleMute(), "videoMute");
-        _videoFavorite = IconButton("\uE734", L("common.favorite"), ToggleFavorite, "videoFavorite");
-        _videoShare = IconButton("\uE72D", L("viewer.share"), () => { }, "viewerShare");
-        _videoShare.Flyout = ShareMenu.For(() => Current);
-
-        _scrubHit.Children.Add(_scrubTrack);
-        _scrubHit.Children.Add(_scrubFill);
-        _scrubHit.PointerEntered += (_, _) => { _scrubHover = true; UpdateScrubVisuals(); };
-        _scrubHit.PointerExited += (_, _) => { _scrubHover = false; UpdateScrubVisuals(); };
-        _scrubHit.PointerPressed += OnScrubPointerPressed;
-        _scrubHit.PointerMoved += OnScrubPointerMoved;
-        _scrubHit.PointerReleased += OnScrubPointerReleased;
-        _scrubHit.PointerCaptureLost += (_, _) => { _scrubbing = false; UpdateScrubVisuals(); };
-        _scrubHit.SizeChanged += (_, _) => UpdateScrubVisuals();
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_scrubHit, L("viewer.position"));
-
-        var videoSpacer = new Border { IsHitTestVisible = false };
-        UIElement[] row = [_play, _timeText, videoSpacer, _speed, _mute, _videoFavorite, _videoShare];
-        for (var i = 0; i < row.Length; i++)
-        {
-            _videoRow.ColumnDefinitions.Add(new ColumnDefinition
-            {
-                Width = row[i] == videoSpacer ? new GridLength(1, GridUnitType.Star) : GridLength.Auto,
-            });
-            Grid.SetColumn((FrameworkElement)row[i], i);
-            _videoRow.Children.Add(row[i]);
-        }
-        var dockSurface = new Border { Background = DockBrush(), Height = 52, VerticalAlignment = VerticalAlignment.Bottom, Child = _videoRow };
-        _videoDock.Children.Add(dockSurface);
-        _videoDock.Children.Add(_scrubHit);
-        _videoDock.PointerPressed += (_, e) => e.Handled = true;
-
-        // Landscape photo controls: Favorite, Share & Close together on one Fluent 2 Acrylic rounded-rectangle card
-        _photoFavorite = AdaptiveIconButton("\uE734", L("common.favorite"), ToggleFavorite, "photoFavorite");
-        _photoShare = AdaptiveIconButton("\uE72D", L("viewer.share"), () => { }, "photoShare");
-        _photoShare.Flyout = ShareMenu.For(() => Current);
-        var photoPillRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-        photoPillRow.Children.Add(_photoFavorite);
-        photoPillRow.Children.Add(_photoShare);
-        _photoCard = new Border
-        {
-            Child = photoPillRow,
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(4),
-            BorderThickness = new Thickness(1),
-            Shadow = new ThemeShadow(),
-            Translation = new Vector3(0, 0, 24),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(20),
-        };
-        _photoCard.PointerPressed += (_, e) => e.Handled = true;
-
-        // Portrait photo controls: Twitter-style solid black bottom dock
-        _dockFavorite = IconButton("\uE734", L("common.favorite"), ToggleFavorite, "photoDockFavorite");
-        _dockShare = IconButton("\uE72D", L("viewer.share"), () => { }, "photoDockShare");
-        _dockShare.Flyout = ShareMenu.For(() => Current);
-        var dockSpacer = new Border { IsHitTestVisible = false };
-        UIElement[] dockItems = [dockSpacer, _dockFavorite, _dockShare];
-        for (var i = 0; i < dockItems.Length; i++)
-        {
-            _photoDock.ColumnDefinitions.Add(new ColumnDefinition { Width = dockItems[i] == dockSpacer ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
-            Grid.SetColumn((FrameworkElement)dockItems[i], i);
-            _photoDock.Children.Add(dockItems[i]);
-        }
-        _photoDock.PointerPressed += (_, e) => e.Handled = true;
-
-        // Bottom container holding caption (in media region) + video dock / photo card / portrait photo dock
-        _bottom = new Grid { VerticalAlignment = VerticalAlignment.Bottom };
-        _bottom.Children.Add(_caption);
-        _bottom.Children.Add(_scrubTimeText);
-        _bottom.Children.Add(_videoDock);
-        _bottom.Children.Add(_photoCard);
-        _bottom.Children.Add(_photoDock);
+        _tagsButton.Width = double.NaN;
+        _tagsButton.MinWidth = 36;
+        _tagsButton.Padding = new Thickness(10, 0, 10, 0);
+        _favorite = ViewerButtons.Icon("\uE734", L("common.favorite"), ToggleFavorite, "viewerFavorite");
+        _share = ViewerButtons.Icon("\uE72D", L("viewer.share"), null, "viewerShare");
+        _share.Flyout = ShareMenu.For(() => Current);
+        var pill = ViewerButtons.Plate(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { _tagsButton, _favorite, _share } });
+        pill.Padding = new Thickness(3);
+        pill.HorizontalAlignment = HorizontalAlignment.Right;
+        pill.VerticalAlignment = VerticalAlignment.Top;
+        // (under the window's own buttons, whose row drags the window)
+        pill.Margin = new Thickness(16, 52, 16, 16);
+        pill.PointerPressed += (_, e) => e.Handled = true;
 
         _chromeLayer.Children.Add(_top);
+        _chromeLayer.Children.Add(_caption);
         _chromeLayer.Children.Add(_prev);
         _chromeLayer.Children.Add(_next);
-        _chromeLayer.Children.Add(_bottom);
-        _dotsHost.PointerPressed += (_, e) => e.Handled = true;
-        _chromeLayer.Children.Add(_dotsHost);
+        _chromeLayer.Children.Add(_bar);
+        _chromeLayer.Children.Add(pill);
         _fetchRetry.Content = L("offload.retry");
         _fetchRetry.Click += (_, _) => (ActivePage as IFetchingPage)?.RetryFetch();
         var fetchRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
@@ -438,14 +336,13 @@ public sealed partial class Viewer : UserControl
         _rootGrid.Children.Add(_backdrop);
         _rootGrid.Children.Add(_surface);
         _rootGrid.Children.Add(_chromeLayer);
-        // the media's part, and the post's panel beside it (opened from Browse)
         _outer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         _outer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _outer.Children.Add(_rootGrid);
         Grid.SetColumn(_panel, 1);
-        _panel.Visibility = Visibility.Collapsed;
         _panel.PointerPressed += (_, e) => e.Handled = true;
         _panel.PointerWheelChanged += (_, e) => e.Handled = true;
+        _panel.RightTapped += (_, e) => e.Handled = true;
         _outer.Children.Add(_panel);
         Content = _outer;
 
@@ -460,7 +357,17 @@ public sealed partial class Viewer : UserControl
         _strip.ManipulationCompleted += OnStripManipulationCompleted;
 
         PointerWheelChanged += OnWheel;
-        PointerMoved += (_, _) => { if (Current.IsVideo) WakeVideoChrome(); };
+        // (a pointer that only had something move under it has not moved)
+        PointerMoved += (_, e) =>
+        {
+            var at = e.GetCurrentPoint(this).Position;
+            if (Math.Abs(at.X - _mouseAt.X) + Math.Abs(at.Y - _mouseAt.Y) < 2) return;
+            _mouseAt = at;
+            WakeControls();
+        };
+        AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => WakeControls()), handledEventsToo: true);
+        // (a press on the media may leave the keyboard with nothing: the viewer's keys go on)
+        AddHandler(PointerReleasedEvent, new PointerEventHandler((_, _) => DispatcherQueue.TryEnqueue(KeepFocus)), handledEventsToo: true);
         KeyDown += OnKey;
         RightTapped += (_, e) =>
         {
@@ -470,13 +377,13 @@ public sealed partial class Viewer : UserControl
         };
 
         var esc = new KeyboardAccelerator { Key = VirtualKey.Escape };
-        esc.Invoked += (_, e) => { Close(); e.Handled = true; };
+        esc.Invoked += (_, e) => { OnEscape(); e.Handled = true; };
         KeyboardAccelerators.Add(esc);
         KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
 
-        // the media's part measures the strip (the panel takes the rest)
+        // the media's part measures the strip (the tags take the rest)
         _rootGrid.SizeChanged += OnViewerSizeChanged;
-        SizeChanged += (_, e) => SyncPanel(e.NewSize.Width);
+        SizeChanged += (_, _) => SizeTags();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
@@ -506,11 +413,10 @@ public sealed partial class Viewer : UserControl
 
     void OnLoaded(object sender, RoutedEventArgs e)
     {
-        SyncPanel(ActualWidth);
+        LibraryModel.Current.Changed += OnLibraryChanged;
         _rootGrid.UpdateLayout();
         _viewW = Math.Max(1, _rootGrid.ActualWidth > 0 ? _rootGrid.ActualWidth : ActualWidth);
         _viewH = Math.Max(1, ActualHeight);
-        _caption.SetMaxExpandedHeight(_viewH * 0.45);
         ApplyTheme();
 
         InitComposition();
@@ -535,6 +441,7 @@ public sealed partial class Viewer : UserControl
             CompositionTarget.Rendering -= OnRendering;
             _renderingHooked = false;
         }
+        LibraryModel.Current.Changed -= OnLibraryChanged;
         _wheelEndTimer?.Stop();
         // (closed some other way than Close: the media shown is no longer in use)
         HoldMedia(null);
@@ -555,18 +462,40 @@ public sealed partial class Viewer : UserControl
         if (e.NewSize.Width <= 0 || e.NewSize.Height <= 0) return;
         _viewW = e.NewSize.Width;
         _viewH = e.NewSize.Height;
-        _caption.SetMaxExpandedHeight(_viewH * 0.45);
         LayoutStrip();
-        UpdateChrome();
+        LayoutChrome();
         if (_flight == null)
             ApplyTransitionVisual(CurrentRestFrame());
     }
 
     // ---- Keyboard Shortcuts ----
 
+    void KeepFocus()
+    {
+        if (_closing || _host == null || XamlRoot == null || MenuOpen) return;
+        for (var d = FocusManager.GetFocusedElement(XamlRoot) as DependencyObject; d != null; d = VisualTreeHelper.GetParent(d))
+            if (ReferenceEquals(d, this)) return;
+        Focus(FocusState.Programmatic);
+    }
+
+    long _escapedAt;
+    /// Esc: an open menu goes first (it does that itself), then the tags, then the viewer.
+    void OnEscape()
+    {
+        // (one press can come twice, as a key and as an accelerator)
+        if (_closing || MenuOpen || Environment.TickCount64 - _escapedAt < 60) return;
+        _escapedAt = Environment.TickCount64;
+        if (ViewerRules.OnEscape(_tagsOpen) == ViewerRules.Escape.CloseTags) SetTags(false);
+        else Close();
+    }
+
     void OnKey(object sender, KeyRoutedEventArgs e)
     {
         if (_closing) return;
+        if (e.Key == VirtualKey.Escape) { OnEscape(); e.Handled = true; return; }
+        // what is typed is for the field
+        if (_tagsPanel?.Typing == true) return;
+        WakeControls();
         var ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
         var shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
 
@@ -579,8 +508,8 @@ public sealed partial class Viewer : UserControl
 
         switch (e.Key)
         {
-            case VirtualKey.Escape:
-                Close();
+            case VirtualKey.T when !ctrl && !e.KeyStatus.WasKeyDown:
+                SetTags(!_tagsOpen);
                 break;
             // ← → only turn the page (on a video too)
             case VirtualKey.Left:
@@ -670,39 +599,4 @@ public sealed class DispatcherTimerLite
     }
     public void Restart() { _t.Stop(); _t.Start(); }
     public void Stop() => _t.Stop();
-}
-
-/// Children in rows, wrapping to the width (the viewer panel's tags).
-public sealed partial class WrapRow : Panel
-{
-    public double Spacing { get; set; }
-
-    protected override Windows.Foundation.Size MeasureOverride(Windows.Foundation.Size available)
-    {
-        double x = 0, y = 0, row = 0, widest = 0;
-        foreach (var c in Children)
-        {
-            c.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-            var d = c.DesiredSize;
-            if (x > 0 && x + d.Width > available.Width) { y += row + Spacing; x = 0; row = 0; }
-            x += d.Width + Spacing;
-            row = Math.Max(row, d.Height);
-            widest = Math.Max(widest, x - Spacing);
-        }
-        return new Windows.Foundation.Size(double.IsInfinity(available.Width) ? widest : Math.Min(widest, available.Width), y + row);
-    }
-
-    protected override Windows.Foundation.Size ArrangeOverride(Windows.Foundation.Size final)
-    {
-        double x = 0, y = 0, row = 0;
-        foreach (var c in Children)
-        {
-            var d = c.DesiredSize;
-            if (x > 0 && x + d.Width > final.Width) { y += row + Spacing; x = 0; row = 0; }
-            c.Arrange(new Windows.Foundation.Rect(x, y, d.Width, d.Height));
-            x += d.Width + Spacing;
-            row = Math.Max(row, d.Height);
-        }
-        return final;
-    }
 }

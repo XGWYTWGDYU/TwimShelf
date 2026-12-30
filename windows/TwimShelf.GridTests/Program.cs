@@ -63,6 +63,13 @@ static class Program
         Run("Viewer.PhotoCursorAnchoredZoomAndClamp", ViewerTests.PhotoCursorAnchoredZoomAndClamp);
         Run("Viewer.GridHiddenPhotoAndSourceFrameSync", ViewerTests.GridHiddenPhotoAndSourceFrameSync);
 
+        Run("ViewerRules.NoPageIsTurnedWhileTheTagsAreOpen", ViewerRulesTests.NoPageIsTurnedWhileTheTagsAreOpen);
+        Run("ViewerRules.StripOfThePost", ViewerRulesTests.StripOfThePost);
+        Run("ViewerRules.ControlsGoOnlyOverAPlayingVideo", ViewerRulesTests.ControlsGoOnlyOverAPlayingVideo);
+        Run("ViewerRules.TextAndBarNeverMeet", ViewerRulesTests.TextAndBarNeverMeet);
+        Run("ViewerRules.ThePageScrollsToTheMediaTheViewerClosesOn", ViewerRulesTests.ThePageScrollsToTheMediaTheViewerClosesOn);
+        Run("ViewerRules.TimesWhileDragging", ViewerRulesTests.TimesWhileDragging);
+
         // 5. Browse card mouse vs touchpad wheel classification & horizontal swipe state machine
         Run("CardSwipe.MouseAlwaysScrollsPageNeverTurns", CardSwipeTests.MouseAlwaysScrollsPageNeverTurns);
         Run("CardSwipe.TouchpadHorizontalTurnsOnePageAndSwallowsMomentum", CardSwipeTests.TouchpadHorizontalTurnsOnePageAndSwallowsMomentum);

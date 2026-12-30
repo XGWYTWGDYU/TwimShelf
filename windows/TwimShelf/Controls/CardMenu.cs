@@ -70,31 +70,11 @@ public static class CardMenu
         if (item.Tags.Count > 0) tagging.Add(I(L("card.menu.sources"), "", () => _ = Sources(item)));
         groups.Add(tagging);
 
-        async void DeleteTag(TagView t)
-        {
-            await TlCore.Run(() => TlCore.RemoveTag(t.Label, item.MediaId));
-            _ = lib.Refresh();
-            Dialogs.Toast(W, L("tag.deleted", t.Label), L("common.undo"), async () =>
-            {
-                // the same origin back (yours, AI, or endorsed)
-                await TlCore.Run(() =>
-                {
-                    if (IsAi(t)) TlCore.AddTag(t.Label, item.MediaId, ai: true);
-                    if (IsUser(t)) TlCore.AddTag(t.Label, item.MediaId);
-                });
-                _ = lib.Refresh();
-            });
-        }
-
         var perTag = new List<MenuFlyoutItemBase>();
         foreach (var t in item.Tags)
         {
             var s = new MenuFlyoutSubItem { Text = t.Label, Icon = TagStyle.MenuIcon(t) };
-            s.Items.Add(I(L("card.menu.onlyTag"), "", () => host.OnlyLabel(t.Label)));
-            s.Items.Add(I(L("card.menu.searchTag"), "", () => host.AddTerm(t.Label)));
-            if (IsAi(t) && !IsUser(t)) s.Items.Add(I(L("card.menu.approve"), "", async () => { await TlCore.Run(() => TlCore.AddTag(t.Label, item.MediaId)); _ = lib.Refresh(); }));
-            s.Items.Add(I(L("card.menu.renameTag"), "", () => _ = RenameTag(t.Label)));
-            s.Items.Add(I(L("card.menu.deleteTag"), "", () => DeleteTag(t)));
+            foreach (var i in TagItems(item, t, host)) s.Items.Add(i);
             perTag.Add(s);
         }
         groups.Add(perTag);
@@ -125,7 +105,7 @@ public static class CardMenu
         if (item.Tags.Count > 0)
         {
             var s = new MenuFlyoutSubItem { Text = L("card.menu.deleteTag"), Icon = new FontIcon { Glyph = "" } };
-            foreach (var t in item.Tags) s.Items.Add(I(t.Label, "", () => DeleteTag(t)));
+            foreach (var t in item.Tags) s.Items.Add(I(t.Label, "", () => DeleteTag(item, t)));
             delete.Add(s);
         }
         delete.Add(I(L("card.menu.deleteMedia"), "", () => _ = MediaActions.Run(ActionKind.Trash, [item.MediaId], done: n => L("trash.moved", n))));
@@ -138,6 +118,37 @@ public static class CardMenu
             foreach (var it in g) m.Items.Add(it);
         }
         return m;
+    }
+
+    /// What a tag's own menu has (a card's menu, the viewer's tags).
+    public static List<MenuFlyoutItemBase> TagItems(FeedItem item, TagView t, CardMenuHost host)
+    {
+        var I = FolderActions.Item;
+        var items = new List<MenuFlyoutItemBase>();
+        items.Add(I(L("card.menu.onlyTag"), "", () => host.OnlyLabel(t.Label)));
+        items.Add(I(L("card.menu.searchTag"), "", () => host.AddTerm(t.Label)));
+        if (IsAi(t) && !IsUser(t)) items.Add(I(L("card.menu.approve"), "", async () => { await TlCore.Run(() => TlCore.AddTag(t.Label, item.MediaId)); _ = LibraryModel.Current.Refresh(); }));
+        items.Add(I(L("card.menu.renameTag"), "", () => _ = RenameTag(t.Label)));
+        items.Add(I(L("card.menu.deleteTag"), "", () => DeleteTag(item, t)));
+        return items;
+    }
+
+    static async void DeleteTag(FeedItem item, TagView t)
+    {
+        await TlCore.Run(() => TlCore.RemoveTag(t.Label, item.MediaId));
+        _ = LibraryModel.Current.Refresh();
+        Dialogs.Toast(W, L("tag.deleted", t.Label), L("common.undo"), async () =>
+        {
+            await TlCore.Run(() => PutBack(t, item.MediaId));
+            _ = LibraryModel.Current.Refresh();
+        });
+    }
+
+    /// A removed tag again, of the same origin (yours, an AI's, or endorsed).
+    public static void PutBack(TagView t, string mediaId)
+    {
+        if (IsAi(t)) TlCore.AddTag(t.Label, mediaId, ai: true);
+        if (IsUser(t)) TlCore.AddTag(t.Label, mediaId);
     }
 
     static async Task ToFolder(List<string>? media = null, List<string>? posts = null)

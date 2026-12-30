@@ -79,6 +79,7 @@ public sealed partial class MainWindow : Window
         Prefs.Instance.Changed += BuildSidebar;
         library.RevealRequested += _ => Go(Place.Browse);
         library.FilterRequested += _ => Go(Place.Browse);
+        library.TermRequested += _ => Go(Place.Browse);
         library.Shares.Events += OnShare;
         // files dragged onto the window go to the share page
         DropImport.Attach(this, Root, library);
@@ -135,6 +136,7 @@ public sealed partial class MainWindow : Window
     void OnViewerChanged()
     {
         _pet.SetShown(Visible && !Viewer.IsOpen);
+        Theming.Apply(this);
         RefreshChrome();
     }
 

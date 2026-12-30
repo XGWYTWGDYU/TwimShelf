@@ -17,15 +17,15 @@ namespace TwimShelf.Controls.ViewerEngine;
 
 public sealed partial class ViewerCaption : UserControl
 {
-    readonly StackPanel _root = new() { Spacing = 4, MaxWidth = 680, HorizontalAlignment = HorizontalAlignment.Left };
-    readonly Border _plate = new()
-    {
-        Padding = new Thickness(16, 56, 16, 12),
-        HorizontalAlignment = HorizontalAlignment.Stretch,
-    };
-    /// Above the author and the text: where the media is among its post's (dots).
-    readonly Border _header = new() { Margin = new Thickness(0, 0, 0, 6), Visibility = Visibility.Collapsed };
-    readonly TextBlock _author = new() { FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 };
+    readonly StackPanel _root = new() { Spacing = 4, MaxWidth = 680, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Background = new SolidColorBrush(Colors.Transparent) };
+    /// The shade under the text, over the whole width; the media there is still the media.
+    readonly Border _shade = new() { IsHitTestVisible = false };
+    /// Above the author and the text: where the media is among its post's.
+    readonly Border _header = new() { Margin = new Thickness(0, 0, 0, 6) };
+    readonly StackPanel _by = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
+    readonly Button _link;
+    Uri? _url;
+    readonly TextBlock _author = new() { FontSize = 14, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 };
     readonly TextBlock _collapsed = new()
     {
         FontSize = 14,
@@ -65,7 +65,6 @@ public sealed partial class ViewerCaption : UserControl
     double _maxExpandedHeight = 320;
 
     public bool IsExpanded => _expanded;
-    public bool HasContent { get; private set; }
 
     public ViewerCaption()
     {
@@ -73,17 +72,21 @@ public sealed partial class ViewerCaption : UserControl
         _expandedBody.Children.Add(_date);
         _expandedScroll.Content = _expandedBody;
         _root.Children.Add(_header);
-        _root.Children.Add(_author);
+        _link = ViewerButtons.Icon("\uE8A7", L("download.failed.openPost"), () => { if (_url != null) _ = Windows.System.Launcher.LaunchUriAsync(_url); }, "viewerPostLink");
+        _link.Width = _link.Height = 26;
+        ((FontIcon)_link.Content).FontSize = 12;
+        _by.Children.Add(_author);
+        _by.Children.Add(_link);
+        _root.Children.Add(_by);
         _root.Children.Add(_collapsed);
         _root.Children.Add(_expandedScroll);
         _root.Children.Add(_toggleHint);
 
-        _plate.Child = _root;
-        var wrap = new Grid { Background = new SolidColorBrush(Colors.Transparent), Children = { _plate } };
-        wrap.Tapped += OnTapped;
-        wrap.DoubleTapped += (_, e) => e.Handled = true;
-        wrap.PointerPressed += (_, e) => e.Handled = true;
-        wrap.PointerWheelChanged += (_, e) => { if (_expanded) e.Handled = true; };
+        var wrap = new Grid { Children = { _shade, _root } };
+        _root.Tapped += OnTapped;
+        _root.DoubleTapped += (_, e) => e.Handled = true;
+        _root.PointerPressed += (_, e) => e.Handled = true;
+        _root.PointerWheelChanged += (_, e) => { if (_expanded) e.Handled = true; };
         _collapsed.IsTextTrimmedChanged += (_, _) => UpdateHint();
         _collapsed.SizeChanged += (_, _) => UpdateHint();
 
@@ -113,14 +116,13 @@ public sealed partial class ViewerCaption : UserControl
         scrim.GradientStops.Add(new GradientStop { Color = Windows.UI.Color.FromArgb(0x00, 0, 0, 0), Offset = 0.0 });
         scrim.GradientStops.Add(new GradientStop { Color = Windows.UI.Color.FromArgb(0x38, 0, 0, 0), Offset = 0.38 });
         scrim.GradientStops.Add(new GradientStop { Color = Windows.UI.Color.FromArgb(0x7A, 0, 0, 0), Offset = 1.0 });
-        _plate.Background = scrim;
-        _plate.BorderBrush = null;
+        _shade.Background = scrim;
     }
 
     public static bool Shows(FeedItem? item)
     {
         if (item == null || item.IsLoose()) return false;
-        return !string.IsNullOrEmpty(item.Text) || !string.IsNullOrEmpty(item.AuthorName) || !string.IsNullOrEmpty(item.ScreenName);
+        return !string.IsNullOrEmpty(item.Text) || !string.IsNullOrEmpty(item.Url) || !string.IsNullOrEmpty(item.AuthorName) || !string.IsNullOrEmpty(item.ScreenName);
     }
 
     public void SetMaxExpandedHeight(double height)
@@ -129,54 +131,36 @@ public sealed partial class ViewerCaption : UserControl
         _expandedScroll.MaxHeight = _maxExpandedHeight;
     }
 
-    public void SetInsets(double left, double right, double bottom)
+    /// The most of the width the text takes, and the room under it (the video's bar).
+    public void Place(double width, double bottom)
     {
-        _plate.Padding = new Thickness(left, 56, right, bottom);
+        _root.MaxWidth = width;
+        _root.Margin = new Thickness(20, 56, 20, bottom);
     }
 
-    /// `header`: shown above the text (the post's dots), even when the post has no text.
-    public void SetItem(FeedItem? item, UIElement? header = null)
-    {
-        _header.Child = header;
-        _header.Visibility = header != null ? Visibility.Visible : Visibility.Collapsed;
-        var shows = Shows(item);
-        if (!shows && header == null)
-        {
-            _postId = null;
-            _expanded = false;
-            HasContent = false;
-            Visibility = Visibility.Collapsed;
-            return;
-        }
-        HasContent = true;
-        Visibility = Visibility.Visible;
-        if (!shows)
-        {
-            // the dots alone
-            _author.Visibility = Visibility.Collapsed;
-            _collapsed.Visibility = Visibility.Collapsed;
-            _expandedScroll.Visibility = Visibility.Collapsed;
-            _toggleHint.Visibility = Visibility.Collapsed;
-            _hasText = false;
-            _postId = null;
-            return;
-        }
-        _collapsed.Visibility = Visibility.Visible;
+    /// `header`: above the text; it shows even when the post has no text.
+    public UIElement Header { set => _header.Child = value; }
 
-        var samePost = _postId != null && _postId == item!.PostId;
-        _postId = item!.PostId;
-        if (!samePost) _expanded = false;
+    public void SetItem(FeedItem item)
+    {
+        var shows = Shows(item);
+        Visibility = shows || _header.Child is { Visibility: Visibility.Visible } ? Visibility.Visible : Visibility.Collapsed;
+        _shade.Visibility = shows ? Visibility.Visible : Visibility.Collapsed;
+        if (_postId != item.PostId) _expanded = false;
+        _postId = item.PostId;
 
         var authorParts = new List<string>(2);
-        if (!string.IsNullOrEmpty(item.AuthorName)) authorParts.Add(item.AuthorName);
-        if (!string.IsNullOrEmpty(item.ScreenName)) authorParts.Add("@" + item.ScreenName);
+        if (shows && !string.IsNullOrEmpty(item.AuthorName)) authorParts.Add(item.AuthorName);
+        if (shows && !string.IsNullOrEmpty(item.ScreenName)) authorParts.Add("@" + item.ScreenName);
         _author.Text = string.Join("  ", authorParts);
-        _author.Visibility = authorParts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _url = shows && Uri.TryCreate(item.Url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" ? u : null;
+        _link.Visibility = _url != null ? Visibility.Visible : Visibility.Collapsed;
+        ToolTipService.SetToolTip(_link, item.Url);
+        _by.Visibility = authorParts.Count > 0 || _url != null ? Visibility.Visible : Visibility.Collapsed;
 
-        var text = item.Text ?? "";
+        var text = shows ? item.Text ?? "" : "";
         _hasText = text.Length > 0;
-        _collapsed.Text = text;
-        _expandedText.Text = text;
+        if (_collapsed.Text != text) { _collapsed.Text = text; _expandedText.Text = text; }
 
         var dateStr = FormatDate(item.CreatedAt);
         _date.Text = dateStr ?? "";

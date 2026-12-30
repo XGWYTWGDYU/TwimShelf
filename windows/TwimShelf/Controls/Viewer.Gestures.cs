@@ -62,7 +62,7 @@ public sealed partial class Viewer
         if (_caption.IsExpanded || ctrl) return;
 
         e.Handled = true;
-        if (_items.Count <= 1) return;
+        if (_items.Count <= 1 || !CanTurn) return;
 
         var nowMs = Environment.TickCount64;
         var isLocalPtp = TouchpadInputState.IsLocalPrecisionTouchpadActive(nowMs);
@@ -260,7 +260,7 @@ public sealed partial class Viewer
             }
 
             // Horizontal 1:1 strip drag on unzoomed photo or video (Mouse, Touch, Pen)
-            if (_items.Count > 1 && !_caption.IsExpanded &&
+            if (_items.Count > 1 && CanTurn && !_caption.IsExpanded &&
                 Math.Abs(totalDx) > 8 && Math.Abs(totalDx) > Math.Abs(totalDy) * 1.2)
             {
                 _stripMotion = null;

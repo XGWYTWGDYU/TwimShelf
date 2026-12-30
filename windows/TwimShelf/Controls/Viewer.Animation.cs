@@ -102,8 +102,6 @@ public sealed partial class Viewer
         // Keep video playing live (muted, 1×) inside the shrinking zoom card during close!
         ActiveVideo?.PrepareClose();
 
-        // Sync a visible multi-media Browse card's page before measuring SourceRect.
-        try { _options.SyncBeforeClose?.Invoke(Current); } catch { }
         if (_sourceHidden) _options.ActiveMediaChanged?.Invoke(Current.MediaId);
         SetUnderlayCovered(false);
         if (_options.Instant)
@@ -141,8 +139,8 @@ public sealed partial class Viewer
         _backdrop.Opacity = Math.Clamp(f.BackdropOpacity, 0, 1);
         _surface.Opacity = Math.Clamp(f.SurfaceOpacity, 0, 1);
 
-        var chromeVisible = !(Current.IsVideo && _videoIdle);
-        _chromeLayer.Opacity = chromeVisible ? Math.Clamp(f.ChromeOpacity, 0, 1) : 0;
+        _chromeShown = Math.Clamp(f.ChromeOpacity, 0, 1);
+        ApplyChromeOpacity();
 
         // UIElement.Scale & UIElement.Translation are native WinUI 3 GPU Composition properties
         // that are NEVER overwritten by XAML layout passes!
@@ -326,7 +324,11 @@ public sealed partial class Viewer
             }
         }
 
-        // 4. Active photo smooth double-click / reset zoom animation
+        // 4. The controls: gone while the mouse rests over a playing video, back when it moves
+        TickControls(now, dt);
+        TickTags(dt);
+
+        // 5. Active photo smooth double-click / reset zoom animation
         ActivePhoto?.TickAnimation(now);
     }
 }

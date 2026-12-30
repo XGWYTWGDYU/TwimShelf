@@ -26,6 +26,9 @@ namespace TwimShelf.Controls;
 
 public sealed partial class Viewer
 {
+    /// The tags are of the media on screen: it stays while they are open.
+    bool CanTurn => ViewerRules.CanTurnPages(_tagsOpen);
+
     // ---- 3-Page Horizontal Strip ----
 
     void EnsurePages()
@@ -55,8 +58,8 @@ public sealed partial class Viewer
             if (item.IsVideo)
             {
                 var vp = new ViewerVideoPage(item, previewImg, squarePreview, useSquarePreview);
-                vp.StateChanged += () => { if (ReferenceEquals(ActiveVideo, vp)) SyncVideoControls(); };
-                vp.UserActivity += WakeVideoChrome;
+                vp.StateChanged += () => { if (ReferenceEquals(ActiveVideo, vp)) _bar.Show(vp); };
+                vp.UserActivity += WakeControls;
                 vp.FetchChanged += () => { if (ReferenceEquals(ActivePage, vp)) { SyncFetchBanner(); UpdateChrome(); } };
                 vp.UpdatePosterSize(_viewW, _viewH);
                 page = vp;
@@ -87,13 +90,12 @@ public sealed partial class Viewer
                 _lent = null;
             }
             vp.Activate(lent, fromStart: turnedTo && lent == null);
-            WakeVideoChrome();
         }
         else
         {
-            _videoIdle = false;
             ActivePhoto?.BecameCurrent();
         }
+        WakeControls();
         SyncFetchBanner();
     }
 
@@ -162,7 +164,20 @@ public sealed partial class Viewer
 
     void Step(int delta)
     {
-        if (_closing || _items.Count == 0) return;
+        if (_closing || _items.Count == 0 || !CanTurn) return;
+        FinishOpening();
+        FinishStripMotion();
+        if (_index + delta < 0 || _index + delta >= _items.Count)
+        {
+            BounceStrip(delta);
+            return;
+        }
+        AnimateStrip(-delta * Stride, 0.28, () => CommitStrip(delta));
+    }
+
+    /// The opening zoom ends here at once: something is to happen to what it brings.
+    void FinishOpening()
+    {
         if (_flight is { Closing: false })
         {
             _flight = null;
@@ -171,13 +186,6 @@ public sealed partial class Viewer
             ApplyTransitionVisual(CurrentRestFrame());
             SetUnderlayCovered(true);
         }
-        FinishStripMotion();
-        if (_index + delta < 0 || _index + delta >= _items.Count)
-        {
-            BounceStrip(delta);
-            return;
-        }
-        AnimateStrip(-delta * Stride, 0.28, () => CommitStrip(delta));
     }
 
     void BounceStrip(int delta) =>

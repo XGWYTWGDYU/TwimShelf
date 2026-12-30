@@ -375,22 +375,36 @@ public sealed partial class MasonryView : UserControl
             c.SetMediaHidden(mediaId != null && c.Media.Count > 0 && c.Media[c.Page].MediaId == mediaId);
     }
 
-    /// If a visible multi-media card contains `item.MediaId` on another page, turns that card to
-    /// `item`'s page so the viewer's zoom-close lands directly onto it.
-    public void SyncCardPageForMedia(FeedItem item)
+    /// The card of `mediaId` turned to it and, when it is out of sight, scrolled to (as little as
+    /// possible): what the viewer goes back into when it closes.
+    public void Follow(string mediaId)
     {
-        foreach (var c in _live.Values)
+        var i = _cards.FindIndex(c => c.Any(m => m.MediaId == mediaId));
+        if (i < 0 || Scroll.ViewportHeight <= 0 || _bottoms.Length == 0) return;
+        var page = _cards[i].FindIndex(m => m.MediaId == mediaId);
+        if (_live.TryGetValue(i, out var live)) live.SetPageForMedia(mediaId);
+        else if (PageOf(KeyOf(i)) != page)
         {
-            if (c.Media.Count <= 1) continue;
-            if (c.Media.Any(m => m.MediaId == item.MediaId))
-            {
-                if (c.Media[c.Page].MediaId != item.MediaId && c.SetPageForMedia(item.MediaId))
-                {
-                    Layout();
-                    UpdateLayout();
-                }
-                return;
-            }
+            PageChanged?.Invoke(KeyOf(i), page);
+            _measured.Remove(KeyOf(i));
+            Truncate(i);
+        }
+        // twice: cards laid out for the first time on the way may be taller than was thought
+        for (var pass = 0; pass < 2; pass++)
+        {
+            while (_offset.Count <= i) PlaceUntil(_bottoms.Min() + Scroll.ViewportHeight);
+            var top = TopPadding + _offset[i];
+            var from = Scroll.VerticalOffset;
+            var y = ViewerEngine.ViewerRules.ScrollFor(top, PostCard.MediaHeight(_cards[i][page], CardWidth), from + TopPadding, from + Scroll.ViewportHeight);
+            if (y == null) return;
+            // (the page starts under the bar over the cards)
+            var to = Math.Max(0, y.Value < from + TopPadding ? y.Value - TopPadding : y.Value);
+            _canvas.Height = Math.Max(_canvas.Height, to + Scroll.ViewportHeight);
+            Scroll.UpdateLayout();
+            Scroll.ChangeView(null, to, null, true);
+            Scroll.UpdateLayout();
+            Layout();
+            UpdateLayout();
         }
     }
 

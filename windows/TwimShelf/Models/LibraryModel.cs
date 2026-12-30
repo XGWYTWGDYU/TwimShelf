@@ -25,6 +25,10 @@ public sealed class LibraryModel
     public event Action<FeedFilter>? FilterRequested;
     public void ShowInBrowse(FeedFilter f) => FilterRequested?.Invoke(f);
 
+    /// A word added to what 浏览 searches for.
+    public event Action<string>? TermRequested;
+    public void SearchInBrowse(string term) => TermRequested?.Invoke(term);
+
     public ShareInbox Shares { get; } = new();
     public SyncModel Sync { get; } = new();
     public DownloadService Downloads { get; private set; } = null!;

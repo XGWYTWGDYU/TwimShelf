@@ -227,6 +227,9 @@ public static unsafe class TlCore
 
     public static void AddTag(string label, string mediaId, bool ai = false) => Done(Native.tl_tag(mediaId, label, (byte)(ai ? 2 : 1)));
     public static void RemoveTag(string label, string mediaId) => Done(Native.tl_untag(mediaId, label));
+    /// What a media's tags are now (a list read before, such as the viewer's, may be behind).
+    public static List<TagView> MediaTags(string mediaId) =>
+        [.. Ok(Native.tl_media_tags(mediaId)).EnumerateArray().Select(r => new TagView { Label = r[0].GetString() ?? "", Origin = r[1].GetInt32() })];
     public static List<TagCount> AllTags() => Ok(Native.tl_all_tags(), J.ListTagCount);
     public static string RenameTag(string from, string to) => OkString(Native.tl_rename_tag(from, to));
     public static long DeleteTag(string label) => OkLong(Native.tl_delete_tag(label));

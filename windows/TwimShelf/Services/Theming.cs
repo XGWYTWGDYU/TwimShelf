@@ -15,11 +15,11 @@ public static class Theming
         ? root.ActualTheme == ElementTheme.Dark
         : Application.Current.RequestedTheme == ApplicationTheme.Dark;
 
-    /// The window's caption buttons to match its light or dark.
+    /// The window's caption buttons to match its light or dark (light ones over the viewer's black).
     public static void Apply(Window w)
     {
         var tb = w.AppWindow.TitleBar;
-        var dark = IsDark(w);
+        var dark = IsDark(w) || w is MainWindow && Controls.Viewer.IsOpen;
         tb.ButtonForegroundColor = dark ? Colors.White : Colors.Black;
         tb.ButtonHoverForegroundColor = dark ? Colors.White : Colors.Black;
         tb.ButtonHoverBackgroundColor = dark ? Color.FromArgb(0x18, 255, 255, 255) : Color.FromArgb(0x18, 0, 0, 0);

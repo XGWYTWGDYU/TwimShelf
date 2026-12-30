@@ -63,7 +63,7 @@ public sealed partial class BrowsePage : UserControl, IShellPage
         _masonry.Host = new CardMenuHost(
             OnlyAuthor: (key, _) => Search(new FeedFilter { Author = key }),
             OnlyLabel: label => Search(new FeedFilter { Labels = [label] }),
-            AddTerm: term => _search.AddKey(TokenQuery.TermKey(term.ToLowerInvariant())));
+            AddTerm: AddTerm);
         _masonry.PageOf = key => _cardPages.GetValueOrDefault(key);
         _masonry.PageChanged = (key, p) => _cardPages[key] = p;
         _masonry.Open = OpenViewer;
@@ -108,6 +108,7 @@ public sealed partial class BrowsePage : UserControl, IShellPage
         Prefs.Instance.Changed += OnPrefs;
         _library.RevealRequested += item => { _pendingReveal = item; RevealNow(); };
         _library.FilterRequested += f => Search(f, replacing: true);
+        _library.TermRequested += AddTerm;
         Viewer.Closed += () => _masonry.RefreshVideos();
         _density = Prefs.Instance.DensityPortrait * 3 + Prefs.Instance.DensityLandscape;
         BuildButtons();
@@ -252,6 +253,8 @@ public sealed partial class BrowsePage : UserControl, IShellPage
         _search.SetKeys(keys);
     }
 
+    void AddTerm(string term) => _search.AddKey(TokenQuery.TermKey(term.ToLowerInvariant()));
+
     void OnLibraryChanged()
     {
         ChromeChanged?.Invoke();
@@ -358,13 +361,18 @@ public sealed partial class BrowsePage : UserControl, IShellPage
     void OpenViewer(FeedItem item)
     {
         var all = (_cards ?? []).SelectMany(c => c).ToList();
+        var root = MainWindow.Current?.ViewerHost;
+        // the card opened stays where it is until another media is turned to
+        var left = false;
         Viewer.Open(all, Math.Max(0, all.FindIndex(i => i.MediaId == item.MediaId)), new ViewerOpenOptions
         {
-            // Browse: no zoom and no fade; the viewer appears and disappears at once. Media grids zoom.
-            Instant = true,
-            // the post beside the media
-            FromBrowse = true,
-            SyncBeforeClose = current => _masonry.SyncCardPageForMedia(current),
+            SourceRect = current => root == null ? null : _masonry.ViewerSourceFrame(current, root),
+            ActiveMediaChanged = id =>
+            {
+                left |= id != null && id != item.MediaId;
+                if (left && id != null) _masonry.Follow(id);
+                _masonry.SetHiddenMedia(id);
+            },
             PreviewImage = current => _masonry.PreviewImageFor(current.MediaId),
         });
     }
