@@ -49,7 +49,6 @@ struct GridConfig {
 
     // MARK: measured constants
 
-    static let gapPixelsAt3x: CGFloat = 5
     static let cornerRadius: CGFloat = 2.5
     /// Direction-latched layer switch thresholds, as log-fractions between adjacent rest sides.
     static let upFraction: [CGFloat] = [0.118, 0.423]     // 5→3, 3→1 (while zooming in)
@@ -78,7 +77,9 @@ struct GridConfig {
     /// A trackpad's pinch counts half.
     static let trackpadDamping: CGFloat = 0.5
 
-    var gap: CGFloat { max(1, (Self.gapPixelsAt3x * scale / 3).rounded()) / scale }
+    /// Between two tiles, before it is rounded to whole pixels. (Photos has 5/3; the recordings of it are replayed with that.)
+    var gapPoints: CGFloat = 2
+    var gap: CGFloat { max(1, (gapPoints * scale).rounded()) / scale }
     var levels: Int { columns.count }
 
     /// Tiles of exactly the width's share (1) or of whole pixels (0). On the Mac, whose sidebar

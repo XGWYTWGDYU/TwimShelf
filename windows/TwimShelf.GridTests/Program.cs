@@ -151,7 +151,7 @@ static class PhotosReplay
     sealed class StartData { public int Level { get; set; } public int Phase { get; set; } public double Offset { get; set; } }
     sealed class FrameData { public double T { get; set; } public double S { get; set; } public List<double[]> Tiles { get; set; } = []; }
 
-    static GridConfig PhotosConfig(int count) => new(402, 874, 3, 136, 93, count);
+    static GridConfig PhotosConfig(int count) => new(402, 874, 3, 136, 93, count) { GapPoints = 5.0 / 3 };
 
     static double LnRaw(double displayedS, GridConfig cfg)
     {
@@ -346,7 +346,7 @@ static class FingerTests
     }
 
     const int DefaultCount = 206;
-    static GridConfig PhoneConfig(int count) => new(402, 874, 3, 136, 93, count);
+    static GridConfig PhoneConfig(int count) => new(402, 874, 3, 136, 93, count) { GapPoints = 5.0 / 3 };
 
     static ZoomEngine MakeEngine(int level, double offset, int count = DefaultCount)
     {

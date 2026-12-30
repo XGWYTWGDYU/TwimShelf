@@ -113,6 +113,22 @@ final class FingerTests: XCTestCase {
         }
     }
 
+    /// The gap is two points of whole pixels, and a phone still has 10 / 5 / 3 / 1 to a row.
+    func testTheGapAndTheColumnsOfAPhone() {
+        for (scale, pixels) in [(CGFloat(1), CGFloat(2)), (2, 4), (3, 6)] {
+            let c = GridConfig(width: 402, height: 874, scale: scale, insetTop: 0, insetBottom: 0, count: 10)
+            XCTAssertEqual(c.gap * scale, pixels, accuracy: 1e-9)
+        }
+        var c = GridConfig(width: 402, height: 874, scale: 3, insetTop: 0, insetBottom: 0, count: 10)
+        c.columns = GridConfig.columns(forWidth: 402)
+        XCTAssertEqual(c.columns, [10, 5, 3, 1])
+        for l in 0..<c.levels {
+            let n = CGFloat(c.columns[l]), used = c.side(l) * n + c.gap * (n - 1)
+            XCTAssertLessThanOrEqual(used, 402)
+            XCTAssertGreaterThan(used, 402 - n / 3, "less than a pixel for each column is left over")
+        }
+    }
+
     // MARK: - Start states
 
     static let count = 206
@@ -143,7 +159,7 @@ final class FingerTests: XCTestCase {
 
     /// An 11-inch iPad on its side with ten pictures: Photos, measured from a screen recording.
     static func pad(_ columns: [Int], level: Int = 0, count: Int = 10, offset: CGFloat = 0) -> ZoomEngine {
-        let cfg = GridConfig(width: 1373, height: 954, scale: 2, insetTop: 107, insetBottom: 64, count: count, columns: columns)
+        let cfg = GridConfig(width: 1373, height: 954, scale: 2, insetTop: 107, insetBottom: 64, count: count, columns: columns, gapPoints: photosGap)
         let e = ZoomEngine(cfg: cfg, rest: RestState(level: level, phase: 0, offset: min(offset, cfg.maxOffset(level: level, phase: 0))))
         e.items = Array(0..<count)
         return e

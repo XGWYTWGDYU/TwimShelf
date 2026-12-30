@@ -43,6 +43,7 @@ class GridConfig {
     this.insetBottom = 0,
     required this.count,
     List<int>? columns,
+    this.gapPoints = 2,
   })  : scale = math.max(scale, 1),
         columns = columns ?? columnsForWidth(width);
 
@@ -50,6 +51,9 @@ class GridConfig {
   final int count;
   /// Column counts the zoom settles on, densest first; a level is a position here.
   final List<int> columns;
+  /// Between two tiles, before it is rounded to whole pixels. (Photos has 5/3; the recordings of it
+  /// are replayed with that.)
+  final double gapPoints;
 
   /// 10 / 5 / 3 / 1 up to a large phone, then as many columns as keep the tiles about as big as
   /// the phone's (40 / 80 / 134 / 402).
@@ -61,7 +65,6 @@ class GridConfig {
     return [five * 2, five, three, one];
   }
 
-  static const gapPixelsAt3x = 5.0;
   static const cornerRadius = 2.5;
   /// Where a layer takes over, as log-fractions between adjacent resting sides: while zooming in
   /// (5→3, 3→1) and while zooming out (3→5, 1→3).
@@ -82,7 +85,7 @@ class GridConfig {
   /// The side follows the fingers over about two frames, which takes the jitter out.
   static const pinchSmoothing = 1 / 30;
 
-  late final double gap = math.max(1.0, (gapPixelsAt3x * scale / 3).roundToDouble()) / scale;
+  late final double gap = math.max(1.0, (gapPoints * scale).roundToDouble()) / scale;
   int get levels => columns.length;
 
   late final List<double> _sides = [

@@ -15,6 +15,8 @@ public struct GridConfig
     public int[] Columns;
     /// Exact width share (1) or whole pixels (0). Always 1 on desktop so resizing keeps tiles flush.
     public double Exactness;
+    /// Between two tiles, before it is rounded to whole pixels. (Photos has 5/3; the recordings of it are replayed with that.)
+    public double GapPoints;
 
     public GridConfig(double width, double height, double scale, double insetTop, double insetBottom, int count = 0)
     {
@@ -26,10 +28,10 @@ public struct GridConfig
         Count = count;
         Columns = [5, 3, 1];
         Exactness = 0.0;
+        GapPoints = 2.0;
     }
 
     // Measured Photos constants
-    public const double GapPixelsAt3x = 5.0;
     public const double CornerRadius = 2.5;
     /// Direction-latched layer switch thresholds, as log-fractions between adjacent rest sides.
     public static readonly double[] UpFraction = [0.118, 0.423];
@@ -75,7 +77,7 @@ public struct GridConfig
         return [five, three, one];
     }
 
-    public readonly double Gap => Math.Max(1.0, Math.Round(GapPixelsAt3x * Scale / 3.0, MidpointRounding.AwayFromZero)) / Scale;
+    public readonly double Gap => Math.Max(1.0, Math.Round(GapPoints * Scale, MidpointRounding.AwayFromZero)) / Scale;
     public readonly int Levels => Columns.Length;
 
     public readonly double Side(int level)
