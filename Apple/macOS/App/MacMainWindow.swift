@@ -301,7 +301,7 @@ final class MacContentController: NSViewController {
     private var gridPages: [MacPlace: MacMediaGridPage] = [:]
     private var foldersOverview: MacFoldersOverview?
     private var cover: NSView?
-    /// Where a grid's media viewer goes: over every page and as far as the pane, under the sidebar.
+    /// Where the media viewer goes: over every page and as far as the pane, under the sidebar.
     let stage: NSView = Stage()
     private final class Stage: NSView { override func hitTest(_ p: NSPoint) -> NSView? { let v = super.hitTest(p); return v === self ? nil : v } }
     /// The place, the selection or the counts changed: the window updates its title and toolbar.

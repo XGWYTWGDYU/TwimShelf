@@ -360,6 +360,14 @@ enum Core {
         rows(tl_media_tags(mediaId)).compactMap { $0.first as? String }
     }
 
+    /// The same with whose each one is (not which models proposed it: only the feed says that).
+    static func tagViews(of mediaId: String) -> [TagView] {
+        rows(tl_media_tags(mediaId)).compactMap { r in
+            guard let label = r.first as? String, let origin = r.last as? Int else { return nil }
+            return TagView(label: label, origin: UInt8(origin))
+        }
+    }
+
     struct CookieAccount: Codable, Identifiable, Equatable {
         let id: String
         var label: String

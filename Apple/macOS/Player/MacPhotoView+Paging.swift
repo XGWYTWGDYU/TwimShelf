@@ -9,6 +9,7 @@ extension MacPhotoView {
 
     /// One page on, sliding (a step while the strip still moves finishes that move first).
     private func step(_ d: Int) {
+        guard ViewerRules.canTurnPages(tagsOpen: tags != nil) else { return }
         finishMotion()
         guard items.indices.contains(index + d) else { return bounce(d) }
         animate(to: -CGFloat(d) * stride, duration: 0.3) { [weak self] in self?.commit(d) }
@@ -62,6 +63,8 @@ extension MacPhotoView {
     /// precise deltas) is left alone: its clicks are not a swipe. Returns whether it was used.
     func swipe(_ e: NSEvent) -> Bool {
         guard e.hasPreciseScrollingDeltas, (page?.magnification ?? 1) <= 1.001 else { return false }
+        // the tags are open: the media stays (nor is it pulled away from beside them)
+        guard ViewerRules.canTurnPages(tagsOpen: tags != nil) else { return true }
         // the trackpad's momentum after the fingers left: the strip already settles on its own
         if !e.momentumPhase.isEmpty { return true }
         if e.phase == .mayBegin || flight != nil { return true }

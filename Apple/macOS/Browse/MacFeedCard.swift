@@ -52,6 +52,17 @@ final class FeedCard: NSCollectionViewItem {
         return mediaView.convert(frame, to: nil)
     }
 
+    /// Its picture is in the air, on its way to or from the viewer: the card is empty meanwhile.
+    var mediaAway = false {
+        didSet {
+            guard mediaAway != oldValue else { return }
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            mediaImage.isHidden = mediaAway
+            playerLayer.isHidden = mediaAway
+            CATransaction.commit()
+        }
+    }
+
     /// The corners of `frameInWindow` (the media's place) that are the card's own rounded top
     /// corners: only there does the media look round on the card.
     func viewerSourceCorners(for frameInWindow: NSRect) -> CACornerMask {
@@ -70,7 +81,7 @@ final class FeedCard: NSCollectionViewItem {
         view = root
 
         mediaView.wantsLayer = true
-        mediaView.layer?.cornerRadius = 18
+        mediaView.layer?.cornerRadius = MacCardView.radius
         mediaView.layer?.cornerCurve = .continuous
         mediaView.layer?.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         mediaView.layer?.masksToBounds = true
@@ -200,6 +211,7 @@ final class FeedCard: NSCollectionViewItem {
     override func prepareForReuse() {
         super.prepareForReuse()
         setInlinePlayer(nil)
+        mediaAway = false
         resumeImage = nil
         mediaImage.image = nil
         MacMediaLoader.shared.cancel(imageToken); imageToken = nil
@@ -558,6 +570,7 @@ final class SwipeMediaView: NSView {
 /// A feed card: a lighter surface with a hairline edge, so cards stand apart from the feed
 /// background in light and dark mode (the system control and window colors are nearly equal).
 final class MacCardView: NSView {
+    static let radius: CGFloat = 18
     static func dynamic(light: CGFloat, dark: CGFloat) -> NSColor {
         NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: dark, alpha: 1) : NSColor(white: light, alpha: 1) }
     }
@@ -570,7 +583,7 @@ final class MacCardView: NSView {
     init() {
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = 18
+        layer?.cornerRadius = Self.radius
         layer?.cornerCurve = .continuous
         layer?.borderWidth = 1
         // a very faint ring around the card; the media clip themselves to its corners

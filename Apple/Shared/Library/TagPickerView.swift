@@ -55,6 +55,9 @@ final class TagPickerModel: ObservableObject {
         NotificationCenter.default.post(name: .libraryChanged, object: nil)
         return true
     }
+    /// Whose tags are which changed elsewhere (one removed or approved beside the picker).
+    func refreshScope() { if let now = try? Core.postScope(media.postId) { scope = now } }
+
     func undoAddition(_ label: String) {
         do {
             while let receipt = receipts[label]?.last {

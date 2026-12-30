@@ -213,7 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         window.contentMinSize = NSSize(width: 720, height: 480)
         installDropImport()
         // a grid's viewer lies over the pages and reaches under the sidebar, as they do; 浏览's covers the window
-        feed.viewerHost = { [weak self] fromGrid in (fromGrid ? self?.root.content.stage : self?.root.view) ?? NSView() }
+        feed.viewerHost = { [weak self] in self?.root.content.stage ?? NSView() }
         feed.responderAfterViewer = { [weak self] in self?.root.content.page?.grid }
         feed.onViewerReturned = { [weak self] item in self?.root.content.page?.comeBack(to: item) }
         feed.onSearchTag = { [weak self] t in self?.tokenSearch.addTerm(t) }

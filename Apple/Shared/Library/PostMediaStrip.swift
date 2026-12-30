@@ -12,15 +12,21 @@ struct PostMediaStrip: View {
 
     static let thumbSide: CGFloat = 40
     static let gap: CGFloat = 6
-    /// More squares than this would not fit a phone's width: dots instead.
-    static let maxThumbs = 7
-
-    static func wanted(_ items: [FeedItem]) -> Bool { items.count > 1 }
-    private var thumbs: Bool { items.count <= Self.maxThumbs && items.allSatisfy { $0.kind == .photo } }
+    static func wanted(_ items: [FeedItem]) -> Bool { ViewerRules.strip(videos: items.map { $0.kind == .video }) != .none }
+    private var thumbs: Bool { ViewerRules.strip(videos: items.map { $0.kind == .video }) == .squares }
 
     var body: some View {
         Group {
-            if thumbs { thumbRow } else { dotRow }
+            if thumbs {
+                thumbRow
+            } else {
+                // (more dots than the width holds: the number instead)
+                ViewThatFits(in: .horizontal) {
+                    dotRow
+                    Text("\(current + 1) / \(items.count)").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.4), radius: 2, x: 0, y: 1)
+                }
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(current + 1) / \(items.count)")
@@ -42,9 +48,16 @@ struct PostMediaStrip: View {
                     .frame(width: 7, height: 7)
                     .padding(.vertical, 8)
                     .contentShape(Rectangle().inset(by: -4))
+                    #if os(iOS)
                     .onTapGesture { if i != current { onSelect(i) } }
+                    #endif
             }
         }
+        #if os(macOS)
+        // held, the mouse goes through them, as over the squares
+        .contentShape(Rectangle().inset(by: -4))
+        .gesture(slide(slot: 14))
+        #endif
         .shadow(color: .black.opacity(0.4), radius: 2, x: 0, y: 1)
         .animation(.easeOut(duration: 0.15), value: current)
     }
@@ -57,12 +70,16 @@ struct PostMediaStrip: View {
         }
         .contentShape(Rectangle())
         // a touch picks the square under it, and sliding along the row goes through them
-        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local).onChanged { v in
-            let slot = Self.thumbSide + Self.gap
+        .gesture(slide(slot: Self.thumbSide + Self.gap))
+        .sensoryFeedback(.selection, trigger: current)
+    }
+
+    /// The one under the finger (or the mouse) that is held on the row; `slot`: from one to the next.
+    private func slide(slot: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .local).onChanged { v in
             let i = min(max(Int((v.location.x + Self.gap / 2) / slot), 0), items.count - 1)
             if i != current { onSelect(i) }
-        })
-        .sensoryFeedback(.selection, trigger: current)
+        }
     }
 }
 
@@ -70,12 +87,22 @@ struct PostMediaStrip: View {
 private struct StripThumb: View {
     let item: FeedItem
     let selected: Bool
+    #if os(iOS)
     @State private var image: UIImage?
+    private var loader: MediaLoader { .shared }
+    #else
+    @State private var image: NSImage?
+    private var loader: MacMediaLoader { .shared }
+    #endif
 
     var body: some View {
         ZStack {
             Color.white.opacity(0.18)
+            #if os(iOS)
             if let image { Image(uiImage: image).resizable().scaledToFill() }
+            #else
+            if let image { Image(nsImage: image).resizable().scaledToFill() }
+            #endif
         }
         .frame(width: PostMediaStrip.thumbSide, height: PostMediaStrip.thumbSide)
         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -89,11 +116,12 @@ private struct StripThumb: View {
     private func load() {
         let px = PostMediaStrip.thumbSide * 3
         // whatever the card or the page already decoded; otherwise a small one, after the pages
-        if let img = MediaLoader.shared.anyCached(item, near: px) { image = img; return }
+        if let img = loader.anyCached(item, near: px) { image = img; return }
         let id = item.mediaId
-        MediaLoader.shared.load(item, maxPixel: px, background: true) { img in
-            guard id == item.mediaId else { return }
-            image = img
-        }
+        #if os(iOS)
+        loader.load(item, maxPixel: px, background: true) { img in if id == item.mediaId { image = img } }
+        #else
+        loader.load(item, maxPixel: px) { img in if id == item.mediaId { image = img } }
+        #endif
     }
 }

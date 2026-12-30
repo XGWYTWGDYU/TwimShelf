@@ -46,14 +46,6 @@ extension MacPhotoView {
         }
     }
 
-    /// The buttons, the caption and the post beside the media.
-    private func dress(_ on: Bool) {
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.18
-            for v in chromeViews + [panelSurface] { v.animator().alphaValue = on ? 1 : 0 }
-        }
-    }
-
     /// On from where the fingers left it, back to where it belongs.
     func depart(_ done: @escaping () -> Void) {
         leaving = true

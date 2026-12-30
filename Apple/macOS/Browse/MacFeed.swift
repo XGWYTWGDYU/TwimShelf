@@ -31,17 +31,13 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
     /// Position in the unfiltered feed before a search/filter, restored when it is closed.
     private var savedBrowse: NSPoint?
     private var lastUnfiltered = true
-    /// The player or photo viewer covering the feed (nil when browsing).
-    private var viewer: NSView?
+    /// The viewer covering the feed (nil when browsing).
+    private var viewer: MacPhotoView?
     private var viewerSource: ((FeedItem) -> NSRect?)?
     private var gridTransitionInfo: ((FeedItem, Bool) -> MacGridTileTransitionInfo?)?
-    /// Opened from 浏览: the viewer comes and goes at once (no zoom from the card); the grids keep theirs.
-    private var viewerCuts = false
     private var gridSetHiddenMediaId: ((String?) -> Void)?
     private var gridTransitionOverlay: NSView?
     private var isClosingViewer = false
-    /// A viewer or standalone player currently in picture in picture: kept hidden in its host while its floating window plays.
-
     private let scroll = NSScrollView()
     let collection = ResizingFeedCollectionView()
     /// The row above the cards (the statistics on its right).
@@ -563,98 +559,93 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         card.setInlinePlayer(player)
     }
 
-    /// Opens a media inside the main window (never a new window): the player or photo viewer
-    /// covers the feed until it is closed.
-    /// Opens a media of another list (a grid of the 文件夹 page): ← → goes through that list.
+    /// Opens a media of another list (a grid) inside the main window: ← → goes through that list.
     func openMedia(_ item: FeedItem, in list: [FeedItem], source: ((FeedItem) -> NSRect?)? = nil,
                    gridTransition: ((FeedItem, Bool) -> MacGridTileTransitionInfo?)? = nil,
                    setHiddenMediaId: ((String?) -> Void)? = nil) {
-        open(item, list: list, source: source, gridTransition: gridTransition, setHiddenMediaId: setHiddenMediaId)
+        open(item, in: list, player: nil, fromCards: false, source: source, transition: gridTransition, setHidden: setHiddenMediaId)
     }
 
-    private func open(_ item: FeedItem, list: [FeedItem]? = nil, from card: FeedCard? = nil,
-                      source: ((FeedItem) -> NSRect?)? = nil,
-                      gridTransition: ((FeedItem, Bool) -> MacGridTileTransitionInfo?)? = nil,
-                      setHiddenMediaId: ((String?) -> Void)? = nil) {
+    /// Opens a media of a card here: it zooms from the card, and back into the card of the media it
+    /// is closed on.
+    private func open(_ item: FeedItem, from card: FeedCard? = nil) {
         guard viewer == nil else { return }
+        // every media in the order of the cards, so ← → goes on past the post into the next
+        let listed = entries.flatMap { $0 }
+        let post = listed.contains { $0.mediaId == item.mediaId } ? listed : allItems.filter { $0.postId == item.postId }.sorted { $0.ordinal < $1.ordinal }
         // the viewer takes the card's own player (one player for both: nothing starts again)
-        let fromBrowse = list == nil
-        let lent = fromBrowse && item.kind == .video ? card.flatMap { inline.lend(for: $0, item: item) } : nil
-        let t = fromBrowse ? inline.position(for: item.mediaId) : .zero
-        let giveBack: (AVPlayer) -> Void = { [weak self] p in self?.inline.giveBack(p) }
-        // The card on screen that shows `mediaId`; one holding it on another page turns to it first
-        // (A3 of a post shown at A1 closes into that card, not into the card the viewer opened from).
-        let visibleCard: (String) -> FeedCard? = { [weak self] mediaId in
-            guard let self else { return nil }
-            let visible = self.collection.visibleItems().compactMap { $0 as? FeedCard }
-            if let showing = visible.first(where: { $0.current?.mediaId == mediaId }) { return showing }
-            guard let c = visible.first(where: { $0.items.contains { $0.mediaId == mediaId } }),
-                  let p = c.items.firstIndex(where: { $0.mediaId == mediaId }) else { return nil }
-            c.show(page: p)
-            self.collection.layoutSubtreeIfNeeded()
-            return c.current?.mediaId == mediaId ? c : nil
-        }
-        // the card opened from, only for the media it was opened on (another media would shrink
-        // into a card that does not show it)
-        let tappedCard: (String) -> FeedCard? = { [weak card] mediaId in
-            mediaId == item.mediaId && card?.current?.mediaId == item.mediaId ? card : nil
-        }
-        let sourceFrame: (FeedItem) -> NSRect? = { current in
-            if let source { return source(current) }
-            return visibleCard(current.mediaId)?.viewerSourceFrame ?? tappedCard(current.mediaId)?.viewerSourceFrame
-        }
-        detachInline()
-        let v: NSView
-        // (an offloaded one goes to the viewer, which fetches its original first)
-        if item.kind == .video, !item.isOffloaded, list == nil, entries.allSatisfy({ !$0.contains { $0.mediaId == item.mediaId } }) {
-            // a video on its own (not in any list here): the player alone
-            // (kept here while it plays: optimize storage removes no original in use)
-            Core.mediaHold(item.mediaId, held: true)
-            let p = MacPlayerView(url: item.fileURL, startAt: t, player: lent)
-            p.isFavorited = item.isFavorite
-            p.onToggleFavorite = { [weak p] in
-                guard let p else { return }
-                let next = !p.isFavorited
-                guard (try? Core.action(next ? .favorite : .unfavorite, media: [item.mediaId])) != nil else { return }
-                p.isFavorited = next
-                NotificationCenter.default.post(name: .libraryChanged, object: nil)
-            }
-            p.onClose = { [weak self, weak p] in
-                Core.mediaHold(item.mediaId, held: false)
-                if let p, p.isLent { giveBack(p.handBack()) } else { p?.teardown() }
-                self?.closeViewer()
-            }
-            v = p
-        } else {
-            // every media of the list in its order, so ← → goes on past the post into the next
-            // (a video included: it plays as a page of the viewer)
-            let listed = list ?? entries.flatMap { $0 }
-            let group = listed.contains { $0.mediaId == item.mediaId } ? listed : allItems.filter { $0.postId == item.postId }.sorted { $0.ordinal < $1.ordinal }
-            // photos and videos alike: the viewer shows a video as a page, playing from where it was
-            let ph = MacPhotoView(items: group.isEmpty ? [item] : group, index: group.firstIndex { $0.mediaId == item.mediaId } ?? 0,
-                                  player: lent, giveBack: giveBack,
-                                  videoPosition: fromBrowse ? { [weak self] in self?.inline.position(for: $0.mediaId) ?? .zero } : nil,
-                                  saveVideoPosition: fromBrowse ? { [weak self] in self?.inline.savePosition($1, for: $0.mediaId) } : nil)
-            ph.onClose = { [weak self] in self?.closeViewer() }
-            // a grid's: two fingers pull it shut, back into its tile (from 浏览 it only cuts in and out)
-            if let gridTransition {
-                ph.onPulledShut = { [weak self] in self?.closeViewer(pulled: true) }
-                ph.home = { gridTransition($0, true) }
-                ph.hideAtHome = { setHiddenMediaId?($0) }
-            }
-            // opened from 浏览: the post beside the media
-            ph.showsPostPanel = fromBrowse
-            v = ph
-        }
-        // from 浏览 the viewer cuts in and out; a grid's zooms from and back into its tile
-        showViewer(v, source: sourceFrame, initialFrame: nil,
-                   gridTransition: gridTransition, setHiddenMediaId: gridTransition == nil ? nil : setHiddenMediaId,
-                   cut: gridTransition == nil)
+        let lent = item.kind == .video ? card.flatMap { inline.lend(for: $0, item: item) } : nil
+        open(item, in: post.isEmpty ? [item] : post, player: lent, fromCards: true,
+             source: { [weak self] in self?.cardTransition($0, scrolling: true)?.frameInWindow },
+             transition: { [weak self] in self?.cardTransition($0, scrolling: $1) },
+             setHidden: { [weak self] id in self?.setHiddenMedia(id) })
     }
 
-    private func showViewer(_ v: NSView, source: ((FeedItem) -> NSRect?)? = nil, initialFrame: NSRect? = nil,
-                            gridTransition: ((FeedItem, Bool) -> MacGridTileTransitionInfo?)? = nil,
-                            setHiddenMediaId: ((String?) -> Void)? = nil, cut: Bool = false) {
+    private func open(_ item: FeedItem, in list: [FeedItem], player: AVPlayer?, fromCards: Bool, source: ((FeedItem) -> NSRect?)?,
+                      transition: ((FeedItem, Bool) -> MacGridTileTransitionInfo?)?, setHidden: ((String?) -> Void)?) {
+        guard viewer == nil else { return }
+        detachInline()
+        // photos and videos alike: the viewer shows a video as a page (one from a card plays on
+        // from where it was)
+        let v = MacPhotoView(items: list, index: list.firstIndex { $0.mediaId == item.mediaId } ?? 0,
+                             player: player, giveBack: { [weak self] in self?.inline.giveBack($0) },
+                             videoPosition: fromCards ? { [weak self] in self?.inline.position(for: $0.mediaId) ?? .zero } : nil,
+                             saveVideoPosition: fromCards ? { [weak self] in self?.inline.savePosition($1, for: $0.mediaId) } : nil)
+        v.onClose = { [weak self] in self?.closeViewer() }
+        v.tagMenu = { [weak self] t, item, tags in self?.tagMenu(t, item: item, beside: tags) }
+        // two fingers pull it shut, back to where the media belongs
+        if let transition {
+            v.onPulledShut = { [weak self] in self?.closeViewer(pulled: true) }
+            v.home = { transition($0, true) }
+            v.hideAtHome = { setHidden?($0) }
+        }
+        showViewer(v, source: source, gridTransition: transition, setHiddenMediaId: transition == nil ? nil : setHidden)
+    }
+
+    // MARK: The card a media zooms from and back into
+
+    /// Where a media is on its card. `scrolling` (on the way back): its card is turned to it and
+    /// brought on screen first, since the viewer may have gone on to any other media. Nil when no
+    /// card here has it (a search that no longer finds it).
+    private func cardTransition(_ item: FeedItem, scrolling: Bool) -> MacGridTileTransitionInfo? {
+        func info(_ card: FeedCard) -> MacGridTileTransitionInfo? {
+            guard card.current?.mediaId == item.mediaId, let frame = card.viewerSourceFrame else { return nil }
+            return MacGridTileTransitionInfo(mediaId: item.mediaId, frameInWindow: frame, cornerRadius: MacCardView.radius,
+                                             image: card.mediaImage.image, corners: card.viewerSourceCorners(for: frame))
+        }
+        let cards = collection.visibleItems().compactMap { $0 as? FeedCard }
+        guard scrolling else { return cards.lazy.compactMap(info).first }
+        guard let i = entries.firstIndex(where: { $0.contains { $0.mediaId == item.mediaId } }),
+              let page = entries[i].firstIndex(where: { $0.mediaId == item.mediaId }) else { return nil }
+        let ip = IndexPath(item: i, section: 0), key = entryKey(entries[i])
+        // the card as tall as that page wants it, at once (turning a page by hand is animated)
+        if cardPages.page(of: key, count: entries[i].count) != page {
+            cardPages.set(page, for: key)
+            if let w = masonry.layoutAttributesForItem(at: ip)?.frame.width, let h = masonry.height?(i, w) { _ = masonry.resize(item: i, height: h) }
+            (collection.item(at: ip) as? FeedCard)?.show(page: page)
+        }
+        collection.layoutSubtreeIfNeeded()
+        guard let frame = masonry.layoutAttributesForItem(at: ip)?.frame else { return nil }
+        let media = masonry.mediaHeight?(i, frame.width) ?? frame.height
+        let clip = scroll.contentView.bounds, top = clip.minY + scroll.contentInsets.top
+        if let y = FeedReturn.scroll(top: frame.minY, height: media, visibleTop: top, visibleBottom: clip.maxY) {
+            scroll(to: y - scroll.contentInsets.top)
+            collection.layoutSubtreeIfNeeded()
+        }
+        guard let card = collection.item(at: ip) as? FeedCard else { return nil }
+        if card.current?.mediaId != item.mediaId { card.show(page: page) }
+        card.view.layoutSubtreeIfNeeded()
+        return info(card)
+    }
+
+    /// The card's own picture is away while the media is in the air (nil: all are there).
+    private func setHiddenMedia(_ id: String?) {
+        for case let card as FeedCard in collection.visibleItems() { card.mediaAway = id != nil && card.current?.mediaId == id }
+    }
+
+    private func showViewer(_ v: MacPhotoView, source: ((FeedItem) -> NSRect?)?,
+                            gridTransition: ((FeedItem, Bool) -> MacGridTileTransitionInfo?)?,
+                            setHiddenMediaId: ((String?) -> Void)?) {
         viewer?.removeFromSuperview()
         gridTransitionOverlay?.removeFromSuperview()
         gridTransitionOverlay = nil
@@ -663,26 +654,22 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         viewerSource = source
         gridTransitionInfo = gridTransition
         gridSetHiddenMediaId = setHiddenMediaId
-        viewerCuts = cut
         isClosingViewer = false
         v.translatesAutoresizingMaskIntoConstraints = false
-        // from 浏览 it fills the window, over the sidebar too; from a grid the sidebar stays and lies
-        // over it (a photo that is near goes on under it)
-        let host = viewerHost?(gridTransition != nil) ?? view
+        // the sidebar stays and lies over it (a photo that is near goes on under it)
+        let host = viewerHost?() ?? view
         host.addSubview(v)
         NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: host.topAnchor), v.bottomAnchor.constraint(equalTo: host.bottomAnchor),
-                                     (v is MacPhotoView ? v.leadingAnchor.constraint(equalTo: host.leadingAnchor) : v.leadingAnchor.constraint(equalTo: host.safeAreaLayoutGuide.leadingAnchor)), v.trailingAnchor.constraint(equalTo: host.trailingAnchor)])
+                                     v.leadingAnchor.constraint(equalTo: host.leadingAnchor), v.trailingAnchor.constraint(equalTo: host.trailingAnchor)])
         // Hide detail-pane toolbar chrome and floating overlays while the viewer covers the content area.
         setImmersive(true)
         toast.isHidden = true
         view.window?.makeFirstResponder(v)
         host.layoutSubtreeIfNeeded()
-        if cut {
-            v.alphaValue = 1
-        } else if gridTransition != nil {
+        if gridTransition != nil {
             animateGridViewer(v, opening: true)
         } else {
-            animateViewer(v, source: initialFrame, opening: true)
+            animateViewer(v, source: nil, opening: true)
         }
     }
 
@@ -690,13 +677,12 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
     private func closeViewer(pulled: Bool = false) {
         guard let v = viewer, !isClosingViewer else { return }
         isClosingViewer = true
-        let mediaViewer = v as? MacPhotoView
-        if !pulled { mediaViewer?.finishMotion() }
+        if !pulled { v.finishMotion() }
         setImmersive(false)
         v.superview?.layoutSubtreeIfNeeded()
         let finishClose: () -> Void = { [weak self, weak v] in
             guard let self, let v, self.viewer === v else { return }
-            (v as? MacPhotoView)?.teardown()
+            v.teardown()
             v.removeFromSuperview()
             self.gridSetHiddenMediaId?(nil)
             self.viewer = nil
@@ -705,22 +691,19 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
             self.gridSetHiddenMediaId = nil
             self.isClosingViewer = false
             let grid = self.responderAfterViewer?()
-            if grid != nil, let shown = (v as? MacPhotoView)?.current { self.onViewerReturned?(shown) }
+            if grid != nil { self.onViewerReturned?(v.current) }
             else { self.view.window?.makeFirstResponder(grid ?? self.collection) }
             self.updateInline()
         }
-        if pulled, let mediaViewer {
-            mediaViewer.depart { [weak mediaViewer] in
-                mediaViewer?.hideAtHome?(nil)
+        if pulled {
+            v.depart { [weak v] in
+                v?.hideAtHome?(nil)
                 finishClose()
             }
-        } else if viewerCuts {
-            finishClose()
         } else if gridTransitionInfo != nil {
             animateGridViewer(v, opening: false, completion: finishClose)
         } else {
-            let source = mediaViewer.flatMap { viewerSource?($0.current) }
-            animateViewer(v, source: source, opening: false, completion: finishClose)
+            animateViewer(v, source: viewerSource?(v.current), opening: false, completion: finishClose)
         }
     }
 
@@ -731,12 +714,8 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         gridTransitionOverlay?.removeFromSuperview()
         gridTransitionOverlay = nil
         gridSetHiddenMediaId?(nil)
-        if let ph = v as? MacPhotoView {
-            ph.hideAtHome?(nil)
-            ph.teardown()
-        } else if let p = v as? MacPlayerView {
-            if p.isLent { inline.giveBack(p.handBack()) } else { p.teardown() }
-        }
+        v.hideAtHome?(nil)
+        v.teardown()
         v.layer?.removeAllAnimations()
         v.layer?.mask = nil
         v.removeFromSuperview()
@@ -762,10 +741,9 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
     /// Apple Photos-style macOS Metal grid transition: hides the active tile in the Metal grid,
     /// morphs a crisp uncropped image inside a continuous-corner clipping layer between the square
     /// tile rect and the full aspect-fit media rect, and restores the Metal tile synchronously.
-    private func animateGridViewer(_ viewer: NSView, opening: Bool, completion: @escaping () -> Void = {}) {
+    private func animateGridViewer(_ viewer: MacPhotoView, opening: Bool, completion: @escaping () -> Void = {}) {
         guard let host = viewer.superview,
-              let photoViewer = viewer as? MacPhotoView,
-              let info = gridTransitionInfo?(photoViewer.current, !opening),
+              let info = gridTransitionInfo?(viewer.current, !opening),
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             gridSetHiddenMediaId?(nil)
             if opening { viewer.alphaValue = 0 }
@@ -777,10 +755,10 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         }
 
         if opening, let img = info.image {
-            photoViewer.showTransitionPoster(img)
+            viewer.showTransitionPoster(img)
         }
-        let media = photoViewer.mediaFrame
-        let destFrame = host.convert(media, from: photoViewer)
+        let media = viewer.mediaFrame
+        let destFrame = host.convert(media, from: viewer)
         let tileFrame = host.convert(info.frameInWindow, from: nil)
         guard !destFrame.isEmpty, !tileFrame.isEmpty else {
             gridSetHiddenMediaId?(nil)
@@ -792,7 +770,7 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
             return
         }
 
-        let morphImage = opening ? (photoViewer.currentPhotoImage ?? info.image) : (photoViewer.currentPhotoImage ?? info.image)
+        let morphImage = viewer.currentPhotoImage ?? info.image ?? viewer.page?.shownImage
         guard let cgImage = morphImage?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
             // Live video without a cached poster falls back to the classic layer-mask zoom.
             animateViewer(viewer, source: info.frameInWindow, opening: opening, completion: completion)
@@ -814,7 +792,7 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         // as behind the viewer: the window's colour under the sidebar, black where the media is
         host.effectiveAppearance.performAsCurrentDrawingAppearance { backdrop.backgroundColor = NSColor.windowBackgroundColor.cgColor }
         let dark = CALayer()
-        dark.frame = host.convert(photoViewer.darkRect, from: photoViewer)
+        dark.frame = host.convert(viewer.darkRect, from: viewer)
         dark.backgroundColor = NSColor.black.cgColor
         backdrop.addSublayer(dark)
         backdrop.opacity = opening ? 0 : 1
@@ -844,7 +822,7 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         rootLayer.addSublayer(morph)
         // a playing video goes on playing in the morph (the same player); the still stays under
         // it only until its first frame is drawn
-        let live = photoViewer.transitionVideoLayer(opening: opening)
+        let live = viewer.transitionVideoLayer(opening: opening)
         if let live {
             live.frame = CGRect(origin: .zero, size: fromInner.size)
             inner.addSublayer(live)
@@ -872,9 +850,9 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
             if opening {
                 // the media is where the morph ended; the controls and caption fade in rather
                 // than appearing all at once
-                (viewer as? MacViewerChrome)?.prepareChromeFadeIn()
+                viewer?.prepareChromeFadeIn()
                 viewer?.alphaValue = 1
-                (viewer as? MacViewerChrome)?.fadeInChrome()
+                viewer?.fadeInChrome()
                 overlay?.removeFromSuperview()
                 if self?.gridTransitionOverlay === overlay { self?.gridTransitionOverlay = nil }
                 self?.gridSetHiddenMediaId?(nil)
@@ -925,8 +903,8 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         CATransaction.commit()
     }
 
-    private func animateViewer(_ viewer: NSView, source: NSRect?, opening: Bool, completion: @escaping () -> Void = {}) {
-        let media = (viewer as? MacPhotoView)?.mediaFrame ?? viewer.bounds
+    private func animateViewer(_ viewer: MacPhotoView, source: NSRect?, opening: Bool, completion: @escaping () -> Void = {}) {
+        let media = viewer.mediaFrame
         guard let source, !source.isEmpty, !media.isEmpty, let layer = viewer.layer,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             if opening { viewer.alphaValue = 0 }
@@ -1115,9 +1093,16 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         let posts = Dictionary(grouping: allItems, by: \.postId).filter { $0.value.count > 1 }
         guard let it = posts.values.first?.sorted(by: { $0.ordinal < $1.ordinal }).first(where: { $0.kind == .photo }) else { return nil }
         open(it)
-        return viewer as? MacPhotoView
+        return viewer
     }
     func debugCloseViewer() { closeViewer() }
+    func debugOpen(_ item: FeedItem) {
+        let card = collection.visibleItems().compactMap { $0 as? FeedCard }.first { $0.current?.mediaId == item.mediaId }
+        open(item, from: card)
+    }
+    var debugItems: [FeedItem] { entries.flatMap { $0 } }
+    /// Where a media is on screen now, on its card.
+    func debugPlace(of item: FeedItem) -> NSRect? { cardTransition(item, scrolling: false)?.frameInWindow }
     var debugTagPopoverWindow: NSWindow? { tagPopover?.contentViewController?.view.window }
     var debugTagPopoverShown: String { tagPopover.map { "\($0.isShown)" } ?? "no popover" }
     /// Scrolls the feed to a fraction of its height (0 = top, 1 = bottom).
@@ -1178,8 +1163,8 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
 
     // MARK: Folders
 
-    /// Where the media viewer goes: opened from a grid, over the pages and under the sidebar; else over the whole window.
-    var viewerHost: ((_ fromGrid: Bool) -> NSView)?
+    /// Where the media viewer goes: over the pages and under the sidebar.
+    var viewerHost: (() -> NSView)?
     /// The viewer closed on this media, back into the grid it was opened from.
     var onViewerReturned: ((FeedItem) -> Void)?
     /// What gets the keyboard when the viewer closes (the grid it was opened from).

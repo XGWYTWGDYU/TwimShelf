@@ -3,7 +3,7 @@ import AVFoundation
 import AVKit
 import SwiftUI
 
-/// Status reported by `MacViewerPage` to `MacMediaViewer`'s global top banner.
+/// Status reported by `MacViewerPage` to the viewer's banner at the top.
 struct MacOffloadBannerState {
     var text: String?
     var progress: Double?
@@ -21,8 +21,6 @@ final class MacViewerPage: NSView {
     private let clip = PictureClipView()
     /// What lies over the page at its edges.
     var clear = NSEdgeInsets() { didSet { if !NSEdgeInsetsEqual(clear, oldValue) { needsLayout = true } } }
-    /// Where a video's way back is.
-    var backTop: CGFloat = 12 { didSet { player?.backTop = backTop } }
     private var clearRect: NSRect { NSRect(x: clear.left, y: clear.bottom, width: max(0, bounds.width - clear.left - clear.right), height: max(0, bounds.height - clear.top - clear.bottom)) }
     /// The photo in its view.
     private var shownRect: NSRect {
@@ -35,7 +33,6 @@ final class MacViewerPage: NSView {
     /// The photo, or the still a video is shown over.
     var shownImage: NSImage? { image.image }
     private(set) var player: MacPlayerView?
-    var onMediaGeometryChanged: (() -> Void)?
     var onSwipe: ((NSEvent) -> Bool)? { didSet { scroll.onSwipe = onSwipe } }
     var onOffloadStatus: ((MacOffloadBannerState?) -> Void)?
     private var imageToken: MacMediaLoader.Token?
@@ -73,7 +70,6 @@ final class MacViewerPage: NSView {
                     self.imageToken = MacMediaLoader.shared.load(path: url.path, isVideo: false, maxPixel: 2048) { [weak self] img in
                         guard let self, let img else { return }
                         self.image.image = img
-                        self.onMediaGeometryChanged?()
                     }
                 case .unavailable:
                     self.onOffloadStatus?(MacOffloadBannerState(text: L("offload.unavailable"), progress: nil, retry: { [weak self] in self?.ensurePhotoIfOffloaded() }))
@@ -135,9 +131,7 @@ final class MacViewerPage: NSView {
     }
 
     /// It became the page on screen: a video starts playing.
-    func activate(videoStart: CMTime, isFavorited: Bool = false, onClose: @escaping () -> Void,
-                  onToggleFavorite: (() -> Void)? = nil, onControlsVisible: ((Bool) -> Void)? = nil,
-                  player lent: AVPlayer? = nil) {
+    func activate(videoStart: CMTime, player lent: AVPlayer? = nil) {
         if item.kind == .photo {
             ensurePhotoIfOffloaded()
             return
@@ -155,18 +149,9 @@ final class MacViewerPage: NSView {
             if url != nil { self.onOffloadStatus?(nil) }
             // without the original: the same player over the preview, until it is here
             let p = url.map { MacPlayerView(url: $0, startAt: videoStart, player: lent) } ?? MacPlayerView(pendingPreview: self.image.image)
-            p.embedded = true
-            p.isFavorited = isFavorited
-            p.onMediaGeometryChanged = { [weak self] in self?.onMediaGeometryChanged?() }
-            p.onClose = onClose
-            p.onToggleFavorite = onToggleFavorite
-            p.onControlsVisible = onControlsVisible
             p.frame = self.clearRect
-            p.backTop = self.backTop
             self.addSubview(p)
             self.player = p
-            // the window shows the video's controls now instead of the photo's buttons
-            onControlsVisible?(true)
         }
         if let vp = Core.mediaViewPath(item.mediaId), vp.original {
             if item.isOffloaded { NotificationCenter.default.post(name: .libraryChanged, object: nil) }
@@ -210,7 +195,7 @@ final class MacViewerPage: NSView {
     /// The viewer closes on the feed card's player: let go of it, playing.
     func handBack() {
         guard let p = player, p.isLent else { return }
-        _ = p.handBack()
+        p.handBack()
     }
 
     /// Another page is current now: a video stops (its poster shows again), a zoom resets.
@@ -244,7 +229,6 @@ final class MacViewerPage: NSView {
         imageToken = MacMediaLoader.shared.load(item, maxPixel: pixels) { [weak self] img in
             guard let self, self.item.mediaId == id else { return }
             if let img { self.image.image = img } else { self.loadedPixels = 0 }
-            self.onMediaGeometryChanged?()
         }
     }
     @objc private func zoomed() { if scroll.magnification > 1.2, item.kind == .photo { load(pixels: 4096) } }

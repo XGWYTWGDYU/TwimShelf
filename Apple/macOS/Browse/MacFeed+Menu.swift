@@ -78,19 +78,23 @@ extension MacFeedViewController {
         if !item.isLoose { menu.addItem(ClosureMenuItem(L("card.menu.deletePost")) { [weak self] in self?.deletePost(item) }) }
     }
 
-    /// Menu for one tag of one media (card menu and right-click on a tag pill).
-    func tagMenu(_ t: TagView, item: FeedItem) -> NSMenu {
+    /// Menu for one tag of one media (card menu, right-click on a tag pill and, `beside` the media
+    /// in the viewer, on a row of its tags).
+    func tagMenu(_ t: TagView, item: FeedItem, beside tags: ViewerTagsModel? = nil) -> NSMenu {
         let sub = NSMenu()
         sub.addItem(ClosureMenuItem(L("card.menu.onlyTag")) { [weak self] in
             guard let self else { return }
+            self.dismissViewerImmediately()      // what it finds shows in 浏览
             var f = FeedFilter(); f.labels = [t.label]
             self.search(f)
         })
-        sub.addItem(ClosureMenuItem(L("card.menu.searchTag")) { [weak self] in self?.addTerm(t.label) })
-        if t.isAI && !t.isUser { sub.addItem(ClosureMenuItem(L("card.menu.approve")) { [weak self] in try? Core.addTag(t.label, to: item.mediaId); self?.reload(keepPosition: true) }) }
+        sub.addItem(ClosureMenuItem(L("card.menu.searchTag")) { [weak self] in self?.dismissViewerImmediately(); self?.addTerm(t.label) })
+        if t.isAI && !t.isUser { sub.addItem(ClosureMenuItem(L("card.menu.approve")) { [weak self] in
+            if let tags { return tags.approve([t]) }
+            try? Core.addTag(t.label, to: item.mediaId); self?.reload(keepPosition: true) }) }
         sub.addItem(ClosureMenuItem(L("card.menu.renameTag")) { [weak self] in self?.renameTag(t.label) })
         sub.addItem(.separator())
-        sub.addItem(ClosureMenuItem(L("card.menu.deleteTag")) { [weak self] in self?.deleteTag(t, from: item) })
+        sub.addItem(ClosureMenuItem(L("card.menu.deleteTag")) { [weak self] in if let tags { tags.remove(t) } else { self?.deleteTag(t, from: item) } })
         return sub
     }
 

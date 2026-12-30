@@ -745,8 +745,10 @@ extension AppDelegate {
         NSApp.sendAction(action, to: it.target, from: it)
     }
 
-    /// TL_VIEWER_TOUR=<folder> (with TL_TOUR_POSTS): a photo opened from 浏览 and from 图片, brought near
-    /// and pulled shut (synthetic events count the other way than fingers), each step pictured as it is on the screen and written down.
+    /// TL_VIEWER_TOUR=<folder> (with TL_TOUR_POSTS): a photo opened from 浏览 and from 图片, its tags
+    /// opened beside it, turned from, brought near and pulled shut (synthetic events count the other
+    /// way than fingers), then a video; each step pictured as it is on the screen and written down,
+    /// with OK or WRONG where there is a rule for it. TL_TOUR_WIDTH: the window's width.
     @MainActor func runViewerTour(_ dir: String) async {
         var log: [String] = []
         func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
@@ -758,40 +760,116 @@ extension AppDelegate {
             while t.isRunning { await wait(0.02) }
         }
         func viewer() -> MacPhotoView? { window.contentView.flatMap { Self.firstView(MacPhotoView.self, in: $0) } }
-        func say(_ what: String) { log.append("\(what): " + (viewer().map { v in let p = v.debugPull; return "open index \(v.index) media \(p.media) panel \(p.panel) air \(p.hero.map { "\($0)" } ?? "-") cover \(p.cover)" } ?? "closed")) }
+        func say(_ what: String) { log.append("\(what): " + (viewer().map { v in let p = v.debugPull; return "open index \(v.index) media \(p.media) tags \(p.panel) air \(p.hero.map { "\($0)" } ?? "-") cover \(p.cover)" } ?? "closed")) }
+        func check(_ what: String, _ ok: Bool) { log.append((ok ? "OK    " : "WRONG ") + what) }
+        func key(_ code: UInt16, _ text: String = "") {
+            for t in [NSEvent.EventType.keyDown, .keyUp] {
+                if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) { window.sendEvent(e) }
+            }
+        }
+        if let w = ProcessInfo.processInfo.environment["TL_TOUR_WIDTH"].flatMap(Double.init) { window.setContentSize(NSSize(width: w, height: 700)) }
         if let posts = ProcessInfo.processInfo.environment["TL_TOUR_POSTS"] { _ = try? Core.importLegacyDirectory(URL(fileURLWithPath: posts)) }
         NotificationCenter.default.post(name: .libraryChanged, object: nil)
+        NSApp.activate(ignoringOtherApps: true)
         await wait(3)
-        await shot("0-browse")
+        for (i, it) in feed.debugItems.enumerated() { for (k, n) in ["猫", "白墙", "风景", "城市夜景", "插画"].enumerated() where (i + k) % 2 == 0 { try? Core.addTag(n, to: it.mediaId, ai: k > 1) } }
+        feed.reload()
+        await wait(1.5)
         for (n, from) in [("a-browse", MacPlace.browse), ("b-photos", .photos)] {
             root.go(from)
             await wait(1.5)
             await shot(n + "-0")
-            func open() { if from == .browse { feed.debugOpenFirstPhoto() } else if let g = root.content.page?.grid { root.content.page?.mediaGrid(g, didOpen: 0) } }
-            open()
-            // the post's panel looks as the app does before its first frame is drawn (not dark, as the viewer)
-            if from == .browse, let v = viewer() {
-                let looks = [v.panelSurface.effectiveAppearance, NSApp.effectiveAppearance].map { $0.bestMatch(from: [.aqua, .darkAqua])?.rawValue ?? "-" }
-                log.append("panel before its first frame: \(looks[0]), \(looks[0] == looks[1] ? "as the app" : "WRONG, the app is \(looks[1])")")
+            func open(_ at: Int = 0) {
+                if from == .browse {
+                    let photos = feed.debugItems.filter { $0.kind == .photo }
+                    if photos.indices.contains(at) { feed.debugOpen(photos[at]) }
+                } else if let g = root.content.page?.grid { root.content.page?.mediaGrid(g, didOpen: at) }
             }
+            open()
+            await wait(0.12); await shot(n + "-1-opening")
             await wait(1.2); say(n + " opened"); await shot(n + "-1-open")
-            log.append("near: \(viewer()?.debugZoom(3) ?? .zero) of \(viewer()?.bounds ?? .zero)"); await wait(0.4); await shot(n + "-2-near")
+            // the tags, and nothing turned while they are open
+            key(17, "t"); await wait(0.6); say("T"); await shot(n + "-2-tags")
+            if let v = viewer() {
+                let at = v.index, p = v.debugPull
+                check("the media is clear of the tags", v.tags != nil && p.media.maxX <= p.panel.minX + 1)
+                let looks = [v.panelSurface.effectiveAppearance, NSApp.effectiveAppearance].map { $0.bestMatch(from: [.aqua, .darkAqua])?.rawValue }
+                check("the tags look as the app does", looks[0] == looks[1])
+                key(124); await wait(0.5)
+                _ = v.debugSwipe(dx: -500, steps: 5, end: true); await wait(0.6)
+                check("with the tags open → and a swipe turn nothing", v.index == at && v.debugOffset == 0)
+                // typing: the keys are the field's
+                if let field = Self.firstView(NSTextField.self, in: v.panelSurface) {
+                    window.makeFirstResponder(field)
+                    key(17, "t"); key(49, " "); key(123); await wait(0.3)
+                    check("typing in the field leaves the viewer alone", v.tags != nil && v.index == at && v.tags?.picker.query.contains("t") == true)
+                    key(53, "\u{1b}"); await wait(0.6)
+                } else { log.append("no field"); key(53, "\u{1b}"); await wait(0.6) }
+                check("Esc closes the tags first", viewer() === v && v.tags == nil)
+                key(17, "t"); await wait(0.5); key(17, "t"); await wait(0.5)
+                check("T opens and closes them", v.tags == nil)
+                v.tags == nil ? key(124) : (); await wait(0.6)
+                check("then → turns again", v.index == at + 1)
+            }
+            await shot(n + "-3-next")
+            log.append("near: \(viewer()?.debugZoom(3) ?? .zero) of \(viewer()?.bounds ?? .zero)"); await wait(0.4); await shot(n + "-4-near")
             _ = viewer()?.debugZoom(1); await wait(0.3); say("whole again")
+            // on through the list, and back into whatever it is closed on
+            for _ in 0..<9 { key(124); await wait(0.45) }
+            await wait(0.4); say("nine on"); await shot(n + "-5-far")
+            let last = viewer()?.current
+            key(53, "\u{1b}"); await wait(0.12); await shot(n + "-6-closing"); await wait(0.9); say("closed on it"); await shot(n + "-6-closed")
+            if from == .browse, let last {
+                let page = window.contentView?.bounds ?? .zero, r = feed.debugPlace(of: last)
+                check("its card is on screen: \(r.map { "\($0)" } ?? "-")", r.map { page.intersection($0).height >= min($0.height, page.height * 0.5) - 1 } == true)
+            }
+            // pulled
+            open(); await wait(1.2)
             _ = viewer()?.debugSwipe(dx: 0, dy: -40, steps: 6, end: false); await wait(0.3)
             _ = viewer()?.debugSwipe(dx: 0, dy: 30, steps: 1, end: true); await wait(0.6); say("pulled a little, given up")
-            _ = viewer()?.debugSwipe(dx: -60, dy: -300, steps: 10, end: false); await wait(0.4); say("pulled"); await shot(n + "-3-pulled")
-            _ = viewer()?.debugSwipe(dx: 0, dy: 0, steps: 1, end: true); await wait(0.1); say("let go"); await shot(n + "-4-flying")
-            await wait(0.7); say("after"); await shot(n + "-5-closed")
+            check("given up, it stays", viewer()?.debugPull.hero == nil && viewer() != nil)
+            _ = viewer()?.debugSwipe(dx: -60, dy: -300, steps: 10, end: false); await wait(0.4); say("pulled"); await shot(n + "-7-pulled")
+            _ = viewer()?.debugSwipe(dx: 0, dy: 0, steps: 1, end: true); await wait(0.1); say("let go"); await shot(n + "-8-flying")
+            await wait(0.7); say("after"); await shot(n + "-9-closed")
+            check("pulled shut", viewer() == nil)
             // the way back, pressed as a mouse does
-            if viewer() == nil { open(); await wait(1.2) }
+            open(); await wait(1.2)
             if let v = viewer(), let b = v.subviews.first(where: { $0.accessibilityIdentifier() == "photoClose" }) {
                 let r = b.convert(b.bounds, to: nil), at = NSPoint(x: r.midX, y: r.midY)
                 log.append("back at \(r) from the top \((window.contentView?.bounds.height ?? 0) - r.midY), hits \(window.contentView?.superview?.hitTest(at).map { "\(type(of: $0))" } ?? "-")")
                 for t in [NSEvent.EventType.leftMouseUp, .leftMouseDown] {
                     if let e = NSEvent.mouseEvent(with: t, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { NSApp.postEvent(e, atStart: true) }
                 }
-                await wait(1); say("back pressed")
+                await wait(1)
+                check("the way back closes it", viewer() == nil)
             }
+        }
+        // a video from its card, playing on
+        root.go(.browse)
+        await wait(1)
+        if let film = feed.debugItems.first(where: { $0.kind == .video }) {
+            feed.reveal(film)
+            await wait(3)
+            await shot("c-video-0")
+            feed.debugOpen(film)
+            await wait(0.12); await shot("c-video-1-opening")
+            await wait(0.9); say("video"); await shot("c-video-1-open")
+            if let v = viewer(), let p = v.page?.player?.playback {
+                check("it plays", p.playing)
+                await wait(2.4)
+                check("the controls go while it plays", v.debugResting); await shot("c-video-2-resting")
+                key(49, " "); await wait(0.5)
+                check("space stops it, and they are back", !p.playing && !v.debugResting); await shot("c-video-3-stopped")
+                await wait(2.6)
+                check("they stay while it stands", !v.debugResting)
+                p.beginScrub(); p.scrub(to: p.duration * 0.6); await wait(0.6); await shot("c-video-4-scrubbing"); p.endScrub()
+                key(17, "t"); await wait(0.6); await shot("c-video-5-tags")
+                key(49, " "); await wait(2.6)
+                check("with the tags open it plays, and nothing goes", p.playing && !v.debugResting && v.tags != nil)
+                key(53, "\u{1b}"); await wait(0.5)
+            }
+            key(53, "\u{1b}"); await wait(0.1); await shot("c-video-6-closing"); await wait(0.9); await shot("c-video-7-closed")
+            check("closed", viewer() == nil)
         }
         try? log.joined(separator: "\n").write(toFile: dir + "/log.txt", atomically: true, encoding: .utf8)
         NSApp.terminate(nil)

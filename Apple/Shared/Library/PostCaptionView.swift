@@ -14,9 +14,8 @@ struct PostCaptionView: View {
     var trailingInset: CGFloat = 16
     /// Room kept free at the bottom (below the text, inside the full-bleed scrim).
     var bottomInset: CGFloat = 12
-    /// Raises the text this much without moving where the scrim starts (the Mac viewer lines the
-    /// text up with its buttons): the room above the text shrinks by as much.
-    var textLift: CGFloat = 0
+    /// The widest the text gets.
+    var maxWidth: CGFloat = 680
     /// Draws the tall, soft bottom black gradient scrim (disabled where the host already draws one).
     var showsScrim: Bool = true
     /// Called when the caption opens or closes (the viewer may hide other controls meanwhile).
@@ -46,7 +45,7 @@ struct PostCaptionView: View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
             if let item, Self.shows(item) || header != nil {
-                PostCaptionContent(item: item, header: header, maxExpandedHeight: maxExpandedHeight, leadingInset: leadingInset, trailingInset: trailingInset, bottomInset: bottomInset, textLift: textLift, showsScrim: showsScrim, onExpandedChange: onExpandedChange, expanded: startsExpanded)
+                PostCaptionContent(item: item, header: header, maxExpandedHeight: maxExpandedHeight, leadingInset: leadingInset, trailingInset: trailingInset, bottomInset: bottomInset, maxWidth: maxWidth, showsScrim: showsScrim, onExpandedChange: onExpandedChange, expanded: startsExpanded)
                     .id(item.postId + (startsExpanded ? "#open" : ""))      // a new post starts closed
                     .transition(.asymmetric(insertion: .opacity, removal: .identity))
                     .background(GeometryReader { g in Color.clear.preference(key: CaptionHeightKey.self, value: g.size.height) })
@@ -69,7 +68,7 @@ private struct PostCaptionContent: View {
     let leadingInset: CGFloat
     let trailingInset: CGFloat
     let bottomInset: CGFloat
-    var textLift: CGFloat = 0
+    let maxWidth: CGFloat
     let showsScrim: Bool
     let onExpandedChange: (Bool) -> Void
     @Environment(\.colorScheme) private var colorScheme
@@ -104,11 +103,11 @@ private struct PostCaptionContent: View {
             if let header { header }
             if PostCaptionView.shows(item) { textBlock(item) }
         }
-        .frame(maxWidth: 680, alignment: .leading)
+        .frame(maxWidth: maxWidth, alignment: .leading)
         .padding(.leading, leadingInset)
         .padding(.trailing, trailingInset)
-        .padding(.top, showsScrim ? max(0, 56 - textLift) : 0)
-        .padding(.bottom, bottomInset + textLift)
+        .padding(.top, showsScrim ? 56 : 0)
+        .padding(.bottom, bottomInset)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { if showsScrim { scrimBackground } }
     }
@@ -171,6 +170,15 @@ private struct PostCaptionContent: View {
             if let sn = item.screenName {
                 Text("@" + sn).font(.subheadline).foregroundStyle(secondaryInk).lineLimit(1)
             }
+            #if os(macOS)
+            // the post itself, in the browser
+            if let s = item.url, let url = URL(string: s) {
+                Link(destination: url) { Image(systemName: "arrow.up.right.square").font(.subheadline).foregroundStyle(secondaryInk) }
+                    .help(s)
+                    .accessibilityLabel(L("download.failed.openPost"))
+                    .accessibilityIdentifier("postLink")
+            }
+            #endif
         }
     }
 

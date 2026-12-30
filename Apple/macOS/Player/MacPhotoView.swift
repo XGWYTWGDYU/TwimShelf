@@ -1,19 +1,22 @@
 import AppKit
 import AVFoundation
 import AVKit
+import Combine
 import SwiftUI
 
-/// Media viewer for a post inside the main window: ← → (or the arrow buttons, or a sideways
-/// two-finger swipe) go through every photo and video of the list it was opened from; double-click
-/// or pinch zooms; Esc or ✕ closes; the share button and ⌘C hand the current file to other apps.
+/// The media viewer inside the main window, the same from 浏览 and from a grid: ← → (or the arrow
+/// buttons, or a sideways two-finger swipe) go through every photo and video of the list it was
+/// opened from; double-click or pinch zooms; Esc or the button at the top left closes; the share
+/// button and ⌘C hand the current file to other apps; T opens the tags beside the media.
 ///
 /// The pages lie side by side in a strip (the current one and both neighbours, loaded ahead): a
 /// swipe moves the strip with the fingers, so the next photo comes in beside this one, and on
 /// release the strip settles on the nearest page, carried on by the swipe's speed. The motion is
-/// driven frame by frame (a display link), so a new swipe can catch a page mid-way. Over the
-/// bottom, the post's author and text (`PostCaptionView`); a click on a photo hides or shows it
-/// with the buttons.
-final class MacPhotoView: NSView, MacViewerChrome {
+/// driven frame by frame (a display link), so a new swipe can catch a page mid-way. At the bottom
+/// left, the post's author and text (`PostCaptionView`) under where the media is among its post's;
+/// a video has its bar at the bottom (`MacVideoBar`). While one plays and the mouse rests, all of
+/// this goes.
+final class MacPhotoView: NSView {
     var onClose: (() -> Void)?
     var items: [FeedItem]
     private var videoPositions: [Int: CMTime] = [:]
@@ -25,64 +28,62 @@ final class MacPhotoView: NSView, MacViewerChrome {
     /// How far the strip is moved from the current page (pt; negative = towards the next).
     var offset: CGFloat = 0
     private static let gap: CGFloat = 40
-    /// Landscape photo controls: Favorite and Share housed together in one Liquid Glass capsule.
-    private let photoPill = NSView()
+    /// Tags, favorite and share: one glass capsule at the top right.
+    private let buttons = NSView()
+    private let tagButton = NSButton()
     private let favorite = NSButton()
     private let share = NSButton()
-    /// Portrait photo controls: solid black bottom dock (matching Twitter).
-    private let photoDock = NSView()
-    private let dockFavorite = NSButton()
-    private let dockShare = NSButton()
     private let prev = ViewerRoundButton(diameter: 40)
     private let next = ViewerRoundButton(diameter: 40)
-    /// Back, at the top left (a video page has its own).
+    /// The way back, at the top left.
     private let back = NSButton()
-    /// Where the media is among its post's: dots, below the media (over the caption's text when
-    /// the caption is over the media).
-    private let dots = NSHostingView(rootView: MacPostDots(count: 0, current: 0, onSelect: { _ in }))
-    private var dotsBottom: NSLayoutConstraint!
-    /// Opened from 浏览: the post beside the media (the grids keep the caption over it).
-    var showsPostPanel = false { didSet { updateChrome() } }
     private let offloadBanner = NSVisualEffectView()
     private let offloadIcon = NSImageView()
     private let offloadLabel = NSTextField(labelWithString: "")
     private let offloadProgress = NSProgressIndicator()
     private let offloadRetry = NSButton(title: L("offload.retry"), target: nil, action: nil)
     private var offloadRetryAction: (() -> Void)?
+    private var bannerTop: NSLayoutConstraint!
     private let caption = CaptionHostView(rootView: PostCaptionView(item: nil))
-    private var captionBottom: NSLayoutConstraint!
-    /// The post beside the media (as X on the web): author, text, date, then its tags. Wide
-    /// windows only; a narrow one keeps the caption over the media.
-    private let panel = NSHostingView(rootView: MacPostPanel(item: nil))
-    /// It stands on the app's own colour, there from the first frame (the SwiftUI panel draws a
-    /// moment later: the black of the viewer showed through until then).
+    /// The video's bar.
+    private var bar: NSHostingView<MacVideoBar>?
+    private var barWidth: NSLayoutConstraint?
+    private var watching: Set<AnyCancellable> = []
+
+    /// The tags beside the media, while they are open (closed whenever the viewer opens).
+    private(set) var tags: ViewerTagsModel?
+    private var tagsHost: NSHostingView<ViewerTagsView>?
+    /// They stand on the app's own colour, there from the first frame (SwiftUI draws a moment
+    /// later: the black of the viewer showed through until then).
     let panelSurface = MacOpaqueView(color: .windowBackgroundColor)
+    private var panelWidth: NSLayoutConstraint!
+    private var panelEdge: NSLayoutConstraint!
     private var mediaEdge: NSLayoutConstraint!
-    private static let panelSide: CGFloat = 340
-    /// What the panel takes of the viewer's width.
+    /// The menu of a tag, as on a card.
+    var tagMenu: ((TagView, FeedItem, ViewerTagsModel) -> NSMenu?)?
+    /// What the tags take of the viewer's width now (they slide in and out).
     private var panelRoom: CGFloat = 0
-    /// What the window's sidebar takes: it stays while a media of a grid is open, and one that is near
-    /// goes on under it. (From 浏览 the viewer covers it: nothing.)
+    private var panelMotion: (from: CGFloat, to: CGFloat, start: CFTimeInterval)?
+    private var panelLink: CADisplayLink?
+    /// What the window's sidebar takes: it stays while a media is open, and one that is near goes on under it.
     private var sideRoom: CGFloat = 0
     private var backHeight: NSLayoutConstraint!
     /// The way back: beside the sidebar it is level with the window's buttons, where a page's bar has
     /// it; without one those buttons are there, and it stands below the title bar.
     private var backTop: CGFloat { let bar = safeAreaInsets.top; return sideRoom > 0 && bar >= 40 ? ((bar - 40) / 2).rounded() : bar + 12 }
     private var clear: NSEdgeInsets { NSEdgeInsets(top: 0, left: sideRoom, bottom: 0, right: 0) }
-    /// The pages' width: all but the post's panel.
+    /// The pages' width: all but the tags.
     private var pageWidth: CGFloat { max(0, bounds.width - panelRoom) }
     /// Behind it all: black where the media is, the window's own colour under the sidebar (its glass
     /// would be grey over black).
     private let backdrop = NSView()
     private let ground = MacOpaqueView(color: .windowBackgroundColor), dark = MacOpaqueView(color: .black)
-    /// The black part, in the viewer (the panel's place too while a picture is pulled: the panel is away then).
-    var darkRect: NSRect { NSRect(x: sideRoom, y: 0, width: max(0, bounds.width - sideRoom - (hero == nil ? panelRoom : 0)), height: bounds.height) }
-    /// Where the media and its controls are: the viewer less the post's panel.
+    /// The black part, in the viewer.
+    var darkRect: NSRect { NSRect(x: sideRoom, y: 0, width: max(0, bounds.width - sideRoom), height: bounds.height) }
+    /// Where the media and its controls are: the viewer less the sidebar and the tags.
     private let mediaGuide = NSLayoutGuide()
     private var appearanceObservation: NSKeyValueObservation?
-    private var videoControlsVisible = true
-    private var isPortraitLayout: Bool { pageWidth > 0 && bounds.height >= pageWidth }
-    private var lastPortraitLayout: Bool?
+    private var observers: [NSObjectProtocol] = []
 
     /// The feed card's player of the opened video (one player for both), and where it goes back.
     private var lentPlayer: AVPlayer?
@@ -101,7 +102,6 @@ final class MacPhotoView: NSView, MacViewerChrome {
         super.init(frame: .zero)
         wantsLayer = true
         appearance = NSAppearance(named: .darkAqua)
-        applyAppearance()
         setAccessibilityIdentifier("photoViewer")
         strip.wantsLayer = true
         strip.layer?.masksToBounds = true
@@ -114,66 +114,39 @@ final class MacPhotoView: NSView, MacViewerChrome {
             b.imagePosition = .imageOnly
             b.image = NSImage(systemSymbolName: sym, accessibilityDescription: label)
             b.symbolConfiguration = .init(pointSize: size, weight: .semibold)
+            b.contentTintColor = .white
             b.toolTip = label
             b.target = self
             b.action = sel
             b.setAccessibilityIdentifier(id)
         }
-        MacPlayerView.styleBack(back, target: self, action: #selector(closeTapped), id: "photoClose")
+        styleBack()
+        style(tagButton, "tag", L("viewer.tags.tip"), "photoTags", #selector(toggleTags))
         style(favorite, "star", L("common.favorite"), "photoFavorite", #selector(toggleFavorite))
         style(share, "square.and.arrow.up", L("viewer.share.mac"), "photoShare", #selector(shareTapped))
-        style(dockFavorite, "star", L("common.favorite"), "photoDockFavorite", #selector(toggleFavorite))
-        style(dockShare, "square.and.arrow.up", L("viewer.share.mac"), "photoDockShare", #selector(shareTapped))
         style(prev, "chevron.left", L("viewer.previous.mac"), "photoPrev", #selector(goPrev), size: 16)
         style(next, "chevron.right", L("viewer.next.mac"), "photoNext", #selector(goNext), size: 16)
 
-        // Landscape Liquid Glass pill holding Favorite + Share + Close
-        photoPill.wantsLayer = true
-        let pillBg = NSGlassEffectView()
-        pillBg.cornerRadius = 20
-        pillBg.translatesAutoresizingMaskIntoConstraints = false
-        photoPill.addSubview(pillBg)
-        let pillRow = NSStackView(views: [favorite, share])
-        pillRow.spacing = 6
-        pillRow.alignment = .centerY
-        pillRow.translatesAutoresizingMaskIntoConstraints = false
-        photoPill.addSubview(pillRow)
-        for b in [favorite, share] {
-            b.widthAnchor.constraint(equalToConstant: 32).isActive = true
+        buttons.wantsLayer = true
+        let glass = NSGlassEffectView()
+        glass.cornerRadius = 20
+        glass.translatesAutoresizingMaskIntoConstraints = false
+        buttons.addSubview(glass)
+        let row = NSStackView(views: [tagButton, favorite, share])
+        row.spacing = 6
+        row.alignment = .centerY
+        row.translatesAutoresizingMaskIntoConstraints = false
+        buttons.addSubview(row)
+        for b in [tagButton, favorite, share] {
+            b.widthAnchor.constraint(greaterThanOrEqualToConstant: 32).isActive = true
             b.heightAnchor.constraint(equalToConstant: 32).isActive = true
         }
         NSLayoutConstraint.activate([
-            pillBg.topAnchor.constraint(equalTo: photoPill.topAnchor), pillBg.bottomAnchor.constraint(equalTo: photoPill.bottomAnchor),
-            pillBg.leadingAnchor.constraint(equalTo: photoPill.leadingAnchor), pillBg.trailingAnchor.constraint(equalTo: photoPill.trailingAnchor),
-            pillRow.leadingAnchor.constraint(equalTo: photoPill.leadingAnchor, constant: 8),
-            pillRow.trailingAnchor.constraint(equalTo: photoPill.trailingAnchor, constant: -8),
-            pillRow.topAnchor.constraint(equalTo: photoPill.topAnchor, constant: 4),
-            pillRow.bottomAnchor.constraint(equalTo: photoPill.bottomAnchor, constant: -4),
+            glass.topAnchor.constraint(equalTo: buttons.topAnchor), glass.bottomAnchor.constraint(equalTo: buttons.bottomAnchor),
+            glass.leadingAnchor.constraint(equalTo: buttons.leadingAnchor), glass.trailingAnchor.constraint(equalTo: buttons.trailingAnchor),
+            row.leadingAnchor.constraint(equalTo: buttons.leadingAnchor, constant: 8), row.trailingAnchor.constraint(equalTo: buttons.trailingAnchor, constant: -8),
+            row.topAnchor.constraint(equalTo: buttons.topAnchor, constant: 4), row.bottomAnchor.constraint(equalTo: buttons.bottomAnchor, constant: -4),
         ])
-
-        // the portrait dock (counter, Favorite, Share): the video's bar, a dark veil over a live blur
-        photoDock.wantsLayer = true
-        addLiveBlurBackground(to: photoDock)
-        for b in [dockFavorite, dockShare] {
-            b.contentTintColor = .white
-            b.widthAnchor.constraint(equalToConstant: 32).isActive = true
-            b.heightAnchor.constraint(equalToConstant: 32).isActive = true
-        }
-        let dockSpacer = NSView()
-        dockSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let dockRow = NSStackView(views: [dockSpacer, dockFavorite, dockShare])
-        dockRow.spacing = 12
-        dockRow.alignment = .centerY
-        dockRow.translatesAutoresizingMaskIntoConstraints = false
-        photoDock.addSubview(dockRow)
-        NSLayoutConstraint.activate([
-            dockRow.leadingAnchor.constraint(equalTo: photoDock.leadingAnchor, constant: 18),
-            dockRow.trailingAnchor.constraint(equalTo: photoDock.trailingAnchor, constant: -18),
-            dockRow.centerYAnchor.constraint(equalTo: photoDock.centerYAnchor),
-        ])
-
-        dots.sizingOptions = [.intrinsicContentSize]
-        dots.setAccessibilityIdentifier("photoCounter")
 
         offloadBanner.material = .hudWindow
         offloadBanner.blendingMode = .withinWindow
@@ -215,36 +188,26 @@ final class MacPhotoView: NSView, MacViewerChrome {
         // SwiftUI content's size becomes required constraints: a loose media shows no caption,
         // its content is then 0 wide at most, and AppKit shrank the whole window to 0 to obey.
         caption.sizingOptions = []
-        panel.sizingOptions = []
-        panel.setAccessibilityIdentifier("postPanel")
-        panel.translatesAutoresizingMaskIntoConstraints = false
-        panelSurface.addSubview(panel)
         panelSurface.isHidden = true
-        [caption, photoPill, photoDock, prev, next, back, dots, offloadBanner, panelSurface].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; addSubview($0) }
+        [caption, buttons, prev, next, back, offloadBanner, panelSurface].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; addSubview($0) }
         addLayoutGuide(mediaGuide)
-        captionBottom = caption.bottomAnchor.constraint(equalTo: bottomAnchor)
         mediaEdge = mediaGuide.trailingAnchor.constraint(equalTo: trailingAnchor)
+        panelEdge = panelSurface.leadingAnchor.constraint(equalTo: trailingAnchor)
+        panelWidth = panelSurface.widthAnchor.constraint(equalToConstant: 300)
+        backHeight = back.topAnchor.constraint(equalTo: topAnchor, constant: 12)
+        bannerTop = offloadBanner.topAnchor.constraint(equalTo: topAnchor, constant: 14)
         NSLayoutConstraint.activate([
-            panelSurface.topAnchor.constraint(equalTo: topAnchor), panelSurface.bottomAnchor.constraint(equalTo: bottomAnchor),
-            panelSurface.trailingAnchor.constraint(equalTo: trailingAnchor), panelSurface.widthAnchor.constraint(equalToConstant: Self.panelSide),
-            panel.topAnchor.constraint(equalTo: panelSurface.topAnchor), panel.bottomAnchor.constraint(equalTo: panelSurface.bottomAnchor),
-            panel.leadingAnchor.constraint(equalTo: panelSurface.leadingAnchor), panel.trailingAnchor.constraint(equalTo: panelSurface.trailingAnchor),
+            panelSurface.topAnchor.constraint(equalTo: topAnchor), panelSurface.bottomAnchor.constraint(equalTo: bottomAnchor), panelEdge, panelWidth,
             mediaGuide.topAnchor.constraint(equalTo: topAnchor), mediaGuide.bottomAnchor.constraint(equalTo: bottomAnchor),
             mediaGuide.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor), mediaEdge,
-            caption.leadingAnchor.constraint(equalTo: mediaGuide.leadingAnchor), caption.trailingAnchor.constraint(equalTo: mediaGuide.trailingAnchor), captionBottom,
-            caption.topAnchor.constraint(equalTo: topAnchor),
-            photoPill.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -20), photoPill.trailingAnchor.constraint(equalTo: mediaGuide.trailingAnchor, constant: -20),
-            photoDock.leadingAnchor.constraint(equalTo: mediaGuide.leadingAnchor), photoDock.trailingAnchor.constraint(equalTo: mediaGuide.trailingAnchor),
-            photoDock.bottomAnchor.constraint(equalTo: bottomAnchor), photoDock.heightAnchor.constraint(equalToConstant: MacPlayerView.barHeight),
+            caption.leadingAnchor.constraint(equalTo: mediaGuide.leadingAnchor), caption.trailingAnchor.constraint(equalTo: mediaGuide.trailingAnchor),
+            caption.topAnchor.constraint(equalTo: topAnchor), caption.bottomAnchor.constraint(equalTo: bottomAnchor),
             // (see `backTop`)
-            { backHeight = back.topAnchor.constraint(equalTo: topAnchor, constant: 12); return backHeight }(), back.leadingAnchor.constraint(equalTo: mediaGuide.leadingAnchor, constant: 20),
-            dots.centerXAnchor.constraint(equalTo: mediaGuide.centerXAnchor),
-            { dotsBottom = dots.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -30); return dotsBottom }(),
-            // centred, but clear of the page counter and of the right edge when the window is narrow
+            backHeight, back.leadingAnchor.constraint(equalTo: mediaGuide.leadingAnchor, constant: 20),
+            buttons.centerYAnchor.constraint(equalTo: back.centerYAnchor), buttons.trailingAnchor.constraint(equalTo: mediaGuide.trailingAnchor, constant: -20),
             { let c = offloadBanner.centerXAnchor.constraint(equalTo: mediaGuide.centerXAnchor); c.priority = .defaultHigh; return c }(),
-            offloadBanner.leadingAnchor.constraint(greaterThanOrEqualTo: back.trailingAnchor, constant: 12),
-            offloadBanner.trailingAnchor.constraint(lessThanOrEqualTo: mediaGuide.trailingAnchor, constant: -20),
-            offloadBanner.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 14),
+            offloadBanner.leadingAnchor.constraint(greaterThanOrEqualTo: mediaGuide.leadingAnchor, constant: 20),
+            offloadBanner.trailingAnchor.constraint(lessThanOrEqualTo: mediaGuide.trailingAnchor, constant: -20), bannerTop,
             offloadRow.topAnchor.constraint(equalTo: offloadBanner.topAnchor, constant: 8),
             offloadRow.bottomAnchor.constraint(equalTo: offloadBanner.bottomAnchor, constant: -8),
             offloadRow.leadingAnchor.constraint(equalTo: offloadBanner.leadingAnchor, constant: 14),
@@ -253,55 +216,131 @@ final class MacPhotoView: NSView, MacViewerChrome {
             prev.leadingAnchor.constraint(equalTo: mediaGuide.leadingAnchor, constant: 20), prev.centerYAnchor.constraint(equalTo: centerYAnchor),
             next.trailingAnchor.constraint(equalTo: mediaGuide.trailingAnchor, constant: -20), next.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
-        // the panel is the app's (light or dark as the app is), not the viewer's black: from the start,
-        // or its first frame would be dark
+        // the tags are the app's (light or dark as the app is), not the viewer's black: from the
+        // start, or their first frame would be dark
         for v in [panelSurface, ground] { v.appearance = NSApp.effectiveAppearance }
         appearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak self] app, _ in
             DispatchQueue.main.async { self?.panelSurface.appearance = app.effectiveAppearance; self?.ground.appearance = app.effectiveAppearance }
         }
-        appearance = NSAppearance(named: .darkAqua)
-        applyAppearance()
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+        observers = [
+            // tags added elsewhere (the AI, another device) count here too
+            NotificationCenter.default.addObserver(forName: .libraryChanged, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.readTags() }
+            },
+            // a menu was open (the speeds): the time the mouse rests starts again
+            NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.wake() }
+            },
+        ]
+        paint()
         preparePages()
         activatePage()
         updateChrome()
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        applyAppearance()
+    /// The way back: a chevron on a glass button.
+    private func styleBack() {
+        back.bezelStyle = .glass
+        back.controlSize = .large
+        back.image = NSImage(systemSymbolName: "chevron.backward", accessibilityDescription: L("viewer.close.mac"))
+        back.imagePosition = .imageOnly
+        back.symbolConfiguration = .init(pointSize: 15, weight: .semibold)
+        back.toolTip = L("viewer.close.mac")
+        back.setAccessibilityIdentifier("photoClose")
+        back.target = self
+        back.action = #selector(closeTapped)
+        back.widthAnchor.constraint(equalToConstant: 40).isActive = true
+        back.heightAnchor.constraint(equalToConstant: 40).isActive = true
     }
 
-    private func applyAppearance() {
-        paint()
-        share.contentTintColor = .white
-        updateFavoriteButtons()
+    private func updateButtons() {
+        let fav = current.isFavorite, label = fav ? L("common.unfavorite") : L("common.favorite")
+        favorite.image = NSImage(systemSymbolName: fav ? "star.fill" : "star", accessibilityDescription: label)
+        favorite.contentTintColor = fav ? MacPlayerView.starGold : .white
+        favorite.toolTip = label
+        let n = current.tags.count, open = tags != nil
+        tagButton.image = NSImage(systemSymbolName: open ? "tag.fill" : "tag", accessibilityDescription: L("viewer.tags"))
+        tagButton.imagePosition = n > 0 ? .imageLeading : .imageOnly
+        tagButton.attributedTitle = NSAttributedString(string: n > 0 ? " \(n)" : "", attributes: [
+            .foregroundColor: NSColor.white, .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)])
+        tagButton.setAccessibilityLabel(L("format.labelValue", L("viewer.tags"), "\(n)"))
     }
 
-    private func updateFavoriteButtons() {
-        let fav = current.isFavorite
-        let label = fav ? L("common.unfavorite") : L("common.favorite")
-        let img = NSImage(systemSymbolName: fav ? "star.fill" : "star", accessibilityDescription: label)
-        let tint: NSColor = fav ? MacPlayerView.starGold : .white
-        for b in [favorite, dockFavorite] {
-            b.image = img
-            b.contentTintColor = tint
-            b.toolTip = label
-        }
-        page?.player?.isFavorited = fav
-    }
+    // MARK: The controls, there and gone
 
-    var chromeViews: [NSView] { [caption, photoPill, photoDock, prev, next, back, dots, offloadBanner] }
-    func prepareChromeFadeIn() {
-        chromeViews.forEach { $0.alphaValue = 0 }
-        page?.player?.prepareChromeFadeIn()
+    /// While a transition or a pull has the picture in the air, there are no controls.
+    private var undressed = false
+    /// A video plays and the mouse has not moved for a while.
+    private var resting = false
+    private var idle: Timer?
+    private var textOpen = false
+    private var lastMouse = NSPoint.zero
+    private var chrome: [NSView] { [caption, buttons, prev, next, back, offloadBanner] + [bar].compactMap { $0 } }
+
+    /// How visible one of them is: none at rest; the text and the bar also go with their page.
+    private func level(of v: NSView) -> CGFloat {
+        if undressed || (resting && v !== offloadBanner) { return 0 }
+        let towards = index + (offset < 0 ? 1 : -1)
+        guard offset != 0, items.indices.contains(towards) else { return 1 }
+        let gone = max(0, 1 - abs(offset) / max(1, stride * 0.4))
+        // the text belongs to the post: it fades with the fingers towards another post's media (and
+        // the new one fades in once that page settles), as the bar does towards a photo
+        if v === caption, items[towards].postId != current.postId { return gone }
+        if v === bar, items[towards].kind != .video { return gone }
+        return 1
     }
-    func fadeInChrome() {
+    private func showChrome(over duration: Double) {
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.22
-            chromeViews.forEach { $0.animator().alphaValue = 1 }
+            ctx.duration = duration
+            for v in chrome { v.animator().alphaValue = level(of: v) }
         }
-        page?.player?.fadeInChrome()
+    }
+    func prepareChromeFadeIn() { undressed = true; chrome.forEach { $0.alphaValue = 0 } }
+    func fadeInChrome() { undressed = false; showChrome(over: 0.22); wake() }
+    /// The buttons, the text and the tags beside the media.
+    func dress(_ on: Bool) {
+        undressed = !on
+        showChrome(over: 0.18)
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.18; panelSurface.animator().alphaValue = on ? 1 : 0 }
+        if on { wake() }
+    }
+
+    private var controlsStay: Bool {
+        let video = page?.player?.playback
+        return NSWorkspace.shared.isVoiceOverEnabled
+            || ViewerRules.controlsStay(videoPlaying: video?.playing == true, scrubbing: video?.scrubbing == true, tagsOpen: tags != nil, textOpen: textOpen)
+    }
+
+    /// Something happened: the controls are there, and go once the mouse has rested over a playing video.
+    func wake() {
+        idle?.invalidate()
+        idle = nil
+        if resting { resting = false; showChrome(over: 0.15) }
+        guard !controlsStay else { return }
+        idle = Timer.scheduledTimer(withTimeInterval: ViewerRules.restAfter, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.controlsStay, !self.undressed, self.window != nil else { return }
+                self.resting = true
+                self.showChrome(over: 0.3)
+                if self.window?.isKeyWindow == true, self.bounds.contains(self.convert(self.window!.mouseLocationOutsideOfEventStream, from: nil)) { NSCursor.setHiddenUntilMouseMoves(true) }
+            }
+        }
+    }
+    override func mouseMoved(with event: NSEvent) {
+        // (one is also sent when a view under a still mouse changes)
+        guard event.locationInWindow != lastMouse else { return }
+        lastMouse = event.locationInWindow
+        wake()
+    }
+
+    override func hitTest(_ p: NSPoint) -> NSView? {
+        if leaving { return nil }
+        let hit = super.hitTest(p)
+        // a control that is not to be seen is not to be clicked either: the click is the media's
+        if resting, let hit, chrome.contains(where: { hit.isDescendant(of: $0) }) { return page?.player ?? self }
+        return hit
     }
 
     @objc private func offloadRetryTapped() {
@@ -330,7 +369,7 @@ final class MacPhotoView: NSView, MacViewerChrome {
     var current: FeedItem { items[index] }
     var page: MacViewerPage? { pages[index] }
     var stride: CGFloat { pageWidth + Self.gap }
-    /// The media's part of the viewer (the sidebar and the post's panel take the rest).
+    /// The media's part of the viewer (the sidebar and the tags take the rest).
     private var mediaWidth: CGFloat { max(0, pageWidth - sideRoom) }
 
     var mediaFrame: CGRect {
@@ -359,17 +398,36 @@ final class MacPhotoView: NSView, MacViewerChrome {
     private func activatePage(turnedTo: Bool = false) {
         let time = turnedTo ? .zero : (videoPositions[index] ?? videoPosition?(current) ?? .zero)
         if turnedTo, index == lentIndex { lentPlayer?.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) }
-        videoControlsVisible = true
-        page?.activate(videoStart: time, isFavorited: current.isFavorite,
-                       onClose: { [weak self] in self?.onClose?() },
-                       onToggleFavorite: { [weak self] in self?.toggleFavorite() },
-                       onControlsVisible: { [weak self] on in
-            guard let self else { return }
-            self.videoControlsVisible = on
-            self.updateChrome()
-        },
-                       player: index == lentIndex ? lentPlayer : nil)
+        page?.activate(videoStart: time, player: index == lentIndex ? lentPlayer : nil)
+        attachBar()
+        wake()
     }
+
+    /// The bar of the video on screen (none over a photo).
+    private func attachBar() {
+        watching.removeAll()
+        guard let p = page?.player else {
+            bar?.removeFromSuperview()
+            bar = nil
+            return
+        }
+        p.onTouched = { [weak self] in self?.wake() }
+        p.playback.$playing.removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.wake() }.store(in: &watching)
+        p.playback.$scrubbing.removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.wake() }.store(in: &watching)
+        if let bar { bar.rootView = MacVideoBar(video: p.playback); return }
+        let b = NSHostingView(rootView: MacVideoBar(video: p.playback))
+        b.sizingOptions = []
+        b.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(b, positioned: .above, relativeTo: caption)
+        let w = b.widthAnchor.constraint(equalToConstant: ViewerRules.barWidth(media: mediaWidth))
+        NSLayoutConstraint.activate([w, b.heightAnchor.constraint(equalToConstant: MacVideoBar.grown),
+                                     b.centerXAnchor.constraint(equalTo: mediaGuide.centerXAnchor), b.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Self.barBottom)])
+        barWidth = w
+        bar = b
+        b.alphaValue = 0
+        showChrome(over: 0.2)
+    }
+    private static let barBottom: CGFloat = 20
 
     private func rememberCurrentVideo() {
         guard let player = page?.player else { return }
@@ -404,38 +462,47 @@ final class MacPhotoView: NSView, MacViewerChrome {
         for (i, p) in pages {
             let f = NSRect(x: CGFloat(i - index) * stride + offset, y: 0, width: b.width, height: b.height)
             p.clear = clear
-            p.backTop = backTop
             if p.frame != f { p.frame = f }
-            // a video's controls stay put while its video slides
-            p.player?.pinControls(dx: -f.minX, shown: abs(f.minX) < b.width / 2)
         }
-        // the caption belongs to the post: while the strip moves towards another post's media
-        // it fades with the fingers (and the new one fades in once that page settles)
-        let towards = index + (offset < 0 ? 1 : -1)
-        let leaving = offset != 0 && items.indices.contains(towards) && items[towards].postId != current.postId
-        caption.alphaValue = hero != nil ? 0 : leaving ? max(0, 1 - abs(offset) / max(1, stride * 0.4)) : 1
+        // (the others keep still, and only fade)
+        if offset != 0 || caption.alphaValue < 1, !resting, !undressed {
+            for v in [caption, bar].compactMap({ $0 }) { v.alphaValue = level(of: v) }
+        }
     }
 
     override func layout() {
-        updatePanel()
+        updateRoom()
         super.layout()
         layoutPages()
-        captionMaxHeight = bounds.height * 0.5
-        let portrait = isPortraitLayout
-        if lastPortraitLayout != portrait {
-            lastPortraitLayout = portrait
-            updateChrome()
-        }
+        let room = CGSize(width: mediaWidth, height: bounds.height)
+        guard room != textRoom else { return }
+        textRoom = room
+        barWidth?.constant = ViewerRules.barWidth(media: mediaWidth)
+        setCaption()
     }
+    /// What the text and the bar were last placed in.
+    private var textRoom = CGSize.zero
 
     /// The strip settled one page further (or back): that page is the current one now.
     func commit(_ delta: Int) {
         guard delta != 0, items.indices.contains(index + delta) else { offset = 0; layoutPages(); return }
+        turn(to: index + delta, offset: offset + CGFloat(delta) * stride)
+    }
+
+    /// To another media of the post at once (its square or dot): no sliding.
+    private func jump(to i: Int) {
+        guard ViewerRules.canTurnPages(tagsOpen: tags != nil) else { return }
+        finishMotion()
+        guard items.indices.contains(i), i != index else { return }
+        turn(to: i, offset: 0)
+    }
+
+    private func turn(to i: Int, offset o: CGFloat) {
         rememberCurrentVideo()
         page?.deactivate()
-        index += delta
+        index = i
+        offset = o
         updateOffloadBanner(for: index, state: nil)
-        offset += CGFloat(delta) * stride
         preparePages()
         activatePage(turnedTo: true)
         updateChrome()
@@ -456,103 +523,143 @@ final class MacPhotoView: NSView, MacViewerChrome {
         if let prev = heldMediaId { Core.mediaHold(prev, held: false) }
     }
 
-    /// Counter, arrows, buttons and caption for the current page.
+    /// Arrows, buttons and text for the current page.
     private func updateChrome() {
-        let it = current
-        holdMedia(it.mediaId)
-        // a video still being fetched (or that could not be) has no player and its controls yet:
-        // the photo's buttons (close, share, favorite) until it plays
-        let isVideo = it.kind == .video && page?.player != nil
-        let hidden = isVideo && !videoControlsVisible
-        let portrait = isPortraitLayout
-        let multi = items.count > 1
-        prev.isHidden = !multi || index == 0 || hidden
-        next.isHidden = !multi || index == items.count - 1 || hidden
-        // the position within the current post
-        let post = it.postId
+        holdMedia(current.mediaId)
+        let turns = items.count > 1 && ViewerRules.canTurnPages(tagsOpen: tags != nil)
+        prev.isHidden = !turns || index == 0
+        next.isHidden = !turns || index == items.count - 1
+        updateButtons()
+        setCaption()
+    }
+
+    /// The media of the current post around it.
+    private var postRange: ClosedRange<Int> {
+        let post = current.postId
         var lo = index, hi = index
-        while lo > 0, items[lo - 1].postId == post, !post.isEmpty { lo -= 1 }
-        while hi < items.count - 1, items[hi + 1].postId == post, !post.isEmpty { hi += 1 }
-        postRange = multi && hi > lo ? lo...hi : nil
-        // Landscape photo: Liquid Glass pill with Favorite & Share; Portrait photo: solid black dock
-        photoPill.isHidden = isVideo || portrait
-        photoDock.isHidden = isVideo || !portrait
-        back.isHidden = isVideo
-        // the dots: below the media beside the post's panel; over the caption's text otherwise
-        let dotsView = stripDots()
-        dots.isHidden = hidden || dotsView == nil || !panelShown
-        if let dotsView { dots.rootView = dotsView }
-        dotsBottom.constant = isVideo || portrait ? -(MacPlayerView.barHeight + 18) : -32
-        // Caption always sits in the media region right above the bottom dock (video or portrait photo)
-        captionBottom.constant = isVideo || portrait ? -MacPlayerView.barHeight : 0
-        updateFavoriteButtons()
-        updatePanel()
-        setCaption()
+        guard !post.isEmpty else { return lo...hi }
+        while lo > 0, items[lo - 1].postId == post { lo -= 1 }
+        while hi < items.count - 1, items[hi + 1].postId == post { hi += 1 }
+        return lo...hi
     }
 
-    /// The post's panel: opened from 浏览, in a window wide enough for it beside the media (a
-    /// post with no text shows it too, with only its tags, or nothing).
-    private var panelShown: Bool { showsPostPanel && bounds.width - sideRoom >= 760 }
-
-    /// The media of the current post around it, when there are more than one.
-    private var postRange: ClosedRange<Int>?
-    private func stripDots() -> MacPostDots? {
-        guard let r = postRange else { return nil }
-        let lo = r.lowerBound
-        return MacPostDots(count: r.count, current: index - lo, onSelect: { [weak self] j in self?.jump(to: lo + j) })
+    /// Where the media is among its post's (not while the tags are open: nothing is turned then).
+    private func mediaStrip() -> AnyView? {
+        guard ViewerRules.canTurnPages(tagsOpen: tags != nil) else { return nil }
+        let r = postRange, post = Array(items[r])
+        guard PostMediaStrip.wanted(post) else { return nil }
+        return AnyView(PostMediaStrip(items: post, current: index - r.lowerBound) { [weak self] j in self?.jump(to: r.lowerBound + j) })
     }
 
-    /// To another media of the post at once (the dots): no sliding.
-    private func jump(to i: Int) {
-        finishMotion()
-        guard items.indices.contains(i), i != index else { return }
-        rememberCurrentVideo()
-        page?.deactivate()
-        index = i
-        offset = 0
-        updateOffloadBanner(for: index, state: nil)
-        preparePages()
-        activatePage(turnedTo: true)
-        updateChrome()
-        window?.makeFirstResponder(self)
-    }
-
-    private func updatePanel() {
-        let side = safeAreaInsets.left, moved = side != sideRoom
-        sideRoom = side
-        if backHeight.constant != backTop { backHeight.constant = backTop; layoutPages() }
-        let shown = panelShown
-        let w: CGFloat = shown ? Self.panelSide : 0
-        panelSurface.isHidden = !shown
-        if shown { panel.rootView = MacPostPanel(item: current) }
-        guard panelRoom != w || moved else { return }
-        panelRoom = w
-        mediaEdge.constant = -w
-        needsLayout = true
-        layoutPages()
-        setCaption()
-    }
-
-    private var captionMaxHeight: CGFloat = 320 { didSet { if abs(captionMaxHeight - oldValue) > 1 { setCaption() } } }
     private var captionStartsExpanded = false
     #if DEBUG
     func debugExpandCaption() { captionStartsExpanded = true; setCaption(); captionStartsExpanded = false }
     #endif
     private func setCaption() {
-        let it = current
-        let isVideo = it.kind == .video
-        let hidden = isVideo && !videoControlsVisible
-        let trailing: CGFloat = (isVideo || isPortraitLayout) ? 16 : 160
-        // a photo's text lines up with the buttons' bubble at the bottom right (20 pt from the
-        // bottom, as the bubble); where the scrim starts stays the same
-        let lift: CGFloat = (isVideo || isPortraitLayout) ? 0 : 8
-        // over the media, the dots sit above the caption's text (as on iOS)
-        let header = panelShown ? nil : stripDots().map { AnyView($0) }
-        caption.rootView = PostCaptionView(item: hidden ? nil : it, maxExpandedHeight: captionMaxHeight, trailingInset: trailing, textLift: lift,
+        let it = current, header = mediaStrip()
+        let place = ViewerRules.text(media: mediaWidth, bar: bar == nil ? nil : ViewerRules.barWidth(media: mediaWidth))
+        let bottom: CGFloat = place.aboveBar ? Self.barBottom + MacVideoBar.grown + 10 : Self.barBottom
+        caption.rootView = PostCaptionView(item: it, maxExpandedHeight: max(80, min(bounds.height * 0.5, bounds.height - bottom - 190)),
+                                           leadingInset: 20, trailingInset: 20, bottomInset: bottom, maxWidth: place.width,
+                                           onExpandedChange: { [weak self] open in self?.textOpen = open; self?.wake() },
                                            onHeight: { [weak self] h in self?.caption.contentHeight = h }, startsExpanded: captionStartsExpanded,
                                            header: header)
-        // beside the media, the panel has the post: no caption over it then
-        caption.isHidden = hidden || (!PostCaptionView.shows(it) && header == nil) || panelShown
+        if textPost != it.postId { textPost = it.postId; textOpen = false }
+        caption.isHidden = !PostCaptionView.shows(it) && header == nil
+        caption.barRoom = place.aboveBar && bar != nil ? Self.barBottom + MacVideoBar.grown : 0
+    }
+    /// Whose text it is (another post's starts closed).
+    private var textPost: String?
+
+    // MARK: Tags
+
+    @objc func toggleTags() { tags == nil ? openTags() : closeTags() }
+
+    private func openTags() {
+        finishMotion()
+        guard tags == nil, let model = ViewerTagsModel(item: current) else { return }
+        model.onChange = { [weak self] _ in self?.readTags() }
+        tags = model
+        var view = ViewerTagsView(model: model) { [weak self] in self?.closeTags() }
+        view.menu = { [weak self, weak model] t in
+            guard let self, let model else { return nil }
+            return self.tagMenu?(t, self.current, model)
+        }
+        let host = NSHostingView(rootView: view)
+        host.sizingOptions = []
+        host.translatesAutoresizingMaskIntoConstraints = false
+        tagsHost?.removeFromSuperview()
+        panelSurface.addSubview(host)
+        NSLayoutConstraint.activate([host.topAnchor.constraint(equalTo: panelSurface.topAnchor), host.bottomAnchor.constraint(equalTo: panelSurface.bottomAnchor),
+                                     host.leadingAnchor.constraint(equalTo: panelSurface.leadingAnchor), host.trailingAnchor.constraint(equalTo: panelSurface.trailingAnchor)])
+        tagsHost = host
+        panelSurface.isHidden = false
+        slidePanel()
+    }
+
+    func closeTags() {
+        guard tags != nil else { return }
+        tags = nil
+        window?.makeFirstResponder(self)
+        slidePanel()
+    }
+
+    /// The tags' own width, open.
+    private var panelSide: CGFloat { ViewerRules.tagsWidth(available: bounds.width - sideRoom) }
+
+    /// The tags come in from the right (or go), and the media gives them room.
+    private func slidePanel() {
+        updateChrome()
+        wake()
+        let to = tags == nil ? 0 : panelSide
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, window != nil else { panelMotion = nil; return setPanel(to) }
+        panelMotion = (panelRoom, to, CACurrentMediaTime())
+        if panelLink == nil {
+            let l = displayLink(target: self, selector: #selector(panelTick))
+            l.add(to: .main, forMode: .common)
+            panelLink = l
+        }
+        // (a window nobody sees gets no display frames)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.panelTick() }
+    }
+
+    @objc private func panelTick() {
+        guard let m = panelMotion else { panelLink?.invalidate(); panelLink = nil; return }
+        let t = min(1, (CACurrentMediaTime() - m.start) / 0.25), e = CGFloat(1 - pow(1 - t, 3))
+        if t >= 1 { panelMotion = nil; panelLink?.invalidate(); panelLink = nil }
+        setPanel(m.from + (m.to - m.from) * e)
+    }
+
+    private func setPanel(_ room: CGFloat) {
+        panelRoom = room
+        mediaEdge.constant = -room
+        panelEdge.constant = -room
+        if room == 0, tags == nil { panelSurface.isHidden = true; tagsHost?.removeFromSuperview(); tagsHost = nil }
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+
+    /// The tags of the post's media as they are now (they change while the viewer is open).
+    private func readTags() {
+        var changed = false
+        for i in postRange {
+            let known = Dictionary(items[i].tags.map { ($0.label, $0.models) }, uniquingKeysWith: { a, _ in a })
+            let now = Core.tagViews(of: items[i].mediaId).map { TagView(label: $0.label, origin: $0.origin, models: known[$0.label] ?? []) }
+            if now != items[i].tags { items[i].tags = now; changed = true }
+        }
+        if changed { updateButtons() }
+    }
+
+    /// The window's width, its sidebar or its title bar changed.
+    private func updateRoom() {
+        sideRoom = safeAreaInsets.left
+        if backHeight.constant != backTop { backHeight.constant = backTop }
+        let banner = mediaWidth < 620 ? backTop + 52 : safeAreaInsets.top + 14
+        if bannerTop.constant != banner { bannerTop.constant = banner }
+        guard tags != nil else { return }
+        if panelWidth.constant != panelSide { panelWidth.constant = panelSide }
+        if panelMotion == nil, panelRoom != panelSide { panelRoom = panelSide; mediaEdge.constant = -panelSide; panelEdge.constant = -panelSide }
+        else if let m = panelMotion, m.to > 0, m.to != panelSide { panelMotion = (m.from, panelSide, m.start) }
     }
 
     // MARK: Moving between pages
@@ -587,7 +694,6 @@ final class MacPhotoView: NSView, MacViewerChrome {
     var flightLink: CADisplayLink?
     var leaving = false
     static let flightTime = 0.25
-    override func hitTest(_ p: NSPoint) -> NSView? { leaving ? nil : super.hitTest(p) }
 
     var pulling = false
     var pulled = CGSize.zero
@@ -630,7 +736,7 @@ final class MacPhotoView: NSView, MacViewerChrome {
     }
     var debugOffset: CGFloat { offset }
     /// What the tours look at: the picture on screen, the one in the air, and how much is covered.
-    var debugPull: (hero: NSRect?, cover: CGFloat, media: NSRect, panel: NSRect) { (hero?.frame, cover, mediaFrame, panelSurface.isHidden ? .zero : panelSurface.frame) }
+    var debugPull: (hero: NSRect?, cover: CGFloat, media: NSRect, panel: NSRect) { (hero?.frame, cover, mediaFrame, tags == nil ? .zero : panelSurface.frame) }
     /// Zooms the photo by `k` into the middle, and pushes it as far as it goes to its left.
     func debugZoom(_ k: CGFloat) -> NSRect {
         guard let p = page else { return .zero }
@@ -638,12 +744,19 @@ final class MacPhotoView: NSView, MacViewerChrome {
         return p.pictureFrame
     }
     var debugPageCount: Int { pages.count }
+    var debugResting: Bool { resting }
     #endif
 
     // MARK: Buttons, keys, clicks
 
     /// Stops the video on screen (the viewer is closing).
     func teardown() {
+        idle?.invalidate(); idle = nil
+        watching.removeAll()
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        panelMotion = nil
+        panelLink?.invalidate(); panelLink = nil
         holdMedia(nil)
         finishMotion()
         stopLink()
@@ -664,11 +777,11 @@ final class MacPhotoView: NSView, MacViewerChrome {
         let next = !current.isFavorite
         guard (try? Core.action(next ? .favorite : .unfavorite, media: [current.mediaId])) != nil else { return }
         items[index].favorite = next
-        updateFavoriteButtons()
+        updateButtons()
         NotificationCenter.default.post(name: .libraryChanged, object: nil)
     }
     @objc private func shareTapped() {
-        let anchor = isPortraitLayout ? dockShare : share
+        let anchor = share
         let item = current
         if let vp = Core.mediaViewPath(item.mediaId), vp.original {
             NSSharingServicePicker(items: [vp.url]).show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
@@ -706,22 +819,45 @@ final class MacPhotoView: NSView, MacViewerChrome {
         pb.writeObjects(objs)
     }
     override func keyDown(with event: NSEvent) {
-        // ← → turn the page, on a video too (they never seek); space, ↑ ↓ and F go to the video
+        // ← → turn the page, on a video too (they never seek); space, ↑ and ↓ go to the video. (What
+        // is typed beside the media, in the tags' field, never gets here.)
         if let p = page?.player, p.handleViewerKey(event) { return }
+        let plain = event.modifierFlags.intersection([.command, .control, .option]).isEmpty
         switch event.keyCode {
-        case 53: onClose?()
+        case 53:
+            switch ViewerRules.escape(tagsOpen: tags != nil) {
+            case .closeTags: closeTags()
+            case .closeViewer: onClose?()
+            }
         case 123: goPrev()
         case 124: goNext()
+        case 17 where plain: toggleTags()
+        case 3 where plain: window?.toggleFullScreen(nil)
         default:
             if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "c" { copy(nil) } else { super.keyDown(with: event) }
         }
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard current.kind == .photo, let p = page else { return }
-        // (a click in the post's panel is the panel's)
-        if !panelSurface.isHidden, panelSurface.frame.contains(convert(event.locationInWindow, from: nil)) { return }
+        wake()
+        // (a click beside the tags' field ends the typing: the keys are the viewer's again)
+        window?.makeFirstResponder(self)
+        guard current.kind == .photo, let p = page, p.frame.contains(convert(event.locationInWindow, from: nil)) else { return }
         // a double click zooms; one click does nothing on the Mac (the buttons stay)
         if event.clickCount == 2 { p.toggleZoom(at: event.locationInWindow) }
+    }
+}
+
+/// The caption's host: as tall as the viewer (the caption sits at its bottom and may grow), but
+/// only the caption itself takes clicks; above it, and where the video's bar is, they reach what is there.
+final class CaptionHostView: NSHostingView<PostCaptionView> {
+    var contentHeight: CGFloat = 0
+    /// What the bar takes at the bottom, under the text.
+    var barRoom: CGFloat = 0
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let p = convert(point, from: superview)
+        // (its y runs down when it is flipped, as a hosting view's does)
+        let up = isFlipped ? bounds.height - p.y : p.y
+        return up <= contentHeight && up >= barRoom ? super.hitTest(point) : nil
     }
 }
