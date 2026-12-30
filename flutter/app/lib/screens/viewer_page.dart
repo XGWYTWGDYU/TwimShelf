@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:tl_core/tl_core.dart';
 
 import '../app/library.dart';
+import '../app/status_bar.dart';
 import '../app/prefs.dart';
 import '../l10n/l10n.dart';
 import '../platform/video.dart';
@@ -762,6 +763,13 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
             _closeTags();
           }
         },
+      child: AnimatedBuilder(
+        animation: Listenable.merge([flightAnim, _dismiss]),
+        builder: (context, page) => AnnotatedRegion<SystemUiOverlayStyle>(
+          // (the page's own again once more of it shows than of the viewer's black)
+          value: statusBarOver(flightAnim.value > 0.5 && _dismiss.value.progress < 0.5 ? Brightness.dark : baseTheme.brightness),
+          child: page!,
+        ),
       child: Scaffold(
         backgroundColor: Colors.transparent,
         // the keyboard comes up under the tags, not under the media
@@ -939,6 +947,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
               ),
             ),
         ]),
+      ),
       ),
     ),
     );

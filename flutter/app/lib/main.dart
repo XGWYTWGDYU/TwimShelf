@@ -1,6 +1,7 @@
 
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'app/app_lock.dart';
 import 'app/library.dart';
@@ -9,6 +10,7 @@ import 'platform/apple_platform.dart';
 import 'platform/quick_action.dart';
 import 'screens/share_sheet_app.dart';
 import 'app/shell.dart';
+import 'app/status_bar.dart';
 import 'l10n/app_locale.dart';
 import 'l10n/l10n.dart';
 import 'services/diagnostics.dart';
@@ -118,7 +120,10 @@ class _TwimShelfAppState extends State<TwimShelfApp> {
         locale: AppLocale.current,
         supportedLocales: AppLocale.supported,
         localizationsDelegates: AppLocale.delegates,
-        builder: (context, child) => AppLockGate(lock: AppLock.instance, child: child!),
+        builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+          value: statusBarOver(Theme.of(context).brightness),
+          child: AppLockGate(lock: AppLock.instance, child: child!),
+        ),
         home: FutureBuilder<LibraryModel>(
           future: _library,
           builder: (context, snap) {

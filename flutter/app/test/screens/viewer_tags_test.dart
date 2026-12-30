@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tl_core/tl_core.dart';
 import 'package:twimshelf/app/library.dart';
 import 'package:twimshelf/app/prefs.dart';
+import 'package:twimshelf/app/status_bar.dart';
 import 'package:twimshelf/l10n/l10n.dart';
 import 'package:twimshelf/screens/viewer_page.dart';
 import 'package:twimshelf/screens/viewer_tags.dart';
@@ -51,6 +52,7 @@ void main() {
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     await t.pumpWidget(MaterialApp(
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(value: statusBarOver(Theme.of(context).brightness), child: child!),
       home: Builder(
         builder: (context) => Scaffold(
           body: TextButton(
@@ -118,6 +120,20 @@ void main() {
     expect(behind, findsOneWidget, reason: 'until they have slid away');
     await t.pumpAndSettle();
     expect(behind, findsNothing);
+  });
+
+  testWidgets('in a light app the status bar is light over the viewer, and dark again after it', (t) async {
+    Brightness? ground() => SystemChrome.latestStyle?.statusBarBrightness;
+    await open(t);
+    expect(ground(), Brightness.dark);
+    await openTags(t);
+    expect(ground(), Brightness.dark);
+    await t.tap(find.byKey(const ValueKey('viewerTagsClose')));
+    await t.pumpAndSettle();
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+    expect(find.byType(ViewerPage), findsNothing);
+    expect(ground(), Brightness.light);
   });
 
   testWidgets('swept down, the tags close and the viewer stays', (t) async {
