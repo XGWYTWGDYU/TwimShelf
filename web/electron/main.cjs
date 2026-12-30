@@ -249,8 +249,10 @@ function reportIdle(base, token) {
 }
 
 /** The Linux window controls drawn over the toolbar: no plate of their own, symbols in the text colour. */
+/** The window's buttons are over the viewer's black. */
+let buttonsOnBlack = false;
 function overlayColors() {
-  return { color: '#00000000', symbolColor: nativeTheme.shouldUseDarkColors ? '#e8e8ec' : '#1d1d1f', height: 52 };
+  return { color: '#00000000', symbolColor: buttonsOnBlack || nativeTheme.shouldUseDarkColors ? '#e8e8ec' : '#1d1d1f', height: 52 };
 }
 
 async function createWindow() {
@@ -406,9 +408,13 @@ ipcMain.on('set-app-menu', (e, menus) => {
   } catch (error) { console.error(error); }
 });
 
-ipcMain.on('viewer-mode', (e, on) => {
+ipcMain.on('viewer-mode', (e, on, overMedia) => {
   if (!fromPage(e)) return;
   const w = win;
+  if (w && process.platform !== 'darwin') {
+    buttonsOnBlack = !!on && !!overMedia;
+    w.setTitleBarOverlay(overlayColors());
+  }
   if (w && process.platform === 'darwin') {
     w.setWindowButtonVisibility(!on);
     // showing them again puts them back at the default place: keep them in the 52 pt toolbar

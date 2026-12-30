@@ -22,8 +22,9 @@ contextBridge.exposeInMainWorld('twimshelf', {
   /** The menu bar: [{label, items: [{id, label, accel, role, enabled, checked}]}]. */
   setAppMenu: (menus) => ipcRenderer.send('set-app-menu', menus),
   onAppMenu: (f) => { menuListeners.add(f); return () => menuListeners.delete(f); },
-  /** The viewer covers the window: no window buttons (macOS), as in the native app. */
-  setViewerMode: (on) => ipcRenderer.send('viewer-mode', !!on),
+  /** The viewer covers the window: no window buttons (macOS); light ones where they are over the
+   *  media, which is on black (Linux). */
+  setViewerMode: (on, overMedia) => ipcRenderer.send('viewer-mode', !!on, !!overMedia),
   toggleFullScreen: () => ipcRenderer.send('toggle-fullscreen'),
   saveFile: (url, name) => ipcRenderer.invoke('save-file', url, name),
   showItemInFolder: (path) => ipcRenderer.send('show-item', String(path)),

@@ -24,6 +24,8 @@ export interface MasonryHandle {
   focus(): void;
   scrollToTop(): void;
   scrollToIndex(i: number): void;
+  /** Scrolls only when the item is out of sight, or less than half in it. */
+  bringIntoView(i: number): void;
 }
 
 interface Placed { key: string; index: number; x: number; y: number; h: number }
@@ -100,7 +102,13 @@ function MasonryInner<T>({ items, active, density, keyOf, estimate, render, top,
       const p = layout.placed[i], el = scroller.current;
       if (p && el) el.scrollTo({ top: Math.max(0, p.y + p.h / 2 - el.clientHeight / 2) });
     },
-  }), [layout]);
+    bringIntoView(i: number) {
+      const p = layout.placed[i], el = scroller.current;
+      if (!p || !el) return;
+      const seen = Math.min(p.y + p.h, el.scrollTop + el.clientHeight) - Math.max(p.y, el.scrollTop + top);
+      if (seen < Math.min(p.h, el.clientHeight - top) * 0.6) el.scrollTo({ top: Math.max(0, p.y - top) });
+    },
+  }), [layout, top]);
 
   const from = view.top - view.height;
   const to = view.top + view.height * 2;

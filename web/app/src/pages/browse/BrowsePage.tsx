@@ -19,7 +19,7 @@ import { go, type Route } from '../../lib/router';
 import { openViewer } from '../../viewer/Viewer';
 import { fitMedia, intersect } from '../../viewer/transition';
 import { Masonry, type MasonryHandle } from './Masonry';
-import { PostCard } from './PostCard';
+import { PostCard, turnCard } from './PostCard';
 import { estimateCard, groupPosts, type Post } from './posts';
 import { SearchBar } from './SearchBar';
 import { SearchExportDialog } from './SearchExport';
@@ -97,8 +97,13 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
   const openPost = useCallback((p: Post, media: number) => {
     const at = items.indexOf(p.media[media]);
     openViewer(items, Math.max(0, at), {
-      // the post beside the media, and in and out at once (as the Mac)
-      fromBrowse: true,
+      // the card follows under the viewer, so that closing goes back to the media on screen
+      onShow: (item) => {
+        const i = posts.findIndex((q) => q.id === item.post_id);
+        if (i < 0) return;
+        turnCard(item.post_id, Math.max(0, posts[i].media.findIndex((x) => x.media_id === item.media_id)));
+        masonry.current?.bringIntoView(i);
+      },
       source: (id) => {
         const card = browse.current?.querySelector(`.card-media[data-media-id="${CSS.escape(id)}"]`);
         const scroller = card?.closest('.masonry-scroller');
@@ -115,7 +120,7 @@ export default function BrowsePage({ route, active }: { route: BrowseRoute; acti
       },
       onClose: () => masonry.current?.focus(),
     });
-  }, [items]);
+  }, [items, posts]);
 
   const search = useCallback((q: string) => go({ page: 'browse', q: q || undefined }), []);
   const addKeys = useCallback((keys: string[]) => { void searchFor(keys, route.q); }, [route.q]);

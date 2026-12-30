@@ -4,15 +4,17 @@
 //
 // The pages lie side by side in a strip (the current one and both neighbours, made ahead): a swipe
 // moves the strip with the fingers, so the next photo comes in beside this one, and on release the
-// strip settles on the nearest page, carried on by the swipe. Over the bottom, the post's author
-// and text; a click on a photo hides or shows them with the buttons. A video page is the player,
-// which has its own share and close.
+// strip settles on the nearest page, carried on by the swipe. Over the media: back at the top left;
+// its tags, favorite and share at the top right; at the bottom left the post's author and text, and
+// where the media is among its post's; a video's bar at the bottom centre. Over a playing video all
+// of them go when the mouse rests. T opens the tags beside the media, which makes room for them;
+// while they are open no page is turned.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Share, Star } from 'lucide-react';
-import { L, store, type FeedItem } from '@twimshelf/core';
+import { ChevronLeft, ChevronRight, Share, Star, Tag } from 'lucide-react';
+import { L, store, type FeedItem, type TagView } from '@twimshelf/core';
 import { action } from '../lib/actions';
 import { useStore } from '../lib/hooks';
-import { libraryChanged } from '../lib/library';
+import { libraryChanged, libraryVersion } from '../lib/library';
 import { copyMedia, shareMenu } from '../lib/share';
 import { openMenuBelow } from '../components/Menu';
 import { ensureOriginal, mediaViewPath } from '../lib/offload';
@@ -20,15 +22,18 @@ import { core } from '../lib/core';
 import { PhotoPage, previewOf, type PhotoHandle } from './PhotoPage';
 import { Player, type PlayerHandle } from './Player';
 import { Caption, captionShows } from './Caption';
-import { TagChip } from '../pages/browse/PostCard';
+import { PostStrip } from './PostStrip';
+import { readTags, TagsPanel } from './TagsPanel';
+import { barWidth, canTurnPages, controlsStay, escapeCloses, postRange, REST_AFTER_MS, stripKind, tagsWidth, textPlace } from './rules';
 import { WheelStream } from '../lib/wheelGesture';
 import { animateViewer, fitMedia, intersect, type ViewerSource } from './transition';
 import './Viewer.css';
 
 interface ViewerOptions {
   source?: ViewerSource;
-  /** Opened from 浏览: the post beside the media, and no zoom in or out (as the Mac). */
-  fromBrowse?: boolean;
+  /** The media on screen, each time it is another: the page behind brings it on screen too, so
+   *  that closing goes back to where it is. */
+  onShow?: (item: FeedItem) => void;
   squarePreview?: string;
   onClose?: (last: FeedItem) => void;
 }
@@ -61,14 +66,15 @@ export function ViewerHost() {
 }
 
 const GAP = 40;
+/** The controls' distance from the window's edges, and the video bar's height. */
+const EDGE = 20, BAR = 48, BAR_DRAGGED = 66;
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const PANEL = 340;
-
-function Viewer({ items, index: start, source, squarePreview, fromBrowse = false, onClose }: {
+function Viewer({ items, index: start, source, squarePreview, onShow, onClose }: {
   items: FeedItem[];
   index: number;
   source?: ViewerSource;
-  fromBrowse?: boolean;
+  onShow?: (item: FeedItem) => void;
   squarePreview?: string;
   onClose: (last: FeedItem) => void;
 }) {
@@ -80,7 +86,9 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
   const [index, setIndex] = useState(start);
   const [offset, setOffset] = useState(0);
-  const [idle, setIdle] = useState(false);
+  const [resting, setResting] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [textOpen, setTextOpen] = useState(false);
   const [scrubbing, setScrubbing] = useState(false);
   // moved away from the media it opened on: no video resumes any more, each starts from its beginning
   const leftStart = useRef(false);
@@ -102,12 +110,14 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
       setFavOverrides((prev) => new Map(prev).set(it.media_id, !next));
     }
   }, [items, favOverrides]);
-  // the post's panel beside the media (opened from 浏览, in a wide enough window)
-  const panelW = fromBrowse && size.w >= 760 ? PANEL : 0;
-  const mediaW = size.w - panelW;
+  // ── the tags beside the media: how far out they are (0…1), the media keeps the rest ──
+  const [tagsOpen, setTagsOpen] = useState(false);
+  const [tagsOut, setTagsOut] = useState(0);
+  const tagsW = tagsWidth(size.w);
+  const mediaW = Math.round(size.w - tagsW * tagsOut);
   const stride = mediaW + GAP;
-  const st = useRef({ index, offset, stride });
-  st.current = { index, offset, stride };
+  const st = useRef({ index, offset, stride, tagsOpen });
+  st.current = { index, offset, stride, tagsOpen };
 
   const mediaFrame = useCallback((media: FeedItem) => {
     const bounds = box.current!.getBoundingClientRect();
@@ -138,12 +148,13 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
     return () => ro.disconnect();
   }, []);
   useLayoutEffect(() => {
-    if (fromBrowse) return;     // in at once
     const first = items[start];
     const [animation] = animations.current = animateViewer(surface.current!, mediaFrame(first), source?.(first.media_id), true);
     animation.onfinish = cancelTransition;
     return cancelTransition;
-  }, [items, start, source, mediaFrame, cancelTransition, fromBrowse]);
+  }, [items, start, source, mediaFrame, cancelTransition]);
+  // (the one it opened on is where it is already)
+  useEffect(() => { if (item && leftStart.current) onShow?.(item); }, [item, onShow]);
 
   // ── the strip's motion, frame by frame (a new swipe can catch a page mid-way) ──
   const motion = useRef<{ from: number; to: number; start: number; duration: number; done: () => void } | null>(null);
@@ -189,7 +200,7 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
 
   const bounce = useCallback((d: number) => animate(-d * 30, 0.12, () => animate(0, 0.22, () => {})), [animate]);
   const step = useCallback((d: number) => {
-    if (closing.current || animations.current.length) return;
+    if (closing.current || animations.current.length || !canTurnPages(st.current.tagsOpen)) return;
     finishMotion();
     if (!items[st.current.index + d]) { bounce(d); return; }
     animate(-d * st.current.stride, 0.3, () => commit(d));
@@ -224,6 +235,8 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
   }, [settle]);
 
   const onWheel = useCallback((e: WheelEvent) => {
+    // the tags and the open text scroll themselves
+    if (!e.ctrlKey && (e.target as Element | null)?.closest?.('.viewer-tags, .caption-scroll')) return;
     e.preventDefault();
     if (closing.current || animations.current.length) return;
     const page = photos.current.get(st.current.index);
@@ -231,7 +244,7 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
     if (e.ctrlKey) { page?.wheel(e); return; }
     if (page?.zoomed()) { page.wheel(e); return; }
     // a mouse wheel (whole lines) is no swipe
-    if (e.deltaMode !== 0 || items.length < 2) return;
+    if (e.deltaMode !== 0 || items.length < 2 || !canTurnPages(st.current.tagsOpen)) return;
     const now = performance.now();
     // a new gesture (also one that starts while the last one's momentum still runs) ends the last
     if (stream.current.next(e)) {
@@ -285,6 +298,57 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
     return () => el.removeEventListener('wheel', onWheel);
   }, [onWheel]);
 
+  // ── the tags ──
+  const openTags = useCallback((open: boolean) => {
+    if (closing.current || animations.current.length || open === st.current.tagsOpen) return;
+    if (open) {
+      // a page on its way arrives first
+      window.clearTimeout(swipe.current?.timer);
+      swipe.current = null;
+      finishMotion();
+      st.current.offset = 0;
+      setOffset(0);
+    } else if (box.current?.querySelector('.viewer-tags')?.contains(document.activeElement)) box.current.focus();
+    st.current.tagsOpen = open;
+    setTagsOpen(open);
+  }, [finishMotion]);
+  useEffect(() => {
+    const to = tagsOpen ? 1 : 0;
+    if (reducedMotion()) { setTagsOut(to); return; }
+    let raf = 0, from: number | null = null;
+    const began = performance.now();
+    const tick = (now: number) => {
+      const e = 1 - Math.pow(1 - Math.min(1, Math.max(0, now - began) / 260), 3);
+      setTagsOut((v) => { from ??= v; return e >= 1 ? to : from + (to - from) * e; });
+      if (e < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [tagsOpen]);
+  // the media's tags as they are now (the list is from when the viewer opened)
+  const version = useStore(libraryVersion);
+  const [tagsNow, setTagsNow] = useState<Map<string, TagView[]>>(() => new Map());
+  useEffect(() => {
+    if (!item) return;
+    let live = true;
+    readTags(item).then((t) => live && setTagsNow((m) => new Map(m).set(item.media_id, t)), () => {});
+    return () => { live = false; };
+  }, [item, version]);
+
+  // ── the controls go while a video plays and the mouse rests ──
+  const stay = controlsStay({ videoPlaying: item?.kind === 'video' && playing, scrubbing, tagsOpen, textOpen });
+  const restTimer = useRef(0);
+  const wake = useCallback(() => {
+    window.clearTimeout(restTimer.current);
+    setResting(false);
+    if (!stay) restTimer.current = window.setTimeout(() => { if (!document.querySelector('.menu-scrim, .dialog-scrim')) setResting(true); }, REST_AFTER_MS);
+  }, [stay]);
+  useEffect(() => { wake(); return () => window.clearTimeout(restTimer.current); }, [wake, index]);
+
+  // the window's own buttons, over the media or over the tags
+  useEffect(() => { window.twimshelf?.setViewerMode?.(true, !tagsOpen); }, [tagsOpen]);
+  useEffect(() => () => window.twimshelf?.setViewerMode?.(false, false), []);
+
   // ── share, copy ──
   const shownImage = () => photos.current.get(st.current.index)?.image();
   const copy = useCallback(() => copyMedia(items[st.current.index], shownImage()), [items]);
@@ -305,28 +369,35 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
     } : undefined;
     cancelTransition();
     el.inert = true;
+    el.classList.add('leaving');     // the buttons and the text do not shrink into the card
     const last = items[st.current.index];
-    if (fromBrowse) { onClose(last); return; }     // out at once
+    // the video's card goes on from here, its frame ready before the media is back in its place
+    player.current?.leave();
     const target = source?.(last.media_id) ?? source?.(items[start].media_id);
     const [animation] = animations.current = animateViewer(el, mediaFrame(last), target, false, interrupted);
     animation.onfinish = () => onClose(last);
-  }, [items, start, source, onClose, mediaFrame, cancelTransition, fromBrowse]);
+  }, [items, start, source, onClose, mediaFrame, cancelTransition]);
 
   // ── keys ──
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.target as Element | null)?.closest?.('input, textarea')) return;
+      const at = e.target as Element | null;
+      if (e.isComposing || at?.closest?.('input, textarea')) return;
       if (document.querySelector('.menu-scrim, .dialog-scrim')) return;
       if (closing.current) return;
+      wake();
+      // space on a button of the tags presses it
+      if (e.key === ' ' && at?.closest?.('.viewer-tags')) return;
       const it = items[st.current.index];
       const p = it.kind === 'video' ? player.current : null;
       // ← → turn the page, on a video too (they never seek); space and ↑ ↓ go to the video
       if (p && e.key === ' ') p.togglePlay();
       else if (p && e.key === 'ArrowUp') p.volume(0.1);
       else if (p && e.key === 'ArrowDown') p.volume(-0.1);
-      else if (e.key === 'Escape') close();
+      else if (e.key === 'Escape') { if (escapeCloses(st.current.tagsOpen) === 'tags') openTags(false); else close(); }
       else if (e.key === 'ArrowLeft') step(-1);
       else if (e.key === 'ArrowRight') step(1);
+      else if (e.key.toLowerCase() === 't' && !e.metaKey && !e.ctrlKey && !e.altKey) { if (!e.repeat) openTags(!st.current.tagsOpen); }
       else if ((e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey) {
         if (window.twimshelf?.toggleFullScreen) window.twimshelf.toggleFullScreen();
         else if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen().catch(() => {});
@@ -337,7 +408,7 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [items, close, step, copy]);
+  }, [items, close, step, copy, openTags, wake]);
 
   // ── a double click on a photo zooms (one click does nothing on the desktop: the buttons stay) ──
   useEffect(() => () => window.clearTimeout(swipe.current?.timer), []);
@@ -418,38 +489,41 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
   // (after every hook: the item can go while the viewer is open, synced away or deleted)
   if (!item) return null;
   const multi = items.length > 1;
-  // the position within the current post
-  let lo = index, hi = index;
-  while (lo > 0 && items[lo - 1].post_id === item.post_id) lo--;
-  while (hi < items.length - 1 && items[hi + 1].post_id === item.post_id) hi++;
-  // where the media is among its post's: dots (a click goes to that media)
+  // the media's place among its post's (a click goes to that media)
+  const [lo, hi] = postRange(items, index);
+  const siblings = items.slice(lo, hi + 1);
   const jump = (i: number) => {
-    if (i === st.current.index || closing.current) return;
+    if (i === st.current.index || closing.current || !canTurnPages(st.current.tagsOpen)) return;
     finishMotion();
     photos.current.get(st.current.index)?.reset();
     st.current = { ...st.current, index: i, offset: 0 };
     setIndex(i);
     setOffset(0);
   };
-  const dots = multi && hi > lo ? <Dots count={hi - lo + 1} current={index - lo} onSelect={(j) => jump(lo + j)} /> : null;
+  const strip = !tagsOpen && stripKind(siblings.map((m) => m.kind === 'video')) !== 'none'
+    ? <PostStrip media={siblings} current={index - lo} onSelect={(j) => jump(lo + j)} /> : null;
   // the caption belongs to the post: while the strip moves towards another post's media it fades
   const towards = items[index + (offset < 0 ? 1 : -1)];
   const leaving = offset !== 0 && towards && towards.post_id !== item.post_id;
   const captionOpacity = leaving ? Math.max(0, 1 - Math.abs(offset) / Math.max(1, stride * 0.4)) : 1;
-  // a video with its player: an offloaded one waiting for its file shows its poster with the
-  // photo's buttons (close, share, favorite) until it plays
   // a video is the player, its original here or not (only its preview: under the same controls)
   const video = item.kind === 'video';
-  const portrait = mediaW > 0 && size.h >= mediaW;
+  const idle = resting && !stay;
+  const bar = video ? barWidth(mediaW) : null;
+  const place = textPlace(mediaW, bar);
+  const textBottom = place.aboveBar ? EDGE + (scrubbing ? BAR_DRAGGED : BAR) + 12 : EDGE;
+  const tags = tagsNow.get(item.media_id) ?? item.tags;
+  const fav = isFav(item);
+  const still = { onMouseDown: (e: React.MouseEvent) => e.stopPropagation() };
   const initialVideoPreview = video && index === start && squarePreview
     ? fitMedia(new DOMRectReadOnly(0, 0, mediaW, size.h), item.size?.[0] ?? 0, item.size?.[1] ?? 0)
     : null;
   const pages = [index - 1, index, index + 1].filter((i) => i >= 0 && i < items.length);
 
   return (
-    <div ref={box} className={`viewer${idle && video ? ' idle' : ''}`} data-index={index} role="dialog" aria-modal="true" tabIndex={-1} onMouseDown={click}>
+    <div ref={box} className={`viewer${idle ? ' idle' : ''}`} data-index={index} role="dialog" aria-modal="true" tabIndex={-1} onMouseDown={click} onMouseMove={wake} onFocus={wake}>
       <div ref={surface} className="viewer-surface">
-        <div className="viewer-media" style={{ right: panelW }}>
+        <div className="viewer-media" style={{ right: 'auto', width: mediaW }}>
         <div className="viewer-strip">
           {pages.map((i) => {
             const pItem = items[i];
@@ -467,8 +541,7 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
                     ? (<Player ref={player} item={resolvedItem} pending={waitingVideo} pin={{ dx: -offset, shown: Math.abs(offset) < mediaW / 2 }}
                           poster={waitingVideo && previewPath ? core.fileUrl(previewPath) : previewOf(resolvedItem)}
                           squarePreview={initialVideoPreview && squarePreview ? { url: squarePreview, side: Math.min(initialVideoPreview.width, initialVideoPreview.height) } : undefined}
-                          favorited={isFav(pItem)} resume={i === start && !leftStart.current} onToggleFavorite={() => void toggleFavorite()}
-                          onShare={share} onIdle={setIdle} onScrubbing={setScrubbing} />)
+                          resume={i === start && !leftStart.current} barWidth={barWidth(mediaW)} onPlaying={setPlaying} onScrubbing={setScrubbing} />)
                     : <Poster item={pItem} />}
               </div>
             );
@@ -485,82 +558,33 @@ function Viewer({ items, index: start, source, squarePreview, fromBrowse = false
             <button onClick={() => setRetryTick((n) => n + 1)} style={{ border: 0, borderRadius: 6, padding: '4px 10px', background: 'rgba(96,165,250,0.22)', color: '#60a5fa', fontWeight: 600, cursor: 'pointer' }}>{L('offload.retry')}</button>
           </div>
         )}
-        {/* back, at the top left (photo and video alike) */}
-        {!(video && idle) && (
-          <button className="viewer-round viewer-back" aria-label={L('viewer.close.shortcut')} title={L('viewer.close.shortcut')} onMouseDown={(e) => e.stopPropagation()} onClick={close}><ChevronLeft size={20} strokeWidth={2.4} /></button>
+        <button className="viewer-round viewer-back viewer-control" aria-label={L('viewer.close.shortcut')} title={L('viewer.close.shortcut')} {...still} onClick={close}><ChevronLeft size={20} strokeWidth={2.4} /></button>
+        {multi && index > 0 && !tagsOpen && (
+          <button className="viewer-round viewer-prev viewer-control" aria-label={L('viewer.previous.shortcut')} title={L('viewer.previous.shortcut')} {...still} onClick={() => step(-1)}><ChevronLeft size={20} strokeWidth={2.4} /></button>
         )}
-        {/* beside the panel, the dots sit below the media (over it, above the caption's text) */}
-        {dots && panelW > 0 && !(video && idle) && (
-          <div className="viewer-dots" style={{ bottom: video || portrait ? 70 : 32 }} onMouseDown={(e) => e.stopPropagation()}>{dots}</div>
+        {multi && index < items.length - 1 && !tagsOpen && (
+          <button className="viewer-round viewer-next viewer-control" aria-label={L('viewer.next.shortcut')} title={L('viewer.next.shortcut')} {...still} onClick={() => step(1)}><ChevronRight size={20} strokeWidth={2.4} /></button>
         )}
-        {multi && index > 0 && !(video && idle) && (
-          <button className="viewer-round viewer-prev" aria-label={L('viewer.previous.shortcut')} title={L('viewer.previous.shortcut')} onMouseDown={(e) => e.stopPropagation()} onClick={() => step(-1)}><ChevronLeft size={20} strokeWidth={2.4} /></button>
+        {(captionShows(item) || strip) && (
+          <Caption item={item} maxHeight={size.h * 0.5} width={place.width} bottom={textBottom} opacity={idle ? 0 : captionOpacity} header={strip} onOpen={setTextOpen} />
         )}
-        {multi && index < items.length - 1 && !(video && idle) && (
-          <button className="viewer-round viewer-next" aria-label={L('viewer.next.shortcut')} title={L('viewer.next.shortcut')} onMouseDown={(e) => e.stopPropagation()} onClick={() => step(1)}><ChevronRight size={20} strokeWidth={2.4} /></button>
-        )}
-        {panelW === 0 && (captionShows(item) || dots) && (
-          <Caption item={item} maxHeight={size.h * 0.5} trailing={video || portrait ? 16 : 160} bottom={video || portrait ? 52 : 0} lift={video || portrait ? 0 : 8} opacity={video && (idle || scrubbing) ? 0 : captionOpacity}
-            header={dots && <div onMouseDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>{dots}</div>} />
-        )}
-        {!video && !portrait && (
-          <div className="viewer-photo-pill" onMouseDown={(e) => e.stopPropagation()}>
-            <button className="viewer-pill-btn" aria-label={isFav(item) ? L('common.unfavorite') : L('common.favorite')} title={isFav(item) ? L('common.unfavorite') : L('common.favorite')} onClick={() => void toggleFavorite()}>
-              <Star size={15} strokeWidth={2.2} fill={isFav(item) ? '#F5B800' : 'none'} color={isFav(item) ? '#F5B800' : 'currentColor'} />
-            </button>
-            <button className="viewer-pill-btn" aria-label={L('viewer.share.shortcut')} title={L('viewer.share.shortcut')} onClick={(e) => share(e.currentTarget)}><Share size={15} strokeWidth={2.2} /></button>
-          </div>
-        )}
-        {!video && portrait && (
-          <div className="viewer-photo-dock" onMouseDown={(e) => e.stopPropagation()}>
-            <div className="viewer-dock-spacer" />
-            <button className="player-btn" aria-label={isFav(item) ? L('common.unfavorite') : L('common.favorite')} title={isFav(item) ? L('common.unfavorite') : L('common.favorite')} onClick={() => void toggleFavorite()}>
-              <Star size={15} strokeWidth={2.2} fill={isFav(item) ? '#F5B800' : 'none'} color={isFav(item) ? '#F5B800' : 'currentColor'} />
-            </button>
-            <button className="player-btn" aria-label={L('viewer.share.shortcut')} title={L('viewer.share.shortcut')} onClick={(e) => share(e.currentTarget)}><Share size={15} strokeWidth={2.2} /></button>
-          </div>
-        )}
+        <div className="viewer-pill viewer-control" style={{ right: `calc(var(--viewer-edge) + max(0px, var(--window-buttons) - ${size.w - mediaW}px))` }} {...still}>
+          <button className="viewer-pill-btn viewer-pill-tags" aria-label={L('format.labelValue', L('viewer.tags'), String(tags.length))} aria-pressed={tagsOpen} title={L('viewer.tags.tip')} onClick={() => openTags(!tagsOpen)}>
+            <Tag size={16} strokeWidth={2.2} fill={tagsOpen ? 'currentColor' : 'none'} />{tags.length > 0 && <span>{tags.length}</span>}
+          </button>
+          <button className="viewer-pill-btn" aria-label={fav ? L('common.unfavorite') : L('common.favorite')} aria-pressed={fav} title={fav ? L('common.unfavorite') : L('common.favorite')} onClick={() => void toggleFavorite()}>
+            <Star size={16} strokeWidth={2.2} fill={fav ? '#F5B800' : 'none'} color={fav ? '#F5B800' : 'currentColor'} />
+          </button>
+          <button className="viewer-pill-btn" aria-label={L('viewer.share.shortcut')} title={L('viewer.share.shortcut')} onClick={(e) => share(e.currentTarget)}><Share size={16} strokeWidth={2.2} /></button>
         </div>
-        {panelW > 0 && <PostPanel item={item} />}
+        </div>
+        {(tagsOpen || tagsOut > 0) && (
+          <aside className="viewer-tags" aria-label={L('viewer.tags')} inert={!tagsOpen} style={{ left: mediaW, width: tagsW }} {...still}>
+            <TagsPanel key={item.media_id} item={item} tags={tags} onClose={() => openTags(false)} />
+          </aside>
+        )}
       </div>
     </div>
-  );
-}
-
-/** Where the media is among its post's: a dot for each, the current one bright. */
-function Dots({ count, current, onSelect }: { count: number; current: number; onSelect: (i: number) => void }) {
-  return (
-    <div className="viewer-dot-row" role="tablist" aria-label={`${current + 1} / ${count}`}>
-      {Array.from({ length: count }, (_, i) => (
-        <button key={i} className={`viewer-dot${i === current ? ' on' : ''}`} role="tab" aria-selected={i === current} aria-label={`${i + 1} / ${count}`}
-          onClick={(e) => { e.stopPropagation(); if (i !== current) onSelect(i); }} />
-      ))}
-    </div>
-  );
-}
-
-/** The post beside the media (opened from 浏览), as X on the web and the Mac: the author, all of
- *  the text (selectable), the link; its tags stand at the bottom, with half the panel at most. */
-function PostPanel({ item }: { item: FeedItem }) {
-  return (
-    <aside className="viewer-panel selectable" onMouseDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
-      <div className="viewer-panel-post">
-        {(item.author_name || item.screen_name) && (
-          <div className="viewer-panel-author">
-            {item.author_name && <div className="viewer-panel-name">{item.author_name}</div>}
-            {item.screen_name && <div className="viewer-panel-handle">@{item.screen_name}</div>}
-          </div>
-        )}
-        {item.text && <div className="viewer-panel-text">{item.text}</div>}
-        {item.url && <a className="viewer-panel-link" href={item.url} target="_blank" rel="noreferrer">{item.url}</a>}
-      </div>
-      {item.tags.length > 0 && (
-        // a line between the post and its tags (none when the tags are all there is)
-        <div className={`viewer-panel-tags${item.author_name || item.screen_name || item.text || item.url ? ' ruled' : ''}`}>
-          {item.tags.map((t) => <TagChip key={t.label} label={t.label} origin={t.origin} />)}
-        </div>
-      )}
-    </aside>
   );
 }
 

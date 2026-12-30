@@ -33,7 +33,6 @@
   /* layout (MacRootViewController: sidebar 190–320, toolbar 52) */
   --sidebar-w: 242px;
   --toolbar-h: 52px;
-  --viewer-panel-w: 328px;
 
   /* light: neutral greys (the Antigravity concept, 15c2013) */
   --bg: #fbfbfc;

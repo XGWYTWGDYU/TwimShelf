@@ -2,25 +2,28 @@
 // the author, then the text cut to three lines. A click on cut text opens all of it (scrollable
 // when long, selectable, with the date), another click closes it. Loose media and posts without
 // author or text show nothing. No shade behind it: the text has a soft shadow of its own.
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ExternalLink } from 'lucide-react';
 import { L, type FeedItem } from '@twimshelf/core';
 import { language } from '../lib/core';
 
 export function captionShows(item: FeedItem | null | undefined): boolean {
   if (!item || item.post_id.startsWith('loose:')) return false;
-  return !!item.text || item.author_name != null || item.screen_name != null;
+  return !!item.text || !!item.url || item.author_name != null || item.screen_name != null;
 }
 
-/** `lift`: the text rises this much (a photo's text lines up with the buttons' capsule) while the
- *  scrim starts where it did: the room above the text shrinks by as much. */
-export function Caption({ item, maxHeight, trailing, bottom, opacity, lift = 0, header }: { item: FeedItem; maxHeight: number; trailing: number; bottom: number; opacity: number; lift?: number; header?: ReactNode }) {
+/** `bottom`: the room under the text (the video's bar). `header`: above the author and the text,
+ *  where the media is among its post's. `onOpen`: its whole text is open, or closed again. */
+interface CaptionProps { item: FeedItem; maxHeight: number; width: number; bottom: number; opacity: number; header?: ReactNode; onOpen: (open: boolean) => void }
+
+export function Caption(props: CaptionProps) {
   // a new post starts closed
-  return <CaptionContent key={item.post_id} item={item} maxHeight={maxHeight} trailing={trailing} bottom={bottom} opacity={opacity} lift={lift} header={header} />;
+  return <CaptionContent key={props.item.post_id} {...props} />;
 }
 
-/** `header`: above the author and the text, where the media is among its post's (dots). */
-function CaptionContent({ item, maxHeight, trailing, bottom, opacity, lift, header }: { item: FeedItem; maxHeight: number; trailing: number; bottom: number; opacity: number; lift: number; header?: ReactNode }) {
+function CaptionContent({ item, maxHeight, width, bottom, opacity, header, onOpen }: CaptionProps) {
   const [open, setOpen] = useState(false);
+  useEffect(() => { onOpen(open); return () => onOpen(false); }, [open, onOpen]);
   const [cut, setCut] = useState(false);
   const text = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -34,14 +37,15 @@ function CaptionContent({ item, maxHeight, trailing, bottom, opacity, lift, head
   }, [item.text, open]);
   const date = dateText(item.created_at);
   return (
-    <div className="caption" style={{ paddingRight: trailing, paddingTop: 56 - lift, paddingBottom: 12 + lift, bottom, opacity }}
+    <div className="caption viewer-control" style={{ paddingBottom: bottom, opacity }}
       onClick={(e) => { e.stopPropagation(); if (cut || open) setOpen(!open); }}
       onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-      <div className="caption-inner">
+      <div className="caption-inner" style={{ maxWidth: `min(${width}px, 100%)` }}>
         {header}
         {captionShows(item) && <div className="caption-author">
           {item.author_name && <span className="caption-name">{item.author_name}</span>}
           {item.screen_name && <span className="caption-handle">@{item.screen_name}</span>}
+          {item.url && /^https?:\/\//i.test(item.url) && <a className="caption-post" href={item.url} target="_blank" rel="noreferrer" title={item.url} aria-label={L('download.failed.openPost')} onClick={(e) => e.stopPropagation()}><ExternalLink size={12} strokeWidth={2.2} /></a>}
         </div>}
         {item.text && (open ? (
           <div className="caption-scroll selectable" style={{ maxHeight }} onWheel={(e) => e.stopPropagation()}>

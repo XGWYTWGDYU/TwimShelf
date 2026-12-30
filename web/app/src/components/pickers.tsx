@@ -7,6 +7,7 @@ import { core } from '../lib/core';
 import { folders, libraryChanged, refreshLibrary } from '../lib/library';
 import { useStore } from '../lib/hooks';
 import { action, isUser, undo, type Receipt } from '../lib/actions';
+import { suggestTags } from '../lib/tagSuggestions';
 import { Button, Dialog, TextField } from './ui';
 
 /** Shows a dialog outside the React tree and resolves with its answer. */
@@ -106,17 +107,7 @@ function RichTagPicker({ opts, done }: { opts: TagPickerOptions; done: () => voi
   const q = text.trim().toLowerCase();
 
   const suggestions = useMemo(() => {
-    const sorted = tags.slice().sort((a, b) => {
-      const aUser = a.user > 0 ? 1 : 0;
-      const bUser = b.user > 0 ? 1 : 0;
-      if (aUser !== bUser) return bUser - aUser;
-      if (a.count !== b.count) return b.count - a.count;
-      return a.label.localeCompare(b.label);
-    });
-    return sorted
-      .filter((t) => (coverage.get(t.label) ?? 0) < totalTargets)
-      .filter((t) => !q || t.label.toLowerCase().includes(q))
-      .slice(0, 40);
+    return suggestTags(tags, q, (label) => (coverage.get(label) ?? 0) >= totalTargets);
   }, [tags, coverage, totalTargets, q]);
 
   const exactExists = tags.some((t) => t.label.toLowerCase() === q) || added.some((a) => a.label.toLowerCase() === q);

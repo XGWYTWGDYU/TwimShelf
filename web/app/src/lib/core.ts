@@ -18,7 +18,7 @@ declare global {
       popupMenu?: (items: NativeMenuItem[], x: number, y: number) => Promise<string | null>;
       setAppMenu?: (menus: { label: string; role?: string; items: (NativeMenuItem | 'separator')[] }[]) => void;
       onAppMenu?: (f: (id: string) => void) => () => void;
-      setViewerMode?: (on: boolean) => void;
+      setViewerMode?: (on: boolean, overMedia: boolean) => void;
       toggleFullScreen?: () => void;
       saveFile?: (url: string, name: string) => Promise<string | null>;
       showItemInFolder?: (path: string) => void;

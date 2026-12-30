@@ -5,7 +5,7 @@
 // tag, right-click gives its menu, "+" adds a tag.
 import { memo, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Star } from 'lucide-react';
-import { cardAspectRatio, L, type FeedItem } from '@twimshelf/core';
+import { cardAspectRatio, L, store, type FeedItem } from '@twimshelf/core';
 import { cachedThumb, sideFor, thumb } from '../../lib/thumbs';
 import { core } from '../../lib/core';
 import { useStore } from '../../lib/hooks';
@@ -51,6 +51,14 @@ function badText(m: FeedItem): string {
 }
 
 const savedPages = new Map<string, number>();
+const turned = store<{ post: string; page: number } | null>(null);
+/** Turns a post's card to one of its media at once, also a card that is not made now (the viewer
+ *  over the page went on to that media). */
+export function turnCard(post: string, page: number): void {
+  if ((savedPages.get(post) ?? 0) === page) return;
+  savedPages.set(post, page);
+  turned.set({ post, page });
+}
 
 export const PostCard = memo(function PostCard({ post, width, onOpen, onContext, onTag, onTagMenu, onFavorite, onFavoriteMenu, onRecent, onAddTag, marks, highlight }: PostCardProps) {
   const [page, setPageState] = useState(() => savedPages.get(post.id) ?? 0);
@@ -62,6 +70,12 @@ export const PostCard = memo(function PostCard({ post, width, onOpen, onContext,
   const [leaving, setLeaving] = useState<{ index: number; dir: 'l' | 'r'; n: number } | null>(null);
   const [shake, setShake] = useState(0);
   useEffect(() => { if (highlight != null) setPage(highlight); }, [highlight]);
+  useEffect(() => turned.subscribe(() => {
+    const to = turned.get();
+    if (to?.post !== post.id) return;
+    setLeaving(null);
+    setPageState(to.page);
+  }), [post.id]);
   const m = post.media[Math.min(page, post.media.length - 1)];
   const many = post.media.length > 1;
   const loose = m.post_id.startsWith('loose:');
@@ -199,13 +213,6 @@ function TagStrip({ item, marks, onTag, onTagMenu, onFavorite, onFavoriteMenu, o
       <span className="pill pill-add" role="button" aria-label={L('card.addTag')} title={L('card.addTag')} onClick={(e) => { e.stopPropagation(); onAdd?.(item); }}><Plus size={11} strokeWidth={3} /></span>
     </div>
   );
-}
-
-/** A tag pill elsewhere (pickers, the viewer). */
-export function TagChip({ label, origin, onClick }: { label: string; origin: number; onClick?: () => void }) {
-  const mine = (origin & 1) !== 0, ai = (origin & 2) !== 0;
-  const kind = mine && ai ? 'approved' : ai ? 'ai' : 'mine';
-  return <span className={`pill pill-${kind}`} onClick={onClick}>{label}</span>;
 }
 
 function Picture({ item, width }: { item: FeedItem; width: number }) {
