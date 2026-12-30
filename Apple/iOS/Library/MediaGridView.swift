@@ -59,11 +59,46 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
     /// Selected tiles by the id of their first media (survives reloads).
     var selected: Set<String> = [] { didSet { scene?.selected = selected; redraw() } }
     var level: Int { scene?.engine.rest.level ?? initialLevel }
-    var levelCount: Int { scene?.engine.cfg.levels ?? 4 }
     var isZooming: Bool { scene?.engine.isZooming == true }
     var initialLevel = 2
     /// Five to a row, edge to edge (a wide iPad).
     var roomy = false { didSet { if roomy != oldValue { setNeedsLayout() } } }
+    /// The page has scrolled (or its size has changed).
+    var onScrolled: (() -> Void)?
+    /// What stands above the pictures and scrolls with them, and how high it is.
+    private(set) var header: UIView?
+    var headerHeight: ((CGSize, UIEdgeInsets) -> CGFloat)? { didSet { setNeedsLayout() } }
+    /// Points scrolled before the pictures grow soft at the top (the header is still there until then).
+    var veilFrom: CGFloat = 4
+    var scrolled: CGFloat { scene?.engine.offsetNow ?? 0 }
+    /// Each frame of a zoom, while there is a header.
+    var onHeaderMoved: (() -> Void)?
+    func setHeader(_ v: UIView?) {
+        guard v !== header else { return }
+        header?.removeFromSuperview()
+        header = v
+        scene?.engine.hasHeader = v != nil
+        if let v { scrollView.addSubview(v) }
+        setNeedsLayout()
+    }
+    private var headerRoom: CGFloat { header == nil ? 0 : headerHeight?(bounds.size, safeAreaInsets) ?? 0 }
+    /// The header, which grows when the page is pulled down past its top.
+    private func placeHeader() {
+        guard let header else { return }
+        let h = headerRoom
+        if let e = scene?.engine, e.isZooming {
+            // (the scroll view stands still while the pictures zoom, and they pass under the header)
+            let now = e.offsetNow, more = max(0, -now)
+            header.frame = CGRect(x: 0, y: scrollView.contentOffset.y - now - more, width: bounds.width, height: h + more)
+            return
+        }
+        let top = -(scene?.engine.cfg.insetTop ?? h), more = max(0, top - scrollView.contentOffset.y)
+        let f = CGRect(x: 0, y: top - more, width: bounds.width, height: h + more)
+        if header.frame != f { header.frame = f }
+    }
+    /// Height at the top in which the pictures grow soft behind a title (0: none).
+    var veil: CGFloat = 0 { didSet { if veil != oldValue { redraw() } } }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .systemBackground
@@ -148,7 +183,7 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
     /// At rest the range is back, so a still grid does not keep the display at 120 Hz.
     private var linkAtFullRate = false
     private func updateLinkRate() {
-        let full = scene?.isAnimating == true || stepZoom != nil
+        let full = scene?.isAnimating == true
         guard full != linkAtFullRate, let displayLink else { return }
         linkAtFullRate = full
         let top = Float(window?.screen.maximumFramesPerSecond ?? 120)
@@ -160,7 +195,7 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
 
     private func config() -> GridConfig {
         var cfg = GridConfig(width: max(1, bounds.width), height: bounds.height, scale: scale,
-                             insetTop: safeAreaInsets.top, insetBottom: safeAreaInsets.bottom + Self.footerHeight, count: 0)
+                             insetTop: header == nil ? safeAreaInsets.top : headerRoom + 3, insetBottom: safeAreaInsets.bottom + Self.footerHeight, count: 0)
         if roomy { cfg.columns = GridConfig.padColumns(windowWidth: window?.bounds.width ?? bounds.width) }
         else { cfg.columns = GridConfig.columns(forWidth: bounds.width, windowWidth: window?.bounds.width) }
         return cfg
@@ -170,6 +205,7 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0 else { return }
         if metalView.frame != bounds { metalView.frame = bounds }
+        defer { placeHeader() }
         let cfg = config()
         if scene == nil {
             let s = GridScene(cfg: cfg, level: initialLevel)
@@ -177,6 +213,7 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
             s.onContentHeightChanged = { [weak self] in self?.updateContentHeight() }
             s.selecting = selecting
             s.selected = selected
+            s.engine.hasHeader = header != nil
             scene = s
             if let t = pendingTiles { pendingTiles = nil; s.setTiles(t) }
             applyRestToScroll()
@@ -196,10 +233,11 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
     /// frame later, the page came in white.
     private func drawWithLayout() {
         guard window != nil, !tiles.isEmpty else { return }
-        metalView.presentsWithTransaction = true
+        inLayout = true
         forceRedraw()
-        metalView.presentsWithTransaction = false
+        inLayout = false
     }
+    private var inLayout = false
     /// The page is there (its insets no longer move).
     var settledIn = false
 
@@ -254,6 +292,7 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
         placeFooter(h)
         needsDraw = true
         updateAccessibility()
+        onScrolled?()
     }
 
     private func updateContentHeight() {
@@ -280,8 +319,10 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
     }
 
     func scrollViewDidScroll(_ sv: UIScrollView) {
+        placeHeader()
         guard !syncingScroll, let scene, !scene.engine.isZooming else { return }
         scene.engine.rest.offset = sv.contentOffset.y + scene.engine.cfg.insetTop
+        onScrolled?()
         scene.realignBeforeTopShows()
         // drawn right away with the new offset — once per display frame (see `drawOnce`)
         drawOnce(CACurrentMediaTime())
@@ -324,7 +365,6 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
     @objc private func frameTick(_ link: CADisplayLink) {
         guard let scene else { return }
         linkFrame += 1      // a new display frame: one draw allowed again
-        if stepZoom != nil { advanceStep(link.targetTimestamp) }
         if scene.isAnimating || needsDraw { drawOnce(link.targetTimestamp) }
         updateLinkRate()    // (after the draw: that is where a zoom or a removal ends)
         // a reflow (tiles deleted or restored) ends here: the accessibility elements are made then,
@@ -359,7 +399,6 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
         let now = CACurrentMediaTime()
         switch g.state {
         case .began:
-            stepZoom = nil
             scrollView.setContentOffset(scrollView.contentOffset, animated: false)
             scrollView.isScrollEnabled = false            // also cancels the pan in flight
             if !scene.engine.isZooming { scene.engine.rest.offset = scrollView.contentOffset.y + scene.engine.cfg.insetTop }
@@ -404,37 +443,6 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
         delegate?.mediaGrid(self, didSettleAt: level)
     }
 
-    /// One step in (−1) or out (+1) about the middle of the screen, as a short pinch (menus).
-    private var stepZoom: (from: CGFloat, to: CGFloat, start: CFTimeInterval, finger: CGPoint)?
-    func step(_ delta: Int) {
-        guard let scene, !scene.isBusy, !scene.engine.items.isEmpty else { return }
-        let r = scene.engine.rest
-        let target = min(max(r.level - delta, 0), scene.engine.cfg.levels - 1)
-        guard target != r.level else { return }
-        let cfg = scene.engine.cfg
-        // the scale that lands just past the target's side, so the latch takes it
-        let ratio = cfg.side(target) / cfg.side(r.level)
-        let mid = CGPoint(x: bounds.midX, y: cfg.insetTop + (bounds.height - cfg.insetTop - cfg.insetBottom) / 2)
-        scene.engine.rest.offset = scrollView.contentOffset.y + cfg.insetTop
-        let now = CACurrentMediaTime()
-        scene.engine.beginPinch(at: mid, time: now)
-        scrollView.isScrollEnabled = false
-        beginZoomUI()
-        stepZoom = (1, ratio, now, mid)
-        updateLinkRate()
-    }
-
-    private func advanceStep(_ now: CFTimeInterval) {
-        guard let s = stepZoom, let scene else { return }
-        let t = CGFloat(min(1, (now - s.start) / 0.3))
-        let e = 1 - pow(1 - t, 3)
-        scene.engine.pinchChanged(scale: s.from * pow(s.to / s.from, e), finger: s.finger)
-        if t >= 1 {
-            stepZoom = nil
-            scene.engine.release(velocity: 0, scale: s.to)
-        }
-    }
-
     // MARK: Frame
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
@@ -444,9 +452,16 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
         let zooming = scene.engine.isZooming
         scene.frame(at: frameTime, into: &drawn)
         if zooming && !scene.engine.isZooming { zoomDidEnd() }
+        if zooming, header != nil { placeHeader(); onHeaderMoved?() }
         let bg = UIColor.systemBackground.resolvedColor(with: traitCollection)
         let ph = UIColor.secondarySystemBackground.resolvedColor(with: traitCollection)
         renderer.placeholder = Self.simd(ph)
+        // the header is a view of its own: while it is on screen, both reach the display together, and
+        // zooming pictures end at its lower edge
+        let under = header == nil ? 0 : headerRoom - scene.engine.offsetNow
+        renderer.withViews = under > 0 || inLayout
+        renderer.top = scene.engine.isZooming ? max(0, under) : 0
+        renderer.veil = (veil, min(1, max(0, (scene.engine.offsetNow - veilFrom) / 40)))
         let c = Self.simd(bg)
         renderer.draw(drawn, in: metalView, scale: scale, background: MTLClearColor(red: Double(c.x), green: Double(c.y), blue: Double(c.z), alpha: 1)) { key in
             scene.tile(key: key).map { ($0.item, $0.count, scene.isSelected(key: key), $0.favorited) }
@@ -732,7 +747,7 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
             e.accessibilityTraits = sel ? [.button, .selected] : .button
             els.append(e)
         }
-        scrollView.accessibilityElements = els + [footerLabel]
+        scrollView.accessibilityElements = [header].compactMap { $0 } + els + [footerLabel]
     }
 }
 

@@ -72,6 +72,21 @@ final class GridRenderer {
               let d = Self.makeDigitAtlas(device: device, queue: queue) else { return nil }
         pipeline = p
         digits = d
+        let vd = MTLRenderPipelineDescriptor()
+        vd.vertexFunction = library.makeFunction(name: "veilVertex")
+        vd.fragmentFunction = library.makeFunction(name: "veilBlur")
+        vd.colorAttachments[0].pixelFormat = view.colorPixelFormat
+        guard let blur = try? device.makeRenderPipelineState(descriptor: vd) else { return nil }
+        vd.fragmentFunction = library.makeFunction(name: "veilFragment")
+        let va = vd.colorAttachments[0]!
+        va.isBlendingEnabled = true
+        va.sourceRGBBlendFactor = .one
+        va.sourceAlphaBlendFactor = .one
+        va.destinationRGBBlendFactor = .oneMinusSourceAlpha
+        va.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        guard let over = try? device.makeRenderPipelineState(descriptor: vd) else { return nil }
+        blurPipeline = blur
+        veilPipeline = over
         let bd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 1, height: 1, mipmapped: false)
         guard let b = device.makeTexture(descriptor: bd) else { return nil }
         blank = b
@@ -90,6 +105,19 @@ final class GridRenderer {
     /// view's right edge, and what a zoom carries past their left edge is drawn too (on the Mac
     /// it shows under the sidebar's glass). Nil is the view's own width.
     var contentWidth: CGFloat?
+    /// The page's top grows softer and darker towards the edge, down to this height (a title stands on
+    /// it); `strength` 0…1. (The system's own such blur is not open to apps; the grid draws its own.)
+    var veil: (height: CGFloat, strength: CGFloat) = (0, 0)
+    private var strips: [MTLTexture] = []
+    private let blurPipeline: MTLRenderPipelineState, veilPipeline: MTLRenderPipelineState
+    private struct VeilUniforms { var size: SIMD2<Float>; var radius: Float; var dark: Float; var step: SIMD2<Float> }
+    private static let veilRadius: Float = 26, veilDark: Float = 0.5
+
+    /// Frames are shown in the same moment as changes to the views around them (iOS: a header above the pictures).
+    var withViews = false
+    /// Nothing is drawn above this height (points).
+    var top: CGFloat = 0
+
     /// Draw the next frames here instead of on the view's drawable.
     var target: MTLTexture?
 
@@ -124,6 +152,7 @@ final class GridRenderer {
             drawable = d
         }
         let pixels = target ?? drawable?.texture
+        if target == nil, view.presentsWithTransaction != withViews { view.presentsWithTransaction = withViews }
         ensureCapacity(tiles.count)
         let buffer = buffers[frameIndex]
         frameIndex = (frameIndex + 1) % buffers.count
@@ -173,11 +202,16 @@ final class GridRenderer {
         }
         pass.colorAttachments[0].clearColor = background
         pass.colorAttachments[0].loadAction = .clear
-        guard let cmd = queue.makeCommandBuffer(), let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else {
-            inflight.signal(); return
-        }
+        guard let cmd = queue.makeCommandBuffer() else { inflight.signal(); return }
         var u = GridUniforms(viewSize: SIMD2(Float(pictureWidth), Float(view.bounds.height)), scale: Float(scale), frame: frameColor)
-        if !tiles.isEmpty {
+        func drawTiles(_ enc: MTLRenderCommandEncoder, downTo bottom: CGFloat = .infinity, on width: Int, _ height: Int) {
+            guard !tiles.isEmpty else { return }
+            if top > 0 {
+                let y = Int((top * CGFloat(width) / max(1, pictureWidth)).rounded())
+                guard y < height else { return }
+                enc.setScissorRect(MTLScissorRect(x: 0, y: y, width: width, height: height - y))
+            }
+            defer { if top > 0 { enc.setScissorRect(MTLScissorRect(x: 0, y: 0, width: width, height: height)) } }
             enc.setRenderPipelineState(pipeline)
             enc.setVertexBuffer(buffer, offset: 0, index: 0)
             enc.setVertexBytes(&u, length: MemoryLayout<GridUniforms>.stride, index: 1)
@@ -189,10 +223,24 @@ final class GridRenderer {
                 let tex = textures[start]
                 var end = start + 1
                 while end < tiles.count && textures[end] === tex { end += 1 }
-                enc.setFragmentTexture(tex ?? blank, index: 0)
-                enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: end - start, baseInstance: start)
+                if tiles[start..<end].contains(where: { $0.y < bottom }) {
+                    enc.setFragmentTexture(tex ?? blank, index: 0)
+                    enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: end - start, baseInstance: start)
+                }
                 start = end
             }
+        }
+        let soft = tiles.isEmpty || veil.strength < 0.01 || veil.height < 8 ? nil : softened(cmd, CGSize(width: pictureWidth, height: view.bounds.height), background, format: view.colorPixelFormat) { drawTiles($0, downTo: self.veil.height, on: $1, $2) }
+        guard let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { inflight.signal(); return }
+        drawTiles(enc, on: pixels?.width ?? 0, pixels?.height ?? 0)
+        if let soft {
+            var cut = Float(veil.height / view.bounds.height)
+            var v = VeilUniforms(size: .zero, radius: 0, dark: Self.veilDark * Float(veil.strength), step: .zero)
+            enc.setRenderPipelineState(veilPipeline)
+            enc.setVertexBytes(&cut, length: 4, index: 0)
+            enc.setFragmentBytes(&v, length: MemoryLayout<VeilUniforms>.stride, index: 0)
+            enc.setFragmentTexture(soft, index: 0)
+            enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
         enc.endEncoding()
         let sem = inflight
@@ -210,6 +258,46 @@ final class GridRenderer {
             cmd.commit()
             cmd.waitUntilCompleted()
         }
+    }
+
+    /// The strip at the top of the page, drawn by itself with a dot and a half to the point and blurred.
+    private func softened(_ cmd: MTLCommandBuffer, _ page: CGSize, _ background: MTLClearColor, format: MTLPixelFormat, _ tiles: (MTLRenderCommandEncoder, Int, Int) -> Void) -> MTLTexture? {
+        let k = 1.5, w = Int(page.width * k), h = Int(veil.height * k)
+        if strips.first?.width != w || strips.first?.height != h {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: max(1, w), height: max(1, h), mipmapped: false)
+            d.usage = [.renderTarget, .shaderRead]
+            d.storageMode = .private
+            strips = (0..<2).compactMap { _ in device.makeTexture(descriptor: d) }
+        }
+        guard strips.count == 2 else { return nil }
+        func pass(_ to: MTLTexture, _ draw: (MTLRenderCommandEncoder) -> Void) {
+            let p = MTLRenderPassDescriptor()
+            p.colorAttachments[0].texture = to
+            p.colorAttachments[0].loadAction = .clear
+            p.colorAttachments[0].clearColor = background
+            p.colorAttachments[0].storeAction = .store
+            guard let e = cmd.makeRenderCommandEncoder(descriptor: p) else { return }
+            draw(e)
+            e.endEncoding()
+        }
+        pass(strips[0]) { e in
+            // the whole page, of which only the top falls on the strip
+            e.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(w), height: Double(page.height) * k, znear: 0, zfar: 1))
+            tiles(e, strips[0].width, strips[0].height)
+        }
+        let size = SIMD2(Float(page.width), Float(veil.height))
+        for (from, to, along) in [(0, 1, SIMD2<Float>(1, 0)), (1, 0, SIMD2<Float>(0, 1))] {
+            pass(strips[to]) { e in
+                var cut: Float = 1
+                var v = VeilUniforms(size: size, radius: Self.veilRadius * Float(veil.strength), dark: 0, step: along / size)
+                e.setRenderPipelineState(blurPipeline)
+                e.setVertexBytes(&cut, length: 4, index: 0)
+                e.setFragmentBytes(&v, length: MemoryLayout<VeilUniforms>.stride, index: 0)
+                e.setFragmentTexture(strips[from], index: 0)
+                e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            }
+        }
+        return strips[0]
     }
 
     #if DEBUG

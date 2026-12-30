@@ -85,10 +85,12 @@ final class FeedUITests: XCTestCase {
     }
 
     private func openSettings() {
-        let m = el("manage")
-        XCTAssertTrue(m.waitForExistence(timeout: 5))
-        m.tap()
-        XCTAssertTrue(app.navigationBars["资料库"].waitForExistence(timeout: 3))
+        let label = NSPredicate(format: "label == '设置'")
+        let bar = app.tabBars.buttons.matching(label).firstMatch
+        let tab = bar.waitForExistence(timeout: 5) ? bar : app.descendants(matching: .button).matching(label).firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 5), "the settings tab")
+        tab.tap()
+        XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 3))
     }
 
     func testSearchChipsAndGrouping() {
@@ -884,19 +886,16 @@ final class FeedUITests: XCTestCase {
         // a few media all fit on screen at any zoom: the size of a tile tells the zoom
         let tileWidth = { self.app.descendants(matching: .any).matching(identifier: "grid-photo").element(boundBy: 0).frame.width }
         let before = tileWidth()
-        // (the menu takes the same steps as a pinch; real pinches were checked in the simulator)
-        el("gridMore").tap()
-        app.buttons["缩小"].tap()
+        XCTAssertTrue(el("placeTitle").exists && el("placeCount").exists, "the name and the number of media stand above the pictures")
+        grid.pinch(withScale: 0.5, velocity: -2)
         sleep(1)
         let smaller = tileWidth()
         XCTAssertLessThan(smaller, before, "zooming out shows smaller tiles")
         snap("grid-small")
-        el("gridMore").tap()
-        app.buttons["放大"].tap()
-        sleep(1)
-        el("gridMore").tap()
-        app.buttons["放大"].tap()
-        sleep(1)
+        for _ in 0..<2 {
+            grid.pinch(withScale: 2.2, velocity: 3)
+            sleep(1)
+        }
         XCTAssertGreaterThan(tileWidth(), before, "zooming in shows bigger tiles")
         // quick pinches back and forth, also interrupting the settle: the app keeps running
         for i in 0..<8 { grid.pinch(withScale: i % 2 == 0 ? 0.4 : 2.2, velocity: i % 2 == 0 ? -3 : 3) }

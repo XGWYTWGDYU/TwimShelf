@@ -4,7 +4,9 @@ import SwiftUI
 /// The media of one folder or collection as a square grid, like an album in Photos.
 ///  * A post is one tile (its first media) with a count badge.
 ///  * Pinch to zoom between 10 / 5 / 3 / 1 columns exactly as Photos does (see `MediaGridView`).
-///    The "…" menu also has 放大 / 缩小.
+///  * The name and the number of media stand above the pictures, in a folder and for the media kinds on
+///    one of them, and scroll away with them; then a small name stands beside the back button, and
+///    the pictures behind it grow soft.
 ///  * The recycle bin is the same grid over the binned media (`bin`): 还原 and 永久删除 instead of
 ///    the folder and bin actions.
 ///  * L("common.select"): tap tiles, or drag sideways across them, to select; share, add to a folder, take
@@ -26,6 +28,11 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
     private var observers: [NSObjectProtocol] = []
     private let reloadWork = LatestWork()
     private var generation = 0
+    private var placeHost: UIHostingController<PlaceHeader>?
+    private let placeName = UILabel(), placeCount = UILabel()
+    private lazy var placeStack = UIStackView(arrangedSubviews: [placeName, placeCount])
+    private var titleLine, titleLead: NSLayoutConstraint?
+    private var coverIsDark = true
 
     init(title: String, filter: FeedFilter, folder: String? = nil, bin: Bool = false) {
         self.filter = filter
@@ -80,6 +87,7 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
             NotificationCenter.default.addObserver(forName: LibraryPrefs.changed, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.rebuild() } },
             NotificationCenter.default.addObserver(forName: LibraryPrefs.gridSortChanged, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if self?.bin == false { self?.reload() } } },
         ]
+        setupPlace()
         updateBarItems()
         reload()
         // media past the retention period leave the bin
@@ -169,8 +177,102 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
         var parts: [String] = []
         if photos > 0 { parts.append(L("grid.photos", photos)) }
         if videos > 0 { parts.append(L("grid.videos", videos)) }
+        showPlace()
         grid.setTiles(entries.compactMap { e in e.first.map { ZoomGridTile(item: $0, count: e.count, favorited: e.contains(where: \.isFavorite)) } }, footer: parts.joined(separator: L("list.separator")))
         updateSelectionUI()
+    }
+
+    // MARK: The name above the pictures
+
+    private var place: LibraryPlace {
+        if bin { return .trash }
+        if let folder { return .folder(folder) }
+        return [.photos, .videos, .loose, .album, .favorites, .unreviewed, .reviewed].first { $0.filter == filter } ?? .browse
+    }
+    /// A folder and the media kinds have a picture behind their name.
+    private var hasCover: Bool { switch place { case .folder, .photos, .videos: true; default: false } }
+
+    private func setupPlace() {
+        placeStack.axis = .vertical
+        placeStack.alpha = 0
+        placeStack.isUserInteractionEnabled = false
+        placeStack.isAccessibilityElement = false
+        placeStack.accessibilityElementsHidden = true      // (the page's own title says it)
+        placeStack.translatesAutoresizingMaskIntoConstraints = false
+        for l in [placeName, placeCount] { l.textColor = .white }
+        placeName.font = .systemFont(ofSize: 17, weight: .semibold)
+        placeCount.font = .systemFont(ofSize: 12, weight: .medium)
+        view.addSubview(placeStack)
+        let line = placeStack.centerYAnchor.constraint(equalTo: view.topAnchor, constant: 84)
+        let lead = placeStack.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 70)
+        NSLayoutConstraint.activate([line, lead, placeStack.trailingAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -190)])
+        titleLine = line
+        titleLead = lead
+        let h = UIHostingController(rootView: PlaceHeader(title: title ?? "", symbol: place.symbol, count: 0))
+        h.safeAreaRegions = []
+        h.view.backgroundColor = .clear
+        addChild(h)
+        placeHost = h
+        grid.setHeader(h.view)
+        h.didMove(toParent: self)
+        grid.headerHeight = { [weak self] size, safe in
+            guard let self else { return 0 }
+            return self.placeHost?.rootView.cover != nil ? (size.height * (self.traitCollection.isRoomy ? 0.55 : 0.48)).rounded() : safe.top + 74
+        }
+        grid.onScrolled = { [weak self] in self?.updatePlace() }
+        grid.onHeaderMoved = { [weak self] in self?.updatePlace() }
+    }
+
+    private func showPlace() {
+        guard let h = placeHost else { return }
+        let had = h.rootView.cover != nil
+        h.rootView = PlaceHeader(title: title ?? "", symbol: place.symbol, count: items.count, cover: hasCover ? PlaceHeader.cover(items) : nil, side: traitCollection.isRoomy ? 20 : 17) { [weak self] dark in
+            self?.coverIsDark = dark
+            self?.setNeedsStatusBarAppearanceUpdate()
+        }
+        if had != (h.rootView.cover != nil) { grid.setNeedsLayout(); setNeedsStatusBarAppearanceUpdate() }
+        placeName.text = title
+        placeCount.text = items.isEmpty ? nil : L("place.count", items.count)
+        updatePlace()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if let header = grid.headerHeight?(view.bounds.size, view.safeAreaInsets) {
+            // the header is gone once it has scrolled up under the buttons
+            grid.veilFrom = max(4, header - view.safeAreaInsets.top - 20)
+            grid.veil = view.safeAreaInsets.top + 12
+            updatePlace()
+        }
+        guard let bar = navigationController?.navigationBar else { return }
+        let y = bar.convert(CGPoint(x: 0, y: 22), to: view).y
+        if let line = titleLine, !bar.isHidden, y > 0, line.constant != y { line.constant = y }
+        // (beside the back button, if there is one)
+        let x: CGFloat = isTopLevel ? 17 : 70
+        if let lead = titleLead, lead.constant != x { lead.constant = x }
+    }
+
+    /// The page has scrolled up under the buttons; its name stands beside them.
+    private var namedAtTop = false, nameShown = false
+    private func updatePlace() {
+        // the small name comes once the large one has left the screen: the two would lie over each other
+        let header = grid.headerHeight?(view.bounds.size, view.safeAreaInsets) ?? 0
+        let foot = placeHost?.rootView.cover != nil ? PlaceHeader.coverFoot : PlaceHeader.plainFoot
+        // (while selecting, 全选 has its place)
+        let name = grid.scrolled >= header - foot && !grid.selecting
+        if name != nameShown {
+            nameShown = name
+            UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { self.placeStack.alpha = name ? 1 : 0 }
+        }
+        let on = grid.scrolled > grid.veilFrom
+        guard on != namedAtTop else { return }
+        namedAtTop = on
+        setNeedsStatusBarAppearanceUpdate()
+    }
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        if namedAtTop { return .lightContent }
+        guard placeHost?.rootView.cover != nil else { return .default }
+        return coverIsDark ? .lightContent : .darkContent
     }
 
     // MARK: Grid
@@ -246,7 +348,6 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
 
     func mediaGrid(_ g: MediaGridView, didSettleAt level: Int) {
         UserDefaults.standard.set(level, forKey: "grid.step")
-        updateBarItems()
     }
 
     func mediaGridSelectionChanged(_ g: MediaGridView) { updateSelectionUI() }
@@ -450,6 +551,7 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
 
     private func setSelecting(_ on: Bool) {
         grid.selecting = on
+        updatePlace()
         // the home bar makes room for the selection toolbar
         tabBarController?.setTabBarHidden(on, animated: true)
         navigationController?.setToolbarHidden(!on, animated: true)
@@ -470,19 +572,19 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
             navigationItem.leftBarButtonItem = all
             navigationItem.hidesBackButton = true
         } else {
-            let more = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] done in done(self?.menuItems() ?? []) }]))
+            let more = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] done in done(self?.menuItems() ?? []) }]))
             more.accessibilityLabel = L("grid.more")
             more.accessibilityIdentifier = "gridMore"
             let select = UIBarButtonItem(title: L("common.select"), primaryAction: UIAction { [weak self] _ in self?.setSelecting(true) })
             select.accessibilityIdentifier = "gridSelect"
-            // the same as a pinch, one step, for when two fingers are not handy
-            let zoomIn = UIBarButtonItem(image: UIImage(systemName: "plus.magnifyingglass"), primaryAction: UIAction { [weak self] _ in self?.grid.step(-1) })
-            zoomIn.accessibilityLabel = L("grid.zoomIn")
-            zoomIn.isEnabled = grid.level < grid.levelCount - 1
-            let zoomOut = UIBarButtonItem(image: UIImage(systemName: "minus.magnifyingglass"), primaryAction: UIAction { [weak self] _ in self?.grid.step(1) })
-            zoomOut.accessibilityLabel = L("grid.zoomOut")
-            zoomOut.isEnabled = grid.level > 0
-            navigationItem.rightBarButtonItems = [more, select, zoomIn, zoomOut]
+            var right: [UIBarButtonItem] = [select, .fixedSpace(8)]
+            if !bin {
+                let sort = UIBarButtonItem(image: UIImage(systemName: "arrow.up.arrow.down"), menu: UIMenu(children: [UIDeferredMenuElement.uncached { done in done(Self.sortMenu().children) }]))
+                sort.accessibilityLabel = L("grid.sort")
+                sort.accessibilityIdentifier = "gridSort"
+                right += [sort, .fixedSpace(8)]
+            }
+            navigationItem.rightBarButtonItems = right + [more]
             navigationItem.leftBarButtonItem = nil
             navigationItem.hidesBackButton = isTopLevel
         }
@@ -749,7 +851,6 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
 
     private func menuItems() -> [UIMenuElement] {
         var acts: [UIMenuElement] = bin ? binMenuItems() : [
-            Self.sortMenu(),
             UIAction(title: L("grid.revealMedia"), image: UIImage(systemName: "rectangle.stack")) { [weak self] _ in
                 guard let self else { return }
                 self.onShowInBrowse?(self.filter)

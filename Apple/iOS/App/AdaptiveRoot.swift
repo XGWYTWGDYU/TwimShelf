@@ -39,10 +39,10 @@ final class AdaptiveRootViewController: UITabBarController, UITabBarControllerDe
     private var observers: [NSObjectProtocol] = []
 
     init() {
-        browseNav = UINavigationController(rootViewController: home)
+        browseNav = PageNavigationController(rootViewController: home)
         searchNav = UINavigationController(rootViewController: searchFeed)
         searchNav.setNavigationBarHidden(true, animated: false)
-        foldersNav = UINavigationController(rootViewController: folders)
+        foldersNav = PageNavigationController(rootViewController: folders)
         foldersNav.navigationBar.prefersLargeTitles = true
         settingsNav = UINavigationController(rootViewController: settings)
         settingsNav.navigationBar.prefersLargeTitles = true

@@ -182,3 +182,51 @@ fragment float4 gridTileFragment(GridVOut in [[stage_in]],
     float a = coverage * in.alpha;
     return float4(rgb * a, a);   // premultiplied
 }
+
+// The top of the page behind a title: the pictures there grow softer and darker towards the edge.
+
+struct VeilUniforms {
+    float2 size;        // of the strip, points
+    float  radius;      // of the blur at the very top, points
+    float  dark;        // how dark it is there
+    float2 step;        // one point along or down, as part of the strip
+};
+struct VeilOut { float4 position [[position]]; float2 uv; };
+
+/// (`cut`: the part of the target's height the strip takes)
+vertex VeilOut veilVertex(uint vid [[vertex_id]], constant float &cut [[buffer(0)]]) {
+    float2 c = float2(vid & 1, vid >> 1);
+    VeilOut o;
+    o.position = float4(c.x * 2 - 1, 1 - c.y * 2 * cut, 0, 1);
+    o.uv = c;
+    return o;
+}
+
+/// How soft it is at this height: all at the top, not at all at the lower end.
+static float veilAt(float y) { return 1.0 - smoothstep(0.2, 1.0, y); }
+/// How dark: a little longer, for the small line under the title.
+static float shadeAt(float y) { return 1.0 - smoothstep(0.42, 1.0, y); }
+
+/// One of two passes (across, then down) of a blur whose radius shrinks downwards.
+fragment float4 veilBlur(VeilOut in [[stage_in]], texture2d<float> strip [[texture(0)]], constant VeilUniforms &u [[buffer(0)]]) {
+    constexpr sampler smp(filter::linear, address::clamp_to_edge);
+    float r = u.radius * veilAt(in.uv.y);
+    float4 sum = 0; float all = 0;
+    for (int i = -12; i <= 12; i++) {
+        float x = float(i) / 12.0, w = exp(-4.5 * x * x);
+        sum += strip.sample(smp, in.uv + u.step * r * x) * w;
+        all += w;
+    }
+    return sum / all;
+}
+
+fragment float4 veilFragment(VeilOut in [[stage_in]], texture2d<float> strip [[texture(0)]], constant VeilUniforms &u [[buffer(0)]]) {
+    constexpr sampler smp(filter::linear, address::clamp_to_edge);
+    float k = veilAt(in.uv.y);
+    // the strip has fewer dots than the page: where it is hardly soft the page itself shows
+    float a = smoothstep(0.0, 0.08, k);
+    float shade = 1.0 - u.dark * shadeAt(in.uv.y);
+    float3 rgb = strip.sample(smp, in.uv).rgb;
+    // (over the page: a of the soft picture, and the page itself darkened by the same)
+    return float4(rgb * a * shade, 1.0 - (1.0 - a) * shade);
+}
