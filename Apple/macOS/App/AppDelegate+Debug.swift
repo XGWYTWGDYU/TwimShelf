@@ -768,7 +768,13 @@ extension AppDelegate {
             await wait(1.5)
             await shot(n + "-0")
             func open() { if from == .browse { feed.debugOpenFirstPhoto() } else if let g = root.content.page?.grid { root.content.page?.mediaGrid(g, didOpen: 0) } }
-            open(); await wait(1.2); say(n + " opened"); await shot(n + "-1-open")
+            open()
+            // the post's panel looks as the app does before its first frame is drawn (not dark, as the viewer)
+            if from == .browse, let v = viewer() {
+                let looks = [v.panelSurface.effectiveAppearance, NSApp.effectiveAppearance].map { $0.bestMatch(from: [.aqua, .darkAqua])?.rawValue ?? "-" }
+                log.append("panel before its first frame: \(looks[0]), \(looks[0] == looks[1] ? "as the app" : "WRONG, the app is \(looks[1])")")
+            }
+            await wait(1.2); say(n + " opened"); await shot(n + "-1-open")
             log.append("near: \(viewer()?.debugZoom(3) ?? .zero) of \(viewer()?.bounds ?? .zero)"); await wait(0.4); await shot(n + "-2-near")
             _ = viewer()?.debugZoom(1); await wait(0.3); say("whole again")
             _ = viewer()?.debugSwipe(dx: 0, dy: -40, steps: 6, end: false); await wait(0.3)

@@ -1102,7 +1102,7 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         return log.joined(separator: "\n")
     }
 
-    func debugOpenFirstPhoto() { if let it = allItems.first(where: { $0.kind == .photo }) { open(it) } }
+    func debugOpenFirstPhoto() { if let it = allItems.first(where: { $0.kind == .photo }) ?? allItems.first { open(it) } }
     /// Opens the first photo of a post with several media; returns the viewer.
     /// Opens the tag adder as the long-press menu's "为整个帖子添加标签…" does; returns its window.
     func debugShowTagPicker() -> NSWindow? {

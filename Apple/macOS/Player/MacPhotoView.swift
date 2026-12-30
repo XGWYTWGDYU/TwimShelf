@@ -253,8 +253,10 @@ final class MacPhotoView: NSView, MacViewerChrome {
             prev.leadingAnchor.constraint(equalTo: mediaGuide.leadingAnchor, constant: 20), prev.centerYAnchor.constraint(equalTo: centerYAnchor),
             next.trailingAnchor.constraint(equalTo: mediaGuide.trailingAnchor, constant: -20), next.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
-        // the panel is the app's (light or dark as the app is), not the viewer's black
-        appearanceObservation = NSApp.observe(\.effectiveAppearance, options: [.initial]) { [weak self] app, _ in
+        // the panel is the app's (light or dark as the app is), not the viewer's black: from the start,
+        // or its first frame would be dark
+        for v in [panelSurface, ground] { v.appearance = NSApp.effectiveAppearance }
+        appearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak self] app, _ in
             DispatchQueue.main.async { self?.panelSurface.appearance = app.effectiveAppearance; self?.ground.appearance = app.effectiveAppearance }
         }
         appearance = NSAppearance(named: .darkAqua)
