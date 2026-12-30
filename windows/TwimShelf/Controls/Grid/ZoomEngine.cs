@@ -1,4 +1,11 @@
-// The Photos pinch-zoom state machine (same engine as Apple/Shared/Grid/ZoomEngine.swift).
+// The Photos pinch-zoom state machine (from Apple/Shared/Grid/ZoomEngine.swift, which has since moved on).
+//
+// Not here yet: the rules for a few pictures on a large screen. The cross-fade in Tick has only its own
+// pace, so after a fast zoom out the old layout probably stays a while (from reading the code; not tried
+// in the app). The rules, and how to bring them over, are at the top of ZoomEngine in the Swift file.
+// Here they change BeginPinch, Tick, Finish, RestAnchorPoint and ZoomTiles. In ZoomTiles they replace
+// outsideAlpha, which hides a layer's pictures above and below the layout under it. The test
+// NoGhostRowAboveTopOrBelowBottom (TwimShelf.GridTests) asks for that hiding and has to change with it.
 using Windows.Foundation;
 
 namespace TwimShelf.Controls.ZoomGrid;

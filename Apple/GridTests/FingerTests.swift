@@ -139,42 +139,152 @@ final class FingerTests: XCTestCase {
         stride(from: CGFloat(150), through: 770, by: 88).map { y in CGPoint(x: x, y: y) }
     }
 
-    /// A small folder has more rows with fewer columns. Nothing stands where the page has no picture:
-    /// not when the fingers go down, not above the first row, and not past the last picture before the
-    /// next layout is nearly there.
-    func testNoGhostsOutsideASmallGrid() {
-        for count in [3, 4, 7, 18, 26, 61] {
-            for level in 0..<Self.engine(level: 0, offset: 0, count: count).cfg.levels {
-                for finger in [CGPoint(x: 60, y: 160), CGPoint(x: 200, y: 240), CGPoint(x: 60, y: 330), CGPoint(x: 360, y: 420)] {
-                    let still = Self.engine(level: level, offset: 0, count: count)
-                    var rest: [Tile] = [], touched: [Tile] = []
-                    still.restTiles(still.rest, into: &rest)
-                    still.beginPinch(at: finger, time: 0)
-                    still.zoomTiles(into: &touched)
-                    let onScreen = touched.filter { $0.x < still.cfg.width - 0.5 && $0.x + $0.side > 0.5 && $0.y < still.cfg.height - 0.5 && $0.y + $0.side > 0.5 }
-                    XCTAssert(onScreen.allSatisfy { t in rest.contains { abs($0.x - t.x) < 0.5 && abs($0.y - t.y) < 0.5 } }, "more than the page as the fingers go down: count \(count) level \(level) finger \(finger)")
-                    for script in Self.scripts {
-                        let e = Self.engine(level: level, offset: 0, count: count), cfg = e.cfg
-                        let what = "count \(count) level \(level) finger \(finger) \(script.name)"
-                        let whole = { (l: Int) in cfg.maxOffset(level: l, phase: 0) <= 0 }
-                        Self.run(e, finger: finger, script) { f in
-                            guard let z = e.zoom else { return }
-                            let page = min(Int(z.level), cfg.levels - 1), next = min(page + 1, cfg.levels - 1), v = z.level - CGFloat(page)
-                            let (lo, hi) = Self.bracket(f.side, cfg)
-                            // layouts that show whole share one top edge
-                            if [level, page, next, lo, hi].allSatisfy(whole) {
-                                for t in f.tiles { XCTAssertGreaterThan(t.y, cfg.insetTop - 0.5, "above the first row: \(what)") }
-                            }
-                            guard v < GridConfig.beyondFrom else { return }
-                            let n = cfg.columns[page], c = z.cols[page], p = f.side + cfg.gap
-                            let o = e.anchorCorner(side: f.side, z: z)
-                            for t in f.tiles {
-                                let dr = Int(((t.y - o.y) / p).rounded()), dc = min(max(Int(((t.x - o.x) / p).rounded()), -c), n - 1 - c)
-                                let i = z.anchors[page] + dr * n + dc
-                                XCTAssert(i >= 0 && i < count, "ghost at \(t.x), \(t.y) alpha \(t.alpha): \(what)")
+    // MARK: - A few pictures on a large screen
+
+    /// An 11-inch iPad on its side with ten pictures: Photos, measured from a screen recording.
+    static func pad(_ columns: [Int], level: Int = 0, count: Int = 10, offset: CGFloat = 0) -> ZoomEngine {
+        let cfg = GridConfig(width: 1373, height: 954, scale: 2, insetTop: 107, insetBottom: 64, count: count, columns: columns)
+        let e = ZoomEngine(cfg: cfg, rest: RestState(level: level, phase: 0, offset: min(offset, cfg.maxOffset(level: level, phase: 0))))
+        e.items = Array(0..<count)
+        return e
+    }
+
+    /// The tiles that can be seen, by the top of their row.
+    private static func rows(_ f: Frame, _ cfg: GridConfig, over alpha: CGFloat) -> [(y: CGFloat, photos: [Int])] {
+        let seen = f.tiles.filter { $0.alpha > alpha && $0.x < cfg.width - 1 && $0.x + $0.side > 1 && $0.y < cfg.height - 1 && $0.y + $0.side > 1 }
+        return Dictionary(grouping: seen) { ($0.y * 2).rounded() / 2 }.sorted { $0.key < $1.key }
+            .map { (y: $0.key, photos: $0.value.sorted { $0.x < $1.x }.map(\.photo)) }
+    }
+
+    /// Fingers in the empty part of the page, below the pictures: in Photos the bottom of the last row
+    /// stays where it was, whatever the size, and every layout has its own last row there.
+    func testZoomFromTheEmptyPartKeepsTheLastRow() {
+        let e = Self.pad([9, 7, 5, 3]), cfg = e.cfg
+        let bottom = cfg.insetTop + cfg.contentHeight(level: 0, phase: 0)
+        var last: [Int: [Int]] = [:]
+        let finger = CGPoint(x: 1190, y: 655)
+        Self.run(e, finger: finger, Script(name: "in and hold", steps: [(0.4, 2.7), (0.6, 2.7)])) { f in
+            guard let z = e.zoom, z.pinching else { return }
+            guard let low = Self.rows(f, cfg, over: 0.02).last else { return XCTFail("nothing on screen") }
+            XCTAssertEqual(low.y + f.side, bottom, accuracy: 2, "side \(f.side)")
+            for l in 0..<cfg.levels where abs(z.level - CGFloat(l)) < 0.01 { last[l] = low.photos }
+        }
+        // (three of them do not fill the width yet: beside them is the ninth, of the layout with five)
+        XCTAssertEqual(last[3], [9, 8], "three to a row: the tenth picture alone")
+    }
+
+    /// Fingers on the first row, zooming in: where the row under them is at every size (points, from the recording).
+    func testRowUnderTheFingersGoesAsInPhotos() {
+        let recorded: [(side: CGFloat, bottom: CGFloat)] = [(164, 296), (181, 360), (187, 382), (212, 409), (232, 409), (261, 409),
+            (284, 406), (299, 401), (315, 396), (331, 391), (358, 382), (382, 376), (400, 370), (424, 364)]
+        let e = Self.pad([9, 7, 5, 3])
+        var frames: [(CGFloat, CGFloat)] = []
+        Self.run(e, finger: CGPoint(x: 1150, y: 212), Script(name: "in", steps: [(1.2, 2.9)])) { f in
+            guard let z = e.zoom, z.pinching else { return }
+            frames.append((f.side, e.anchorCorner(side: f.side, z: z).y + f.side))
+        }
+        for r in recorded {
+            let near = frames.min { abs($0.0 - r.side) < abs($1.0 - r.side) }!
+            XCTAssertEqual(near.1, r.bottom, accuracy: 8, "side \(r.side)")
+        }
+    }
+
+    /// Zoomed in from anywhere on a page with few pictures, no empty rows stand above them: neither while
+    /// the fingers rest nor after they let go. (On the way a row may be up to one small tile lower.)
+    func testNoEmptyRowsAboveAFewPictures() {
+        for columns in [[16, 8, 5, 3], [10, 5, 3, 2], [10, 5, 3, 1]] {
+            for count in [1, 3, 7, 10, 18, 26, 40] {
+                for level in 0..<columns.count - 1 {
+                    for finger in [CGPoint(x: 60, y: 150), CGPoint(x: 700, y: 600), CGPoint(x: 1300, y: 300), CGPoint(x: 400, y: 900)] {
+                        for to: CGFloat in [1.6, 3, 5.4] {
+                            let e = Self.pad(columns, level: level, count: count), cfg = e.cfg
+                            let what = "\(columns) count \(count) level \(level) finger \(finger) to \(to)"
+                            var t = 0.0
+                            Self.run(e, finger: finger, Script(name: "in and hold", steps: [(0.3, to), (0.7, to)])) { f in
+                                t += 1.0 / 120
+                                guard let top = Self.rows(f, cfg, over: 0.3).first?.y else { return XCTFail("nothing on screen: \(what)") }
+                                let gap = top - cfg.insetTop
+                                XCTAssertLessThan(gap, cfg.pitch(level) + 1, "t \(t): \(what)")
+                                if t > 0.6 { XCTAssertLessThan(gap, 1, "t \(t): \(what)") }
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    /// A fast zoom out: the larger layouts are gone with their size. As in Photos nothing of them is
+    /// left above the first row or beside the page once the tiles are small.
+    func testFastZoomOutLeavesNothingBehind() {
+        for finger in [CGPoint(x: 700, y: 600), CGPoint(x: 1100, y: 200), CGPoint(x: 200, y: 800)] {
+            for start in 1...3 {
+                let e = Self.pad([16, 8, 5, 3], level: start, offset: 5000), cfg = e.cfg
+                let to = cfg.side(0) / cfg.side(start) * 0.95
+                var small = 0
+                Self.run(e, finger: finger, Script(name: "fast out", steps: [(0.15, to)])) { f in
+                    guard f.side < cfg.side(0) * 1.03 else { return }
+                    small += 1
+                    guard small > 8 else { return }       // (in Photos one or two frames of 60)
+                    let r = Self.rows(f, cfg, over: 0.1)
+                    XCTAssertEqual(r.count, 1, "rows at \(r.map(\.y)), from \(start), finger \(finger), frame \(small)")
+                    XCTAssertEqual(r.first?.photos, Array(0..<10), "from \(start), finger \(finger), frame \(small)")
+                }
+                XCTAssertGreaterThan(small, 8)
+            }
+        }
+    }
+
+    /// While the fingers rest the cross-fade only goes forward: nothing flickers.
+    func testCrossFadeGoesOneWay() {
+        for to: CGFloat in [1.6, 2.7, 3, 5.4] {
+            let e = Self.pad([16, 8, 5, 3])
+            var t = 0.0, level: CGFloat = 0
+            Self.run(e, finger: CGPoint(x: 700, y: 600), Script(name: "in and hold", steps: [(0.3, to), (0.7, to)])) { _ in
+                t += 1.0 / 120
+                guard let z = e.zoom, z.pinching, t > 0.35 else { return }
+                XCTAssertGreaterThanOrEqual(z.level, level, "t \(t) to \(to)")
+                level = z.level
+            }
+        }
+    }
+
+    /// Letting go never makes the picture jump: not at that moment, and not as it comes to rest.
+    func testLettingGoMovesWithoutAJump() {
+        for count in [3, 10, 40] {
+            for finger in [CGPoint(x: 700, y: 600), CGPoint(x: 200, y: 180)] {
+                for to: CGFloat in [1.3, 2.4, 5.4] {
+                    let e = Self.pad([16, 8, 5, 3], count: count), cfg = e.cfg
+                    var last: CGFloat?, step: CGFloat = 0, row = 0
+                    let end = Self.run(e, finger: finger, Script(name: "in", steps: [(0.3, to), (0.2, to)])) { f in
+                        guard let z = e.zoom, !z.pinching else { return }
+                        let y = e.anchorCorner(side: f.side, z: z).y
+                        if let last { step = max(step, abs(y - last)) }
+                        last = y
+                        row = (z.anchors[z.target] + z.phases[z.target]) / cfg.columns[z.target]
+                    }
+                    XCTAssertLessThan(step, 45, "count \(count) finger \(finger) to \(to)")
+                    let y = cfg.insetTop + CGFloat(row) * cfg.pitch(end.level) - end.offset
+                    XCTAssertEqual(last ?? y, y, accuracy: 1.5, "count \(count) finger \(finger) to \(to)")
+                }
+            }
+        }
+    }
+
+    /// The fingers going down show the page as it was, and nothing more (but for the points at the right
+    /// that whole-pixel tiles leave).
+    func testFingersDownShowThePage() {
+        for count in [3, 4, 7, 18, 26, 61] {
+            for level in 0..<4 {
+                for finger in [CGPoint(x: 60, y: 160), CGPoint(x: 700, y: 440), CGPoint(x: 1360, y: 900)] {
+                    let e = Self.pad([16, 8, 5, 3], level: level, count: count), cfg = e.cfg
+                    var rest: [Tile] = [], touched: [Tile] = []
+                    e.restTiles(e.rest, into: &rest)
+                    e.beginPinch(at: finger, time: 0)
+                    e.zoomTiles(into: &touched)
+                    let seen = touched.filter { $0.x < cfg.width - 5 && $0.x + $0.side > 0.5 && $0.y < cfg.height - 0.5 && $0.y + $0.side > 0.5 }
+                    XCTAssert(seen.allSatisfy { t in rest.contains { $0.photo == t.photo && abs($0.x - t.x) < 0.5 && abs($0.y - t.y) < 0.5 } },
+                              "count \(count) level \(level) finger \(finger)")
                 }
             }
         }

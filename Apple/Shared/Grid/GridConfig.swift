@@ -57,9 +57,8 @@ struct GridConfig {
     /// Cross-fade progress rate: base + gain·|d ln(side)/dt| per second; layer alpha = progress².
     static let fadeBase: CGFloat = 1.0
     static let fadeGain: CGFloat = 0.9
-    /// How far a layer must have come before its pictures outside the grid below it begin to show
-    /// (and those of that grid outside the layer are gone).
-    static let beyondFrom: CGFloat = 0.7
+    /// The cross-fade is never further behind the size than this many seconds (a frame of 60).
+    static let fadeCatchUp: CGFloat = 1.0 / 60
     /// Rubber band below the 5-column side (log space).
     static let rubberC: CGFloat = 0.467
     static let rubberDepth: CGFloat = 0.0566

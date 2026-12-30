@@ -1,6 +1,13 @@
 // The zoomable grid's geometry and its pinch-zoom state machine: a port of the native apps'
-// GridConfig.swift and ZoomEngine.swift (measured from the Photos app, research/FINDINGS.md), kept
-// line for line so the web grid zooms exactly as the Mac's and the iPhone's.
+// GridConfig.swift and ZoomEngine.swift (measured from the Photos app, research/FINDINGS.md), written
+// to follow them line by line. The Swift files have since moved on.
+//
+// Not here yet: the rules for a few pictures on a large screen. The cross-fade in tick() has only its
+// own pace, so after a fast zoom out the old layout probably stays a while (from reading the code; not
+// tried in the browser). The rules, and how to bring them over, are at the top of ZoomEngine in
+// Apple/Shared/Grid/ZoomEngine.swift. Here they change beginPinch(), tick(), finish(),
+// restAnchorPoint() and zoomTiles(); there is no special case to remove first. The grid has no
+// tests here, so its tests have to come along.
 
 export interface Tile {
   x: number;

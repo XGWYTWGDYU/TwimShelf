@@ -5,6 +5,16 @@ import 'dart:math' as math;
 /// There is one lattice of cells (pitch = side + gap; the gap keeps its size on screen), anchored
 /// at the photo that was under the fingers. Every column count is a *layer* that only decides
 /// which photo sits in which cell; the layers cross-fade over each other.
+///
+/// Behind the Apple version when a few pictures stand on a large screen: a zoom can open empty rows
+/// above them, and after a fast zoom out the old layout stays a while (from reading the code; not
+/// tried in this app). The rules that mend it, and how to bring them over, are at the top of
+/// `ZoomEngine` in `Apple/Shared/Grid/ZoomEngine.swift`. Here they replace:
+///
+///  * in `beginPinch`, the special case for a layer that fits the screen;
+///  * in `tick`, the pace of the cross-fade as its only limit;
+///  * in the drawing of a zoom, `reaches`, `enters` and `stays`, with `GridConfig.beyondFrom`;
+///  * the test "a small grid shows nothing outside itself", which asks for the old behaviour.
 
 /// One drawn tile, in logical pixels: how opaque it is, which item it shows, and its corner radii
 /// (left and right; the top and the bottom are the same).

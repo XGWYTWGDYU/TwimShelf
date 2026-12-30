@@ -18,6 +18,37 @@ struct Tile {
 /// One lattice of cells (pitch = side + gap, gap fixed in screen space) anchored at the
 /// photo that was under the fingers. Every column count is a *layer* that only decides which
 /// photo sits in which cell; layers cross-fade over each other.
+///
+/// # A few pictures on a large screen
+///
+/// When all pictures fit the screen, a zoom used to open empty rows above them, and after a fast zoom out
+/// the old layout stayed for over a second, past the edges of the new one. Four rules, measured from a
+/// recording of Photos on an iPad, keep both away:
+///
+/// 1. Every layer has the photo under the fingers in its own row, also a layer that fits the screen
+///    (`beginPinch`). Fingers below the pictures hold the last photo.
+/// 2. While the fingers are down, no layer's last row goes above where the page's was (`foot`): larger
+///    layouts reach up past the top of the screen. After that each layer moves to where the page can
+///    rest (`land`). `offset(level:z:)` is the only place that decides this.
+/// 3. The cross-fade keeps its own pace, but is never more than a frame or two behind the size (`fadeDue`).
+/// 4. A layer covers all its columns, also where it has no picture: what is below goes as it comes
+///    (`zoomTiles`).
+///
+/// (Photos in the iOS 27.2 simulator differs in rule 2 while the fingers are down: from the empty part it
+/// holds the top left, and the last row can go down to the bottom of the screen. The recording was followed.)
+///
+/// # The other versions of this engine
+///
+/// Flutter (`flutter/app/lib/grid/zoom_engine.dart`), the web (`web/app/src/pages/grid/zoom.ts`) and Windows
+/// (`windows/TwimShelf/Controls/Grid/ZoomEngine.cs`) do not have these rules; the note at the top of each
+/// says what it does instead. To bring them over:
+///
+/// - Take all four rules together: they were only tested that way.
+/// - `foot` is set when the fingers go down, and `land` starts at 0. Fingers that come back during the
+///   settle go on from the `land` reached (`landFrom`), or the picture jumps.
+/// - The zoom is over only when the offset has arrived too, not just the size (`remaining` in `tick`).
+/// - `fadeDue` may only push the fade on towards its target; without that check it wavers there.
+/// - The tests are in `FingerTests.swift`, "A few pictures on a large screen". Bring them first and see them fail.
 final class ZoomEngine {
     var cfg: GridConfig
     var rest: RestState
@@ -56,6 +87,13 @@ final class ZoomEngine {
         /// How far the page is scrolled for the header: before the fingers lift, and where it goes then.
         var headFrom: CGFloat = 0, headTo: CGFloat = 0
         var headTime: CGFloat = 0     // since they lifted
+        /// The bottom of the last row as the fingers went down (or of the page, if it goes on below). No
+        /// layer's last row is pulled above it while they are down.
+        var foot: CGFloat
+        /// How far every layer has gone from there to where it may come to rest: when the fingers went
+        /// down on it, and now.
+        var landFrom: CGFloat = 0, land: CGFloat = 0
+        var landTime: CGFloat = 0     // since they lifted
     }
 
     init(cfg: GridConfig, rest: RestState) {
@@ -77,6 +115,7 @@ final class ZoomEngine {
             z.pinching = true
             z.headFrom = headerOffset(z)
             z.headTo = z.headFrom
+            z.landFrom = z.land
             z.lastTime = time
             zoom = z
             return
@@ -87,6 +126,7 @@ final class ZoomEngine {
         let cy = finger.y - cfg.insetTop + rest.offset
         let col = min(max(Int(floor(finger.x / pitch)), 0), n - 1)
         let row = max(0, Int(floor(cy / pitch)))
+        // (below the pictures the last one, as in Photos: every layer has its own last row there)
         let index = min(max(row * n + col - rest.phase, 0), max(cfg.count - 1, 0))
         let c = cfg.cell(of: index, level: lv, phase: rest.phase)
         let rel = CGPoint(x: (finger.x - CGFloat(c.col) * pitch) / side,
@@ -97,20 +137,15 @@ final class ZoomEngine {
         var anchors = [Int](repeating: index, count: cfg.levels)
         for l in 0..<cfg.levels where l != lv {
             (cols[l], phases[l], anchors[l]) = chooseColumn(level: l, anchor: index, rel: rel, finger: finger)
-            // A layer that fits the screen as a whole rests at the top. From a page whose top shows too, the
-            // two keep one top edge all the way: the same row is under the fingers in both (there may be
-            // no picture in it). By the photo's own row, one would reach above the other's first row.
-            if cfg.maxOffset(level: l, phase: 0) <= 0, rest.phase == 0, rest.offset < cfg.insetTop + side {
-                phases[l] = 0
-                anchors[l] = c.row * cfg.columns[l] + cols[l]
-            }
         }
         cols[lv] = c.col; phases[lv] = rest.phase
         let ln0 = log(side)
         zoom = Zoom(anchor: index, rel: rel, cols: cols, anchors: anchors, phases: phases,
                     finger: finger, fingerOffset: .zero,
                     lnBase: ln0, lnRaw: ln0, lnFinger: ln0, lnStart: ln0, level: CGFloat(lv), target: lv,
-                    prevLnRaw: ln0, prevLnSide: ln0, lastTime: time, headFrom: rest.offset, headTo: rest.offset)
+                    prevLnRaw: ln0, prevLnSide: ln0, lastTime: time, headFrom: rest.offset, headTo: rest.offset,
+                    foot: min(cfg.height - cfg.insetBottom,
+                              cfg.insetTop + cfg.contentHeight(level: lv, phase: rest.phase) - rest.offset))
     }
 
     func pinchChanged(scale: CGFloat, finger: CGPoint) {
@@ -140,6 +175,7 @@ final class ZoomEngine {
         z.lnVel = v
         z.headTo = restState(z).offset
         z.headTime = 0
+        z.landTime = 0
         zoom = z
     }
 
@@ -155,6 +191,9 @@ final class ZoomEngine {
             z.lnRaw += (z.lnFinger - z.lnRaw) * (smooths ? 1 - exp(-3 * dt / GridConfig.pinchSmoothing) : 1)
         } else {
             z.headTime += dt
+            z.landTime += dt
+            let wt = GridConfig.springOmega * z.landTime
+            z.land = 1 - (1 - z.landFrom) * (1 + wt) * exp(-wt)
             let goal = log(cfg.side(z.target))
             let w = GridConfig.springOmega
             var t = dt
@@ -183,10 +222,17 @@ final class ZoomEngine {
         let rate = GridConfig.fadeBase + GridConfig.fadeGain * z.sideRate
         let diff = CGFloat(z.target) - z.level
         z.level += (diff > 0 ? 1 : -1) * min(abs(diff), rate * dt)
+        // At least as far as the size has come, in a frame or two: however fast the fingers, a layout is
+        // gone when its size is.
+        let due = fadeDue(side: s, target: z.target)
+        if (diff > 0 && z.level < due) || (diff < 0 && z.level > due) {
+            z.level += (due - z.level) * (1 - exp(-dt / GridConfig.fadeCatchUp))
+        }
         zoom = z
 
         // Done once the remaining motion is below a third of a pixel and the fade has landed.
-        let remaining = abs(z.lnRaw - log(cfg.side(z.target))) * cfg.side(z.target)
+        let remaining = max(abs(z.lnRaw - log(cfg.side(z.target))) * cfg.side(z.target),
+                            abs(offset(level: z.target, z: z) - restState(z).offset))
         if !z.pinching, remaining < 0.33 / cfg.scale, abs(z.lnVel) < 0.02,
            abs(z.level - CGFloat(z.target)) < 0.02, !hasHeader || z.headTime >= GridConfig.headerGlide {
             return finish()
@@ -219,6 +265,21 @@ final class ZoomEngine {
         return t
     }
 
+    /// How far the cross-fade must have come at a side, on the way to the target: from the side at which
+    /// the next layer latches to the one at which it rests.
+    private func fadeDue(side s: CGFloat, target: Int) -> CGFloat {
+        guard s > cfg.side(0) else { return 0 }
+        for l in 0..<(cfg.levels - 1) where s < cfg.side(l + 1) {
+            let a = log(cfg.side(l)), b = log(cfg.side(l + 1))
+            if target > l {
+                let from = log(cfg.up(l))
+                return CGFloat(l) + clampf((log(s) - from) / (b - from), 0, 1)
+            }
+            return max(CGFloat(target), CGFloat(l) + clampf((log(s) - a) / (log(cfg.down(l)) - a), 0, 1))
+        }
+        return CGFloat(target)
+    }
+
     private func finish() -> RestState? {
         guard let z = zoom else { return nil }
         rest = restState(z)
@@ -229,12 +290,8 @@ final class ZoomEngine {
     /// Where the grid comes to rest from here.
     private func restState(_ z: Zoom) -> RestState {
         let l = z.target
-        let r = restAnchorPoint(level: l, z: z)
-        let n = cfg.columns[l]
-        let row = (z.anchors[l] + z.phases[l]) / n
-        let contentY = CGFloat(row) * cfg.pitch(l) + z.rel.y * cfg.side(l)
-        let offset = clampf(cfg.insetTop + contentY - r.y, 0, cfg.maxOffset(level: l, phase: z.phases[l]))
-        return RestState(level: l, phase: z.phases[l], offset: offset)
+        return RestState(level: l, phase: z.phases[l],
+                         offset: clampf(wanted(level: l, z: z), 0, cfg.maxOffset(level: l, phase: z.phases[l])))
     }
 
     // MARK: - Anchor geometry
@@ -259,15 +316,27 @@ final class ZoomEngine {
         return (col, phase, anchor)
     }
 
-    /// Where the anchor point would be on screen if the grid came to rest in layer `l`.
+    /// The anchor point in the content of layer `l`.
+    private func contentY(level l: Int, z: Zoom) -> CGFloat {
+        CGFloat((z.anchors[l] + z.phases[l]) / cfg.columns[l]) * cfg.pitch(l) + z.rel.y * cfg.side(l)
+    }
+
+    /// The scroll offset of layer `l` with the anchor point at the fingers.
+    private func wanted(level l: Int, z: Zoom) -> CGFloat { cfg.insetTop + contentY(level: l, z: z) - z.finger.y }
+
+    /// The scroll offset of layer `l` at this moment. With the fingers down its last row may be as high as
+    /// the page's was (Photos does the same: with few pictures the larger layouts reach above the screen,
+    /// and no empty rows open above them); after that it goes to where the page can rest.
+    private func offset(level l: Int, z: Zoom) -> CGFloat {
+        let o = wanted(level: l, z: z), phase = z.phases[l]
+        let held = clampf(o, 0, max(0, cfg.insetTop + cfg.contentHeight(level: l, phase: phase) - z.foot))
+        return held + (clampf(o, 0, cfg.maxOffset(level: l, phase: phase)) - held) * z.land
+    }
+
+    /// Where the anchor point is on screen with the grid in layer `l`.
     private func restAnchorPoint(level l: Int, z: Zoom) -> CGPoint {
-        let n = cfg.columns[l]
-        let side = cfg.side(l), pitch = cfg.pitch(l)
-        let row = (z.anchors[l] + z.phases[l]) / n
-        let x = CGFloat(z.cols[l]) * pitch + z.rel.x * side
-        let contentY = CGFloat(row) * pitch + z.rel.y * side
-        let o = clampf(cfg.insetTop + contentY - z.finger.y, 0, cfg.maxOffset(level: l, phase: z.phases[l]))
-        return CGPoint(x: x, y: cfg.insetTop + contentY - o)
+        CGPoint(x: CGFloat(z.cols[l]) * cfg.pitch(l) + z.rel.x * cfg.side(l),
+                y: cfg.insetTop + contentY(level: l, z: z) - offset(level: l, z: z))
     }
 
     /// The header's place while it glides (within its own height: from far off it comes in from the edge).
@@ -301,7 +370,10 @@ final class ZoomEngine {
             let t = (s - cfg.side(l)) / (cfg.side(l + 1) - cfg.side(l))
             return CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
         }
-        return restAnchorPoint(level: cfg.levels - 1, z: z)
+        // Larger than the last layer it grows about the fingers, or about the nearest point of the photo
+        // when they are beside it (it would be pushed off the screen).
+        let r = restAnchorPoint(level: cfg.levels - 1, z: z), over = s - cfg.side(cfg.levels - 1)
+        return CGPoint(x: r.x + (z.rel.x - clampf(z.rel.x, 0, 1)) * over, y: r.y + (z.rel.y - clampf(z.rel.y, 0, 1)) * over)
     }
 
     /// The top left of the cell under the fingers, which every layer shares.
@@ -328,8 +400,6 @@ final class ZoomEngine {
                          columns: cfg.columns[rest.level])
     }
 
-    private static func smooth(_ x: CGFloat) -> CGFloat { let t = clampf(x, 0, 1); return t * t * (3 - 2 * t) }
-
     /// Tiles for the current zoom frame, back to front.
     func zoomTiles(into out: inout [Tile]) {
         guard let z = zoom else { return }
@@ -344,21 +414,6 @@ final class ZoomEngine {
         }
         let drMin = Int(floor(-ay / p)), drMax = Int(floor((cfg.height - ay) / p))
         let dcScreenMin = Int(floor(-ax / p)), dcScreenMax = Int(floor((cfg.width - ax) / p))
-
-        // The layer that is the page now, and the one fading in over it. Where only one of them has a
-        // picture (above the other's first row, past its last picture) there is nothing to fade with, and
-        // it would show as a ghost outside the grid: the page's go early, the other's come late. The denser
-        // layers under them only fill in at the sides, along the page's own rows.
-        let page = min(max(Int(z.level), 0), cfg.levels - 1), coming = page + 1
-        let v = coming < cfg.levels ? clampf(z.level - CGFloat(page), 0, 1) : 0
-        let from = GridConfig.beyondFrom
-        let enters = Self.smooth((v - from) / (1 - from)), stays = 1 - Self.smooth(v / from)
-        /// Whether the layer has a picture in that cell, or (beside its columns) at the end of that row.
-        func reaches(_ l: Int, _ dr: Int, _ dc: Int) -> Bool {
-            let n = cfg.columns[l], c = z.cols[l]
-            let i = z.anchors[l] + dr * n + min(max(dc, -c), n - 1 - c)
-            return i >= 0 && i < cfg.count
-        }
 
         for l in 0..<cfg.levels {
             if l > 0 && alpha[l] <= 0.001 { continue }
@@ -379,13 +434,12 @@ final class ZoomEngine {
                     if idx < 0 || idx >= cfg.count { continue }
                     let x = ax + CGFloat(dc) * p, y = ay + CGFloat(dr) * p
                     if hidden.contains(items[idx]) { continue }
+                    // A layer covers its columns, also where it has no picture (above its first row, past
+                    // its last one): what is below goes as it comes, as in Photos.
                     var a = alpha[l]
-                    if l == coming {
-                        if !reaches(page, dr, dc) { a *= enters }
-                    } else if !reaches(page, dr, dc) {
-                        a = 0
-                    } else if v > 0, !reaches(coming, dr, dc) {
-                        a *= stays
+                    for m in (l + 1)..<max(cfg.levels, l + 1) where alpha[m] > 0 {
+                        let cm = z.cols[m], nm = cfg.columns[m], im = z.anchors[m] + dr * nm + dc
+                        if dc >= -cm, dc < nm - cm, im < 0 || im >= cfg.count { a *= 1 - alpha[m] }
                     }
                     if a <= 0.001 { continue }
                     out.append(Tile(x: x, y: y, side: s, alpha: a, index: idx, photo: items[idx],
