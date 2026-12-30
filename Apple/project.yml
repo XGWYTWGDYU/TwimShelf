@@ -19,8 +19,8 @@ settings:
     # The native apps' own version (iOS, iPadOS, macOS and their share extensions): raise it to
     # release them (apple-v<version>; the other front ends have their own). The build number goes
     # up with every release.
-    MARKETING_VERSION: 2.3.0
-    CURRENT_PROJECT_VERSION: 23
+    MARKETING_VERSION: 3.0.0
+    CURRENT_PROJECT_VERSION: 30
     SWIFT_VERSION: "5.0"
     SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/../core/include/tl_core.h
     OTHER_LDFLAGS: -ltl_core
