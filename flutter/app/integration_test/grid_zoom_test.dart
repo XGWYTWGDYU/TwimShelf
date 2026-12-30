@@ -92,7 +92,7 @@ void main() {
   });
 
   testWidgets('the storage page measures', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: StoragePage(library: library)));
+    await tester.pumpWidget(MaterialApp(home: StoragePage(library: library, onDeleteEverything: () async {})));
     for (var i = 0; i < 100 && find.textContaining('Isolate').evaluate().isEmpty && find.byType(CircularProgressIndicator).evaluate().isNotEmpty; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
       await tester.pump();

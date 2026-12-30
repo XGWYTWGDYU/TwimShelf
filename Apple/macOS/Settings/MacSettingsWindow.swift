@@ -72,7 +72,7 @@ struct MacSettings: SettingsContainer {
 
     var settingsBody: some SettingsContent {
         SettingsPage(L("common.library"), systemImage: "photo.stack") { SettingsPane.library.page }
-            .settingsTags([L("update.check"), L("wipe.title")])
+            .settingsTags([L("update.check")])
         SettingsSection(L("settings.section.content")) {
             SettingsPage(L("common.downloadPosts"), systemImage: "arrow.down.circle") { SettingsPane.download.page }
                 .settingsTags(["Cookie", L("settings.batch")])
@@ -92,7 +92,7 @@ struct MacSettings: SettingsContainer {
         }
         SettingsSection(L("sidebar.app")) {
             SettingsPage(L("storage.title"), systemImage: "internaldrive") { SettingsPane.storage.page }
-                .settingsTags([L("offload.title")])
+                .settingsTags([L("offload.title"), L("wipe.title")])
             SettingsPage(L("settings.about"), systemImage: "info.circle") { SettingsPane.about.page }
         }
     }

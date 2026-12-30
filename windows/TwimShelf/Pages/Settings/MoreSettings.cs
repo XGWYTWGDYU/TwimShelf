@@ -66,7 +66,7 @@ public sealed partial class StorageSettings(LibraryModel library) : SettingsSubp
         if (!_started) { _started = true; _ = Measure(); }
         Clear();
         var u = _usage;
-        if (u == null) { Card(_error == null ? L("storage.measuring") : L("storage.failed", _error), null, null, _error == null ? new ProgressRing { IsActive = true, Width = 20, Height = 20 } : null); return; }
+        if (u == null) { Card(_error == null ? L("storage.measuring") : L("storage.failed", _error), null, null, _error == null ? new ProgressRing { IsActive = true, Width = 20, Height = 20 } : null); Wipe(); return; }
         var bar = new Grid { Height = 14, CornerRadius = new CornerRadius(7), Margin = new Thickness(0, 8, 0, 4) };
         var col = 0;
         foreach (var g in u.Groups.Where(g => g.Bytes > 0))
@@ -111,6 +111,16 @@ public sealed partial class StorageSettings(LibraryModel library) : SettingsSubp
         var clear = new Button { Content = size > 0 ? $"{L("storage.clear.selected")}  {Format.Bytes(size)}" : L("storage.clear.selected"), IsEnabled = size > 0, Style = (Style)Application.Current.Resources["AccentButtonStyle"], HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
         clear.Click += (_, _) => _ = ClearSelected(size);
         Add(clear);
+        Wipe();
+    }
+
+    /// Clearing everything this device holds: last on the page, whether or not it could be measured.
+    void Wipe() => Action(L("settings.wipe.button"), L("settings.wipe.footer"), "\uE74D", () => _ = WipeAll(), danger: true).Margin = new Thickness(0, 30, 0, 0);
+
+    async Task WipeAll()
+    {
+        await SettingsRoot.Wipe(library);
+        await Measure();
     }
 
     async Task ClearSelected(long size)

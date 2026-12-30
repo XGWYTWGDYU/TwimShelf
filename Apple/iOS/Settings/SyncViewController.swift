@@ -196,7 +196,7 @@ final class SyncViewController: FormViewController {
         let message = [L("sync.leave.message"), OffloadSupport.leaveWarning()].compactMap { $0 }.joined(separator: "\n\n")
         let a = UIAlertController(title: L("sync.leave.title"), message: message, preferredStyle: .alert)
         a.addAction(UIAlertAction(title: L("sync.leave.keep"), style: .default) { _ in SyncService.shared.leaveAccount() })
-        // the same as 清除所有数据 in 设置, with its confirmation: it leaves the account too
+        // the same as 清除所有数据 in 存储空间, with its confirmation: it leaves the account too
         a.addAction(UIAlertAction(title: L("sync.leave.deleteAll"), style: .destructive) { [weak self] _ in
             (self?.navigationController?.viewControllers.first { $0 is SettingsViewController } as? SettingsViewController)?.confirmWipe()
         })

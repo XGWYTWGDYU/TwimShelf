@@ -19,7 +19,7 @@ struct SettingsRootView: View {
             hero(stats, svc)
             ActivityCard(kinds: [.download, .model, .tagging, .importing])
 
-            // updates (GitHub builds only) and starting with the Mac; then clearing everything
+            // updates (GitHub builds only) and starting with the Mac
             FormSection(title: L("sidebar.app")) {
                 if UpdateCheck.repo != nil {
                     CardRow(symbol: "arrow.down.app.fill", color: .blue, title: L("update.check")) {
@@ -29,7 +29,6 @@ struct SettingsRootView: View {
                 }
                 LoginItemRow()
             }
-            danger
         }
         .onAppear { live.start() }
         .onDisappear { live.stop() }
@@ -49,14 +48,6 @@ struct SettingsRootView: View {
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { CardSurface() }
-    }
-
-    private var danger: some View {
-        Card(tint: .red, spacing: 12) {
-            CardRow(symbol: "trash.fill", color: .red, title: L("wipe.title")) {
-                Button(L("common.eraseEllipsis"), role: .destructive) { MacWipeFlow.start(env.window) }.accessibilityIdentifier("wipeAll")
-            }
-        }
     }
 }
 
@@ -699,7 +690,8 @@ struct StoragePageView: View {
             StorageUsageView(links: StorageLinks(
                 models: { env.open(L("common.aiModels"), .models) },
                 optimizeStorage: { env.open(L("offload.title"), .optimizeStorage) },
-                importRecords: { env.open(L("common.importAndBackup"), .transfer) }))
+                importRecords: { env.open(L("common.importAndBackup"), .transfer) },
+                wipe: { MacWipeFlow.start(env.window) }))
         }
     }
 }

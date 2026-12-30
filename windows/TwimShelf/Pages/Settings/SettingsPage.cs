@@ -188,7 +188,7 @@ public sealed partial class SettingsPage : UserControl, IShellPage
 }
 
 /// The root: the library's counts, then 内容, 外观, 浏览与播放, 卡片, 应用锁, 智能与同步, the data
-/// folder, 检查更新, 存储空间 and 关于, and 清除所有数据 last — the other apps' order.
+/// folder, 检查更新, 存储空间 (with 清除所有数据) and 关于 — the other apps' order.
 public sealed partial class SettingsRoot(LibraryModel library) : SettingsSubpage
 {
     public override string Title => L("place.settings");
@@ -300,8 +300,6 @@ public sealed partial class SettingsRoot(LibraryModel library) : SettingsSubpage
         Nav(L("storage.title"), null, "", () => new StorageSettings(library), "settings-storage");
         Nav(L("settings.about"), null, "", () => new AboutSettings(library), "settings-about");
 
-        // set apart (no heading of its own, as the other apps)
-        Action(L("settings.wipe.button"), L("settings.wipe.footer"), "", () => _ = Wipe(library), danger: true).Margin = new Thickness(0, 30, 0, 0);
     }
 
     /// 清除所有数据, as the other apps: typed to confirm; the AI models stay unless chosen.

@@ -31,7 +31,10 @@ final class StorageViewController: UIHostingController<AnyView> {
             models: { [weak self] in self?.navigationController?.pushViewController(ModelsViewController(), animated: true) },
             optimizeStorage: { [weak self] in self?.navigationController?.pushViewController(OptimizeStorageViewController(), animated: true) },
             importRecords: { [weak self] in self?.navigationController?.pushViewController(ImportHistoryViewController(), animated: true) },
-            openPart: { [weak self] key in self?.openPart(key) })
+            openPart: { [weak self] key in self?.openPart(key) },
+            wipe: { [weak self] in
+                (self?.navigationController?.viewControllers.first { $0 is SettingsViewController } as? SettingsViewController)?.confirmWipe()
+            })
     }
 
     private func openPart(_ key: String) {

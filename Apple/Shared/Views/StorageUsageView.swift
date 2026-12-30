@@ -7,6 +7,8 @@ struct StorageLinks {
     var importRecords: (() -> Void)?
     /// A part's page: iOS pushes it, the Mac shows it as a sheet (nil: the view shows the sheet itself).
     var openPart: ((String) -> Void)?
+    /// Clears everything on this device (the app asks first).
+    var wipe: (() -> Void)?
 }
 
 /// The numbers of 存储空间, shared by the page and a part's page: the last measurement shows at
@@ -156,7 +158,7 @@ struct StorageBadge: View {
 
 /// 存储空间, as the system's own Storage page (iOS, iPadOS and the Mac): the library's total
 /// over a bar of its parts, 推荐 (what can be cleared and how much it frees), and a row for each
-/// part that opens its page. Nothing is cleared on this page itself.
+/// part that opens its page. Clearing everything is its last row.
 struct StorageUsageView: View {
     let links: StorageLinks
     @ObservedObject private var m = StorageModel.shared
@@ -194,6 +196,7 @@ struct StorageUsageView: View {
                     partRow(key)
                 }
             }
+            if let wipe = links.wipe { card { wipeRow(wipe) } }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear {
@@ -288,6 +291,24 @@ struct StorageUsageView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("storage-" + key)
+    }
+
+    /// Clearing everything: the last thing on the page that measures it.
+    private func wipeRow(_ wipe: @escaping () -> Void) -> some View {
+        Button(role: .destructive, action: wipe) {
+            HStack(spacing: 0) {
+                Image(systemName: "trash.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 26, height: 26)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.red))
+                    .frame(width: 56)
+                Text(L("settings.wipe.button")).font(.system(size: StorageLook.isMac ? 13.5 : 16)).foregroundStyle(.red)
+                Spacer(minLength: 8)
+            }
+            .frame(minHeight: StorageLook.isMac ? 42 : 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("wipeAll")
     }
 
     private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {

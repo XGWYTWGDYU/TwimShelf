@@ -738,6 +738,7 @@ enum MacWipeFlow {
                     SyncService.shared.resetForWipe()
                     NotificationCenter.default.post(name: .libraryChanged, object: nil)
                     ActivityCenter.shared.refreshStats()
+                    StorageModel.shared.measure()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated { ModelStore.shared.configure(); SyncService.shared.start() } }
                     macAlert(window, L("settings.wipe.done"), L("settings.wipe.doneMessage"))
                 }

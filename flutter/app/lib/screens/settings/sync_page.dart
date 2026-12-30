@@ -155,7 +155,7 @@ class _SyncPageState extends State<SyncPage> {
       ),
     );
     if (choice == 'keep') await sync.leave();
-    // the same as 清除所有数据 in 设置, with its confirmation: it leaves the account too
+    // the same as 清除所有数据 in 存储空间, with its confirmation: it leaves the account too
     if (choice == 'delete' && mounted) await widget.onDeleteEverything();
   }
 

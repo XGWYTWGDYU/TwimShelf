@@ -115,7 +115,6 @@ class _SettingsPageState extends State<SettingsPage> {
       builder: (context, _) {
         final s = library.stats;
         final prefs = Prefs.instance;
-        final scheme = Theme.of(context).colorScheme;
         void push(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
         Widget nav(Key? key, IconData icon, String title, String? detail, Widget Function() page, {String? mascot}) => ListTile(
               key: key,
@@ -195,17 +194,10 @@ class _SettingsPageState extends State<SettingsPage> {
                     onTap: () => Updates.checkNow(context),
                   ),
                 ]),
-              // last: what the app takes on this device, the app itself, and clearing everything
+              // last: what the app takes on this device (and clearing everything), and the app itself
               _Section(children: [
-                nav(const ValueKey('settings-storage'), Icons.storage, L('storage.title'), null, () => StoragePage(library: library)),
+                nav(const ValueKey('settings-storage'), Icons.storage, L('storage.title'), null, () => StoragePage(library: library, onDeleteEverything: _wipe)),
                 nav(const ValueKey('settings-about'), Icons.info_outline, L('settings.about'), null, () => AboutPage(report: _report)),
-              ]),
-              _Section(footer: L('settings.wipe.footer'), children: [
-                ListTile(
-                  leading: const SettingsIcon(Icons.delete_forever, danger: true),
-                  title: Text(L('settings.wipe.button'), style: TextStyle(color: scheme.error)),
-                  onTap: _wipe,
-                ),
               ]),
             ],
           ),

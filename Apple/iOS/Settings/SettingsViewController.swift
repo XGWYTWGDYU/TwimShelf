@@ -187,7 +187,7 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
             ]))
         }
         s += [
-            // last: what the app takes on this device, the app itself, and clearing everything
+            // last: what the app takes on this device (and clearing everything), and the app itself
             Section(id: "storage", rows: [
                 .navigation(L("storage.title"), icon: .init("internaldrive.fill", .systemGray), id: "n:storage") { [weak self] in
                     self?.navigationController?.pushViewController(StorageViewController(), animated: true) },
@@ -195,9 +195,6 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
                     guard let self else { return }
                     self.navigationController?.pushViewController(AboutViewController(), animated: true)
                 },
-            ]),
-            Section(id: "wipe", rows: [
-                .button(L("settings.wipe.button"), icon: .init("trash.fill", .systemRed), destructive: true) { [weak self] in self?.confirmWipe() },
             ]),
         ]
         sections = s
@@ -557,7 +554,9 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in self?.subpage?.reveal(row: "ck:add", in: "cookie") }
     }
 
+    /// Asked on the page that is open: 存储空间, or 同步 when leaving the account.
     func confirmWipe() {
+        let page = navigationController?.topViewController ?? self
         let a = UIAlertController(title: L("settings.wipe.title"), message: L("settings.wipe.message"), preferredStyle: .alert)
         a.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel))
         for (title, models) in [(L("settings.wipe.keepModels"), false), (L("settings.wipe.withModels"), true)] {
@@ -569,10 +568,10 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
                     guard b.textFields?.first?.text == L("settings.wipe.word") else { return }
                     self?.performWipe(includeModels: models)
                 })
-                self?.present(b, animated: true)
+                page.present(b, animated: true)
             })
         }
-        present(a, animated: true)
+        page.present(a, animated: true)
     }
 
     private func performWipe(includeModels: Bool) {
@@ -591,7 +590,10 @@ final class SettingsViewController: FormViewController, UIDocumentPickerDelegate
             NotificationCenter.default.post(name: .libraryChanged, object: nil)
             ActivityCenter.shared.refreshStats()
             self?.build()
-            self?.alert(L("settings.wipe.done"), L("settings.wipe.doneMessage"))
+            StorageModel.shared.measure()
+            let done = UIAlertController(title: L("settings.wipe.done"), message: L("settings.wipe.doneMessage"), preferredStyle: .alert)
+            done.addAction(UIAlertAction(title: L("common.ok"), style: .default))
+            (self?.navigationController?.topViewController ?? self)?.present(done, animated: true)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { ModelStore.shared.configure(); SyncService.shared.start() }
         }
     }

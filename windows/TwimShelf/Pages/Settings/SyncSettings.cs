@@ -194,7 +194,7 @@ public sealed partial class SyncSettings : SettingsSubpage
         var message = string.Join("\n\n", new[] { L("sync.leave.message"), OptimizeStorageSettings.LeaveWarning() }.Where(t => t != null));
         var c = await Dialogs.Choose(W, L("sync.leave.title"), message, L("sync.leave.keep"), L("sync.leave.deleteAll"));
         if (c == 0) await Sync.Leave();
-        // the same as 清除所有数据 in 设置, with its confirmation: it leaves the account too
+        // the same as 清除所有数据 in 存储空间, with its confirmation: it leaves the account too
         if (c == 1) await SettingsRoot.Wipe(_library);
     }
 }

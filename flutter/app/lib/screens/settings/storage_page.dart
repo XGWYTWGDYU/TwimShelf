@@ -18,8 +18,11 @@ import '../../services/format.dart';
 /// what each part holds. The same groups and the same actions as the native apps': how it compares
 /// with the free space, clearing what can be made again or was asked to go, managing the models.
 class StoragePage extends StatefulWidget {
-  const StoragePage({super.key, required this.library});
+  const StoragePage({super.key, required this.library, required this.onDeleteEverything});
   final LibraryModel library;
+
+  /// 清除所有数据, asked first.
+  final Future<void> Function() onDeleteEverything;
 
   @override
   State<StoragePage> createState() => _StoragePageState();
@@ -162,12 +165,15 @@ class _StoragePageState extends State<StoragePage> {
         top: false,
         bottom: false,
         child: u == null
-            ? SettingsSection(children: [
-                ListTile(
+            ? ListView(children: [
+                SettingsSection(children: [
+                  ListTile(
                   key: const ValueKey('storage-state'),
                   leading: _error == null ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(Icons.error_outline, color: scheme.error),
                   title: Text(_error == null ? L('storage.measuring') : L('storage.failed', ['$_error'])),
                 ),
+                ]),
+                _wipeSection(),
               ])
             : Center(
                 child: ConstrainedBox(
@@ -182,12 +188,26 @@ class _StoragePageState extends State<StoragePage> {
                       ]),
                     ),
                     for (final (title, keys) in _sections) _section(context, u, title, keys),
+                    _wipeSection(),
                   ]),
                 ),
               ),
       ),
     );
   }
+
+  /// Clearing everything this device holds: last on the page, whether or not it could be measured.
+  Widget _wipeSection() => SettingsSection(footer: L('settings.wipe.footer'), children: [
+        ListTile(
+          key: const ValueKey('storage-wipe'),
+          leading: const SettingsIcon(Icons.delete_forever, danger: true),
+          title: Text(L('settings.wipe.button'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          onTap: () async {
+            await widget.onDeleteEverything();
+            if (mounted) await _measure();
+          },
+        ),
+      ]);
 
   /// A heading with the section's total, then its parts as joined cards, largest first.
   Widget _section(BuildContext context, StorageUsage u, String title, List<String> keys) {
