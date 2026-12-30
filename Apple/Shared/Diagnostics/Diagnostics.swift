@@ -14,13 +14,11 @@ import AppKit
 /// and links, paths and file names are replaced by placeholders. Export it with `Diagnostics.export`.
 enum AppLog {
     enum Level: String, Codable { case info, warn, error }
-    struct Entry: Codable, Hashable { let t: Double; let level: Level; let cat: String; let msg: String
-        var date: Date { Date(timeIntervalSince1970: t) } }
+    struct Entry: Codable, Hashable { let t: Double; let level: Level; let cat: String; let msg: String }
 
     static var dir: URL { Core.libraryDirectory.appendingPathComponent("logs", isDirectory: true) }
     static var file: URL { dir.appendingPathComponent("app.log") }
     private static let queue = DispatchQueue(label: "AppLog", qos: .utility)
-    static let changed = Notification.Name("AppLog.changed")
 
     static func info(_ cat: String, _ msg: String) { write(.info, cat, msg) }
     static func warn(_ cat: String, _ msg: String) { write(.warn, cat, msg) }
@@ -41,7 +39,6 @@ enum AppLog {
             line.append(0x0A)
             if let h = try? FileHandle(forWritingTo: file) { h.seekToEndOfFile(); h.write(line); try? h.close() }
             else { try? line.write(to: file) }
-            if level != .info { DispatchQueue.main.async { problemCount = min(problemCount + 1, 200); NotificationCenter.default.post(name: changed, object: nil) } }
             #if DEBUG
             NSLog("[%@/%@] %@", level.rawValue, cat, e.msg)
             #endif
@@ -65,30 +62,6 @@ enum AppLog {
             let fm = FileManager.default
             for n in ["app.log", "app.1.log", "diagnostics.log", "diagnostics.1.log", "crashes"] { try? fm.removeItem(at: dir.appendingPathComponent(n)) }
             try? fm.createDirectory(at: dir.appendingPathComponent("crashes"), withIntermediateDirectories: true)
-        }
-        DispatchQueue.main.async { problemCount = 0; NotificationCenter.default.post(name: changed, object: nil) }
-    }
-
-    /// How many warnings and errors the log holds (capped at 200, like the list), kept up to date
-    /// as they are written: the settings pages show it on every refresh, and re-reading the log
-    /// file each time on the main thread made them stutter while a download was running.
-    private(set) static var problemCount: Int = {
-        DispatchQueue.global(qos: .utility).async {
-            let n = recentProblems().count
-            DispatchQueue.main.async { problemCount = n; NotificationCenter.default.post(name: changed, object: nil) }
-        }
-        return 0
-    }()
-
-    /// Warnings and errors, newest first.
-    static func recentProblems(limit: Int = 200) -> [Entry] {
-        queue.sync {
-            var lines: [Entry] = []
-            for f in [dir.appendingPathComponent("app.1.log"), file] {
-                guard let d = try? Data(contentsOf: f) else { continue }
-                for l in d.split(separator: 0x0A) { if let e = try? JSONDecoder().decode(Entry.self, from: l), e.level != .info { lines.append(e) } }
-            }
-            return Array(lines.reversed().prefix(limit))
         }
     }
 }

@@ -546,7 +546,6 @@ extension AppDelegate {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { log.append("视频+照片: results=\(self.feed.resultMediaIds.count)") }
             }),
             ("5-tags", { self.settings.open(); self.settings.open(L("common.tags")) }),
-            ("6-problems", { self.settings.open(L("settings.about"), then: SettingsRoute(title: L("common.problemLog"), pane: .problems)) }),
             ("6b-settings-root", { self.settings.open(L("common.library")) }),
             ("V1-photo-viewer", {
                 self.root.go(.browse)
@@ -853,8 +852,7 @@ extension AppDelegate {
             ("library", L("common.library"), nil), ("download", L("common.downloadPosts"), nil), ("transfer", L("common.importAndBackup"), nil),
             ("tags", L("common.tags"), nil), ("models", L("common.aiModels"), nil), ("store", L("common.aiModels"), SettingsRoute(title: L("hub.title"), pane: .modelHub)),
             ("sync", L("common.sync"), nil), ("extension", L("ext.title"), nil), ("display", L("settings.display"), nil), ("privacy", L("applock.section"), nil),
-            ("storage", L("storage.title"), nil), ("about", L("settings.about"), nil),
-            ("problems", L("settings.about"), SettingsRoute(title: L("common.problemLog"), pane: .problems))]
+            ("storage", L("storage.title"), nil), ("about", L("settings.about"), nil)]
         let sizes = [NSSize(width: 680, height: 460), NSSize(width: 1000, height: 900)]
         var log: [String] = []
         func run(_ index: Int) {

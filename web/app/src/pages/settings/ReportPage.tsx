@@ -6,7 +6,7 @@ import { alertMessage } from '../../components/pickers';
 import { core } from '../../lib/core';
 import { useAsync } from '../../lib/hooks';
 import { dateStamp, exportFile, info, size } from './serverFiles';
-import { Card, NavRow, SectionGroup, settings, SettingsScreen } from './settingsControls';
+import { SectionGroup, SettingsScreen } from './settingsControls';
 
 interface DiagnosticFile { name: string; bytes: number; text: string; cut: boolean }
 
@@ -18,7 +18,7 @@ const appInfo = async () => JSON.stringify({
   exported_at: new Date().toISOString(),
 });
 
-/** 诊断报告: what an export of the diagnostics holds, file by file, the problem log, and the export. */
+/** 诊断报告: what an export of the diagnostics holds, file by file, and the export. */
 export default function ReportPage() {
   const report = useAsync(async () => core.read<DiagnosticFile[]>(core.b.tl_diagnostics_preview(await appInfo())), []);
   const [chosen, setChosen] = useState<number>();
@@ -43,8 +43,5 @@ export default function ReportPage() {
         <pre className="selectable">{files[open]?.cut ? '…\n' : ''}{files[open]?.text}</pre>
       </div>
     </SectionGroup>}
-    <SectionGroup>
-      <Card><NavRow id="report-log" title={L('common.problemLog')} onClick={() => settings('problems')} /></Card>
-    </SectionGroup>
   </SettingsScreen>;
 }

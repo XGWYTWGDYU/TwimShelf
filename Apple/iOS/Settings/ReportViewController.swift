@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 诊断报告: what an export of the diagnostics holds, file by file, the problem log, and the export.
+/// 诊断报告: what an export of the diagnostics holds, file by file, and the export.
 final class ReportViewController: FormViewController {
     private var files: [DiagnosticFile] = []
     private var failure: String?
@@ -30,11 +30,6 @@ final class ReportViewController: FormViewController {
         sections = [
             Section(id: "files", footer: Diagnostics.contents,
                     rows: rows.isEmpty ? [.value(failure ?? L("settings.diagnostics.collecting"), nil, id: "v:reading")] : rows),
-            Section(id: "log", rows: [
-                .navigation(L("common.problemLog"), detail: L("common.items", AppLog.problemCount), id: "n:problems") { [weak self] in
-                    self?.navigationController?.pushViewController(ProblemsViewController(), animated: true)
-                },
-            ]),
             Section(id: "export", rows: [
                 .button(L("settings.exportDiagnostics"), id: "b:diag") { [weak self] in
                     if let self { SettingsViewController.shareDiagnostics(from: self) }

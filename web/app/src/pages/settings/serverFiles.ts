@@ -41,11 +41,6 @@ export function info(): Promise<ServerInfo> {
     });
 }
 
-export async function readText(path: string): Promise<string | null> {
-  const response = await serverFetch(core.fileUrl(path), { cache: 'no-store' });
-  return response.status === 404 ? null : (await checked(response)).text();
-}
-
 export async function writeText(path: string, body: string): Promise<void> {
   await checked(await serverFetch(core.fileUrl(path), { method: 'PUT', body }));
 }

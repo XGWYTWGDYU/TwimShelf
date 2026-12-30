@@ -610,44 +610,7 @@ struct TransferPageView: View {
     }
 }
 
-// MARK: - Problems and rename rules
-
-struct ProblemsPageView: View {
-    @StateObject private var live = LiveTick()
-    var body: some View {
-        let _ = live.count
-        let list = AppLog.recentProblems()
-        let df: DateFormatter = { let f = DateFormatter(); f.dateFormat = L("date.monthDayTimeSeconds"); return f }()
-        SettingsCanvas {
-            if list.isEmpty {
-                emptyState(symbol: "checkmark.seal.fill", color: .green, title: L("problems.none"), detail: L("problems.footer"))
-            } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    SectionHeading(L("problems.recent", list.count), note: Diagnostics.contents)
-                    Card(padding: 4, spacing: 0) {
-                        ForEach(Array(list.prefix(200).enumerated()), id: \.offset) { i, e in
-                            if i > 0 { RowDivider() }
-                            HStack(alignment: .top, spacing: 12) {
-                                Capsule().fill(e.level == .error ? Color.red : Color.orange).frame(width: 4)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 8) {
-                                        Pill(text: e.cat, color: e.level == .error ? .red : .orange)
-                                        Text(df.string(from: e.date)).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Text(e.msg).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            .padding(.horizontal, 14).padding(.vertical, 10)
-                        }
-                    }
-                }
-            }
-        }
-        .onAppear { live.start() }
-        .onDisappear { live.stop() }
-    }
-}
+// MARK: - Display
 
 /// 显示: card density and mascot settings.
 struct DisplayPageView: View {
@@ -909,9 +872,6 @@ struct ReportPageView: View {
                         NavRow(title: f.name, value: f.bytes.formatted(.byteCount(style: .file)), id: "file-\(f.name)") { env.open(f.name, .reportFile(f)) }
                     }
                 }
-            }
-            Card {
-                NavRow(title: L("common.problemLog"), value: L("common.items", AppLog.problemCount), id: "reportLog") { env.open(L("common.problemLog"), .problems) }
             }
         }
         .task {

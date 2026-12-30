@@ -812,15 +812,15 @@ final class FeedUITests: XCTestCase {
         snap("card-menu-x")
     }
 
-    func testProblemRecordsAndDiagnosticsExport() {
+    func testDiagnosticsExport() {
         openSettings()
-        let row = app.cells.matching(NSPredicate(format: "label BEGINSWITH '问题记录'")).firstMatch
-        for _ in 0..<10 where !row.exists { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(row.exists)
-        row.tap()
-        XCTAssertTrue(app.navigationBars["问题记录"].waitForExistence(timeout: 3))
-        snap("problems")
-        app.cells.matching(NSPredicate(format: "label BEGINSWITH '导出诊断信息'")).firstMatch.tap()
+        for name in ["关于", "诊断报告", "导出诊断信息"] {
+            let row = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            _ = row.waitForExistence(timeout: 3)
+            for _ in 0..<10 where !(row.exists && row.isHittable) { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(row.exists, name)
+            row.tap()
+        }
         XCTAssertTrue(shareSheetAppears(), "the diagnostics ZIP is offered for sharing")
     }
 

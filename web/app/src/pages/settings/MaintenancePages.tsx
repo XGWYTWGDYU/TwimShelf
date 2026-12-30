@@ -1,11 +1,11 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { L, type StorageGroup } from '@twimshelf/core';
 import {
-  AppWindow, CheckCircle2, Database, FileText, HardDrive, Image as ImageIcon, Images,
-  ChevronRight, Info, LayoutGrid, RefreshCw, Sparkles, Trash2, Video,
+  AppWindow, Database, FileText, HardDrive, Image as ImageIcon, Images,
+  ChevronRight, Info, LayoutGrid, Sparkles, Trash2, Video,
 } from 'lucide-react';
-import { Button, Dialog, Empty, Row, Section, Spinner, TextField, Toggle } from '../../components/ui';
-import { change, errorText, LoadState, useTask } from '../../components/libraryControls';
+import { Button, Dialog, Row, Section, Spinner, TextField, Toggle } from '../../components/ui';
+import { change, errorText, useTask } from '../../components/libraryControls';
 import { alertMessage, choose } from '../../components/pickers';
 import { toast } from '../../components/toast';
 import { showWelcomeModal } from '../../components/WelcomeModal';
@@ -13,7 +13,7 @@ import { core } from '../../lib/core';
 import { clearVideoFrames, thumbnailDirectories } from '../../lib/thumbs';
 import { useAsync, useStore } from '../../lib/hooks';
 import { libraryVersion, stats } from '../../lib/library';
-import { clearSecrets, info, readText, removeFile, size } from './serverFiles';
+import { clearSecrets, info, removeFile, size } from './serverFiles';
 import { setAuto, selectTagger, stopTagging } from './aiTagging';
 import {
   Card, CardRow, NavRow, Pill, RowDivider, runWipeFlow, SectionGroup, SectionHeading, SettingsScreen, settings, ToggleRow,
@@ -358,125 +358,6 @@ export function AboutPage() {
       </Card>
     </div>
 
-  </SettingsScreen>;
-}
-
-interface ProblemEntry {
-  id: string;
-  ts: string;
-  area: string;
-  message: string;
-  detail?: string;
-}
-
-function parseProblemLines(raw: string, startIdx: number): ProblemEntry[] {
-  const out: ProblemEntry[] = [];
-  const lines = raw.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (!line) continue;
-    if (line.startsWith('{') && line.endsWith('}')) {
-      try {
-        const obj = JSON.parse(line) as Record<string, unknown>;
-        // (the core's older lines have no level: mostly counts)
-        const level = String(obj.level ?? 'info');
-        if (level === 'info') continue;
-        out.push({
-          id: `${startIdx}-${i}`,
-          ts: typeof obj.t === 'number' ? new Date(obj.t * 1000).toLocaleString() : '',
-          // the app's lines have "cat" and "msg", the core's "event", "code" and "data"
-          area: String(obj.cat ?? obj.module ?? 'core'),
-          message: String(obj.msg ?? [obj.event, obj.code].filter(Boolean).join(' · ')),
-          detail: obj.data ? JSON.stringify(obj.data) : undefined,
-        });
-        continue;
-      } catch {
-        // fall through to text parser
-      }
-    }
-    const bracket = line.match(/^\[([^\]]+)\]\s*(?:\[([^\]]+)\]\s*)?(.*)$/);
-    if (bracket) {
-      out.push({
-        id: `${startIdx}-${i}`,
-        ts: bracket[1] ?? '',
-        area: bracket[2] ?? 'log',
-        message: bracket[3] || line,
-      });
-    } else if (/error|warn|fail|问题|错误|失败/i.test(line)) {   // i18n-exempt: words looked for in log lines, not text
-      out.push({
-        id: `${startIdx}-${i}`,
-        ts: '',
-        area: 'log',
-        message: line,
-      });
-    }
-  }
-  return out;
-}
-
-export function ProblemsPage() {
-  const task = useTask();
-  const problems = useAsync(async () => {
-    const { library } = await info();
-    const files = [
-      `${library}/logs/app.1.log`,
-      `${library}/logs/app.log`,
-      `${library}/logs/diagnostics.log`,
-    ];
-    const entries: ProblemEntry[] = [];
-    for (let i = 0; i < files.length; i++) {
-      const text = await readText(files[i]);
-      if (text) entries.push(...parseProblemLines(text, i));
-    }
-    return entries.reverse().slice(0, 200);
-  }, []);
-
-  const clearLogs = () => void task.run(async () => {
-    const { library } = await info();
-    await Promise.allSettled([
-      removeFile(`${library}/logs/app.1.log`),
-      removeFile(`${library}/logs/app.log`),
-      removeFile(`${library}/logs/diagnostics.log`),
-      removeFile(`${library}/logs/diagnostics.1.log`),
-    ]);
-    await problems.reload();
-  });
-
-  const list = problems.data ?? [];
-
-  return <SettingsScreen
-    title={L('common.problemLog')}
-    subtitle={L('problems.footer')}
-    parent="about"
-    actions={<>
-      <Button onClick={problems.reload} disabled={problems.loading}>
-        <RefreshCw size={14} /> {L('storage.refresh')}
-      </Button>
-      {list.length > 0 && <Button kind="danger" disabled={task.busy} onClick={clearLogs}>
-        <Trash2 size={14} /> {L('common.clear')}
-      </Button>}
-    </>}
-  >
-    {!problems.data || problems.error ? <LoadState error={problems.error} reload={problems.reload} /> : list.length === 0 ? <Card>
-      <Empty
-        icon={<CheckCircle2 size={32} />}
-        title={L('problems.none')}
-      >
-        <span>{L('problems.footer')}</span>
-      </Empty>
-    </Card> : <Card>
-      {list.map((entry, idx) => <div key={entry.id}>
-        {idx > 0 && <RowDivider />}
-        <div className="problem-row">
-          <div className="problem-row-head">
-            <Pill text={entry.area} color="orange" />
-            {entry.ts && <span className="problem-row-time">{entry.ts}</span>}
-          </div>
-          <div className="problem-row-msg">{entry.message}</div>
-          {entry.detail && <div className="problem-row-detail">{entry.detail}</div>}
-        </div>
-      </div>)}
-    </Card>}
   </SettingsScreen>;
 }
 

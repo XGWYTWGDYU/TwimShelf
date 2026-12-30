@@ -15,7 +15,7 @@ import DownloadsPage from './DownloadsPage';
 import ReportPage from './ReportPage';
 import ExtensionPage from './ExtensionPage';
 import ImportRecordsPage from './ImportRecordsPage';
-import { AboutPage, ProblemsPage, StoragePage, WipePage } from './MaintenancePages';
+import { AboutPage, StoragePage, WipePage } from './MaintenancePages';
 import OptimizeStoragePage from './OptimizeStoragePage';
 import ModelHubPage from './ModelHubPage';
 import { Card, CardRow, RowDivider, SectionGroup, settings, SettingsScreen, ToggleRow } from './settingsControls';
@@ -33,7 +33,6 @@ const pages = {
   storage: StoragePage,
   about: AboutPage,
   report: ReportPage,
-  problems: ProblemsPage,
   'import-records': ImportRecordsPage,
   'model-hub': ModelHubPage,
   'optimize-storage': OptimizeStoragePage,

@@ -7,7 +7,7 @@ enum SettingsPane: Hashable {
     case library, download, transfer, tags, models, sync, browserExtension(autoCheckUpdate: Bool)
     case display, privacy, storage, about
     // opened from another page
-    case modelHub, modelHubRepo(String), optimizeStorage, report, reportFile(DiagnosticFile), problems
+    case modelHub, modelHubRepo(String), optimizeStorage, report, reportFile(DiagnosticFile)
     case importReport(file: String, date: Date?), importDuplicates(file: String)
 
     @MainActor @ViewBuilder var page: some View {
@@ -28,7 +28,6 @@ enum SettingsPane: Hashable {
         case .optimizeStorage: OptimizeStoragePageView()
         case .report: ReportPageView()
         case .reportFile(let file): DiagnosticFileText(file: file)
-        case .problems: ProblemsPageView()
         case .importReport(let file, let date): ImportReportPageView(file: file, date: date)
         case .importDuplicates(let file): ImportDuplicatesPageView(file: file)
         }
@@ -95,7 +94,6 @@ struct MacSettings: SettingsContainer {
             SettingsPage(L("storage.title"), systemImage: "internaldrive") { SettingsPane.storage.page }
                 .settingsTags([L("offload.title")])
             SettingsPage(L("settings.about"), systemImage: "info.circle") { SettingsPane.about.page }
-                .settingsTags([L("common.problemLog")])
         }
     }
 

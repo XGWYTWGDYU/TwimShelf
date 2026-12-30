@@ -42,7 +42,6 @@ const parentOf: Record<string, string | undefined> = {
   'optimize-storage': 'sync',
   'import-records': 'import-backup',
   report: 'about',
-  problems: 'about',
   'clear-all-data': 'storage',
 };
 
