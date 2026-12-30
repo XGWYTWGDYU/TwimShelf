@@ -61,6 +61,17 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
     var level: Int { scene?.engine.rest.level ?? initialLevel }
     var isZooming: Bool { scene?.engine.isZooming == true }
     var initialLevel = 2
+    /// The media lie in filmstrips, one for each post (an experiment, 关于).
+    var filmstrips = false {
+        didSet {
+            guard filmstrips != oldValue else { return }
+            // a scene of the other kind; the tiles for it come next (`setTiles`)
+            initialLevel = level
+            scene = nil
+            drawn = []
+            setNeedsLayout()
+        }
+    }
     /// Five to a row, edge to edge (a wide iPad).
     var roomy = false { didSet { if roomy != oldValue { setNeedsLayout() } } }
     /// The page has scrolled (or its size has changed).
@@ -198,6 +209,10 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
                              insetTop: header == nil ? safeAreaInsets.top : headerRoom + 3, insetBottom: safeAreaInsets.bottom + Self.footerHeight, count: 0)
         if roomy { cfg.columns = GridConfig.padColumns(windowWidth: window?.bounds.width ?? bounds.width) }
         else { cfg.columns = GridConfig.columns(forWidth: bounds.width, windowWidth: window?.bounds.width) }
+        if filmstrips {
+            cfg.strips = true
+            cfg.insetTop += 7       // (the tabs of the first row reach up out of it)
+        }
         return cfg
     }
 
@@ -285,7 +300,7 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
         syncingScroll = true
         scrollView.contentInset = UIEdgeInsets(top: cfg.insetTop, left: 0, bottom: cfg.insetBottom, right: 0)
         scrollView.verticalScrollIndicatorInsets = UIEdgeInsets(top: cfg.insetTop, left: 0, bottom: safeAreaInsets.bottom, right: 0)
-        let h = cfg.contentHeight(level: r.level, phase: r.phase)
+        let h = scene.engine.contentHeight(level: r.level, phase: r.phase)
         scrollView.contentSize = CGSize(width: bounds.width, height: h)
         scrollView.contentOffset = CGPoint(x: 0, y: r.offset - cfg.insetTop)
         syncingScroll = false
@@ -298,12 +313,12 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
     private func updateContentHeight() {
         guard let scene else { return }
         let cfg = scene.engine.cfg, r = scene.engine.rest
-        let h = cfg.contentHeight(level: r.level, phase: r.phase)
+        let h = scene.engine.contentHeight(level: r.level, phase: r.phase)
         syncingScroll = true
         scrollView.contentSize = CGSize(width: bounds.width, height: h)
         syncingScroll = false
         placeFooter(h)
-        let maxOffset = cfg.maxOffset(level: r.level, phase: r.phase)
+        let maxOffset = scene.engine.maxOffset(level: r.level, phase: r.phase)
         let shown = scrollView.contentOffset.y + cfg.insetTop
         if r.offset > maxOffset + 0.5, shown <= maxOffset + 0.5 {
             // the scroll view has moved by itself as the page got shorter
@@ -463,7 +478,7 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
         renderer.top = scene.engine.isZooming ? max(0, under) : 0
         renderer.veil = (veil, min(1, max(0, (scene.engine.offsetNow - veilFrom) / 40)))
         let c = Self.simd(bg)
-        renderer.draw(drawn, in: metalView, scale: scale, background: MTLClearColor(red: Double(c.x), green: Double(c.y), blue: Double(c.z), alpha: 1)) { key in
+        renderer.draw(drawn, picture: scene.filmstrips ? scene.picture : nil, in: metalView, scale: scale, background: MTLClearColor(red: Double(c.x), green: Double(c.y), blue: Double(c.z), alpha: 1)) { key in
             scene.tile(key: key).map { ($0.item, $0.count, scene.isSelected(key: key), $0.favorited) }
         }
         prefetch()
@@ -589,7 +604,7 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
                                 highlightPreviewForItemWithIdentifier identifier: any NSCopying) -> UITargetedPreview? {
         guard let key = (identifier as? NSNumber)?.intValue, let overlay = makeOverlay(key: key) else { return nil }
         let p = UIPreviewParameters()
-        p.visiblePath = UIBezierPath(roundedRect: overlay.bounds, cornerRadius: GridConfig.cornerRadius)
+        p.visiblePath = outline(of: key, in: overlay.bounds)
         return UITargetedPreview(view: overlay, parameters: p)
     }
 
@@ -598,7 +613,7 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
         // the menu flies back to the tile's place, which has not moved (a removal waits for this)
         guard let key = (identifier as? NSNumber)?.intValue, let overlay = menuOverlays[key] else { return nil }
         let p = UIPreviewParameters()
-        p.visiblePath = UIBezierPath(roundedRect: overlay.bounds, cornerRadius: GridConfig.cornerRadius)
+        p.visiblePath = outline(of: key, in: overlay.bounds)
         return UITargetedPreview(view: overlay, parameters: p)
     }
 
@@ -635,6 +650,29 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
         UIView.animate(withDuration: 0.12) { self.menuOverlays.values.forEach { $0.alpha = 0 } }
     }
 
+    /// A tile's corners: how round, and which of them (the others are square or nearly so).
+    private func corners(_ index: Int, _ frame: CGRect) -> (radius: CGFloat, which: CACornerMask) {
+        guard let scene else { return (0, []) }
+        var r = scene.engine.radii(x: frame.minX, side: frame.width, leftEdge: frame.minX < 0.5, rightEdge: frame.maxX > scene.engine.cfg.width - 0.5)
+        if let post = scene.tile(at: index)?.post, scene.filmstrips {
+            r = Filmstrips.radii(first: post.index == 0, last: post.index == post.count - 1, FilmstripSizes(cell: scene.engine.cfg.side(scene.engine.rest.level)))
+        }
+        let most = max(r.0, r.1)
+        var c: CACornerMask = []
+        if r.0 > 0, r.0 == most { c.formUnion([.layerMinXMinYCorner, .layerMinXMaxYCorner]) }
+        if r.1 > 0, r.1 == most { c.formUnion([.layerMaxXMinYCorner, .layerMaxXMaxYCorner]) }
+        return (most, c)
+    }
+
+    private func outline(of key: Int, in r: CGRect) -> UIBezierPath {
+        guard filmstrips, let scene, let i = scene.engine.items.firstIndex(of: key) else { return UIBezierPath(roundedRect: r, cornerRadius: GridConfig.cornerRadius) }
+        let (radius, which) = corners(i, scene.engine.restFrame(i, scene.engine.rest))
+        var round: UIRectCorner = []
+        if which.contains(.layerMinXMinYCorner) { round.formUnion([.topLeft, .bottomLeft]) }
+        if which.contains(.layerMaxXMinYCorner) { round.formUnion([.topRight, .bottomRight]) }
+        return UIBezierPath(roundedRect: r, byRoundingCorners: round, cornerRadii: CGSize(width: radius, height: radius))
+    }
+
     /// A UIKit stand-in for the lifted tile, exactly over it, inside the scroll view (it moves
     /// with the grid if scrolling starts while the menu flies back); the grid stops drawing it.
     private func makeOverlay(key: Int) -> UIImageView? {
@@ -668,7 +706,7 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
             } else if frame.maxY > visible.maxY {
                 nextOffset += (frame.maxY - visible.maxY) + 12
             }
-            let maxOffset = cfg.maxOffset(level: r.level, phase: r.phase)
+            let maxOffset = scene.engine.maxOffset(level: r.level, phase: r.phase)
             let clamped = min(max(nextOffset, 0), maxOffset)
             scene.engine.rest.offset = clamped
             syncingScroll = true
@@ -693,16 +731,13 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
                 ?? renderer?.thumbnails.image(for: item).map { UIImage(cgImage: $0) }
         }
         // (against the edge of the screen a tile has square corners)
-        let r = scene.engine.radii(x: frame.minX, side: frame.width, leftEdge: frame.minX < 0.5, rightEdge: frame.maxX > scene.engine.cfg.width - 0.5)
-        var corners: CACornerMask = []
-        if r.0 > 0 { corners.formUnion([.layerMinXMinYCorner, .layerMinXMaxYCorner]) }
-        if r.1 > 0 { corners.formUnion([.layerMaxXMinYCorner, .layerMaxXMaxYCorner]) }
+        let round = corners(index, frame)
         return GridTileTransitionInfo(
             mediaId: mediaId,
             frame: metalView.convert(frame, to: coordinateSpace),
-            cornerRadius: GridConfig.cornerRadius,
+            cornerRadius: scene.filmstrips ? round.radius : GridConfig.cornerRadius,
             image: img,
-            corners: corners
+            corners: round.which
         )
     }
 
@@ -743,6 +778,7 @@ final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
             e.accessibilityFrameInContainerSpace = metalView.convert(f, to: scrollView)
             e.accessibilityIdentifier = tile.item.kind == .video ? "grid-video" : "grid-photo"
             e.accessibilityLabel = (tile.item.kind == .video ? L("place.videos") : L("place.photos")) + (tile.count > 1 ? L("grid.tile.postCount", tile.count) : "")
+                + (tile.post.map { $0.count > 1 ? L("grid.tile.inPost", $0.index + 1, $0.count) : "" } ?? "")
             let sel = selecting && selected.contains(tile.item.mediaId)
             e.accessibilityTraits = sel ? [.button, .selected] : .button
             els.append(e)

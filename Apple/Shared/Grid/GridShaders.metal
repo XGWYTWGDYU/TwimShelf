@@ -230,3 +230,90 @@ fragment float4 veilFragment(VeilOut in [[stage_in]], texture2d<float> strip [[t
     // (over the page: a of the soft picture, and the page itself darkened by the same)
     return float4(rgb * a * shade, 1.0 - (1.0 - a) * shade);
 }
+
+// Filmstrips (FilmstripRenderer.swift): the frame round the media of a post, and the tab with their number.
+
+// Must match `StripShape` in FilmstripRenderer.swift (stride 48).
+struct StripShape {
+    float4 rect;        // x, y, width, height (points)
+    float4 color;       // premultiplied
+    float  radius;
+    float  line;        // of a frame, points
+    uint   kind;        // 0 the page's colour under a layout, 1 frame, 2 tab
+    uint   info;        // frame: bit0 open on the left, bit1 on the right; tab: the number
+};
+struct StripUniforms { float2 viewSize; float scale; float alpha; };
+struct StripOut {
+    float4 position [[position]];
+    float2 local;
+    float2 size [[flat]];
+    float4 color [[flat]];
+    float  radius [[flat]];
+    float  line [[flat]];
+    uint   kind [[flat]];
+    uint   info [[flat]];
+};
+
+vertex StripOut stripVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
+                            const device StripShape *shapes [[buffer(0)]], constant StripUniforms &u [[buffer(1)]]) {
+    StripShape s = shapes[iid];
+    float pad = 1.0 / u.scale;
+    StripOut o;
+    o.local = float2(vid & 1, vid >> 1) * (s.rect.zw + 2 * pad) - pad;
+    float2 p = (s.rect.xy + o.local) / u.viewSize;
+    o.position = float4(p.x * 2 - 1, 1 - p.y * 2, 0, 1);
+    o.size = s.rect.zw;
+    o.color = s.color;
+    o.radius = s.radius;
+    o.line = s.line;
+    o.kind = s.kind;
+    o.info = s.info;
+    return o;
+}
+
+static float roundedBox(float2 p, float2 a, float2 b, float r) {
+    float2 h = (b - a) * 0.5, d = abs(p - (a + b) * 0.5) - h + r;
+    return min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - r;
+}
+
+fragment float4 stripFragment(StripOut in [[stage_in]], texture2d<float> digits [[texture(0)]], constant StripUniforms &u [[buffer(1)]]) {
+    constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    float2 p = in.local, size = in.size;
+    // where a post goes on in another row, the two lines run straight to the end
+    float sides = cover(-p.x, u.scale) * cover(p.x - size.x, u.scale);
+    if (in.kind == 0) return in.color * sides;
+    if (in.kind == 1) {
+        float2 a = float2((in.info & 1u) ? -4 * in.radius : 0.0, 0), b = float2(size.x + ((in.info & 2u) ? 4 * in.radius : 0.0), size.y);
+        float d = roundedBox(p, a, b, min(in.radius, size.y * 0.5));
+        return in.color * (cover(d, u.scale) * (1.0 - cover(d + in.line, u.scale)) * sides);
+    }
+    // a tab: round on the left, a point on the right
+    float H = size.y, point = 0.42 * H;
+    float d = roundedBox(p, float2(0), float2(size.x + 2 * in.radius, H), in.radius);
+    d = max(d, dot(float2(p.x - size.x, abs(p.y - H * 0.5)), normalize(float2(H * 0.5, point))));
+    float a = cover(d, u.scale);
+    if (a <= 0) discard_fragment();
+    uint n = in.info, nd = 1;
+    for (uint k = n; k >= 10; k /= 10) nd++;
+    float dh = 0.78 * H, dw = 0.5 * H;
+    float2 box = float2(p.x - 0.36 * H, p.y - (H - dh) * 0.5);
+    float3 rgb = in.color.rgb;
+    if (box.x >= 0 && box.x < dw * float(nd) && box.y >= 0 && box.y < dh) {
+        uint j = uint(box.x / dw), pw = 1;
+        for (uint k = 0; k + 1 + j < nd; k++) pw *= 10;
+        // (the atlas has its digits in cells of 9 to 16)
+        float across = (fract(box.x / dw) - 0.5) * dw / (dh * 0.5625) + 0.5;
+        if (across > 0 && across < 1) {
+            float2 g = float2((float((n / pw) % 10) + across) / 10.0, box.y / dh);
+            float lod = max(0.0, log2(256.0 / max(dh * u.scale, 1.0)));
+            rgb = mix(rgb, float3(in.color.a), digits.sample(smp, g, level(lod)).r);
+        }
+    }
+    return float4(rgb, in.color.a) * a;
+}
+
+/// A whole layout, drawn before, with its alpha.
+fragment float4 stripSheet(VeilOut in [[stage_in]], texture2d<float> page [[texture(0)]], constant float &alpha [[buffer(0)]]) {
+    constexpr sampler smp(filter::linear, address::clamp_to_edge);
+    return page.sample(smp, in.uv) * alpha;
+}

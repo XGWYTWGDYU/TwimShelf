@@ -58,6 +58,9 @@ final class ZoomEngine {
     /// Photos not drawn by the grid (they are lifted out by the context menu).
     var hidden: Set<Int> = []
     var isZooming: Bool { zoom != nil }
+    /// The media lie in filmstrips (`Filmstrips.swift`). Which media is in which row and column, and the
+    /// whole course of a zoom, are as in the plain grid; only where a row and its media lie is not.
+    var strips: Filmstrips?
     /// The side trails the fingers by about two frames (off when recorded frames are replayed).
     var smooths = false
     /// Something stands above the pictures (an album's cover). As in Photos it does not go with them
@@ -127,10 +130,11 @@ final class ZoomEngine {
         let col = min(max(Int(floor(finger.x / pitch)), 0), n - 1)
         let row = max(0, Int(floor(cy / pitch)))
         // (below the pictures the last one, as in Photos: every layer has its own last row there)
-        let index = min(max(row * n + col - rest.phase, 0), max(cfg.count - 1, 0))
+        let index = strips.map { $0.layout(columns: n, phase: rest.phase).nearest(CGPoint(x: finger.x, y: cy), cell: side, FilmstripSizes(cell: side)) }
+            ?? min(max(row * n + col - rest.phase, 0), max(cfg.count - 1, 0))
         let c = cfg.cell(of: index, level: lv, phase: rest.phase)
-        let rel = CGPoint(x: (finger.x - CGFloat(c.col) * pitch) / side,
-                          y: (cy - CGFloat(c.row) * pitch) / side)
+        let f = contentFrame(index, level: lv, phase: rest.phase)
+        let rel = CGPoint(x: (finger.x - f.minX) / f.width, y: (cy - f.minY) / f.height)
 
         var cols = [Int](repeating: 0, count: cfg.levels)
         var phases = [Int](repeating: 0, count: cfg.levels)
@@ -145,7 +149,7 @@ final class ZoomEngine {
                     lnBase: ln0, lnRaw: ln0, lnFinger: ln0, lnStart: ln0, level: CGFloat(lv), target: lv,
                     prevLnRaw: ln0, prevLnSide: ln0, lastTime: time, headFrom: rest.offset, headTo: rest.offset,
                     foot: min(cfg.height - cfg.insetBottom,
-                              cfg.insetTop + cfg.contentHeight(level: lv, phase: rest.phase) - rest.offset))
+                              cfg.insetTop + contentHeight(level: lv, phase: rest.phase) - rest.offset))
     }
 
     func pinchChanged(scale: CGFloat, finger: CGPoint) {
@@ -291,7 +295,27 @@ final class ZoomEngine {
     private func restState(_ z: Zoom) -> RestState {
         let l = z.target
         return RestState(level: l, phase: z.phases[l],
-                         offset: clampf(wanted(level: l, z: z), 0, cfg.maxOffset(level: l, phase: z.phases[l])))
+                         offset: clampf(wanted(level: l, z: z), 0, maxOffset(level: l, phase: z.phases[l])))
+    }
+
+    // MARK: - Layouts at rest
+
+    /// Where a photo lies in a layout, from the left and the top of its first row.
+    func contentFrame(_ index: Int, level l: Int, phase: Int) -> CGRect {
+        let s = cfg.side(l)
+        if let strips { return cfg.count == 0 ? CGRect(x: 0, y: 0, width: s, height: s) : strips.layout(columns: cfg.columns[l], phase: phase).frame(index, cell: s, FilmstripSizes(cell: s)) }
+        let c = cfg.cell(of: index, level: l, phase: phase), p = cfg.pitch(l)
+        return CGRect(x: CGFloat(c.col) * p, y: CGFloat(c.row) * p, width: s, height: s)
+    }
+
+    func contentHeight(level l: Int, phase: Int) -> CGFloat {
+        guard let strips else { return cfg.contentHeight(level: l, phase: phase) }
+        let s = cfg.side(l)
+        return strips.layout(columns: cfg.columns[l], phase: phase).height(cell: s, FilmstripSizes(cell: s))
+    }
+
+    func maxOffset(level l: Int, phase: Int) -> CGFloat {
+        max(0, contentHeight(level: l, phase: phase) + cfg.insetTop + cfg.insetBottom - cfg.height)
     }
 
     // MARK: - Anchor geometry
@@ -306,9 +330,9 @@ final class ZoomEngine {
         let side = cfg.side(l), pitch = cfg.pitch(l)
         let col = min(max(Int(((finger.x - rel.x * side) / pitch).rounded()), 0), n - 1)
         let phase = posmod(col - anchor, n)
-        let row = (anchor + phase) / n
-        let o = clampf(cfg.insetTop + CGFloat(row) * pitch + rel.y * side - finger.y,
-                       0, cfg.maxOffset(level: l, phase: phase))
+        let f = contentFrame(anchor, level: l, phase: phase)
+        let o = clampf(cfg.insetTop + f.minY + rel.y * f.height - finger.y,
+                       0, maxOffset(level: l, phase: phase))
         if o < cfg.insetTop + side {
             let photo = min((anchor / n) * n + col, max(cfg.count - 1, 0))
             return (photo % n, 0, photo)
@@ -318,7 +342,8 @@ final class ZoomEngine {
 
     /// The anchor point in the content of layer `l`.
     private func contentY(level l: Int, z: Zoom) -> CGFloat {
-        CGFloat((z.anchors[l] + z.phases[l]) / cfg.columns[l]) * cfg.pitch(l) + z.rel.y * cfg.side(l)
+        let f = contentFrame(z.anchors[l], level: l, phase: z.phases[l])
+        return f.minY + z.rel.y * f.height
     }
 
     /// The scroll offset of layer `l` with the anchor point at the fingers.
@@ -329,13 +354,14 @@ final class ZoomEngine {
     /// and no empty rows open above them); after that it goes to where the page can rest.
     private func offset(level l: Int, z: Zoom) -> CGFloat {
         let o = wanted(level: l, z: z), phase = z.phases[l]
-        let held = clampf(o, 0, max(0, cfg.insetTop + cfg.contentHeight(level: l, phase: phase) - z.foot))
-        return held + (clampf(o, 0, cfg.maxOffset(level: l, phase: phase)) - held) * z.land
+        let held = clampf(o, 0, max(0, cfg.insetTop + contentHeight(level: l, phase: phase) - z.foot))
+        return held + (clampf(o, 0, maxOffset(level: l, phase: phase)) - held) * z.land
     }
 
     /// Where the anchor point is on screen with the grid in layer `l`.
     private func restAnchorPoint(level l: Int, z: Zoom) -> CGPoint {
-        CGPoint(x: CGFloat(z.cols[l]) * cfg.pitch(l) + z.rel.x * cfg.side(l),
+        let f = contentFrame(z.anchors[l], level: l, phase: z.phases[l])
+        return CGPoint(x: f.minX + z.rel.x * f.width,
                 y: cfg.insetTop + contentY(level: l, z: z) - offset(level: l, z: z))
     }
 
@@ -355,7 +381,10 @@ final class ZoomEngine {
         if hasHeader { return headerOffset(z) }
         let s = cfg.displaySide(lnRaw: z.lnRaw), pitch = s + cfg.gap
         let top = anchorPoint(side: s, z: z).y - z.rel.y * s
-        func at(_ l: Int) -> CGFloat { max(0, cfg.insetTop - top + CGFloat((z.anchors[l] + z.phases[l]) / cfg.columns[l]) * pitch) }
+        func at(_ l: Int) -> CGFloat {
+            if let strips { return max(0, cfg.insetTop - stripOrigin(strips, level: l, side: s, z: z).y) }
+            return max(0, cfg.insetTop - top + CGFloat((z.anchors[l] + z.phases[l]) / cfg.columns[l]) * pitch)
+        }
         let l = min(max(Int(z.level), 0), cfg.levels - 1), up = min(l + 1, cfg.levels - 1)
         let v = z.level - CGFloat(l), w = v * v, a = at(l), b = at(up)
         let apart = min(1, abs(b - a) / 60), near = a + (b - a) * w
@@ -380,6 +409,36 @@ final class ZoomEngine {
     func anchorCorner(side s: CGFloat, z: Zoom) -> CGPoint {
         let a = anchorPoint(side: s, z: z)
         return CGPoint(x: a.x - z.rel.x * s, y: a.y - z.rel.y * s)
+    }
+
+    /// The top left of a layout in strips, whose photo under the fingers is at the place all layouts share.
+    private func stripOrigin(_ strips: Filmstrips, level l: Int, side s: CGFloat, z: Zoom) -> CGPoint {
+        guard cfg.count > 0 else { return CGPoint(x: 0, y: cfg.insetTop) }
+        let a = anchorPoint(side: s, z: z)
+        let f = strips.layout(columns: cfg.columns[l], phase: z.phases[l]).frame(z.anchors[l], cell: s, FilmstripSizes(cell: s))
+        return CGPoint(x: a.x - f.minX - z.rel.x * f.width, y: a.y - f.minY - z.rel.y * f.height)
+    }
+
+    /// The strips of this moment, in a zoom or at rest, back to front: the lowest layout that is not
+    /// covered by another, and the one that comes or goes over it.
+    func stripFrame(tiles out: inout [Tile], picture: inout StripPicture) {
+        guard let strips else { return }
+        let page = CGSize(width: cfg.width, height: cfg.height)
+        guard let z = zoom else {
+            strips.add(strips.layout(columns: cfg.columns[rest.level], phase: rest.phase), cell: cfg.side(rest.level), origin: CGPoint(x: 0, y: cfg.insetTop - rest.offset),
+                       page: page, alpha: 1, items: items, hidden: hidden, tiles: &out, picture: &picture)
+            return
+        }
+        let s = cfg.displaySide(lnRaw: z.lnRaw)
+        for l in 0..<cfg.levels {
+            let v = l == 0 ? 1 : clampf(z.level - CGFloat(l - 1), 0, 1), alpha = v * v
+            // a layout is narrower than the page while it is smaller than at rest: then the one below shows beside it
+            let covered = l + 1 < cfg.levels && z.level >= CGFloat(l + 1) - 0.0005 && stripOrigin(strips, level: l + 1, side: s, z: z).x <= 0
+                && stripOrigin(strips, level: l + 1, side: s, z: z).x + s * CGFloat(cfg.columns[l + 1]) >= cfg.width
+            if alpha <= 0.001 || covered { continue }
+            strips.add(strips.layout(columns: cfg.columns[l], phase: z.phases[l]), cell: s, origin: stripOrigin(strips, level: l, side: s, z: z),
+                       page: page, alpha: alpha >= 0.999 ? 1 : alpha, items: items, hidden: hidden, tiles: &out, picture: &picture)
+        }
     }
 
     // MARK: - Frame
@@ -453,6 +512,12 @@ final class ZoomEngine {
     func restTiles(_ r: RestState, into out: inout [Tile], alpha: CGFloat = 1) {
         let l = r.level, n = cfg.columns[l]
         let s = cfg.side(l), p = cfg.pitch(l)
+        if let strips {
+            var picture = StripPicture()
+            strips.add(strips.layout(columns: n, phase: r.phase), cell: s, origin: CGPoint(x: 0, y: cfg.insetTop - r.offset), page: CGSize(width: cfg.width, height: cfg.height),
+                       alpha: alpha, items: items, hidden: hidden, tiles: &out, picture: &picture)
+            return
+        }
         let rowMin = max(0, Int(floor((r.offset - cfg.insetTop) / p)))
         let rowMax = Int(floor((r.offset - cfg.insetTop + cfg.height) / p))
         guard rowMin <= rowMax else { return }
@@ -470,15 +535,22 @@ final class ZoomEngine {
 
     /// Screen frame of a photo in a resting layout.
     func restFrame(_ index: Int, _ r: RestState) -> CGRect {
-        let c = cfg.cell(of: index, level: r.level, phase: r.phase)
-        let p = cfg.pitch(r.level), s = cfg.side(r.level)
-        return CGRect(x: CGFloat(c.col) * p, y: cfg.insetTop + CGFloat(c.row) * p - r.offset, width: s, height: s)
+        contentFrame(index, level: r.level, phase: r.phase).offsetBy(dx: 0, dy: cfg.insetTop - r.offset)
     }
 
     /// Index of the photo whose tile contains a screen point in the resting layout.
     func restIndex(at pt: CGPoint) -> Int? {
         let l = rest.level, n = cfg.columns[l], p = cfg.pitch(l), side = cfg.side(l)
         let cy = pt.y - cfg.insetTop + rest.offset
+        if let strips {
+            // on a tab, the first media of its post; on a frame or between two media of a strip, the nearest
+            guard cfg.count > 0 else { return nil }
+            var tiles: [Tile] = [], picture = StripPicture()
+            stripFrame(tiles: &tiles, picture: &picture)
+            if let t = picture.tabs.first(where: { $0.rect.contains(pt) }) { return t.index }
+            guard picture.frames.contains(where: { $0.rect.contains(pt) }) else { return nil }
+            return strips.layout(columns: n, phase: rest.phase).nearest(CGPoint(x: pt.x, y: cy), cell: side, FilmstripSizes(cell: side))
+        }
         guard pt.x >= 0, cy >= 0 else { return nil }
         let col = Int(pt.x / p), row = Int(cy / p)
         guard col < n, pt.x - CGFloat(col) * p <= side, cy - CGFloat(row) * p <= side else { return nil }

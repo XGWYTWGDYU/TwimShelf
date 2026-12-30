@@ -1,6 +1,6 @@
 import UIKit
 
-/// 关于: the app's icon, name and version, the welcome, the diagnostic report, and the project.
+/// 关于: the app's icon, name and version, the welcome, the diagnostic report, the project, and what is still being tried out.
 final class AboutViewController: FormViewController {
     private let header = UIStackView()
 
@@ -76,6 +76,9 @@ final class AboutViewController: FormViewController {
             .navigation("GitHub", id: "b:github") {
                 UIApplication.shared.open(UpdateCheck.projectURL)
             },
+        ]))
+        s.append(Section(id: "experiments", header: L("about.experiments"), footer: L("about.filmstrips.detail"), rows: [
+            .toggle(L("about.filmstrips"), LibraryPrefs.filmstrips, id: "t:filmstrips") { LibraryPrefs.filmstrips = $0 },
         ]))
         s.append(Section(id: "acknowledgments", header: L("about.acknowledgments"), rows: [
             .value("Claude · ChatGPT · Gemini", nil, id: "ack:ai"),

@@ -1,11 +1,13 @@
 import AVFoundation
 import XCTest
 
-/// What `InlineVideos` needs of a media (the app's own type comes with the whole core).
+/// What `InlineVideos` and the grid need of a media (the app's own type comes with the whole core).
 struct FeedItem {
     let mediaId: String
-    let fileURL: URL
-    let kind = Kind.video
+    var fileURL = URL(fileURLWithPath: "/dev/null")
+    var postId = ""
+    var ordinal = 0
+    var kind = Kind.video
     let isOffloaded = false
     enum Kind { case photo, video }
 }

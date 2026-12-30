@@ -32,6 +32,7 @@ final class GridRenderer {
     private let pipeline: MTLRenderPipelineState
     private let digits: MTLTexture
     private let blank: MTLTexture
+    private let filmstrips: FilmstripRenderer?
     private var buffers: [MTLBuffer] = []
     private var capacity = 0
     private var frameIndex = 0
@@ -55,7 +56,7 @@ final class GridRenderer {
     init?(view: MTKView, budgetMB: Int) {
         guard let device = view.device ?? MTLCreateSystemDefaultDevice(),
               let queue = device.makeCommandQueue(),
-              let library = device.makeDefaultLibrary() else { return nil }
+              let library = try? device.makeDefaultLibrary(bundle: Bundle(for: GridRenderer.self)) else { return nil }
         self.device = device
         self.queue = queue
         let desc = MTLRenderPipelineDescriptor()
@@ -91,6 +92,7 @@ final class GridRenderer {
         guard let b = device.makeTexture(descriptor: bd) else { return nil }
         blank = b
         thumbnails = GridThumbnails(device: device, budgetMB: budgetMB)
+        filmstrips = FilmstripRenderer(device: device, library: library, format: view.colorPixelFormat, digits: d)
         precondition(MemoryLayout<GridTileInstance>.stride == 64)
     }
 
@@ -129,8 +131,8 @@ final class GridRenderer {
     static let selectedFlag: UInt32 = 4
     #endif
 
-    /// One frame. `info` gives a tile's media, its post's count, whether it is selected, and whether it is favorited.
-    func draw(_ tiles: [Tile], in view: MTKView, scale: CGFloat, background: MTLClearColor,
+    /// One frame. `picture`: the frames and tabs of filmstrips, whose layers say which tiles they have. `info` gives a tile's media, its post's count, whether it is selected, and whether it is favorited.
+    func draw(_ tiles: [Tile], picture: StripPicture? = nil, in view: MTKView, scale: CGFloat, background: MTLClearColor,
               info: (Int) -> (item: FeedItem, count: Int, selected: Bool, favorited: Bool)?) {
         // a bounded wait: the main thread drives scrolling, never stall it for long
         guard inflight.wait(timeout: .now() + .milliseconds(target == nil ? 4 : 33)) == .success else {
@@ -195,7 +197,7 @@ final class GridRenderer {
             }
             textures.append(tex)
             if tex == nil && t.alpha > 0.5 && t.y + t.side > 0 && t.y < view.bounds.height { blankCount += 1 }
-            ptr[k] = GridTileInstance(origin: SIMD2(Float(t.x + shift), Float(t.y)), side: Float(t.side), alpha: Float(t.alpha),
+            ptr[k] = GridTileInstance(origin: SIMD2(Float(t.x + shift), Float(t.y)), side: Float(t.side), alpha: picture == nil ? Float(t.alpha) : 1,
                                       flags: flags, count: count,
                                       radii: SIMD4(Float(t.radii.0), Float(t.radii.1), Float(t.radii.2), Float(t.radii.3)),
                                       placeholder: placeholder)
@@ -204,8 +206,8 @@ final class GridRenderer {
         pass.colorAttachments[0].loadAction = .clear
         guard let cmd = queue.makeCommandBuffer() else { inflight.signal(); return }
         var u = GridUniforms(viewSize: SIMD2(Float(pictureWidth), Float(view.bounds.height)), scale: Float(scale), frame: frameColor)
-        func drawTiles(_ enc: MTLRenderCommandEncoder, downTo bottom: CGFloat = .infinity, on width: Int, _ height: Int) {
-            guard !tiles.isEmpty else { return }
+        func drawTiles(_ enc: MTLRenderCommandEncoder, _ range: Range<Int>, downTo bottom: CGFloat = .infinity, on width: Int, _ height: Int) {
+            guard !range.isEmpty else { return }
             if top > 0 {
                 let y = Int((top * CGFloat(width) / max(1, pictureWidth)).rounded())
                 guard y < height else { return }
@@ -218,11 +220,11 @@ final class GridRenderer {
             enc.setFragmentBytes(&u, length: MemoryLayout<GridUniforms>.stride, index: 1)
             enc.setFragmentTexture(digits, index: 1)
             // runs of tiles sharing a picture (or none) go in one draw
-            var start = 0
-            while start < tiles.count {
+            var start = range.lowerBound
+            while start < range.upperBound {
                 let tex = textures[start]
                 var end = start + 1
-                while end < tiles.count && textures[end] === tex { end += 1 }
+                while end < range.upperBound && textures[end] === tex { end += 1 }
                 if tiles[start..<end].contains(where: { $0.y < bottom }) {
                     enc.setFragmentTexture(tex ?? blank, index: 0)
                     enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: end - start, baseInstance: start)
@@ -230,9 +232,21 @@ final class GridRenderer {
                 start = end
             }
         }
-        let soft = tiles.isEmpty || veil.strength < 0.01 || veil.height < 8 ? nil : softened(cmd, CGSize(width: pictureWidth, height: view.bounds.height), background, format: view.colorPixelFormat) { drawTiles($0, downTo: self.veil.height, on: $1, $2) }
+        let ready = picture.flatMap { filmstrips?.ready($0, cmd, page: CGSize(width: pictureWidth, height: view.bounds.height), scale: scale, width: pixels?.width ?? 1, height: pixels?.height ?? 1,
+                                                    background: background, format: view.colorPixelFormat) { drawTiles($0, $1, on: $2, $3) } }
+        func drawPage(_ enc: MTLRenderCommandEncoder, downTo bottom: CGFloat = .infinity, on width: Int, _ height: Int) {
+            guard let ready else { return drawTiles(enc, tiles.indices, downTo: bottom, on: width, height) }
+            // (what a header covers, as for the tiles)
+            if top > 0 {
+                let y = Int((top * CGFloat(width) / max(1, pictureWidth)).rounded())
+                guard y < height else { return }
+                enc.setScissorRect(MTLScissorRect(x: 0, y: y, width: width, height: height - y))
+            }
+            filmstrips?.encode(ready, enc, width, height) { drawTiles($0, $1, downTo: bottom, on: $2, $3) }
+        }
+        let soft = tiles.isEmpty || veil.strength < 0.01 || veil.height < 8 ? nil : softened(cmd, CGSize(width: pictureWidth, height: view.bounds.height), background, format: view.colorPixelFormat) { drawPage($0, downTo: self.veil.height, on: $1, $2) }
         guard let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { inflight.signal(); return }
-        drawTiles(enc, on: pixels?.width ?? 0, pixels?.height ?? 0)
+        drawPage(enc, on: pixels?.width ?? 0, pixels?.height ?? 0)
         if let soft {
             var cut = Float(veil.height / view.bounds.height)
             var v = VeilUniforms(size: .zero, radius: 0, dark: Self.veilDark * Float(veil.strength), step: .zero)
@@ -303,7 +317,7 @@ final class GridRenderer {
     #if DEBUG
     /// The same frame drawn offscreen and read back (tour pictures: window snapshots do not
     /// contain Metal content).
-    func snapshot(_ tiles: [Tile], size: CGSize, scale: CGFloat, background: MTLClearColor,
+    func snapshot(_ tiles: [Tile], picture: StripPicture? = nil, size: CGSize, scale: CGFloat, background: MTLClearColor,
                   info: (Int) -> (item: FeedItem, count: Int, selected: Bool, favorited: Bool)?) -> CGImage? {
         let w = Int(size.width * scale), h = Int(size.height * scale)
         let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
@@ -327,25 +341,29 @@ final class GridRenderer {
                 count = tiny ? 0 : UInt32(clamping: i.count)
             }
             texs.append(tex)
-            ptr[k] = GridTileInstance(origin: SIMD2(Float(t.x), Float(t.y)), side: Float(t.side), alpha: Float(t.alpha), flags: flags, count: count,
+            ptr[k] = GridTileInstance(origin: SIMD2(Float(t.x), Float(t.y)), side: Float(t.side), alpha: picture == nil ? Float(t.alpha) : 1, flags: flags, count: count,
                                       radii: SIMD4(Float(t.radii.0), Float(t.radii.1), Float(t.radii.2), Float(t.radii.3)), placeholder: placeholder)
         }
+        var u = GridUniforms(viewSize: SIMD2(Float(size.width), Float(size.height)), scale: Float(scale))
+        func media(_ enc: MTLRenderCommandEncoder, _ range: Range<Int>, _: Int, _: Int) {
+            enc.setRenderPipelineState(pipeline)
+            enc.setVertexBuffer(buffer, offset: 0, index: 0)
+            enc.setVertexBytes(&u, length: MemoryLayout<GridUniforms>.stride, index: 1)
+            enc.setFragmentBytes(&u, length: MemoryLayout<GridUniforms>.stride, index: 1)
+            enc.setFragmentTexture(digits, index: 1)
+            for k in range {
+                enc.setFragmentTexture(texs[k] ?? blank, index: 0)
+                enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: 1, baseInstance: k)
+            }
+        }
+        let ready = picture.flatMap { filmstrips?.ready($0, cmd, page: size, scale: scale, width: w, height: h, background: background, format: .bgra8Unorm, media: media) }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].clearColor = background
         pass.colorAttachments[0].storeAction = .store
         guard let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { return nil }
-        var u = GridUniforms(viewSize: SIMD2(Float(size.width), Float(size.height)), scale: Float(scale))
-        enc.setRenderPipelineState(pipeline)
-        enc.setVertexBuffer(buffer, offset: 0, index: 0)
-        enc.setVertexBytes(&u, length: MemoryLayout<GridUniforms>.stride, index: 1)
-        enc.setFragmentBytes(&u, length: MemoryLayout<GridUniforms>.stride, index: 1)
-        enc.setFragmentTexture(digits, index: 1)
-        for (k, tex) in texs.enumerated() {
-            enc.setFragmentTexture(tex ?? blank, index: 0)
-            enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: 1, baseInstance: k)
-        }
+        if let ready { filmstrips?.encode(ready, enc, w, h, media: media) } else { media(enc, tiles.indices, w, h) }
         enc.endEncoding()
         cmd.commit()
         cmd.waitUntilCompleted()

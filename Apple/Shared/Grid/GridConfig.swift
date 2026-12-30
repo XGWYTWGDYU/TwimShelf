@@ -78,7 +78,11 @@ struct GridConfig {
     /// A trackpad's pinch counts half.
     static let trackpadDamping: CGFloat = 0.5
 
-    var gap: CGFloat { max(1, (Self.gapPixelsAt3x * scale / 3).rounded()) / scale }
+    /// In filmstrips the room between media is part of their layout (`FilmstripSizes`): a cell is its
+    /// share of the width.
+    var strips = false
+
+    var gap: CGFloat { strips ? 0 : max(1, (Self.gapPixelsAt3x * scale / 3).rounded()) / scale }
     var levels: Int { columns.count }
 
     /// Tiles of exactly the width's share (1) or of whole pixels (0). On the Mac, whose sidebar
@@ -90,6 +94,7 @@ struct GridConfig {
         let n = CGFloat(columns[level])
         let exact = (width - gap * (n - 1)) / n
         let whole = floor(exact * scale) / scale
+        if strips { return max(exact, 1) }
         // (at least a point: a view not laid out yet has no width, and zooming divides by this)
         return max(whole + (exact - whole) * exactness, 1)
     }
