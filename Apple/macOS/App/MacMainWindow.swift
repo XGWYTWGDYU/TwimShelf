@@ -420,6 +420,7 @@ final class MacContentController: NSViewController {
             } else {
                 o = MacFoldersOverview()
                 o.onOpen = { [weak self] name in self?.onOpenPlace?(.folder(name)) }
+                o.onOpenPlace = { [weak self] p in self?.onOpenPlace?(p) }
                 o.onShowInBrowse = { [weak self] name in self?.showInBrowse(folder: name) }
                 o.frame = pageFrame
                 o.autoresizingMask = [.width, .height]
@@ -519,19 +520,22 @@ enum MacFolderActions {
 
 /// All folders as cover tiles, like the albums in Photos: as many columns as the width allows
 /// (tiles 170–240 pt), each a square cover with the name and count beneath. The content scrolls
-/// under the toolbar.
+/// under the toolbar. Below them 更多, as on the iPad: the media kinds and the other collections.
 final class MacFoldersOverview: NSView, NSCollectionViewDataSource, NSCollectionViewDelegate {
     var onOpen: ((String) -> Void)?
+    var onOpenPlace: ((MacPlace) -> Void)?
     var onShowInBrowse: ((String) -> Void)?
     private let scroll = NSScrollView()
     private let collection = NSCollectionView()
     private let flow = NSCollectionViewFlowLayout()
-    private let emptyLabel = NSTextField(labelWithString: L("folders.empty.mac"))
     private var folders: [FolderOverview.Folder] = []
     private(set) var subtitle = ""
     private var isActive = true
     private var needsReload = false
-    private static let margin: CGFloat = 20, gap: CGFloat = 16, minTile: CGFloat = 170, caption: CGFloat = 0
+    /// Read once: before that, no folders does not mean there are none.
+    private var loaded = false
+    fileprivate static let margin: CGFloat = 20
+    private static let gap: CGFloat = 16, minTile: CGFloat = 170, caption: CGFloat = 0
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -547,6 +551,7 @@ final class MacFoldersOverview: NSView, NSCollectionViewDataSource, NSCollection
         collection.isSelectable = true
         collection.backgroundColors = [.clear]
         collection.register(FolderCoverItem.self, forItemWithIdentifier: FolderCoverItem.id)
+        collection.register(FoldersMoreView.self, forSupplementaryViewOfKind: NSCollectionView.elementKindSectionFooter, withIdentifier: FoldersMoreView.id)
         scroll.documentView = collection
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
@@ -554,13 +559,6 @@ final class MacFoldersOverview: NSView, NSCollectionViewDataSource, NSCollection
         scroll.frame = bounds
         scroll.autoresizingMask = [.width, .height]
         addSubview(scroll)
-        emptyLabel.textColor = .secondaryLabelColor
-        emptyLabel.alignment = .center
-        emptyLabel.translatesAutoresizingMaskIntoConstraints = false
-        emptyLabel.isHidden = true
-        addSubview(emptyLabel)
-        NSLayoutConstraint.activate([emptyLabel.centerXAnchor.constraint(equalTo: centerXAnchor), emptyLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-                                     emptyLabel.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -80)])
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .libraryChanged, object: nil)
         reload()
     }
@@ -584,7 +582,8 @@ final class MacFoldersOverview: NSView, NSCollectionViewDataSource, NSCollection
                 guard let self else { return }
                 self.folders = o?.folders ?? []
                 self.subtitle = self.folders.isEmpty ? "" : L("folders.count", self.folders.count)
-                self.emptyLabel.isHidden = !self.folders.isEmpty
+                self.loaded = true
+                self.fitFooter()
                 self.collection.reloadData()
             }
         }
@@ -598,6 +597,21 @@ final class MacFoldersOverview: NSView, NSCollectionViewDataSource, NSCollection
         let side = floor((w - Self.gap * CGFloat(cols - 1)) / CGFloat(cols))
         let size = NSSize(width: side, height: side + Self.caption)
         if flow.itemSize != size { flow.itemSize = size; flow.invalidateLayout() }
+        fitFooter()
+    }
+
+    private func fitFooter() {
+        let size = NSSize(width: bounds.width, height: FoldersMoreView.height(empty: loaded && folders.isEmpty))
+        if flow.footerReferenceSize != size { flow.footerReferenceSize = size; flow.invalidateLayout() }
+    }
+
+    func collectionView(_ c: NSCollectionView, viewForSupplementaryElementOfKind kind: NSCollectionView.SupplementaryElementKind, at i: IndexPath) -> NSView {
+        let v = c.makeSupplementaryView(ofKind: kind, withIdentifier: FoldersMoreView.id, for: i)
+        if let more = v as? FoldersMoreView {
+            more.isEmpty = loaded && folders.isEmpty
+            more.onOpen = { [weak self] p in self?.onOpenPlace?(p) }
+        }
+        return v
     }
 
     func numberOfSections(in c: NSCollectionView) -> Int { 1 }
@@ -617,6 +631,96 @@ final class MacFoldersOverview: NSView, NSCollectionViewDataSource, NSCollection
         guard let i = paths.first?.item, i < folders.count else { return }
         c.deselectAll(nil)
         onOpen?(folders[i].name)
+    }
+}
+
+/// 更多, under the folders: the media kinds and the other collections, two to a row, joined into
+/// one card. With no folders yet, how to make one comes first.
+private final class FoldersMoreView: NSView, NSCollectionViewElement {
+    static let id = NSUserInterfaceItemIdentifier("foldersMore")
+    private static let places: [MacPlace] = [.photos, .videos, .loose, .album, .favorites, .unreviewed, .reviewed, .trash]
+    private static let row: CGFloat = 44, gap: CGFloat = 3, header: CGFloat = 34, hint: CGFloat = 64, bottom: CGFloat = 24
+
+    static func height(empty: Bool) -> CGFloat {
+        let rows = CGFloat((places.count + 1) / 2)
+        return (empty ? hint : 0) + header + rows * row + (rows - 1) * gap + bottom
+    }
+
+    var onOpen: ((MacPlace) -> Void)?
+    var isEmpty = false { didSet { emptyLabel.isHidden = !isEmpty; needsLayout = true } }
+    private let emptyLabel = NSTextField(wrappingLabelWithString: L("folders.empty.mac"))
+    private let title = NSTextField(labelWithString: L("grid.more"))
+    /// Rounds the outer corners of the rows.
+    private let card = NSView()
+    private var rows: [FoldersMoreRow] = []
+
+    override var isFlipped: Bool { true }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        emptyLabel.textColor = .secondaryLabelColor
+        emptyLabel.isHidden = true
+        title.font = .systemFont(ofSize: 17, weight: .bold)
+        card.wantsLayer = true
+        card.layer?.cornerRadius = 12
+        card.layer?.cornerCurve = .continuous
+        card.layer?.masksToBounds = true
+        rows = Self.places.map { p in FoldersMoreRow(p) { [weak self] in self?.onOpen?(p) } }
+        rows.forEach(card.addSubview)
+        [emptyLabel, title, card].forEach(addSubview)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        let m = MacFoldersOverview.margin, w = max(bounds.width - 2 * m, 0)
+        let top = isEmpty ? Self.hint : 0
+        emptyLabel.frame = NSRect(x: m, y: 0, width: w, height: Self.hint - 16)
+        title.frame = NSRect(x: m, y: top, width: w, height: 24)
+        let half = floor((w - Self.gap) / 2), count = CGFloat((rows.count + 1) / 2)
+        let h = count * Self.row + (count - 1) * Self.gap
+        card.frame = NSRect(x: m, y: top + Self.header, width: w, height: h)
+        for (i, r) in rows.enumerated() {
+            // from the top: the card itself is not flipped
+            let y = h - CGFloat(i / 2 + 1) * Self.row - CGFloat(i / 2) * Self.gap
+            let x = i % 2 == 0 ? 0 : half + Self.gap
+            r.frame = NSRect(x: x, y: y, width: i % 2 == 0 ? half : w - x, height: Self.row)
+        }
+    }
+}
+
+private final class FoldersMoreRow: NSButton {
+    private let place: MacPlace
+    private let onPress: () -> Void
+
+    init(_ place: MacPlace, onPress: @escaping () -> Void) {
+        self.place = place
+        self.onPress = onPress
+        super.init(frame: .zero)
+        isBordered = false
+        title = place.title
+        target = self
+        action = #selector(press)
+        setAccessibilityIdentifier("more-" + place.id)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func press() { onPress() }
+
+    override func draw(_ dirty: NSRect) {
+        (isHighlighted ? NSColor.tertiarySystemFill : NSColor.quaternarySystemFill).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 3, yRadius: 3).fill()
+        let look = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular).applying(.init(hierarchicalColor: .secondaryLabelColor))
+        if let icon = NSImage(systemSymbolName: place.symbol, accessibilityDescription: nil)?.withSymbolConfiguration(look) {
+            let s = icon.size
+            icon.draw(in: NSRect(x: 26 - s.width / 2, y: bounds.midY - s.height / 2, width: s.width, height: s.height),
+                      from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        let text = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 13.5), .foregroundColor: NSColor.labelColor, .paragraphStyle: style])
+        let h = ceil(text.size().height)
+        text.draw(in: NSRect(x: 50, y: bounds.midY - h / 2, width: max(bounds.width - 62, 0), height: h))
     }
 }
 
