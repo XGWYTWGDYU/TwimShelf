@@ -668,9 +668,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         item.preferredWidthForSearchField = width
     }
 
-    private func styleToggleItem(_ item: NSToolbarItem, symbol: String, label: String, on: Bool) {
-        item.style = on ? .prominent : .plain
-        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+    /// (only what changed is set: every set redraws the item's glass)
+    private func styleToggleItem(_ item: NSToolbarItem, on: Bool) {
+        let style: NSToolbarItem.Style = on ? .prominent : .plain
+        if item.style != style { item.style = style }
     }
 
     private func updateToolbarStates() {
@@ -678,7 +679,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         guard let items = window.toolbar?.items else { return }
         for it in items {
             switch it.itemIdentifier {
-            case ID.sortByAdded: styleToggleItem(it, symbol: "clock", label: L("feed.sortByAdded"), on: LibraryPrefs.feedByAdded)
+            case ID.sortByAdded: styleToggleItem(it, on: LibraryPrefs.feedByAdded)
+            case ID.reshuffle: if it.isEnabled == LibraryPrefs.feedByAdded { it.isEnabled = !LibraryPrefs.feedByAdded }
             default: break
             }
         }
@@ -692,7 +694,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         // while a search is typed: 搜索 beside the field (what Return does)
         // (the same two items while typing and after: the toolbar never moves under the typing)
         let shown = tokenSearch.isActive ? [ID.search, ID.searchExport]
-            : [ID.search, ID.sortByAdded, ID.quickDownload] + (LibraryPrefs.feedByAdded ? [] : [ID.reshuffle])
+            // the clock stands apart (.space): beside the others it shares their glass, which turned
+            // blue as a whole and then split. 随机 stays, disabled, so nothing moves under the pointer.
+            : [ID.search, ID.sortByAdded, .space, ID.quickDownload, ID.reshuffle]
         return [.sidebarTrackingSeparator, .flexibleSpace] + shown
     }
 
@@ -700,7 +704,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         desiredToolbarIdentifiers(toolbarMode ?? .browse)
     }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.sidebarTrackingSeparator, .flexibleSpace] + Self.browseItems
+        [.sidebarTrackingSeparator, .flexibleSpace, .space] + Self.browseItems
     }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
@@ -726,13 +730,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         case ID.sortByAdded:
             let item = button("clock", L("feed.sortByAdded"), #selector(toggleSortByAdded))
             item.isBordered = true
-            styleToggleItem(item, symbol: "clock", label: L("feed.sortByAdded"), on: LibraryPrefs.feedByAdded)
+            styleToggleItem(item, on: LibraryPrefs.feedByAdded)
             return item
         case ID.quickDownload:
             let item = button("arrow.down", L("search.download"), #selector(quickDownloadToolbarTapped(_:)))
             item.isBordered = true
             return item
         case ID.reshuffle:
+            item.autovalidates = false
+            item.isEnabled = !LibraryPrefs.feedByAdded
             let item = button("shuffle", L("feed.reshuffle"), #selector(reshuffle))
             item.isBordered = true
             return item
