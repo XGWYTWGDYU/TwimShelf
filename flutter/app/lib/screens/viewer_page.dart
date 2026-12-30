@@ -16,6 +16,7 @@ import '../platform/video.dart';
 import '../services/offload_support.dart';
 import 'video_page.dart';
 import '../widgets/media_image.dart';
+import 'viewer_tags.dart';
 import '../widgets/menus.dart';
 import '../widgets/text_menu.dart';
 import '../app/activity.dart';
@@ -37,7 +38,9 @@ part 'viewer_caption.dart';
 ///  * the post's caption over the bottom (cut to three lines, a tap opens all of it), under one
 ///    shade with the bar: share, close; above the text, where the media is among its post's
 ///    (dots, or the post's photos as small squares to tap or slide along)
-///  * keys: Esc closes, Space plays or pauses, ↑ ↓ the volume
+///  * the tags button opens the media's tags: from the bottom, or beside the media on a tablet held
+///    sideways; the media makes room, and no page is turned until they are closed
+///  * keys: Esc closes (the tags first), Space plays or pauses, ↑ ↓ the volume
 class ViewerPage extends StatefulWidget {
   const ViewerPage({
     super.key,
@@ -135,6 +138,34 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
   final _shareAnchor = GlobalKey();
 
   FeedItem get _item => widget.items[_index];
+
+  // ---- the tags of the media on screen
+
+  bool _tagsOpen = false;
+  /// The tags as they are now, where they are no longer the item's.
+  final _tagsNow = <String, List<TagView>>{};
+  final _keys = FocusNode(debugLabel: 'viewer');
+  List<TagView> _tagsOf(FeedItem i) => _tagsNow[i.media_id] ?? i.tags;
+
+  void _toggleTags() => _tagsOpen ? _closeTags() : _openTags();
+
+  void _openTags() {
+    if (_tagsOpen || _closing || widget.items.isEmpty) return;
+    _video?.straighten();
+    // a page still on its way arrives at once: the tags are of the one that stays
+    final to = _heading;
+    if (to != null) {
+      _heading = null;
+      _pages.jumpToPage(to);
+    }
+    setState(() => _tagsOpen = _tagsGround = true);
+  }
+
+  void _closeTags() {
+    if (!_tagsOpen) return;
+    setState(() => _tagsOpen = false);
+    _keys.requestFocus();
+  }
   bool get _isVideo => _item.kind == MediaKind.video;
   /// A video with its player: an offloaded one still fetching (or that could not be) shows its
   /// poster with the photo's bars (close, share, favorite) and turns like a photo until it plays.
@@ -310,7 +341,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
 
   // ---- the interactive dismiss
 
-  bool get _dismissBlocked => _closing || _zoomed || widget.items.isEmpty || (_video?.locked ?? false);
+  bool get _dismissBlocked => _tagsOpen || _closing || _zoomed || widget.items.isEmpty || (_video?.locked ?? false);
 
   void _setExpandedCaption(BuildContext? ctx, bool open) {
     if (open) {
@@ -444,6 +475,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
       VideoSession.endViewer();
     });
     _pages.dispose();
+    _keys.dispose();
     _springBack.dispose();
     _dismiss.dispose();
     _dismissProgress.dispose();
@@ -451,12 +483,17 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
   }
 
   bool _closing = false;
+  bool _tagsAtOnce = false;
+  /// Black behind the tags, until they have slid away: the page under the viewer would show at
+  /// their round corners.
+  bool _tagsGround = false;
 
   /// Where the page is heading while it moves: [_index] follows only halfway through a turn, and a
   /// step taken before that would aim at the same page again.
   int? _heading;
 
   void _step(int d) {
+    if (!canTurnPages(tagsOpen: _tagsOpen)) return;
     final i = (_heading ?? _index) + d;
     if (i < 0 || i >= widget.items.length) return;
     _heading = i;
@@ -467,6 +504,15 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
 
   void _close() {
     if (_closing) return;
+    if (_tagsOpen) {
+      // the media has the whole screen again before it goes back into its card
+      _tagsAtOnce = true;
+      _closeTags();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _close();
+      });
+      return;
+    }
     _closing = true;
     _springBack.stop();
     VideoSession.willCloseViewer();
@@ -521,11 +567,21 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
   /// A video page's drags hold the sideways swipe (its arrows turn the page instead).
   /// A finger on a video's scrub bar: no paging until it lifts.
   bool _scrubTouch = false;
-  bool get _pagingLocked => _zoomed || _scrubTouch || (_videoPlays && !Prefs.instance.playerGesturesOff);
+  bool get _pagingLocked => !canTurnPages(tagsOpen: _tagsOpen) || _zoomed || _scrubTouch || (_videoPlays && !Prefs.instance.playerGesturesOff);
 
   @override
   Widget build(BuildContext context) {
-    final pad = MediaQuery.paddingOf(context);
+    final mq = MediaQuery.of(context);
+    final screen = mq.size;
+    // what the open tags take: the media and everything over it have the rest
+    final beside = tagsBeside(screen);
+    final tagsWidth = tagsWidthFor(screen.width) + mq.padding.right;
+    final tagsHeight = tagsHeightFor(screen.height);
+    final roomRight = _tagsOpen && beside ? tagsWidth : 0.0;
+    // (a phone held sideways has no height to share: the tags cover it)
+    final roomBottom = _tagsOpen && !beside && screen.height >= 600 ? tagsHeight : 0.0;
+    final pad = mq.padding.copyWith(right: roomRight > 0 ? 0 : null, bottom: roomBottom > 0 ? 0 : null);
+    final slide = _tagsAtOnce || MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 260);
     final routeAnim = widget.routeAnimation;
     final Animation<double> flightAnim = routeAnim ?? kAlwaysCompleteAnimation;
 
@@ -568,7 +624,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
               // only its preview here (the original is on other devices): the same player shows
               // it under its controls, and plays the original once it has arrived
               if (readyPath != null) VideoSession.forItem(item, cacheDir: widget.library.thumbsIfReady?.cacheDir);
-              final compactLandscapeVideo = MediaQuery.sizeOf(context).width > MediaQuery.sizeOf(context).height && MediaQuery.sizeOf(context).shortestSide < 600;
+              final compactLandscapeVideo = screen.width > screen.height && screen.shortestSide < 600;
               return VideoPage(
                 key: _videoKey(item),
                 path: readyPath,
@@ -589,8 +645,11 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                 onShare: _share,
                 isFavorited: _isFavorited(item),
                 onToggleFavorite: _toggleFavorite,
-                canPrevious: i > 0,
-                canNext: i < widget.items.length - 1,
+                tagCount: _tagsOf(item).length,
+                onToggleTags: _toggleTags,
+                sizeBesideTags: _tagsOpen ? screen : null,
+                canPrevious: i > 0 && !_tagsOpen,
+                canNext: i < widget.items.length - 1 && !_tagsOpen,
                 onTurn: _turn,
                 onScrubTouch: (on) { if (_scrubTouch != on) setState(() => _scrubTouch = on); },
                 fallbackPreview: thumbWidget != null ? IgnorePointer(child: thumbWidget) : null,
@@ -626,7 +685,14 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
     final scheme = baseTheme.brightness == Brightness.dark
         ? baseTheme.colorScheme
         : ColorScheme.fromSeed(seedColor: baseTheme.colorScheme.primary, brightness: Brightness.dark);
-    final viewerTheme = baseTheme.copyWith(brightness: Brightness.dark, colorScheme: scheme, popupMenuTheme: menuThemeOf(scheme));
+    final viewerTheme = baseTheme.copyWith(
+      brightness: Brightness.dark,
+      colorScheme: scheme,
+      popupMenuTheme: menuThemeOf(scheme),
+      // (a light app's own are dark)
+      textTheme: baseTheme.textTheme.apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface),
+      iconTheme: baseTheme.iconTheme.copyWith(color: scheme.onSurface),
+    );
     const backdropColor = Colors.black;
     final photoStrip = _strip(_index, key: _stripKey);
 
@@ -641,6 +707,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
+          ViewerTagsButton(key: const ValueKey('viewerTags'), count: _tagsOf(_item).length, open: _tagsOpen, color: scheme.onSurface, onPressed: _toggleTags),
           IconButton(
             key: const ValueKey('viewerFavorite'),
             color: _isFavorited(_item) ? const Color(0xFFF5B800) : scheme.onSurface,
@@ -680,17 +747,9 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
 
     return Theme(
       data: viewerTheme,
-      child: CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): _close,
-        const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _step(-1),
-        const SingleActivator(LogicalKeyboardKey.arrowRight): () => _step(1),
-        const SingleActivator(LogicalKeyboardKey.space): () => _video?.togglePlay(),
-        const SingleActivator(LogicalKeyboardKey.arrowUp): () => _video?.stepVolume(1),
-        const SingleActivator(LogicalKeyboardKey.arrowDown): () => _video?.stepVolume(-1),
-      },
       child: PopScope(
-        canPop: true,
+        // (the system's back closes the tags first)
+        canPop: !_tagsOpen,
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) {
             _springBack.stop();
@@ -699,13 +758,38 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
             if (widget.routeAnimation == null) {
               _release();
             }
+          } else {
+            _closeTags();
           }
         },
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        // the keyboard comes up under the tags, not under the media
+        resizeToAvoidBottomInset: false,
+        body: Stack(fit: StackFit.expand, children: [
+          if (_tagsOpen || (_tagsGround && !_tagsAtOnce)) const ColoredBox(key: ValueKey('viewerTagsGround'), color: Colors.black),
+          AnimatedPositioned(
+            duration: slide,
+            curve: Curves.easeOutCubic,
+            left: 0,
+            top: 0,
+            right: roomRight,
+            bottom: roomBottom,
+            child: MediaQuery(
+              data: mq.copyWith(size: Size(screen.width - roomRight, screen.height - roomBottom), padding: pad),
+      child: CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () => _tagsOpen ? _closeTags() : _close(),
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _step(-1),
+        const SingleActivator(LogicalKeyboardKey.arrowRight): () => _step(1),
+        const SingleActivator(LogicalKeyboardKey.space): () => _video?.togglePlay(),
+        const SingleActivator(LogicalKeyboardKey.arrowUp): () => _video?.stepVolume(1),
+        const SingleActivator(LogicalKeyboardKey.arrowDown): () => _video?.stepVolume(-1),
+      },
         child: Focus(
+          focusNode: _keys,
           autofocus: true,
-          child: Scaffold(
-            backgroundColor: Colors.transparent,
-            body: Stack(children: [
+            child: Stack(children: [
               Positioned.fill(
                 child: AnimatedBuilder(
                   animation: Listenable.merge([flightAnim, _dismiss]),
@@ -783,7 +867,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                     key: ValueKey('cap-${_item.post_id}'),
                     item: _item,
                     header: photoStrip,
-                    trailingInset: 132,
+                    trailingInset: 180,
                     bottomInset: 12 + pad.bottom,
                     onExpandedChanged: _setExpandedCaption,
                   )),
@@ -832,8 +916,29 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                 ),
               ),
             ]),
-          ),
         ),
+      ),
+            ),
+          ),
+          if (widget.items.isNotEmpty)
+            ViewerTagsPlace(
+              open: _tagsOpen,
+              beside: beside,
+              width: tagsWidth,
+              height: tagsHeight,
+              slide: slide,
+              onClose: _closeTags,
+              onGone: () => setState(() => _tagsGround = false),
+              child: ViewerTags(
+                key: ValueKey('tags-${_item.media_id}'),
+                library: widget.library,
+                item: _item,
+                tags: _tagsOf(_item),
+                onChanged: (now) => setState(() => _tagsNow.addAll(now)),
+                onClose: _closeTags,
+              ),
+            ),
+        ]),
       ),
     ),
     );
@@ -853,6 +958,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
   /// Where the media at [i] is among its post's, over its text; none for media alone (loose
   /// media, or a post of one).
   Widget? _strip(int i, {Key? key}) {
+    if (!canTurnPages(tagsOpen: _tagsOpen)) return null;
     final (lo, hi) = _postRange(i);
     if (hi == lo) return null;
     return _PostStrip(
@@ -866,7 +972,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
 
   /// To another media of the post at once (the strip): no sliding.
   void _jump(int i) {
-    if (i == _index || i < 0 || i >= widget.items.length || _closing) return;
+    if (!canTurnPages(tagsOpen: _tagsOpen) || i == _index || i < 0 || i >= widget.items.length || _closing) return;
     _heading = null;
     _pages.jumpToPage(i);
   }

@@ -93,6 +93,44 @@ class _Hud extends StatelessWidget {
   }
 }
 
+/// The viewers' tags button: a tag and how many the media has.
+class ViewerTagsButton extends StatelessWidget {
+  const ViewerTagsButton({super.key, required this.count, required this.open, required this.onPressed, this.color = Colors.white});
+  final int count;
+  final bool open;
+  final Color color;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: L('viewer.tags'),
+        child: Semantics(
+          button: true,
+          expanded: open,
+          label: L('format.labelValue', [L('viewer.tags'), '$count']),
+          excludeSemantics: true,
+          onTap: onPressed,
+          child: InkResponse(
+            onTap: onPressed,
+            radius: 24,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Icon(open ? Icons.sell : Icons.sell_outlined, size: 20, color: color),
+                  if (count > 0) ...[
+                    const SizedBox(width: 4),
+                    Text('$count', style: TextStyle(color: color, fontSize: 13, fontWeight: FontWeight.w600, fontFeatures: const [FontFeature.tabularFigures()])),
+                  ],
+                ]),
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
 /// The viewers' way back (photo and video alike): Material 3's back arrow in a tonal round
 /// button, at the top left.
 class ViewerBackButton extends StatelessWidget {

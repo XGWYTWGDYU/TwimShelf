@@ -22,6 +22,72 @@ Future<void> showTagPicker(BuildContext context, LibraryModel library, FeedItem 
   }
 }
 
+/// What adding tags to a media or to its whole post means: what is offered, what may be created,
+/// adding and taking it back. The picker and the viewer's tags use it.
+class TagAdder {
+  TagAdder({required this.media, required this.scope, required this.all, this.wholePost = false});
+  final FeedItem media;
+  MediaScope scope;
+  final List<TagCount> all;
+  bool wholePost;
+  String query = '';
+  final Map<String, List<ActionReceipt>> _receipts = {};
+
+  bool get loose => media.post_id.startsWith('loose:');
+  List<String> get targets => wholePost ? scope.ids : [media.media_id];
+
+  /// Tags every target already has (they are not offered again).
+  Set<String> get existing {
+    final ids = targets;
+    if (ids.isEmpty) return {};
+    var common = (scope.user_tags[ids.first] ?? const []).toSet();
+    for (final id in ids.skip(1)) {
+      common = common.intersection((scope.user_tags[id] ?? const []).toSet());
+    }
+    return common;
+  }
+
+  static String clean(String s) => s.trim().toLowerCase();
+  String get typed => clean(query);
+
+  List<TagCount> get suggestions {
+    final q = typed, have = existing;
+    final list = all.where((t) => !have.contains(t.label) && (q.isEmpty || t.label.contains(q))).toList()
+      // the user's own tags first, then by use
+      ..sort((a, b) {
+        final u = (b.user > 0 ? 1 : 0) - (a.user > 0 ? 1 : 0);
+        return u != 0 ? u : b.count.compareTo(a.count);
+      });
+    return list.take(40).toList();
+  }
+
+  bool get canCreate => typed.isNotEmpty && !all.any((t) => t.label == typed) && !existing.contains(typed);
+
+  int taggedCount(String label) => targets.where((id) => (scope.user_tags[id] ?? const []).contains(label)).length;
+
+  void refresh() => scope = Core.postScope(media.post_id);
+
+  /// The tag as it was added; null when there is nothing to add (it is there already).
+  String? add(String label) {
+    final l = clean(label);
+    if (l.isEmpty || existing.contains(l)) return null;
+    final receipt = Core.action(ActionKind.tag, media: wholePost ? const [] : [media.media_id], posts: wholePost ? [media.post_id] : const [], label: l);
+    (_receipts[l] ??= []).add(receipt);
+    refresh();
+    return l;
+  }
+
+  void undo(String label) {
+    final receipts = _receipts[label];
+    while (receipts != null && receipts.isNotEmpty) {
+      Core.undo(receipts.last);
+      receipts.removeLast();
+    }
+    _receipts.remove(label);
+    refresh();
+  }
+}
+
 class _TagPicker extends StatefulWidget {
   const _TagPicker({required this.library, required this.media, required this.scope, required this.all, required this.wholePost});
   final LibraryModel library;
@@ -35,58 +101,24 @@ class _TagPicker extends StatefulWidget {
 }
 
 class _TagPickerState extends State<_TagPicker> {
-  late MediaScope _scope = widget.scope;
-  late bool _wholePost = widget.wholePost;
+  late final _adder = TagAdder(media: widget.media, scope: widget.scope, all: widget.all, wholePost: widget.wholePost);
   final List<String> _added = [];
-  final Map<String, List<ActionReceipt>> _receipts = {};
   final _query = TextEditingController();
   String? _error;
 
-  List<String> get _targets => _wholePost ? _scope.ids : [widget.media.media_id];
-
-  /// Tags every target already has (they are not offered again).
-  Set<String> get _existing {
-    final ids = _targets;
-    if (ids.isEmpty) return {};
-    var common = (_scope.user_tags[ids.first] ?? const []).toSet();
-    for (final id in ids.skip(1)) {
-      common = common.intersection((_scope.user_tags[id] ?? const []).toSet());
-    }
-    return common;
-  }
-
-  String get _trimmed => _query.text.trim().toLowerCase();
-
-  List<TagCount> get _suggestions {
-    final q = _trimmed, existing = _existing;
-    final list = widget.all.where((t) => !existing.contains(t.label) && (q.isEmpty || t.label.contains(q))).toList()
-      // the user's own tags first, then by use
-      ..sort((a, b) {
-        final u = (b.user > 0 ? 1 : 0) - (a.user > 0 ? 1 : 0);
-        return u != 0 ? u : b.count.compareTo(a.count);
-      });
-    return list.take(40).toList();
-  }
-
-  bool get _canCreate => _trimmed.isNotEmpty && !widget.all.any((t) => t.label == _trimmed) && !_existing.contains(_trimmed);
-
-  int _taggedCount(String label) => _targets.where((id) => (_scope.user_tags[id] ?? const []).contains(label)).length;
-
   void _add(String label) {
-    final l = label.trim().toLowerCase();
-    if (l.isEmpty || _existing.contains(l)) return;
+    final String? added;
     try {
-      final receipt = Core.action(ActionKind.tag,
-          media: _wholePost ? const [] : [widget.media.media_id], posts: _wholePost ? [widget.media.post_id] : const [], label: l);
-      (_receipts[l] ??= []).add(receipt);
+      added = _adder.add(label);
     } catch (e) {
       setState(() => _error = '$e');
       return;
     }
+    if (added == null) return;
     setState(() {
-      _scope = Core.postScope(widget.media.post_id);
-      if (!_added.contains(l)) _added.add(l);
+      if (!_added.contains(added)) _added.add(added!);
       _query.clear();
+      _adder.query = '';
       _error = null;
     });
     widget.library.refresh();
@@ -94,15 +126,9 @@ class _TagPickerState extends State<_TagPicker> {
 
   void _undoAddition(String label) {
     try {
-      final receipts = _receipts[label]!;
-      while (receipts.isNotEmpty) {
-        Core.undo(receipts.last);
-        receipts.removeLast();
-      }
+      _adder.undo(label);
       setState(() {
-        _receipts.remove(label);
         _added.remove(label);
-        _scope = Core.postScope(widget.media.post_id);
         _error = null;
       });
       widget.library.refresh();
@@ -120,8 +146,8 @@ class _TagPickerState extends State<_TagPicker> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final loose = widget.media.post_id.startsWith('loose:');
-    final suggestions = _suggestions;
+    final loose = _adder.loose;
+    final suggestions = _adder.suggestions;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -134,51 +160,48 @@ class _TagPickerState extends State<_TagPicker> {
               showSelectedIcon: false,
               segments: [
                 ButtonSegment(value: false, label: Text(L('tagPicker.thisMedia'))),
-                ButtonSegment(value: true, label: Text(L('tagPicker.wholePost', [_scope.ids.length]))),
+                ButtonSegment(value: true, label: Text(L('tagPicker.wholePost', [_adder.scope.ids.length]))),
               ],
-              selected: {_wholePost},
-              onSelectionChanged: (s) => setState(() {
-                _wholePost = s.first;
-
-              }),
+              selected: {_adder.wholePost},
+              onSelectionChanged: (s) => setState(() => _adder.wholePost = s.first),
             ),
           const Spacer(),
           FilledButton.tonal(key: const ValueKey('pickerDone'), onPressed: () => Navigator.pop(context), child: Text(L('common.done'))),
         ]),
-        if (_scope.pending_count > 0)
-          Padding(padding: const EdgeInsets.only(top: 6), child: Text(L('tagPicker.pending', [_scope.pending_count]), style: theme.textTheme.bodySmall)),
+        if (_adder.scope.pending_count > 0)
+          Padding(padding: const EdgeInsets.only(top: 6), child: Text(L('tagPicker.pending', [_adder.scope.pending_count]), style: theme.textTheme.bodySmall)),
         const SizedBox(height: 12),
         TextField(contextMenuBuilder: appTextMenu, 
           key: const ValueKey('tagPickerField'),
           controller: _query,
           autofocus: true,
           decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: L('tagPicker.placeholder'), filled: true, border: const OutlineInputBorder(borderSide: BorderSide.none, borderRadius: BorderRadius.all(Radius.circular(12)))),
-          onChanged: (_) => setState(() {}),
-          onSubmitted: (v) => _trimmed.isEmpty ? Navigator.pop(context) : _add(v),
+          onChanged: (v) => setState(() => _adder.query = v),
+          onSubmitted: (v) => _adder.typed.isEmpty ? Navigator.pop(context) : _add(v),
         ),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(L('tagPicker.error'), style: TextStyle(color: theme.colorScheme.error))),
         const SizedBox(height: 8),
         Expanded(
           child: ListView(children: [
-            if (_canCreate)
+            if (_adder.canCreate)
               ListTile(
                 key: const ValueKey('tagPickerCreate'),
                 leading: Icon(Icons.add_circle, color: theme.colorScheme.primary),
-                title: Text(L('tagPicker.create', [_trimmed]), style: TextStyle(color: theme.colorScheme.primary)),
-                onTap: () => _add(_trimmed),
+                title: Text(L('tagPicker.create', [_adder.typed]), style: TextStyle(color: theme.colorScheme.primary)),
+                onTap: () => _add(_adder.typed),
               ),
             if (_added.isNotEmpty) ...[
               _Header(L('tagPicker.justAdded')),
               for (final t in _added) ListTile(key: ValueKey('tagPickerUndo-$t'), dense: true, leading: Icon(Icons.check_circle, color: theme.colorScheme.primary), title: Text(t), trailing: Text(L('common.undo')), onTap: () => _undoAddition(t)),
             ],
-            _Header(_trimmed.isEmpty ? L('tagPicker.frequent') : L('tagPicker.matching')),
+            _Header(_adder.typed.isEmpty ? L('tagPicker.frequent') : L('tagPicker.matching')),
             for (final t in suggestions)
               ListTile(
                 key: ValueKey('tagPickerRow-${t.label}'),
                 dense: true,
                 leading: Icon(t.user > 0 ? Icons.sell_outlined : Icons.auto_awesome, color: t.user > 0 ? theme.colorScheme.primary : theme.colorScheme.tertiary),
                 title: Text(t.label),
-                trailing: Text(L('tagPicker.tagged', [_taggedCount(t.label), _targets.length]), style: theme.textTheme.bodySmall),
+                trailing: Text(L('tagPicker.tagged', [_adder.taggedCount(t.label), _adder.targets.length]), style: theme.textTheme.bodySmall),
                 onTap: () => _add(t.label),
               ),
           ]),

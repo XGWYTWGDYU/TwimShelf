@@ -638,6 +638,11 @@ class Core {
             .map((v) => (v as List).toList())
             .toList();
       });
+  /// The tags a media has now, with whose each one is (not which models proposed it: only the feed
+  /// says that).
+  static List<TagView> mediaTagViews(String mediaId) => [
+        for (final r in _rawMediaTags(mediaId)) TagView(label: r.first as String, origin: (r.last as num).toInt()),
+      ];
   static List<List<Object?>> _rawFolders() => _call((arena) {
         final value = _read(_bindings.tl_folders());
         return (value as List)

@@ -43,6 +43,9 @@ class VideoPage extends StatefulWidget {
     required this.onShare,
     this.isFavorited = false,
     this.onToggleFavorite,
+    this.tagCount = 0,
+    this.onToggleTags,
+    this.sizeBesideTags,
     required this.canPrevious,
     required this.canNext,
     this.onControlsChanged,
@@ -76,6 +79,12 @@ class VideoPage extends StatefulWidget {
   final ValueChanged<Rect?> onShare;
   final bool isFavorited;
   final VoidCallback? onToggleFavorite;
+  final int tagCount;
+  /// Opens or closes the media's tags.
+  final VoidCallback? onToggleTags;
+  /// The screen's size while the open tags take some of it: this page is smaller then, but keeps
+  /// the layout of the whole screen. Null while they are closed.
+  final Size? sizeBesideTags;
   final bool canPrevious, canNext;
   final ValueChanged<bool>? onControlsChanged;
   /// Optional fallback image (e.g. the grid's decoded thumbnail) shown while opening.
@@ -349,6 +358,9 @@ class VideoPageState extends State<VideoPage> {
     if (_locked) return;
     _setTurned(_turns == 0);
   }
+
+  /// Upright again (the tags open under it, and do not turn with it).
+  void straighten() => _setTurned(false);
 
   void _setTurned(bool on) {
     final turns = on ? 1 : 0;
@@ -644,7 +656,8 @@ class VideoPageState extends State<VideoPage> {
         );
       }
 
-      final compactLandscape = size.width > size.height && size.shortestSide < 600;
+      final screen = widget.sizeBesideTags ?? size;
+      final compactLandscape = screen.width > screen.height && screen.shortestSide < 600;
       return _pinnedControls(size, [ // (the video first: it slides; the rest stays put)
         Positioned.fill(
           // the long press (2.5×) answers after a quarter second, as native
@@ -768,6 +781,8 @@ class VideoPageState extends State<VideoPage> {
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(horizontal: 6),
                                   child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                    if (widget.onToggleTags != null)
+                                      ViewerTagsButton(key: const ValueKey('videoTags'), count: widget.tagCount, open: widget.sizeBesideTags != null, onPressed: widget.onToggleTags!),
                                     if (widget.onToggleFavorite != null)
                                       _BarButton(
                                         key: const ValueKey('videoFavorite'),
@@ -930,15 +945,23 @@ class VideoPageState extends State<VideoPage> {
                                   height: 40,
                                   child: Row(children: [
                                     _BarButton(key: const ValueKey('videoPlay'), icon: _playing ? Icons.pause : Icons.play_arrow, tooltip: _playing ? L('viewer.pause') : L('viewer.play'), onPressed: togglePlay),
-                                    Text(
-                                      '${_time(at)} / ${_time(total)}',
-                                      style: TextStyle(
-                                        color: Colors.white.withValues(alpha: 0.78),
-                                        fontSize: 12,
-                                        fontFeatures: const [FontFeature.tabularFigures()],
+                                    // (a long video's time gives way to the buttons on a narrow phone)
+                                    Expanded(
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(
+                                            '${_time(at)} / ${_time(total)}',
+                                            style: TextStyle(
+                                              color: Colors.white.withValues(alpha: 0.78),
+                                              fontSize: 12,
+                                              fontFeatures: const [FontFeature.tabularFigures()],
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ),
-                                    const Spacer(),
                                     if (v != null) ValueListenableBuilder<bool>(
                                       valueListenable: v.muted,
                                       builder: (context, muted, _) => _BarButton(
@@ -952,6 +975,8 @@ class VideoPageState extends State<VideoPage> {
                                     _BarButton(key: const ValueKey('videoRotate'), icon: Icons.screen_rotation_alt_rounded, tooltip: L('viewer.rotate'), onPressed: _rotate),
                                     if (_pipSupported)
                                       _BarButton(key: const ValueKey('videoPip'), icon: Icons.picture_in_picture_alt, tooltip: L('viewer.pip'), onPressed: _enterPip),
+                                    if (widget.onToggleTags != null)
+                                      ViewerTagsButton(key: const ValueKey('videoTags'), count: widget.tagCount, open: widget.sizeBesideTags != null, onPressed: widget.onToggleTags!),
                                     if (widget.onToggleFavorite != null)
                                       _BarButton(
                                         key: const ValueKey('videoFavorite'),
