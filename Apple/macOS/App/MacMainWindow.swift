@@ -641,10 +641,7 @@ private final class FolderCoverItem: NSCollectionViewItem {
         cover.layer?.masksToBounds = true
         cover.layer?.contentsGravity = .resizeAspectFill
         name.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
-        name.textColor = .white
         name.lineBreakMode = .byTruncatingTail
-        // the picture stays as it is: only the letters have a shadow, to be read on a light cover
-        name.shadow = { let s = NSShadow(); s.shadowColor = NSColor.black.withAlphaComponent(0.75); s.shadowBlurRadius = 4; s.shadowOffset = NSSize(width: 0, height: -1); return s }()
         cover.translatesAutoresizingMaskIntoConstraints = false
         name.translatesAutoresizingMaskIntoConstraints = false
         v.addSubview(cover)
@@ -659,8 +656,15 @@ private final class FolderCoverItem: NSCollectionViewItem {
         view = v
     }
 
+    /// The picture stays as it is: only the letters have a shadow, to be read on a light cover.
+    private func setNameStyle(hasPhoto: Bool) {
+        name.textColor = hasPhoto ? .white : .labelColor
+        name.shadow = hasPhoto ? { let s = NSShadow(); s.shadowColor = NSColor.black.withAlphaComponent(0.75); s.shadowBlurRadius = 4; s.shadowOffset = NSSize(width: 0, height: -1); return s }() : nil
+    }
+
     func set(_ f: FolderOverview.Folder) {
         name.stringValue = f.name
+        setNameStyle(hasPhoto: false)
         view.setAccessibilityLabel(f.name)
         view.setAccessibilityIdentifier("folder-\(f.name)")
         cover.layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
@@ -676,8 +680,9 @@ private final class FolderCoverItem: NSCollectionViewItem {
         path = resolved?.path
         guard let src = resolved else { return }
         _ = MacMediaLoader.shared.load(path: src.path, isVideo: src.isVideo, maxPixel: 480) { [weak self] img in
-            guard let self, self.path == src.path else { return }
-            self.cover.layer?.contents = img?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            guard let self, self.path == src.path, let img = img?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+            self.cover.layer?.contents = img
+            self.setNameStyle(hasPhoto: true)
         }
     }
 }

@@ -32,15 +32,9 @@
         <Grid CornerRadius="10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
             <Image Stretch="UniformToFill" />
             <FontIcon Glyph="&#xE8B7;" FontSize="40" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-            <Border VerticalAlignment="Bottom" Padding="10,22,10,8">
-                <Border.Background>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Color="#00000000" Offset="0" />
-                        <GradientStop Color="#8C000000" Offset="1" />
-                    </LinearGradientBrush>
-                </Border.Background>
-                <TextBlock FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis" />
-            </Border>
+            <!-- the name's shadow (FolderNameShadow), then the name -->
+            <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10,0,10,8" />
+            <TextBlock HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10,0,10,8" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
         </Grid>
     </DataTemplate>
     <!-- 标签 settings: one tag card (Mac/Web TagCard in Fluent 2) -->

@@ -129,8 +129,10 @@ public sealed partial class FoldersPage : UserControl, IShellPage
         cover.Width = cover.Height = _side;
         var image = (Image)cover.Children[0];
         var glyph = (FontIcon)cover.Children[1];
-        var label = (TextBlock)((Border)cover.Children[2]).Child;
+        var label = (TextBlock)cover.Children[3];
         label.Text = f.Name;
+        if (!_shadows.TryGetValue(label, out var shadow)) _shadows[label] = shadow = new FolderNameShadow((Border)cover.Children[2], label);
+        shadow.OnPicture(false);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(args.ItemContainer, f.Name);
         image.Source = null;
         if (_loads.Remove(image, out var old)) old.Cancel();
@@ -138,7 +140,7 @@ public sealed partial class FoldersPage : UserControl, IShellPage
         if (args.InRecycleQueue || f.CoverPath == null || f.CoverId == null) return;
         var pixels = (int)(_side * (XamlRoot?.RasterizationScale ?? 1));
         var path = f.CoverPath;
-        _ = Load(image, f.CoverId, path, f.CoverVideo, pixels, Cancel(image));
+        _ = Load(image, shadow, f.CoverId, path, f.CoverVideo, pixels, Cancel(image));
     }
 
     // Covers still loading when the page goes (or a tile shows another folder) are cancelled:
@@ -154,12 +156,16 @@ public sealed partial class FoldersPage : UserControl, IShellPage
         return c.Token;
     }
 
-    async Task Load(Image image, string id, string path, bool video, int pixels, CancellationToken cancel)
+    readonly Dictionary<TextBlock, FolderNameShadow> _shadows = [];
+
+    async Task Load(Image image, FolderNameShadow shadow, string id, string path, bool video, int pixels, CancellationToken cancel)
     {
         try
         {
             var src = await Thumbnails.Tile(id, path, video, pixels, cancel);
-            if (src != null && !cancel.IsCancellationRequested) image.Source = src;
+            if (src == null || cancel.IsCancellationRequested) return;
+            image.Source = src;
+            shadow.OnPicture(true);
         }
         catch { }
     }

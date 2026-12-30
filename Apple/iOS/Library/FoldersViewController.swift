@@ -488,7 +488,6 @@ final class FoldersSectionHeader: UICollectionReusableView {
 /// A folder as a large rounded cover with its name overlaid at the bottom-left (or the L("common.newFolder") tile).
 final class FolderCoverCell: UICollectionViewCell {
     private let cover = UIImageView()
-    private let scrim = CAGradientLayer()
     private let placeholder = UIImageView()
     private let videoBadge = UIImageView(image: UIImage(systemName: "play.fill"))
     private let name = UILabel()
@@ -502,8 +501,6 @@ final class FolderCoverCell: UICollectionViewCell {
         cover.layer.cornerRadius = 14
         cover.layer.cornerCurve = .continuous
         cover.backgroundColor = .tertiarySystemFill
-        scrim.colors = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.55).cgColor]
-        cover.layer.addSublayer(scrim)
         placeholder.contentMode = .center
         placeholder.preferredSymbolConfiguration = .init(pointSize: 34, weight: .regular)
         placeholder.tintColor = .tertiaryLabel
@@ -541,8 +538,6 @@ final class FolderCoverCell: UICollectionViewCell {
         super.layoutSubviews()
         dashed.frame = cover.bounds
         dashed.path = UIBezierPath(roundedRect: cover.bounds.insetBy(dx: 0.75, dy: 0.75), cornerRadius: 14).cgPath
-        let h = min(cover.bounds.height * 0.42, 60)
-        scrim.frame = CGRect(x: 0, y: cover.bounds.height - h, width: cover.bounds.width, height: h)
     }
 
     private var imageRequest: MediaLoader.Token?
@@ -555,9 +550,9 @@ final class FolderCoverCell: UICollectionViewCell {
     }
 
     private func setNameStyle(hasPhoto: Bool) {
-        scrim.isHidden = !hasPhoto
+        // the picture stays as it is: only the letters have a shadow, to be read on a light cover
         name.textColor = hasPhoto ? .white : .label
-        name.layer.shadowOpacity = hasPhoto ? 0.45 : 0
+        name.layer.shadowOpacity = hasPhoto ? 0.75 : 0
         name.layer.shadowRadius = hasPhoto ? 2.5 : 0
         name.layer.shadowOffset = CGSize(width: 0, height: 1)
     }
