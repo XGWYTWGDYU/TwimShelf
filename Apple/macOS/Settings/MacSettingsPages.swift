@@ -28,6 +28,8 @@ struct SettingsRootView: View {
                     RowDivider(inset: 38)
                 }
                 LoginItemRow()
+                RowDivider(inset: 38)
+                KeepRunningRow()
             }
         }
         .onAppear { live.start() }

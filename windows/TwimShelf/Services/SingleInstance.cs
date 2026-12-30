@@ -1,5 +1,5 @@
 // A second launch brings the running window forward (its request was left for it already), also
-// when that window is hidden (开机自启 keeps TwimShelf running without it): it signals an event the
+// when that window is hidden (关闭窗口后继续运行 keeps TwimShelf running without it): it signals an event the
 // first process waits on.
 using System.Diagnostics;
 using System.Runtime.InteropServices;

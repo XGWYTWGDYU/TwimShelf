@@ -289,14 +289,15 @@ public sealed partial class SettingsRoot(LibraryModel library) : SettingsSubpage
         }
 
         Header(L("sidebar.app"));
-        // 开机自启 (this computer's): then closing the window leaves TwimShelf running, and 退出 ends it
         Switch(L("settings.launchAtLogin"), null, "\uE7E8", LaunchAtLogin.IsOn, v =>
         {
             try { LaunchAtLogin.Set(v); }
             catch (Exception e) { Diagnostics.Log("launch at login: " + e.Message); Dialogs.Toast(W, e.Message); }
             Build();
         });
-        if (LaunchAtLogin.IsOn) Action(L("menu.quit"), null, "\uE8BB", App.Quit).IsActionIconVisible = false;
+        // then closing the window leaves TwimShelf running, and 退出 ends it
+        Switch(L("settings.keepRunning"), L("settings.keepRunning.detail"), "\uE737", KeepRunning.IsOn, v => { KeepRunning.IsOn = v; Build(); });
+        if (KeepRunning.IsOn) Action(L("menu.quit"), null, "\uE8BB", App.Quit).IsActionIconVisible = false;
         Nav(L("storage.title"), null, "", () => new StorageSettings(library), "settings-storage");
         Nav(L("settings.about"), null, "", () => new AboutSettings(library), "settings-about");
 

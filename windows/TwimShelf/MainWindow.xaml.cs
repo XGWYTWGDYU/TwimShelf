@@ -102,10 +102,10 @@ public sealed partial class MainWindow : Window
             OpenSettingsPage("extension-update");
         };
         _extOpenPoll.Start();
-        // 开机自启: closing hides the window and TwimShelf goes on in the background (退出 ends it)
+        // 关闭窗口后继续运行: closing hides the window and TwimShelf goes on in the background (退出 ends it)
         AppWindow.Closing += (_, e) =>
         {
-            if (App.Quitting || !LaunchAtLogin.IsOn) return;
+            if (App.Quitting || !KeepRunning.IsOn) return;
             e.Cancel = true;
             SaveSize();
             if (Viewer.IsOpen) Viewer.Shown?.Close(immediate: true);

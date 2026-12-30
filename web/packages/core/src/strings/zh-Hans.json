@@ -729,6 +729,8 @@
   "settings.failedSuffix": " · 失败 %@",
   "settings.intoFolder": "放入文件夹",
   "settings.json.unreadable": "无法读取 JSON",
+  "settings.keepRunning": "关闭窗口后继续运行",
+  "settings.keepRunning.detail": "下载、同步和标记会继续。再次打开 TwimShelf 即可回到窗口。",
   "settings.launchAtLogin": "开机自启",
   "settings.links.empty": "请先粘贴帖子链接",
   "settings.links.unrecognized": "无法识别的链接",

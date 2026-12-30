@@ -801,6 +801,8 @@
   "settings.failedSuffix": " · Failed %@",
   "settings.intoFolder": "Into Folder",
   "settings.json.unreadable": "Couldn't Read the JSON",
+  "settings.keepRunning": "Keep Running After Closing the Window",
+  "settings.keepRunning.detail": "Downloads, sync, and tagging go on. Open TwimShelf again to bring the window back.",
   "settings.launchAtLogin": "Open at Login",
   "settings.links.empty": "Paste post links first",
   "settings.links.unrecognized": "Unrecognized Links",

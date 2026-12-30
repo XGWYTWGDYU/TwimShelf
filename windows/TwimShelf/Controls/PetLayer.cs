@@ -45,7 +45,7 @@ public sealed partial class PetLayer : Canvas
 
     bool _shown = true;
 
-    /// The window shown or hidden (开机自启 keeps TwimShelf running without it).
+    /// The window shown or hidden (关闭窗口后继续运行 keeps TwimShelf running without it).
     public void SetShown(bool shown) { _shown = shown; Apply(); }
 
     void Apply()

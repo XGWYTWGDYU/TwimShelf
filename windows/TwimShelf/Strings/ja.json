@@ -722,6 +722,8 @@
   "settings.import.loose": "単体メディア ZIP を読み込む…",
   "settings.import.pack": ".tlpack パッケージを読み込む…",
   "settings.intoFolder": "入れるフォルダ",
+  "settings.keepRunning": "ウインドウを閉じても実行を続ける",
+  "settings.keepRunning.detail": "ダウンロード、同期、タグ付けは続きます。TwimShelf をもう一度開くとウインドウに戻ります。",
   "settings.launchAtLogin": "ログイン時に開く",
   "settings.links.unrecognized": "認識できないリンク",
   "settings.method": "ダウンロード方法",

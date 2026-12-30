@@ -1,7 +1,6 @@
 // 开机自启: TwimShelf starts in the background when the person signs in to Windows (their own Run
-// entry, nothing system-wide), and stays running when its window is closed — downloads, sync and
-// tagging go on. No tray icon: opening TwimShelf again (Start, the taskbar, a second click) brings
-// the window back. The entry itself is the setting (this computer's, not synced).
+// entry, nothing system-wide). Opening TwimShelf shows the window. The entry itself is the setting
+// (this computer's, not synced).
 using Microsoft.Win32;
 
 namespace TwimShelf.Services;

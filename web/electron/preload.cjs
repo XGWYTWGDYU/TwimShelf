@@ -34,6 +34,8 @@ contextBridge.exposeInMainWorld('twimshelf', {
   setMascotEnabled: (enabled) => ipcRenderer.invoke('set-mascot-enabled', !!enabled),
   getLoginItem: () => ipcRenderer.invoke('get-login-item'),
   setLoginItem: (enabled) => ipcRenderer.invoke('set-login-item', !!enabled),
+  getKeepRunning: () => ipcRenderer.invoke('get-keep-running'),
+  setKeepRunning: (on) => ipcRenderer.invoke('set-keep-running', !!on),
   getUpdatePrefs: () => ipcRenderer.invoke('get-update-prefs'),
   setUpdatePrefs: (prefs) => ipcRenderer.invoke('set-update-prefs', prefs),
   /** Puts a downloaded update in place: { replaced: true } when this AppImage was replaced

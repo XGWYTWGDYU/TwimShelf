@@ -221,6 +221,16 @@ function setLoginItem(enabled) {
   return false;
 }
 
+/** 关闭窗口后继续运行. Before it had a switch, it came with opening at login: that is what it starts as. */
+function keepRunningFile() { return path.join(dataPaths().TL_DATA, 'keep-running'); }
+function keepRunning() {
+  try { return fs.readFileSync(keepRunningFile(), 'utf8') === 'true'; } catch { return setKeepRunning(getLoginItem()); }
+}
+function setKeepRunning(on) {
+  try { fs.writeFileSync(keepRunningFile(), String(on)); } catch (e) { recordProblem('desktop', `keep running: ${e.message}`); }
+  return on;
+}
+
 /** The Linux window controls drawn over the toolbar: no plate of their own, symbols in the text colour. */
 function overlayColors() {
   return { color: '#00000000', symbolColor: nativeTheme.shouldUseDarkColors ? '#e8e8ec' : '#1d1d1f', height: 52 };
@@ -228,6 +238,7 @@ function overlayColors() {
 
 async function createWindow() {
   const { base, token } = await startServer();
+  keepRunning();
   await session.defaultSession.cookies.set({ url: base, name: 'tl_desktop', value: token, httpOnly: true, sameSite: 'strict' });
   const mac = process.platform === 'darwin';
   const saved = loadBounds();
@@ -259,8 +270,8 @@ async function createWindow() {
   win.on('close', (e) => {
     clearTimeout(saveTimer);
     saveBounds(win);
-    // When Launch at Login is enabled, closing the window keeps the local server running in background
-    if (!app.isQuitting && getLoginItem()) {
+    // the local server goes on without the window; opening TwimShelf again shows it
+    if (!app.isQuitting && keepRunning()) {
       e.preventDefault();
       win.hide();
     }
@@ -429,6 +440,8 @@ ipcMain.on('desktop-meta', (e) => {
 });
 
 ipcMain.handle('get-login-item', (e) => (fromPage(e) ? getLoginItem() : false));
+ipcMain.handle('get-keep-running', (e) => (fromPage(e) ? keepRunning() : false));
+ipcMain.handle('set-keep-running', (e, on) => (fromPage(e) ? setKeepRunning(on === true) : false));
 ipcMain.handle('set-login-item', (e, enabled) => (fromPage(e) ? setLoginItem(!!enabled) : false));
 
 function updatePrefsFile() { return path.join(dataPaths().TL_DATA, 'update.json'); }
@@ -501,7 +514,7 @@ app.on('second-instance', () => {
 });
 app.on('activate', () => { if (win && !win.isVisible()) win.show(); });
 app.on('before-quit', () => { app.isQuitting = true; if (server) server.kill('SIGTERM'); });
-app.on('window-all-closed', () => { if (!getLoginItem()) app.quit(); });
+app.on('window-all-closed', () => app.quit());
 app.whenReady().then(() => {
   // run from the sources (not a packaged app): the Dock shows the app's own icon, not Electron's
   if (process.platform === 'darwin' && !app.isPackaged && fs.existsSync(icon)) app.dock.setIcon(icon);

@@ -2,10 +2,8 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
-/// 开机自启: TwimShelf opens in the background when the person logs in (a login item of its own,
-/// SMAppService), and stays running when its window is closed — downloads, sync and tagging go on.
-/// No menu bar item: while the window is closed it leaves the Dock too, and opening TwimShelf again
-/// (Finder, Launchpad, Spotlight) brings the window back. The login item itself is the setting.
+/// 开机自启: TwimShelf opens without its window when the person logs in (a login item of its own,
+/// SMAppService); a click in the Dock shows it. The login item itself is the setting.
 enum LoginItem {
     static var isOn: Bool { SMAppService.mainApp.status == .enabled }
     /// Asked for, but macOS waits for the person to allow it (System Settings › Login Items).

@@ -3,7 +3,7 @@ import SwiftUI
 import os
 
 @main
-final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSSearchFieldDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSSearchFieldDelegate, NSMenuItemValidation {
     static func main() {
         let app = NSApplication.shared
         let delegate = AppDelegate()
@@ -23,10 +23,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
 
     /// 开机自启's launch: the library opens and works, the window waits until TwimShelf is opened.
     private var startHidden = false
-    /// The window was closed with 开机自启 on: the app lock asks again before it shows.
+    /// The window was closed and TwimShelf goes on: the app lock asks again before it shows.
     private var lockWhenShown = false
+    /// TwimShelf runs without its window (关闭窗口后继续运行, or started by 开机自启): macOS must not slow it
+    /// down then (App Nap); the Mac still sleeps.
+    private var withoutWindow: NSObjectProtocol? {
+        willSet { if let withoutWindow { ProcessInfo.processInfo.endActivity(withoutWindow) } }
+    }
+    private func beginWithoutWindow() {
+        withoutWindow = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "downloads, sync and tagging without a window")
+    }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        KeepRunning.settle()
         startHidden = LoginItem.launchedByLogin() && LoginItem.isOn
     }
 
@@ -36,7 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
     @MainActor func applicationDidFinishLaunching(_ notification: Notification) {
         LibraryPrefs.removeRetired()
         if startHidden {
-            NSApp.setActivationPolicy(.accessory)
+            beginWithoutWindow()
             lockWhenShown = AppLock.enabled
             startOpening()
             return
@@ -45,37 +54,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         if AppLock.enabled { showLock() } else { startOpening() }
     }
 
-    /// Opened again (Finder, Launchpad, the Dock) while the window is closed: back in the Dock, the
-    /// window shown (after the app lock, when it is on).
+    /// Opened again (the Dock, Finder, Launchpad) while the window is closed: the window shown (after
+    /// the app lock, when it is on).
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         MainActor.assumeIsolated { if libraryReady, !(window?.isVisible ?? false) { bringBack() } }
         return true
     }
 
-    @MainActor private func bringBack() {
+    @MainActor private func bringBack(then act: (() -> Void)? = nil) {
         if lockWhenShown {
             AppLock.authenticate { [weak self] outcome in
                 switch outcome {
-                case .passed, .unavailable: self?.lockWhenShown = false; self?.showWindowAgain()
+                case .passed, .unavailable: self?.lockWhenShown = false; self?.showWindowAgain(); act?()
                 case .stayed: break
                 }
             }
-        } else { showWindowAgain() }
+        } else { showWindowAgain(); act?() }
+    }
+
+    /// For what needs the main window, or must not show past the app lock: the window comes back first.
+    @MainActor private func withWindow(_ act: @escaping () -> Void) {
+        if withoutWindow != nil { bringBack(then: act) } else { act() }
     }
 
     @MainActor private func showWindowAgain() {
-        NSApp.setActivationPolicy(.regular)
+        withoutWindow = nil
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
     }
 
-    /// The main window closed: with 开机自启 on TwimShelf goes on without it, out of the Dock.
+    /// The main window closed: with 关闭窗口后继续运行 on TwimShelf goes on without it, in the Dock.
     @MainActor private func mainWindowClosed() {
         // the settings go with it: the app lock guards both when the window is shown again
         settings.close()
-        guard LoginItem.isOn else { return }
+        guard KeepRunning.isOn else { return }
         lockWhenShown = AppLock.enabled
-        NSApp.setActivationPolicy(.accessory)
+        beginWithoutWindow()
     }
 
     private var lockWindow: NSWindow?
@@ -184,7 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
                           styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
         window.title = ""
-        // kept when closed: 开机自启 shows it again
+        // kept when closed: a click in the Dock shows it again
         window.isReleasedWhenClosed = false
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.mainWindowClosed() }
@@ -309,23 +323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         NotificationCenter.default.addObserver(forName: ExtensionReceiver.openSettingsRequested, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let open = {
-                    self.settings.open(L("ext.title"), checkExtension: true)
-                }
-                if self.lockWhenShown {
-                    AppLock.authenticate { [weak self] outcome in
-                        switch outcome {
-                        case .passed, .unavailable:
-                            self?.lockWhenShown = false
-                            self?.showWindowAgain()
-                            open()
-                        case .stayed: break
-                        }
-                    }
-                } else {
-                    self.showWindowAgain()
-                    open()
-                }
+                self.bringBack { [weak self] in self?.settings.open(L("ext.title"), checkExtension: true) }
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
@@ -355,8 +353,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
 
     func applicationDidBecomeActive(_ notification: Notification) { if libraryReady { ShareInbox.importPending() } }
 
-    /// Closing the last window quits, unless 开机自启 keeps TwimShelf running in the background.
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !LoginItem.isOn }
+    /// Closing the last window quits, unless TwimShelf is to go on without it.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !KeepRunning.isOn }
 
     /// 下载帖子 in the Dock's menu: back to 浏览, and the quick download card.
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
@@ -366,8 +364,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         return menu
     }
 
-    @objc private func quickDownloadFromDock() {
-        NSApp.setActivationPolicy(.regular)
+    @MainActor @objc private func quickDownloadFromDock() { withWindow { [weak self] in self?.showQuickDownloadPage() } }
+
+    @MainActor private func showQuickDownloadPage() {
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         root.go(.browse)
@@ -757,7 +756,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
     @objc private func reshuffle() { feed.reshuffle() }
     @objc private func quickDownloadToolbarTapped(_ sender: Any?) { tokenSearch.closeList(); showQuickDownload(from: sender as? NSToolbarItem ?? toolbarItem(ID.quickDownload)) }
     @objc private func searchExportToolbarTapped(_ sender: Any?) { tokenSearch.closeList(); showSearchExport(from: sender as? NSToolbarItem ?? toolbarItem(ID.searchExport)) }
-    @objc func openSettings() { settings.open() }
+    @MainActor @objc func openSettings() { withWindow { [weak self] in self?.settings.open() } }
     @objc private func zoomInMenu() { page?.zoomIn() }
     @objc private func zoomOutMenu() { page?.zoomOut() }
     @objc private func newFolder() { MacFolderActions.create(in: window) { [weak self] n in self?.root.go(.folder(n)) } }
@@ -827,10 +826,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
     }
 
     @MainActor @objc private func showWelcome() {
-        MacWelcomeController.shared.show(relativeTo: window)
+        withWindow { [weak self] in MacWelcomeController.shared.show(relativeTo: self?.window) }
     }
 
+    /// The items this object answers itself (the rest belong to the window in front).
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if withoutWindow != nil, ![#selector(openSettings), #selector(showWelcome), #selector(quickDownloadFromDock)].contains(item.action) { return false }
         switch item.action {
         case #selector(zoomInMenu): return page?.canZoomIn ?? false
         case #selector(zoomOutMenu): return page?.canZoomOut ?? false

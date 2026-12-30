@@ -729,6 +729,8 @@
   "settings.failedSuffix": " · 失敗 %@",
   "settings.intoFolder": "入れるフォルダ",
   "settings.json.unreadable": "JSON を読み込めません",
+  "settings.keepRunning": "ウインドウを閉じても実行を続ける",
+  "settings.keepRunning.detail": "ダウンロード、同期、タグ付けは続きます。TwimShelf をもう一度開くとウインドウに戻ります。",
   "settings.launchAtLogin": "ログイン時に開く",
   "settings.links.empty": "先に投稿のリンクを貼り付けてください",
   "settings.links.unrecognized": "認識できないリンク",

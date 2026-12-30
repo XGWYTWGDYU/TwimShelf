@@ -25659,6 +25659,64 @@
         }
       }
     },
+    "settings.keepRunning" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep Running After Closing the Window"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ウインドウを閉じても実行を続ける"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭窗口后继续运行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉視窗後繼續執行"
+          }
+        }
+      }
+    },
+    "settings.keepRunning.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloads, sync, and tagging go on. Click the Dock icon to bring the window back."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダウンロード、同期、タグ付けは続きます。Dock のアイコンをクリックするとウインドウに戻ります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载、同步和标记会继续。点一下程序坞里的图标即可回到窗口。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載、同步和標記會繼續。按一下 Dock 裡的圖像即可回到視窗。"
+          }
+        }
+      }
+    },
     "settings.launchAtLogin" : {
       "extractionState" : "manual",
       "localizations" : {

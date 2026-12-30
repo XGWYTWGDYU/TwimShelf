@@ -449,7 +449,7 @@ extension AppDelegate {
                     }
                 }
             }),
-            ("0d1-settings", { self.openSettings() }),
+            ("0d1-settings", { MainActor.assumeIsolated { self.openSettings() } }),
             ("0d2-settings-page", { self.settings.open(L("common.importAndBackup")) }),
             ("0d3-diagnostics", {
                 macExportDiagnostics(self.window)
@@ -517,7 +517,7 @@ extension AppDelegate {
             }),
             ("E4-tag-card-click", {
                 self.tokenSearch.field.objectValue = []
-                self.openSettings()
+                MainActor.assumeIsolated { self.openSettings() }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     NotificationCenter.default.post(name: MacFeedViewController.showLabelNote, object: "猫")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {

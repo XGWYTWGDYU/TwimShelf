@@ -86,11 +86,11 @@ public partial class App : Application
     static MainWindow? _main;
     static bool _locked, _checked;
 
-    /// 退出 (开机自启 keeps TwimShelf running when its window closes): the window closes for good.
+    /// 退出 (关闭窗口后继续运行 keeps TwimShelf running when its window closes): the window closes for good.
     public static bool Quitting { get; private set; }
     public static void Quit() { Quitting = true; _main?.Close(); }
 
-    /// The window hid (开机自启): the app lock asks again before it shows.
+    /// The window hid (关闭窗口后继续运行): the app lock asks again before it shows.
     public static void WindowHidden() => _locked = Prefs.Instance.AppLock;
 
     /// A later launch asked for the window (or a share that needs a choice): true once it shows.
@@ -122,6 +122,7 @@ public partial class App : Application
     async Task Open(bool background = false)
     {
         Prefs.Load();
+        KeepRunning.Settle();
         Diagnostics.Start();
         _start?.ShowOpening();
         try

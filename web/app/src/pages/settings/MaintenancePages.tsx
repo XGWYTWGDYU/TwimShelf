@@ -305,10 +305,14 @@ const PROJECT_URL = 'https://github.com/XGWYTWGDYU/TwimShelf';
 export function AboutPage() {
   const server = useAsync(info, []);
   const [loginItem, setLoginItem] = useState(false);
+  const [keepRunning, setKeepRunning] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   // the server's page: 检查更新 is offered when the server is a GitHub build (it only tells)
   const serverRepo = useAsync(async () => (window.twimshelf?.desktop ? null : (await info()).update_repo ?? null), []);
-  useEffect(() => { window.twimshelf?.getLoginItem?.().then(setLoginItem, () => {}); }, []);
+  useEffect(() => {
+    window.twimshelf?.getLoginItem?.().then(setLoginItem, () => {});
+    window.twimshelf?.getKeepRunning?.().then(setKeepRunning, () => {});
+  }, []);
   const hasLogin = !!(window.twimshelf?.desktop && window.twimshelf.getLoginItem);
   const hasUpdate = !!updateRepo() || !!serverRepo.data;
   return <SettingsScreen title={L('settings.about')}>
@@ -344,6 +348,12 @@ export function AboutPage() {
           title={L('settings.launchAtLogin')}
           checked={loginItem}
           onChange={(v) => { void window.twimshelf?.setLoginItem?.(v).then(setLoginItem, () => {}); }} />}
+        {hasLogin && <RowDivider />}
+        {hasLogin && <ToggleRow
+          title={L('settings.keepRunning')}
+          detail={L('settings.keepRunning.detail')}
+          checked={keepRunning}
+          onChange={(v) => { void window.twimshelf?.setKeepRunning?.(v).then(setKeepRunning, () => {}); }} />}
         {!window.twimshelf && <CardRow
           title={L('settings.signOut')}
           detail={L('settings.signOut.footer')}

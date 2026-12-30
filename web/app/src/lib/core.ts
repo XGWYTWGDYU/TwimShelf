@@ -32,6 +32,8 @@ declare global {
       setMascotEnabled?: (enabled: boolean) => Promise<void>;
       getLoginItem?: () => Promise<boolean>;
       setLoginItem?: (enabled: boolean) => Promise<boolean>;
+      getKeepRunning?: () => Promise<boolean>;
+      setKeepRunning?: (on: boolean) => Promise<boolean>;
       getUpdatePrefs?: () => Promise<{ lastCheck?: number; skipped?: string; extLastCheck?: number; extSkipped?: string }>;
       setUpdatePrefs?: (prefs: { lastCheck?: number; skipped?: string; extLastCheck?: number; extSkipped?: string }) => Promise<void>;
       installUpdate?: (serverFile: string) => Promise<{ replaced: boolean; path: string }>;

@@ -722,6 +722,8 @@
   "settings.import.loose": "导入散装媒体 ZIP…",
   "settings.import.pack": "导入 .tlpack 导出包…",
   "settings.intoFolder": "放入文件夹",
+  "settings.keepRunning": "关闭窗口后继续运行",
+  "settings.keepRunning.detail": "下载、同步和标记会继续。再次打开 TwimShelf 即可回到窗口。",
   "settings.launchAtLogin": "开机自启",
   "settings.links.unrecognized": "无法识别的链接",
   "settings.method": "下载方式",
