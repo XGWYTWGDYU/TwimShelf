@@ -42,14 +42,11 @@ export class GridConfig {
   count: number;
   /** Column counts the zoom settles on, densest first. Level index = position here. */
   columns: number[] = [5, 3, 1];
-  /** Between two tiles, before it is rounded to whole pixels. (Photos has 5/3; the recordings of it are replayed with that.) */
-  gapPoints = 2;
 
-  constructor(o: { width: number; height: number; scale: number; insetTop: number; insetBottom: number; count: number; columns?: number[]; gapPoints?: number }) {
+  constructor(o: { width: number; height: number; scale: number; insetTop: number; insetBottom: number; count: number; columns?: number[] }) {
     this.width = o.width; this.height = o.height; this.scale = o.scale;
     this.insetTop = o.insetTop; this.insetBottom = o.insetBottom; this.count = o.count;
     if (o.columns) this.columns = o.columns;
-    if (o.gapPoints) this.gapPoints = o.gapPoints;
   }
 
   clone(): GridConfig { return new GridConfig({ ...this, columns: [...this.columns] }); }
@@ -64,6 +61,7 @@ export class GridConfig {
     return [five, three, one];
   }
 
+  static gapPixelsAt3x = 5;
   static cornerRadius = 2.5;
   /** Direction-latched layer switch thresholds, as log-fractions between adjacent rest sides. */
   static upFraction = [0.118, 0.423];
@@ -76,7 +74,7 @@ export class GridConfig {
   static springOmega = 12;
   static releaseProjection = 0.08;
 
-  get gap(): number { return Math.max(1, Math.round(this.gapPoints * this.scale)) / this.scale; }
+  get gap(): number { return Math.max(1, Math.round((GridConfig.gapPixelsAt3x * this.scale) / 3)) / this.scale; }
   get levels(): number { return this.columns.length; }
 
   side(level: number): number {

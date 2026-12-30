@@ -31,12 +31,9 @@ struct Fixture: Decodable {
     }
 }
 
-/// The gap between two pictures in Photos, in points.
-let photosGap: CGFloat = 5.0 / 3
-
 /// The screen the recordings were made on (iPhone 18 Pro simulator, Photos).
 func photosConfig(count: Int) -> GridConfig {
-    GridConfig(width: 402, height: 874, scale: 3, insetTop: 136, insetBottom: 93, count: count, gapPoints: photosGap)
+    GridConfig(width: 402, height: 874, scale: 3, insetTop: 136, insetBottom: 93, count: count)
 }
 
 /// ln(raw side) whose displayed side is `s` (inverse of the rubber band below the 5-column side).

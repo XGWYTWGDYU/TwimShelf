@@ -8,9 +8,9 @@ import 'package:twimshelf/grid/zoom_engine.dart';
 /// The zoom engine: recorded pinches replayed frame by frame, and made-up ones over many starts,
 /// finger positions and shapes.
 
-/// The screen the recordings were made on, with the gap Photos has.
+/// The screen the recordings were made on.
 GridConfig phone(int count, {List<int>? columns = const [5, 3, 1]}) =>
-    GridConfig(width: 402, height: 874, scale: 3, insetTop: 136, insetBottom: 93, count: count, columns: columns, gapPoints: 5 / 3);
+    GridConfig(width: 402, height: 874, scale: 3, insetTop: 136, insetBottom: 93, count: count, columns: columns);
 
 /// A grid at rest as the app leaves it: the first row is full when it can be seen.
 ZoomEngine engine(int level, double offset, {int count = 206, List<int>? columns = const [5, 3, 1]}) {
@@ -209,7 +209,6 @@ void main() {
     expect(GridConfig.columnsForWidth(1200), [30, 15, 9, 3]);
     final c = phone(1000, columns: null);
     expect(c.gap, closeTo(5 / 3, 1e-9));
-    expect(GridConfig(width: 402, height: 874, scale: 3, count: 1000).gap, 2);
     for (var l = 0; l < c.levels - 1; l++) {
       expect(c.side(l), lessThan(c.side(l + 1)));
       expect(c.up(l), inExclusiveRange(c.side(l), c.side(l + 1)));
