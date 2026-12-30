@@ -76,6 +76,7 @@ extension AppDelegate {
     /// often the inline video was swapped.
     func runScrollBenchmark(_ out: String) {
         let step = CGFloat(Double(ProcessInfo.processInfo.environment["TL_SCROLL_STEP"] ?? "") ?? 60)
+        let steps = 240 * (Int(ProcessInfo.processInfo.environment["TL_SCROLL_PASSES"] ?? "") ?? 1)
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [self] in
             guard let scroll = feed.view.subviews.compactMap({ $0 as? NSScrollView }).first else { return }
             var times: [Double] = []
@@ -98,7 +99,7 @@ extension AppDelegate {
                 MainActor.assumeIsolated {
                     let t = CACurrentMediaTime()
                     gaps.append((t - last) * 1000); last = t
-                    scroll.contentView.scroll(to: NSPoint(x: 0, y: CGFloat(i) * step))
+                    scroll.contentView.scroll(to: NSPoint(x: 0, y: CGFloat((i / 240) % 2 == 0 ? i % 240 : 240 - i % 240) * step))
                     scroll.reflectScrolledClipView(scroll.contentView)
                     let t1 = CACurrentMediaTime()
                     window.contentView?.layoutSubtreeIfNeeded()
@@ -111,20 +112,21 @@ extension AppDelegate {
                     // over a search: the pages of the cards turned as well, every few frames
                     if searching, i % 6 == 3 { turned += feed.debugTurnPages() }
                     i += 1
-                    guard i == 240 else { return }
+                    guard i == steps else { return }
                     timer.invalidate()
                     let s = times.sorted(), g = gaps.dropFirst().sorted()
                     let lat = MacMediaLoader.shared.debugLatency.sorted()
                     let report = String(format: "step=%.0f frames=%d work avg=%.2fms p95=%.2fms max=%.2fms | frame gap p95=%.1fms max=%.1fms gaps>17ms=%d | blankCardsPerFrame=%.2f inlineSwaps=%d decodes=%d done=%d latency p50=%.0fms p95=%.0fms",
-                                        step, times.count, times.reduce(0, +) / Double(times.count), s[228], s.last!,
+                                        step, times.count, times.reduce(0, +) / Double(times.count), s[s.count * 95 / 100], s.last!,
                                         g[g.count * 95 / 100], g.last ?? 0, g.filter { $0 > 17 }.count,
                                         Double(blank) / 239, feed.debugInlineSwaps - swaps0, MacMediaLoader.shared.debugRequests, lat.count,
                                         lat.isEmpty ? 0 : lat[lat.count / 2] * 1000, lat.isEmpty ? 0 : lat[lat.count * 95 / 100] * 1000)
                     let split = String(format: " | per frame: scroll %.2fms layout %.2fms display %.2fms images %.2fms; cards filled %d, %.2fms each; between frames %.2fms",
                                        scrollT * 1000 / 240, layoutT * 1000 / 240, displayT * 1000 / 240, MacMediaLoader.shared.debugFinishTime * 1000 / 240, feed.debugConfigures,
                                        feed.debugConfigureTime * 1000 / Double(max(feed.debugConfigures, 1)), busyBetween * 1000 / 240)
+                    let stalls = String(format: " | stalls>100ms %d, >250ms %d, stalled %.0f ms of %.0f", g.filter { $0 > 100 }.count, g.filter { $0 > 250 }.count, g.filter { $0 > 50 }.reduce(0, +), g.reduce(0, +))
                     let extra = searching ? String(format: " | search results %d, pages turned %d, footprint %.0f MB", self.feed.resultMediaIds.count, turned, Double(Self.debugFootprint()) / 1_048_576) : ""
-                    try? (report + split + extra).write(toFile: out, atomically: true, encoding: .utf8)
+                    try? (report + stalls + split + extra).write(toFile: out, atomically: true, encoding: .utf8)
                     NSApp.terminate(nil)
                 }
             }

@@ -107,6 +107,7 @@ final class InlineVideos<Host: AnyObject> {
         guard let slot = slots[id], slot.host === host, slot.matches(item), slot.ready else { return nil }
         slots.removeValue(forKey: id)
         lent = slot
+        setSound(true, of: slot.player)
         NSLog("TwimShelf video: lent to the viewer at %.2f s", slot.player.currentTime().seconds)
         return slot.player
     }
@@ -115,6 +116,7 @@ final class InlineVideos<Host: AnyObject> {
         guard let lent, lent.player === player else { return }
         self.lent = nil
         player.isMuted = true
+        setSound(false, of: player)
         // as it really is (paused in the viewer, it starts again when the card wants it to)
         lent.playing = player.rate != 0
         rememberFrame(lent)
@@ -180,13 +182,15 @@ final class InlineVideos<Host: AnyObject> {
                   self.slots[id] === slot else { return }
             let playerItem = AVPlayerItem(asset: asset)
             slot.player.replaceCurrentItem(with: playerItem)
+            // the tracks are known once the item is ready; one not ready yet also refuses a seek,
+            // and the card would never play
+            while playerItem.status == .unknown {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+                guard self.slots[id] === slot else { return }
+            }
+            self.setSound(false, of: slot.player)
             let time = self.position(for: slot.mediaId)
             if time > .zero {
-                // an item not ready yet refuses the seek, and the card would never play
-                while playerItem.status == .unknown {
-                    try? await Task.sleep(nanoseconds: 20_000_000)
-                    guard self.slots[id] === slot else { return }
-                }
                 // Attach the layer only after the seek completes so the first decoded frame
                 // from the new item can never cover the card's still frame.
                 _ = await slot.player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
@@ -196,6 +200,15 @@ final class InlineVideos<Host: AnyObject> {
             slot.ready = true
             self.attach(host, slot.player)
             self.updatePlayback(slot)
+        }
+    }
+
+    /// A muted player still opens and closes the sound output each time it plays or pauses, and on
+    /// the Mac the main thread waits for that (seconds, while scrolling past videos). So a card's
+    /// player has no sound at all; the viewer gets it back with the player.
+    private func setSound(_ on: Bool, of player: AVPlayer) {
+        for track in player.currentItem?.tracks ?? [] where track.assetTrack?.mediaType == .audio && track.isEnabled != on {
+            track.isEnabled = on
         }
     }
 

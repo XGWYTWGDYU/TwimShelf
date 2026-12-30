@@ -263,6 +263,7 @@ targets:
       - Shared/Grid/GridConfig.swift
       - Shared/Grid/ZoomEngine.swift
       - Shared/Grid/SettleSpring.swift
+      - Shared/Library/InlineVideos.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
