@@ -34,6 +34,10 @@ enum ViewerRules {
     /// The width of the tags beside the media. A narrow window gives them less, never the media nothing.
     static func tagsWidth(available: CGFloat) -> CGFloat { min(300, max(220, (available * 0.45).rounded())) }
 
+    /// On a phone or an iPad: the tags stand beside the media on an iPad held sideways; elsewhere
+    /// they come up from the bottom as a sheet.
+    static func tagsBeside(size: CGSize, isPad: Bool) -> Bool { isPad && size.width > size.height && size.width >= 700 }
+
     /// The video's bar in a media area this wide.
     static func barWidth(media: CGFloat) -> CGFloat { min(520, max(0, media - 40)) }
 

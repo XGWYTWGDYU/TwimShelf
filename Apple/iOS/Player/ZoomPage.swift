@@ -24,6 +24,8 @@ final class ZoomPage: UIViewController, UIScrollViewDelegate, ViewerPage {
     private let scroll = UIScrollView()
     private let imageView = UIImageView()
     var currentImage: UIImage? { imageView.image }
+    /// The whole photo again (the room for it is about to change).
+    func unzoom() { if isZoomed { scroll.setZoomScale(1, animated: false) } }
     var isZoomed: Bool { scroll.zoomScale > 1.001 }
     func showTransitionPoster(_ image: UIImage) {
         loadViewIfNeeded()

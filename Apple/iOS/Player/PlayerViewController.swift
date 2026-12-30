@@ -33,6 +33,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         var paused: (CMTime) -> Void = { _ in }
         var keepsPlayingOnDismiss: () -> Bool = { false }
         var toggleFavorite: () -> Void = {}
+        var toggleTags: () -> Void = {}
         var pipWillStart: () -> Void = {}
         var pipDidStart: () -> Void = {}
         var pipRestore: (@escaping (Bool) -> Void) -> Void = { $0(true) }
@@ -58,6 +59,18 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
     var isInPiP: Bool { pipActive || pip?.isPictureInPictureActive == true }
     var isFavorited = false { didSet { updateFavoriteButton() } }
     var onToggleFavorite: (() -> Void)?
+    var tagCount = 0 { didSet { updateTagsButton() } }
+    /// The viewer's size while its tags take some of it: this page is smaller then, but keeps the
+    /// layout of the whole screen, and does not turn to its neighbours. Nil while they are closed.
+    var sizeBesideTags: CGSize? {
+        didSet {
+            updateTagsButton()
+            for b in turnButtons { b.isHidden = sizeBesideTags != nil }
+        }
+    }
+    /// The page is growing or shrinking for the tags: the video goes along with it.
+    var resizing = false
+    private var turnButtons: [UIView] = []
     private let player: AVPlayer
     private let startAt: CMTime
     private var initialSeekTime: CMTime?
@@ -93,6 +106,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
     private let rotateButton = UIButton(type: .system)
     private let favoriteButton = UIButton(type: .system)
     private let shareButton = UIButton(type: .system)
+    private let tagsButton = ViewerTagsButton.make(tint: .white, id: "playerTags")
     private let muteButton = UIButton(type: .system)
     private let speedButton = UIButton(type: .system)
     private let buttonRow = UIStackView()
@@ -332,7 +346,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
     /// Whether the stage (what the player shows) is wider than tall.
     private var isLandscape: Bool { stage.bounds.width > stage.bounds.height }
     /// Compact-screen landscape (iPhone physical or rotated landscape, not iPad).
-    var isCompactLandscape: Bool { stage.bounds.width > stage.bounds.height && min(stage.bounds.width, stage.bounds.height) < 600 }
+    var isCompactLandscape: Bool {
+        let s = sizeBesideTags ?? stage.bounds.size
+        return s.width > s.height && min(s.width, s.height) < 600
+    }
     /// Stage height in the player's own (possibly quarter-turned) coordinate space.
     var stageHeight: CGFloat { isViewLoaded && stage.bounds.height > 0 ? stage.bounds.height : view.bounds.height }
     /// Trailing clearance reserved for the bottom-right landscape action pill.
@@ -709,7 +726,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         layoutStage()
         applyLayoutMode()
         stage.layoutIfNeeded()
-        CATransaction.begin(); CATransaction.setDisableActions(true)
+        CATransaction.begin()
+        if resizing, UIView.inheritedAnimationDuration > 0 {
+            CATransaction.setAnimationDuration(UIView.inheritedAnimationDuration)
+            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        } else { CATransaction.setDisableActions(true) }
         if parkedPiPWindow == nil { playerLayer.frame = stage.bounds }
         posterView.frame = stage.bounds
         CATransaction.commit()
@@ -929,7 +950,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         timeLabel.textColor = UIColor.white.withAlphaComponent(0.75)
         timeLabel.accessibilityIdentifier = "time"
         timeLabel.setContentHuggingPriority(.required, for: .horizontal)
-        timeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        // (a long video's time gives way to the buttons on a narrow phone)
+        timeLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        timeLabel.adjustsFontSizeToFitWidth = true
+        timeLabel.minimumScaleFactor = 0.7
 
         favoriteButton.addTarget(self, action: #selector(toggleFavorite), for: .touchUpInside)
         favoriteButton.accessibilityIdentifier = "playerFavorite"
@@ -940,6 +964,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         shareButton.addTarget(self, action: #selector(share), for: .touchUpInside)
         shareButton.accessibilityLabel = L("viewer.share")
         shareButton.accessibilityIdentifier = "playerShare"
+
+        tagsButton.addTarget(self, action: #selector(toggleTags), for: .touchUpInside)
+        tagsButton.isHidden = embedding == nil
+        updateTagsButton()
 
         muteButton.tintColor = .white
         muteButton.addTarget(self, action: #selector(toggleMute), for: .touchUpInside)
@@ -1027,6 +1055,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
             landscapePillRow.topAnchor.constraint(equalTo: landscapeActionPill.topAnchor),
             landscapePillRow.bottomAnchor.constraint(equalTo: landscapeActionPill.bottomAnchor),
             playButton.widthAnchor.constraint(equalToConstant: 34), playButton.heightAnchor.constraint(equalToConstant: 36),
+            tagsButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 32), tagsButton.heightAnchor.constraint(equalToConstant: 36),
             favoriteButton.widthAnchor.constraint(equalToConstant: 32), favoriteButton.heightAnchor.constraint(equalToConstant: 36),
             shareButton.widthAnchor.constraint(equalToConstant: 32), shareButton.heightAnchor.constraint(equalToConstant: 36),
             lockSlot.widthAnchor.constraint(equalToConstant: 32), lockSlot.heightAnchor.constraint(equalToConstant: 36),
@@ -1059,6 +1088,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
                                                           (e.hasNext, "chevron.right", L("viewer.next"), "playerNext", #selector(stepNext), false)] where on {
                 let b = Self.makeAdaptiveNavButton(symbol: symbol, label: label, id: id, target: self, action: action)
                 controls.addSubview(b)
+                b.isHidden = sizeBesideTags != nil
+                turnButtons.append(b)
                 NSLayoutConstraint.activate([
                     b.widthAnchor.constraint(equalToConstant: 44), b.heightAnchor.constraint(equalToConstant: 44),
                     b.centerYAnchor.constraint(equalTo: stage.centerYAnchor),
@@ -1115,11 +1146,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         landscapeBottomRow.isHidden = !compact
 
         if compact {
-            [favoriteButton, shareButton, lockSlot, pipButton, rotateButton, muteButton, speedButton].forEach { landscapePillRow.addArrangedSubview($0) }
+            [tagsButton, favoriteButton, shareButton, lockSlot, pipButton, rotateButton, muteButton, speedButton].forEach { landscapePillRow.addArrangedSubview($0) }
             [playButton, scrubBar, timeLabel].forEach { landscapeBottomRow.addArrangedSubview($0) }
             NSLayoutConstraint.activate(landscapeConstraints)
         } else {
-            var items: [UIView] = [playButton, timeLabel, barSpacer, favoriteButton, shareButton, lockSlot, pipButton, rotateButton]
+            let items: [UIView] = [playButton, timeLabel, barSpacer, tagsButton, favoriteButton, shareButton, lockSlot, pipButton, rotateButton]
             items.forEach { buttonRow.addArrangedSubview($0) }
             controls.addSubview(scrubBar)
             NSLayoutConstraint.activate(dockConstraints)
@@ -1195,12 +1226,18 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         guard !isPending else { return }      // (the original is still on its way)
         let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         vc.popoverPresentationController?.sourceView = shareButton
-        present(vc, animated: true)
+        topPresented.present(vc, animated: true)
     }
 
     @objc private func toggleFavorite() {
         if let embedding { embedding.toggleFavorite() } else { onToggleFavorite?() }
     }
+
+    @objc private func toggleTags() {
+        dismissSpeedMenu(animated: false)
+        embedding?.toggleTags()
+    }
+    private func updateTagsButton() { ViewerTagsButton.update(tagsButton, count: tagCount, open: sizeBesideTags != nil) }
 
     private func updateFavoriteButton() {
         let sym = isFavorited ? "star.fill" : "star"
