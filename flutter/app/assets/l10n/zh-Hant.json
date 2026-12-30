@@ -1,8 +1,6 @@
 {
   "about.acknowledgments": "鳴謝",
   "about.build": "組建 %@",
-  "about.logs": "日誌",
-  "about.logs.empty": "還沒有日誌",
   "about.version": "版本 %@",
   "activity.activeSuffix": " · 進行中 %@",
   "activity.currentFile": " · 目前檔案 %@%%",

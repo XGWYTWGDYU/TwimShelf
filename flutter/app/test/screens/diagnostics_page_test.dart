@@ -12,7 +12,6 @@ void main() {
             (name: 'app.log', bytes: 12, text: 'first\nsecond', cut: true),
             (name: 'README.txt', bytes: 2048, text: 'about', cut: false),
           ],
-          openLog: (_) {},
           export: () => exported++,
         ),
       ),

@@ -7,13 +7,12 @@ typedef DiagnosticFile = ({String name, int bytes, String text, bool cut});
 
 /// What the page of the report needs from the rest of the app.
 class ReportActions {
-  const ReportActions({required this.load, required this.openLog, required this.export});
+  const ReportActions({required this.load, required this.export});
   final Future<List<DiagnosticFile>> Function() load;
-  final void Function(BuildContext) openLog;
   final VoidCallback export;
 }
 
-/// 诊断报告: what an export of the diagnostics holds, file by file, the log, and the export.
+/// 诊断报告: what an export of the diagnostics holds, file by file, and the export.
 class DiagnosticsPage extends StatefulWidget {
   const DiagnosticsPage({super.key, required this.actions});
   final ReportActions actions;
@@ -45,12 +44,6 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
                   ),
               ]),
               SettingsSection(children: [
-                ListTile(
-                  key: const ValueKey('reportLog'),
-                  title: Text(L('about.logs')),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => widget.actions.openLog(context),
-                ),
                 ListTile(
                   key: const ValueKey('exportDiagnostics'),
                   title: Text(L('settings.exportDiagnostics')),

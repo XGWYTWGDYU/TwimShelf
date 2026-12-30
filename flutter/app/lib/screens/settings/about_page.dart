@@ -1,7 +1,4 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -9,7 +6,6 @@ import '../../app/identity.dart';
 import '../../l10n/l10n.dart';
 import '../settings_page.dart';
 import 'diagnostics_page.dart';
-import '../../widgets/text_menu.dart';
 import '../welcome_page.dart';
 import '../../services/updates.dart';
 
@@ -101,54 +97,4 @@ class _AboutPageState extends State<AboutPage> {
       ),
     );
   }
-}
-
-/// The newest lines of the core's log.
-class LogPage extends StatefulWidget {
-  const LogPage({super.key, required this.file});
-  final String file;
-  @override
-  State<LogPage> createState() => _LogPageState();
-}
-
-class _LogPageState extends State<LogPage> {
-  late final Future<String> _text = _read();
-
-  /// The newest lines first; the file is capped at 2 MB by the core.
-  Future<String> _read() async {
-    try {
-      final lines = await File(widget.file).readAsLines();
-      return lines.reversed.take(500).join('\n');
-    } catch (_) {
-      return '';
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          title: Text(L('about.logs')),
-          actions: [
-            FutureBuilder<String>(
-              future: _text,
-              builder: (context, t) => IconButton(
-                tooltip: L('viewer.copy'),
-                icon: const Icon(Icons.copy),
-                onPressed: (t.data ?? '').isEmpty ? null : () => Clipboard.setData(ClipboardData(text: t.data!)),
-              ),
-            ),
-          ],
-        ),
-        body: FutureBuilder<String>(
-          future: _text,
-          builder: (context, t) => t.connectionState != ConnectionState.done
-              ? const Center(child: CircularProgressIndicator())
-              : t.data!.isEmpty
-                  ? Center(child: Text(L('about.logs.empty')))
-                  : SingleChildScrollView(
-                      padding: EdgeInsets.fromLTRB(12, 12, 12, 12 + MediaQuery.paddingOf(context).bottom),
-                      child: SelectableText(contextMenuBuilder: appTextMenu, t.data!, style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
-                    ),
-        ),
-      );
 }

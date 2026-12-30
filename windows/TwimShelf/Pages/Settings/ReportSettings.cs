@@ -11,7 +11,7 @@ using static TwimShelf.Services.Strings;
 
 namespace TwimShelf.Pages;
 
-/// 诊断报告: what an export of the diagnostics holds, file by file, the log, and the export.
+/// 诊断报告: what an export of the diagnostics holds, file by file, and the export.
 public sealed partial class ReportSettings(LibraryModel library) : SettingsSubpage
 {
     List<(string Name, long Bytes, string Text, bool Cut)>? _files;
@@ -35,7 +35,6 @@ public sealed partial class ReportSettings(LibraryModel library) : SettingsSubpa
         else Card(_failure ?? L("settings.diagnostics.collecting"));
         Footer(L("diag.contents"));
         AutomationProperties.SetAutomationId(Action(L("settings.exportDiagnostics"), null, "\uE7B8", () => _ = Export()), "exportDiagnostics");
-        AutomationProperties.SetAutomationId(Action(L("about.logs"), null, "\uE8A5", () => _ = ShowLog()), "reportLog");
     }
 
     /// The files on the left, the chosen one's text beside them.
@@ -81,24 +80,5 @@ public sealed partial class ReportSettings(LibraryModel library) : SettingsSubpa
             MediaActions.ShowInExplorer(out_);
         }
         catch (Exception e) { Dialogs.Toast(W, e.Message); }
-    }
-
-    async Task ShowLog()
-    {
-        var dir = Path.Combine(library.Directory, "logs");
-        var text = "";
-        foreach (var f in new[] { "diagnostics.log", "windows.log" })
-        {
-            var p = Path.Combine(dir, f);
-            if (File.Exists(p)) { try { using var s = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite); using var r = new StreamReader(s); text += await r.ReadToEndAsync() + "\n"; } catch { } }
-        }
-        text = text.Trim();
-        if (text.Length > 200_000) text = text[^200_000..];
-        await Dialogs.ShowAsync(W, new ContentDialog
-        {
-            Title = L("about.logs"),
-            Content = new ScrollViewer { MaxHeight = 520, Content = new TextBlock { Text = text.Length == 0 ? L("about.logs.empty") : text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12 } },
-            CloseButtonText = L("common.close"),
-        });
     }
 }

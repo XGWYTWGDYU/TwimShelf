@@ -1,7 +1,5 @@
 {
   "about.acknowledgments": "謝辞",
-  "about.logs": "ログ",
-  "about.logs.empty": "ログはまだありません",
   "about.version": "バージョン %@",
   "activity.activeSuffix": " · 実行中 %@",
   "activity.currentFile": " · 現在のファイル %@%%",

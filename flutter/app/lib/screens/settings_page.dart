@@ -72,8 +72,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
   ReportActions get _report => ReportActions(
         load: () async => Core.diagnosticsPreview(await _appInfo()),
-        openLog: (context) => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => LogPage(file: '${widget.library.directory}${OS.pathSeparator}logs${OS.pathSeparator}diagnostics.log'))),
         export: _saveDiagnostics,
       );
 

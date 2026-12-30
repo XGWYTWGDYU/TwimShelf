@@ -24,7 +24,6 @@ void main() {
     var exported = 0;
     final actions = ReportActions(
       load: () async => [(name: 'summary.json', bytes: 2048, text: '{"media": 3}', cut: false)],
-      openLog: (_) {},
       export: () => exported++,
     );
     await tester.pumpWidget(MaterialApp(home: AboutPage(report: actions)));

@@ -1,7 +1,5 @@
 {
   "about.acknowledgments": "鸣谢",
-  "about.logs": "日志",
-  "about.logs.empty": "还没有日志",
   "about.version": "版本 %@",
   "activity.activeSuffix": " · 进行中 %@",
   "activity.currentFile": " · 当前文件 %@%%",

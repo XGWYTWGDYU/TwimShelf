@@ -1,7 +1,5 @@
 {
   "about.acknowledgments": "Acknowledgments",
-  "about.logs": "Log",
-  "about.logs.empty": "Nothing logged yet",
   "about.version": "Version %@",
   "activity.activeSuffix": " · In progress %@",
   "activity.currentFile": " · current file %@%%",
