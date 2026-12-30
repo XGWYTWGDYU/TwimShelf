@@ -10,7 +10,7 @@ final class ViewerTagsUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         app = XCUIApplication()
-        for k in ["TL_IMPORT_DIR", "TL_LIBRARY_DIR"] { if let v = ProcessInfo.processInfo.environment[k] { app.launchEnvironment[k] = v } }
+        for k in ["TL_IMPORT_DIR", "TL_LIBRARY_DIR", "TL_CLOSE_SLOW"] { if let v = ProcessInfo.processInfo.environment[k] { app.launchEnvironment[k] = v } }
         app.launchEnvironment["TL_RESET_UI_STATE"] = "1"
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         XCUIDevice.shared.orientation = .portrait
@@ -160,6 +160,40 @@ final class ViewerTagsUITests: XCTestCase {
         snap("pad-turned-back")
         el("photoClose").tap()
         XCTAssertTrue(gone(el("photoViewer")))
+    }
+
+    /// Opened from a card of 浏览, turned on to a media whose card is not on screen, and closed: the
+    /// page is at that card then.
+    func testClosingOnACardOutOfSight() {
+        let media = el("media-photo")
+        XCTAssertTrue(media.waitForExistence(timeout: 6))
+        sleep(1)
+        snap("far-before")
+        for (n, pulled) in [("button", false), ("pulled", true)] {
+            el("media-photo").tap()
+            XCTAssertTrue(el("photoViewer").waitForExistence(timeout: 5))
+            sleep(1)
+            // (the order is another one each time: on until a post whose text says which it is)
+            let post = el("photoViewer").descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '第 '")).firstMatch
+            for turn in 0..<20 where turn < 8 || !post.exists {
+                // (across a video on an iPad a finger looks for a place in it)
+                if el("playerNext").exists, el("playerNext").isHittable { el("playerNext").tap(); usleep(900_000) } else { sweep(0.85, 0.15) }
+            }
+            XCTAssertTrue(post.exists)
+            let text = post.label
+            snap("far-\(n)-open")
+            if pulled {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.8)))
+            } else {
+                (el("photoClose").isHittable ? el("photoClose") : shown("playerClose")).tap()
+            }
+            XCTAssertTrue(gone(el("photoViewer")))
+            sleep(1)
+            snap("far-\(n)-closed")
+            let card = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", String(text.prefix(while: { $0 != "h" })))).firstMatch
+            // (its text is right under the media: that may just be past the bottom)
+            XCTAssertTrue(card.exists && app.frame.insetBy(dx: 0, dy: -80).intersects(card.frame), text)
+        }
     }
 
     /// From a card of 浏览, turned to the next one and closed there.

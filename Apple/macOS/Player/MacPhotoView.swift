@@ -700,7 +700,13 @@ final class MacPhotoView: NSView {
     var flight: (from: NSRect, to: NSRect, cover: (CGFloat, CGFloat), alpha: (CGFloat, CGFloat), radius: (CGFloat, CGFloat), start: CFTimeInterval, done: () -> Void)?
     var flightLink: CADisplayLink?
     var leaving = false
+    #if DEBUG
+    /// TL_CLOSE_TOUR: closing, this many times slower.
+    static var slow = 1.0
+    static var flightTime: Double { 0.25 * slow }
+    #else
     static let flightTime = 0.25
+    #endif
 
     var pulling = false
     var pulled = CGSize.zero

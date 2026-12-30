@@ -47,19 +47,32 @@ final class ViewerRulesTests: XCTestCase {
         }
     }
 
-    /// The card a viewer closes into is on screen afterwards, and nothing scrolls when it is already.
-    func testTheCardIsBroughtOnScreen() {
-        func check(_ top: CGFloat, _ height: CGFloat) {
-            let visible: ClosedRange<CGFloat> = 1000...1700
-            guard let y = FeedReturn.scroll(top: top, height: height, visibleTop: visible.lowerBound, visibleBottom: visible.upperBound) else {
-                return XCTAssertTrue(top >= 1000 && top + height <= 1700, "\(top)")
+    /// A card the viewer closes into that shows only in part stays where it is.
+    func testAPartlyShownCardStays() {
+        func scroll(_ top: CGFloat, _ height: CGFloat) -> CGFloat? { FeedReturn.scroll(top: top, height: height, visibleTop: 1000, visibleBottom: 1700) }
+        for height in [CGFloat(300), 900] {
+            for shown in stride(from: CGFloat(24), through: 300, by: 12) {
+                XCTAssertNil(scroll(1000 - height + shown, height), "\(shown) of \(height) at the top")
+                XCTAssertNil(scroll(1700 - shown, height), "\(shown) of \(height) at the bottom")
             }
-            XCTAssertGreaterThanOrEqual(top, y)
-            XCTAssertLessThanOrEqual(top + height, y + 700)
         }
-        for top in stride(from: CGFloat(0), through: 4000, by: 13) { check(top, 300) }
+    }
+
+    /// One out of sight is brought on screen.
+    func testACardOutOfSightIsBroughtOnScreen() {
+        for top in stride(from: CGFloat(0), through: 4000, by: 13) where top + 300 <= 1000 || top >= 1700 {
+            guard let y = FeedReturn.scroll(top: top, height: 300, visibleTop: 1000, visibleBottom: 1700) else { XCTFail("\(top)"); continue }
+            XCTAssertGreaterThanOrEqual(top, y)
+            XCTAssertLessThanOrEqual(top + 300, y + 700)
+        }
         // taller than the page: from its top
         XCTAssertEqual(FeedReturn.scroll(top: 5000, height: 900, visibleTop: 1000, visibleBottom: 1700), 4988)
-        XCTAssertNil(FeedReturn.scroll(top: 900, height: 900, visibleTop: 1000, visibleBottom: 1700))
+    }
+
+    /// The cards repeated below: the nearest one, not the first.
+    func testTheNearestOfTheRepeatedCards() {
+        XCTAssertEqual(FeedReturn.nearest([200, 5200, 10200], height: 300, visibleTop: 5000, visibleBottom: 5700), 1)
+        XCTAssertEqual(FeedReturn.nearest([200], height: 300, visibleTop: 5000, visibleBottom: 5700), 0)
+        XCTAssertNil(FeedReturn.nearest([], height: 300, visibleTop: 0, visibleBottom: 700))
     }
 }

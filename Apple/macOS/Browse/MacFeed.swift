@@ -617,7 +617,12 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         guard scrolling else { return cards.lazy.compactMap(info).first }
         guard let i = entries.firstIndex(where: { $0.contains { $0.mediaId == item.mediaId } }),
               let page = entries[i].firstIndex(where: { $0.mediaId == item.mediaId }) else { return nil }
-        let ip = IndexPath(item: i, section: 0), key = entryKey(entries[i])
+        let key = entryKey(entries[i]), clip = scroll.contentView.bounds, top = clip.minY + scroll.contentInsets.top
+        func place(_ pass: Int) -> NSRect { masonry.layoutAttributesForItem(at: IndexPath(item: i, section: pass))?.frame ?? .zero }
+        let passes = (0..<collection.numberOfSections).map(place)
+        guard let first = passes.first,
+              let pass = FeedReturn.nearest(passes.map(\.minY), height: masonry.mediaHeight?(i, first.width) ?? first.height, visibleTop: top, visibleBottom: clip.maxY) else { return nil }
+        let ip = IndexPath(item: i, section: pass)
         // the card as tall as that page wants it, at once (turning a page by hand is animated)
         if cardPages.page(of: key, count: entries[i].count) != page {
             cardPages.set(page, for: key)
@@ -627,7 +632,6 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         collection.layoutSubtreeIfNeeded()
         guard let frame = masonry.layoutAttributesForItem(at: ip)?.frame else { return nil }
         let media = masonry.mediaHeight?(i, frame.width) ?? frame.height
-        let clip = scroll.contentView.bounds, top = clip.minY + scroll.contentInsets.top
         if let y = FeedReturn.scroll(top: frame.minY, height: media, visibleTop: top, visibleBottom: clip.maxY) {
             scroll(to: y - scroll.contentInsets.top)
             collection.layoutSubtreeIfNeeded()
@@ -785,6 +789,9 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         overlay.autoresizingMask = [.width, .height]
         host.addSubview(overlay, positioned: .above, relativeTo: viewer)
         gridTransitionOverlay = overlay
+        #if DEBUG
+        if !opening { overlay.layer?.speed = Float(1 / MacPhotoView.slow) }
+        #endif
 
         let rootLayer = overlay.layer!
         let backdrop = CALayer()
@@ -1101,6 +1108,16 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         open(item, from: card)
     }
     var debugItems: [FeedItem] { entries.flatMap { $0 } }
+    /// Scrolls so that `share` of a media's height is on screen, at the top of the page or its bottom.
+    func debugPut(_ item: FeedItem, share: CGFloat, atTop: Bool) {
+        guard let i = entries.firstIndex(where: { $0.contains { $0.mediaId == item.mediaId } }), let f = masonry.layoutAttributesForItem(at: IndexPath(item: i, section: 0))?.frame else { return }
+        let h = masonry.mediaHeight?(i, f.width) ?? f.height
+        scroll(to: atTop ? f.minY + h * (1 - share) - scroll.contentInsets.top : f.minY + h * share - scroll.contentView.bounds.height)
+        collection.layoutSubtreeIfNeeded()
+    }
+    var debugY: CGFloat { scroll.contentView.bounds.minY }
+    /// What is in the air on the way back from Esc.
+    var debugMorph: CGRect? { gridTransitionOverlay?.layer?.sublayers?.last?.presentation()?.frame }
     /// Where a media is on screen now, on its card.
     func debugPlace(of item: FeedItem) -> NSRect? { cardTransition(item, scrolling: false)?.frameInWindow }
     var debugTagPopoverWindow: NSWindow? { tagPopover?.contentViewController?.view.window }

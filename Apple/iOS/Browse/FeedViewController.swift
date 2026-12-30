@@ -1256,6 +1256,44 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         ])
     }
 
+    /// The card of a media, turned to it and on screen: the page stays where it is as long as some
+    /// of the media shows, and is scrolled to it otherwise. Nil when no card here has it.
+    private func bringOnScreen(_ mediaId: String) -> FeedCell? {
+        guard let i = entries.firstIndex(where: { $0.contains { $0.mediaId == mediaId } }),
+              let page = entries[i].firstIndex(where: { $0.mediaId == mediaId }) else { return nil }
+        let key = entryKey(entries[i])
+        collectionView.layoutIfNeeded()
+        func seen() -> (top: CGFloat, bottom: CGFloat) {
+            let b = collectionView.bounds, inset = collectionView.adjustedContentInset
+            return (b.minY + inset.top, b.maxY - inset.bottom)
+        }
+        func frame(_ pass: Int) -> CGRect { masonry.layoutAttributesForItem(at: IndexPath(item: i, section: pass))?.frame ?? .zero }
+        func media(_ width: CGFloat) -> CGFloat { cardMediaHeight(entries[i], width: width, position: CGFloat(page)) }
+        let passes = (0..<collectionView.numberOfSections).map(frame)
+        guard let first = passes.first, first.width > 0,
+              let pass = FeedReturn.nearest(passes.map(\.minY), height: media(first.width), visibleTop: seen().top, visibleBottom: seen().bottom) else { return nil }
+        let ip = IndexPath(item: i, section: pass)
+        // the card as tall as that page wants it, on screen or not
+        if cardPages.page(of: key, count: entries[i].count) != page {
+            if let card = collectionView.cellForItem(at: ip) as? FeedCell { card.show(page: page) }
+            cardPages.set(page, for: key)
+            if let h = masonry.height?(i, first.width) { _ = masonry.resize(item: i, height: h) }
+            collectionView.layoutIfNeeded()
+        }
+        // (twice: cards that were only estimated so far get their real height as they come on screen)
+        for _ in 0..<2 {
+            let f = frame(pass), inset = collectionView.adjustedContentInset
+            guard let y = FeedReturn.scroll(top: f.minY, height: media(f.width), visibleTop: seen().top, visibleBottom: seen().bottom) else { break }
+            let last = max(-inset.top, collectionView.contentSize.height - collectionView.bounds.height + inset.bottom)
+            collectionView.setContentOffset(CGPoint(x: collectionView.contentOffset.x, y: min(max(y - inset.top, -inset.top), last)), animated: false)
+            collectionView.layoutIfNeeded()
+        }
+        guard let card = collectionView.cellForItem(at: ip) as? FeedCell else { return nil }
+        if card.currentItem?.mediaId != mediaId { card.show(page: page) }
+        card.layoutIfNeeded()
+        return card.currentItem?.mediaId == mediaId ? card : nil
+    }
+
     func feedCell(_ cell: FeedCell, didTapPage index: Int) {
         if showingMediaViewer || presentedViewController != nil {
             if presentedViewController?.isBeingDismissed == true || showingMediaViewer {
@@ -1282,8 +1320,11 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         weak var hiddenBrowsePageView: UIView?
         // The card on screen that shows `mediaId`; one holding it on another page turns to it first
         // (A3 of a post shown at A1 closes into that card, not into the card the viewer opened from).
-        let visibleCard: (String) -> FeedCell? = { [weak self] mediaId in
+        // `bring`: one out of sight is brought on screen first, since the viewer may have gone on to
+        // any other media.
+        let visibleCard: (String, Bool) -> FeedCell? = { [weak self] mediaId, bring in
             guard let self else { return nil }
+            if bring, let card = self.bringOnScreen(mediaId) { return card }
             let visible = self.collectionView.visibleCells.compactMap { $0 as? FeedCell }
                 .filter { $0.frame.intersects(self.collectionView.bounds) }
             if let showing = visible.first(where: { $0.currentItem?.mediaId == mediaId }) { return showing }
@@ -1297,7 +1338,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
             hiddenBrowsePageView?.alpha = 1
             hiddenBrowsePageView = nil
             guard let mediaId else { return }
-            let target = visibleCard(mediaId)?.currentPageView
+            let target = visibleCard(mediaId, false)?.currentPageView
                 ?? (cell?.currentItem?.mediaId == mediaId ? cell?.currentPageView : nil)
             target?.alpha = 0
             hiddenBrowsePageView = target
@@ -1323,7 +1364,7 @@ final class FeedViewController: UIViewController, UICollectionViewDataSource, UI
         vc.setGridTransition(
             source: { [weak self, weak cell] media, space, scrollToVisible in
                 guard let self else { return nil }
-                let live = visibleCard(media.mediaId)?.currentPageView
+                let live = visibleCard(media.mediaId, scrollToVisible)?.currentPageView
                 // the card opened from, only for the media it was opened on (another media would
                 // shrink into a card that does not show it)
                 let tapped = media.mediaId == item.mediaId ? cell.flatMap { card -> MediaPageView? in

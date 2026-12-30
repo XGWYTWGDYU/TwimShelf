@@ -53,17 +53,24 @@ enum ViewerRules {
 
 /// Bringing a card back on screen for the media the viewer closes on.
 enum FeedReturn {
-    /// Where the page has to begin so that the media (at `top`, `height` tall) is on screen; nil when
-    /// it is already. As little as possible is scrolled; one taller than the page shows from its top.
+    /// Less of a media than this on screen, and it counts as out of sight.
+    private static let sliver: CGFloat = 24
+
+    /// Where the page has to begin so that the media (at `top`, `height` tall) is on screen; nil
+    /// when some of it is already: the page then stays as it was left, and the media goes back into
+    /// the part of it that shows. As little as possible is scrolled; one taller than the page shows
+    /// from its top.
     static func scroll(top: CGFloat, height: CGFloat, visibleTop: CGFloat, visibleBottom: CGFloat, margin: CGFloat = 12) -> CGFloat? {
         let room = visibleBottom - visibleTop
-        guard room > 0 else { return nil }
-        if height + margin * 2 > room {
-            // (part of a tall one is enough, when that part is most of the page)
-            return min(top + height, visibleBottom) - max(top, visibleTop) >= room * 0.6 ? nil : top - margin
-        }
-        if top < visibleTop { return top - margin }
-        if top + height > visibleBottom { return top + height + margin - room }
-        return nil
+        guard room > 0, min(top + height, visibleBottom) - max(top, visibleTop) < min(sliver, height) else { return nil }
+        if height + margin * 2 > room || top < visibleTop { return top - margin }
+        return top + height + margin - room
+    }
+
+    /// The cards come again and again, pass after pass: which of a media's places (their tops) is
+    /// nearest to what is on screen.
+    static func nearest(_ tops: [CGFloat], height: CGFloat, visibleTop: CGFloat, visibleBottom: CGFloat) -> Int? {
+        let middle = (visibleTop + visibleBottom) / 2
+        return tops.indices.min { abs(tops[$0] + height / 2 - middle) < abs(tops[$1] + height / 2 - middle) }
     }
 }

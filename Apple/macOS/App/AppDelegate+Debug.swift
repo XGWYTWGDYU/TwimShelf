@@ -875,6 +875,65 @@ extension AppDelegate {
         NSApp.terminate(nil)
     }
 
+    /// TL_CLOSE_TOUR=<folder>: photos and a video whose cards are only partly on screen, each opened
+    /// and closed with Esc and by two fingers, much slower than usual; every picture of the way back
+    /// is kept, and where the media, its card and the page are is written down.
+    @MainActor func runCloseTour(_ dir: String) async {
+        var log: [String] = []
+        func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        func shot(_ name: String) async {
+            let t = Process()
+            t.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            t.arguments = ["-x", "-o", "-l\(window.windowNumber)", dir + "/" + name + ".png"]
+            try? t.run()
+            while t.isRunning { await wait(0.01) }
+        }
+        func viewer() -> MacPhotoView? { window.contentView.flatMap { Self.firstView(MacPhotoView.self, in: $0) } }
+        window.setContentSize(NSSize(width: 1100, height: 700))
+        NSApp.activate(ignoringOtherApps: true)
+        root.go(.browse)
+        await wait(4)
+        let items = feed.debugItems.filter { $0.width > 0 && $0.height > 0 }
+        func shape(_ i: FeedItem) -> Double { Double(i.height) / Double(i.width) }
+        let photos = items.filter { $0.kind == .photo }.dropFirst(4)
+        let picks: [(String, FeedItem?)] = [("wide", photos.dropFirst(3).first { shape($0) < 0.9 }), ("tall", photos.max { shape($0) < shape($1) }), ("video", items.dropFirst(2).first { $0.kind == .video })]
+        let slow = Double(ProcessInfo.processInfo.environment["TL_CLOSE_SLOW"] ?? "") ?? 16
+        for (what, item) in picks {
+            guard let item else { log.append("no \(what)"); continue }
+            for (edge, atTop) in [("top", true), ("bottom", false)] {
+                for way in ["esc", "pull"] {
+                    let n = "\(what)-\(edge)-\(way)"
+                    MacPhotoView.slow = 1
+                    feed.debugPut(item, share: 0.4, atTop: atTop)
+                    await wait(1.5)
+                    log.append("\(n): \(item.width)x\(item.height) page \(feed.debugY) card \(feed.debugPlace(of: item).map { "\($0)" } ?? "-")")
+                    await shot(n + "-00")
+                    feed.debugOpen(item)
+                    await wait(1.2)
+                    guard let v = viewer() else { log.append("  not opened"); continue }
+                    MacPhotoView.slow = slow
+                    if way == "esc" {
+                        v.onClose?()
+                    } else {
+                        _ = v.debugSwipe(dx: -30, dy: -200, steps: 8, end: false)
+                        await wait(0.1); await shot(n + "-01")
+                        log.append("  pulled: page \(feed.debugY) air \(v.debugPull.hero.map { "\($0)" } ?? "-")")
+                        _ = v.debugSwipe(dx: 0, dy: 0, steps: 1, end: true)
+                    }
+                    for k in 2..<60 {
+                        if viewer() == nil { break }
+                        log.append("  \(k): page \(feed.debugY) air \((way == "esc" ? feed.debugMorph : v.debugPull.hero).map { "\($0)" } ?? "-") card \(feed.debugPlace(of: item).map { "\($0)" } ?? "-")")
+                        await shot(n + String(format: "-%02d", k))
+                    }
+                    await wait(0.4); await shot(n + "-99")
+                    log.append("  closed: \(viewer() == nil) page \(feed.debugY) card \(feed.debugPlace(of: item).map { "\($0)" } ?? "-")")
+                }
+            }
+        }
+        try? log.joined(separator: "\n").write(toFile: dir + "/log.txt", atomically: true, encoding: .utf8)
+        NSApp.terminate(nil)
+    }
+
     /// Renders the whole window (toolbar included) with the feed, then with the first photo open.
     func snapViewer(_ out: String) {
         func render(_ path: String) {

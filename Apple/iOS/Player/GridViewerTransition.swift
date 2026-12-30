@@ -48,7 +48,11 @@ final class GridViewerTransition: NSObject, UIViewControllerTransitioningDelegat
     }
 
     func transitionDuration(using transitionContext: (any UIViewControllerContextTransitioning)?) -> TimeInterval {
-        isPresenting ? 0.34 : 0.28
+        #if DEBUG
+        // TL_CLOSE_SLOW: closing, this many times slower (to look at it picture by picture)
+        if !isPresenting, let slow = ProcessInfo.processInfo.environment["TL_CLOSE_SLOW"].flatMap(Double.init) { return 0.28 * slow }
+        #endif
+        return isPresenting ? 0.34 : 0.28
     }
 
     func animateTransition(using context: any UIViewControllerContextTransitioning) {
