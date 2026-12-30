@@ -262,6 +262,7 @@ targets:
         excludes: [Fixtures]
       - Shared/Grid/GridConfig.swift
       - Shared/Grid/ZoomEngine.swift
+      - Shared/Grid/SettleSpring.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

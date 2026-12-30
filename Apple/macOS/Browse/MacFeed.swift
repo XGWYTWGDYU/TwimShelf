@@ -852,13 +852,14 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
 
         viewer.alphaValue = 0
 
+        let motion = opening ? SettleSpring.opening : .closing
         func spring(_ keyPath: String, from: Any, to: Any) -> CASpringAnimation {
             let a = CASpringAnimation(keyPath: keyPath)
             a.mass = 1
-            a.stiffness = opening ? 320 : 380
-            a.damping = opening ? 28 : 32
+            a.stiffness = motion.stiffness
+            a.damping = motion.damping
             a.initialVelocity = 0
-            a.duration = opening ? 0.34 : 0.28
+            a.duration = motion.duration
             a.fromValue = from
             a.toValue = to
             a.fillMode = .both
