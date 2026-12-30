@@ -218,6 +218,11 @@ async fn info(State(cfg): State<Shared>) -> Json<Value> {
 /// In a call: the page takes a text result as it is. In the answer: this is one.
 const AS_TEXT: header::HeaderName = header::HeaderName::from_static("x-tl-text");
 
+/// What the server itself sets (the AI engine's folder is loaded as code; the extension listener's
+/// options include the folder an extension update replaces; tagging starts through `/api/ai/tagging`,
+/// which knows the services' keys; clearing and a share take any folder and empty it): never a client's.
+pub(crate) const SET_BY_SERVER: &[&str] = &["tl_ai_set_engine_dir", "tl_ext_serve", "tl_tagging_start", "tl_storage_clear", "tl_share_take_in"];
+
 /// One call of the core, on a blocking thread (some calls import or export for minutes).
 async fn call(State(cfg): State<Shared>, UrlPath(name): UrlPath<String>, headers: HeaderMap, body: axum::body::Bytes) -> Response {
     if !dispatch::NAMES.contains(&name.as_str()) { return (StatusCode::NOT_FOUND, "no such function").into_response(); }
@@ -226,15 +231,15 @@ async fn call(State(cfg): State<Shared>, UrlPath(name): UrlPath<String>, headers
     };
     // the library was opened at start-up: opening it again would replace it under running work
     if name == "tl_open" { return Json(json!({ "r": true })).into_response(); }
-    // what the server itself sets (the AI engine's folder is loaded as code; the extension
-    // listener's options include the folder an extension update replaces; tagging starts through
-    // `/api/ai/tagging`, which knows the services' keys; clearing and a share take any folder and
-    // empty it): never a client's
-    if matches!(name.as_str(), "tl_ai_set_engine_dir" | "tl_ext_serve" | "tl_tagging_start" | "tl_storage_clear" | "tl_share_take_in") { return (StatusCode::FORBIDDEN, "set by the server").into_response(); }
+    if SET_BY_SERVER.contains(&name.as_str()) { return (StatusCode::FORBIDDEN, "set by the server").into_response(); }
     // the app-hosted extension is the desktop app's (it writes a folder of the app)
     if matches!(name.as_str(), "tl_ext_managed_check" | "tl_ext_managed_install") && cfg.desktop.is_none() { return (StatusCode::FORBIDDEN, "desktop app only").into_response(); }
+    let mut args = args;
+    // the data folders are the server's: a client cannot point the core elsewhere
+    if name == "tl_set_models_dir" { args = vec![Value::String(cfg.dir("models").to_string_lossy().into_owned())]; }
+    // CUDA is code this server loads: from its own build's repository, never one a client names
+    if matches!(name.as_str(), "tl_ai_cuda_offer" | "tl_ai_cuda_install") { args = vec![json!(option_env!("TL_UPDATE_REPO").unwrap_or_default())]; }
     if !paths_allowed(&cfg, &name, &args) { return (StatusCode::FORBIDDEN, "outside the data folder").into_response(); }
-    let models = cfg.dir("models").to_string_lossy().into_owned();
     // (the app itself: a group the server knows, not the page; one group at a time takes its place too)
     let storage_arg = match name.as_str() { "tl_storage_usage" => Some(0), "tl_storage_group" => Some(1), _ => None };
     let storage_paths = storage_arg.map(|_| {
@@ -253,10 +258,6 @@ async fn call(State(cfg): State<Shared>, UrlPath(name): UrlPath<String>, headers
     });
     let r = tokio::task::spawn_blocking(move || {
         let mut args = args;
-        // the data folders are the server's: a client cannot point the core elsewhere
-        if name == "tl_set_models_dir" { args = vec![Value::String(models)]; }
-        // CUDA is code this server loads: from its own build's repository, never one a client names
-        if matches!(name.as_str(), "tl_ai_cuda_offer" | "tl_ai_cuda_install") { args = vec![json!(option_env!("TL_UPDATE_REPO").unwrap_or_default())]; }
         if name == "tl_delete_import_reports" {
             let mut options: serde_json::Map<String, Value> = serde_json::from_str(args.first().and_then(Value::as_str).unwrap_or_default())?;
             let uploads = data_subpath(&cfg, "uploads", &cfg.dir("uploads"), true);
