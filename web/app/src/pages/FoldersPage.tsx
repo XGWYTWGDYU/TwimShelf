@@ -1,9 +1,9 @@
 // 文件夹: all folders as cover tiles, like the albums in Photos (MacFoldersOverview): as many columns
 // as the width allows (tiles of at least 170), each a square cover with the name and the count
 // beneath. A click opens the folder; its menu opens, renames or deletes it; the toolbar's button
-// makes a new one.
+// makes a new one. Below them 更多, as on the iPad: the media kinds and the other collections.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { FolderPlus } from 'lucide-react';
+import { BadgeCheck, CheckCircle2, FolderPlus, Image, Images, SquareDashed, Star, Trash2, Video, type LucideIcon } from 'lucide-react';
 import { L, type FeedItem, type Folder, type FolderOverview } from '@twimshelf/core';
 import { Toolbar, ToolButton } from '../components/Toolbar';
 import { openMenu } from '../components/Menu';
@@ -14,6 +14,11 @@ import { libraryVersion } from '../lib/library';
 import { folderRoute, go } from '../lib/router';
 import { thumb } from '../lib/thumbs';
 import './FoldersPage.css';
+
+const MORE = [
+  ['photos', Image], ['videos', Video], ['loose', SquareDashed], ['album', Images],
+  ['favorites', Star], ['unreviewed', BadgeCheck], ['reviewed', CheckCircle2], ['trash', Trash2],
+] as const satisfies readonly (readonly [string, LucideIcon])[];
 
 const MARGIN = 20, GAP = 16, MIN_TILE = 170;
 
@@ -45,6 +50,15 @@ export default function FoldersPage() {
         {data && !list.length && <div className="folders-empty">{L('folders.empty')}</div>}
         <div className="folders-tiles" style={{ gridTemplateColumns: `repeat(auto-fill, ${side}px)` }}>
           {list.map((f) => <FolderTile key={f.name} f={f} side={side} />)}
+        </div>
+        <h2 className="folders-more-title">{L('grid.more')}</h2>
+        <div className="folders-more">
+          {MORE.map(([place, Icon]) => (
+            <button key={place} type="button" data-testid={`more-${place}`} onClick={() => go({ page: 'grid', place })}>
+              <Icon size={18} strokeWidth={1.8} fill={place === 'favorites' ? 'currentColor' : 'none'} className={place === 'unreviewed' ? 'seal-open' : undefined} />
+              <span>{L(`place.${place}`)}</span>
+            </button>
+          ))}
         </div>
       </div>
     </div>

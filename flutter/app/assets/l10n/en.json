@@ -325,7 +325,6 @@
   "folder.renameEllipsis": "Rename Folder…",
   "folderPicker.new": "New Folder “%@”",
   "folders.cell.detail": "%@ · Videos %@",
-  "folders.empty.hint": "Long-press a card in Browse → “Add to Folder”, or tap + at the top right to make one.",
   "format.labelValue": "%@: %@",
   "format.nameDetail": "%@ (%@)",
   "grid.deselectAll": "Deselect All",

@@ -15,13 +15,10 @@ import '../widgets/text_menu.dart';
 import '../platform/os.dart';
 
 /// 文件夹: the user's folders, then one list of the media kinds and the other collections — the
-/// way to every place where the window has no sidebar.
+/// way to every place where the window has no sidebar, and the same beside one.
 class FoldersPage extends StatelessWidget {
-  const FoldersPage({super.key, required this.library, required this.onOpen, this.foldersOnly = false});
+  const FoldersPage({super.key, required this.library, required this.onOpen});
   final LibraryModel library;
-  /// Beside a sidebar the media kinds and the other collections are places of their own there:
-  /// only the folders here (as the Mac's 文件夹 page).
-  final bool foldersOnly;
   final void Function(Place) onOpen;
 
   Future<void> _newFolder(BuildContext context) async {
@@ -62,50 +59,43 @@ class FoldersPage extends StatelessWidget {
             child: ListView(
               padding: EdgeInsets.only(top: 4, bottom: 24 + MediaQuery.paddingOf(context).bottom),
               children: [
-                // no folders: no section for them (the button at the top makes one), except where it is all the page has
-                if (folders.isNotEmpty || foldersOnly)
-                  SettingsSection(footer: folders.isEmpty ? L('folders.empty.hint') : null, children: [
-                    if (folders.isEmpty)
-                      ListTile(
-                        leading: const SettingsIcon(Icons.create_new_folder_outlined),
-                        title: Text(L('search.noFolders')),
-                        onTap: () => _newFolder(context),
-                      ),
+                // no folders: no section for them (the button at the top makes one)
+                if (folders.isNotEmpty)
+                  SettingsSection(children: [
                     for (final f in folders)
                       _FolderRow(library: library, folder: f, cacheDir: '${library.directory}${OS.pathSeparator}.covers', onOpen: () => onOpen(Place.folder(f.name))),
                   ]),
                 // photos and videos lead the list of the other collections, rows like theirs
-                if (!foldersOnly)
-                  ListenableBuilder(
-                    listenable: Prefs.instance,
-                    builder: (context, _) => SettingsSection(title: L('grid.more'), children: [
-                      for (final (p, n) in [(Place.photos, overview?.photos), (Place.videos, overview?.videos)])
-                        MascotPress(
-                          p.mascotIcon,
-                          key: ValueKey(p.id),
-                          onPressed: () => onOpen(p),
-                          builder: (context, mascot, press) => ListTile(
-                            key: ValueKey('kind-${p.id}'),
-                            leading: SettingsIcon(p.icon, mascot: mascot),
-                            title: Text(p.title),
-                            // the count beside the chevron: rows as high as the others
-                            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                              if (n != null) Text('$n', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                              chevron(),
-                            ]),
-                            onTap: press,
-                          ),
-                        ),
-                      for (final p in Place.others)
-                        ListTile(
-                          key: ValueKey('more-${p.id}'),
-                          leading: SettingsIcon(p.icon),
+                ListenableBuilder(
+                  listenable: Prefs.instance,
+                  builder: (context, _) => SettingsSection(title: L('grid.more'), children: [
+                    for (final (p, n) in [(Place.photos, overview?.photos), (Place.videos, overview?.videos)])
+                      MascotPress(
+                        p.mascotIcon,
+                        key: ValueKey(p.id),
+                        onPressed: () => onOpen(p),
+                        builder: (context, mascot, press) => ListTile(
+                          key: ValueKey('kind-${p.id}'),
+                          leading: SettingsIcon(p.icon, mascot: mascot),
                           title: Text(p.title),
-                          trailing: chevron(),
-                          onTap: () => onOpen(p),
+                          // the count beside the chevron: rows as high as the others
+                          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                            if (n != null) Text('$n', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                            chevron(),
+                          ]),
+                          onTap: press,
                         ),
-                    ]),
-                  ),
+                      ),
+                    for (final p in Place.others)
+                      ListTile(
+                        key: ValueKey('more-${p.id}'),
+                        leading: SettingsIcon(p.icon),
+                        title: Text(p.title),
+                        trailing: chevron(),
+                        onTap: () => onOpen(p),
+                      ),
+                  ]),
+                ),
               ],
             ),
           ),

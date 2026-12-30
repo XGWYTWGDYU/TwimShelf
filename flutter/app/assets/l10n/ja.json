@@ -298,7 +298,6 @@
   "folder.renameEllipsis": "フォルダ名を変更…",
   "folderPicker.new": "新しいフォルダ「%@」",
   "folders.cell.detail": "%@ · 動画 %@",
-  "folders.empty.hint": "ブラウズのカードを長押し →「フォルダに追加」、または右上の + で作成します。",
   "format.labelValue": "%@：%@",
   "format.nameDetail": "%@（%@）",
   "grid.deselectAll": "すべて選択解除",

@@ -298,7 +298,6 @@
   "folder.renameEllipsis": "重命名文件夹…",
   "folderPicker.new": "新文件夹「%@」",
   "folders.cell.detail": "%@ · 视频 %@",
-  "folders.empty.hint": "长按浏览里的卡片 →「加入文件夹」，或者点右上角的 + 新建。",
   "format.labelValue": "%@：%@",
   "format.nameDetail": "%@（%@）",
   "grid.deselectAll": "取消全选",

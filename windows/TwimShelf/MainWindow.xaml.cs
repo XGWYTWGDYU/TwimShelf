@@ -315,7 +315,7 @@ public sealed partial class MainWindow : Window
             page = p.Id switch
             {
                 "browse" => _browse,
-                "folders" => new FoldersPage(_library, name => Go(Place.OfFolder(name))),
+                "folders" => new FoldersPage(_library, name => Go(Place.OfFolder(name)), Go),
                 "settings" => new SettingsPage(_library),
                 _ => new GridPage(_library, p),
             };

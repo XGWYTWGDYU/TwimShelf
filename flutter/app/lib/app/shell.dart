@@ -199,7 +199,7 @@ class _ShellState extends State<Shell> {
     if (p == Place.browse) return BrowsePage(library: library);
     if (p == Place.search) return SearchPage(library: library);
     if (p == Place.settings) return SettingsPage(library: library, layout: layout);
-    if (p == Place.allFolders) return FoldersPage(library: library, onOpen: open, foldersOnly: layout != ShellLayout.bar);
+    if (p == Place.allFolders) return FoldersPage(library: library, onOpen: open);
     return GridPage(library: library, place: p, key: ValueKey(p.id));
   }
 
