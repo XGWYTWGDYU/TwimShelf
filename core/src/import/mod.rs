@@ -141,7 +141,9 @@ pub(crate) fn cancelled() -> bool { CANCEL.load(std::sync::atomic::Ordering::Seq
 pub fn begin(kind: &str) -> std::sync::MutexGuard<'static, ()> {
     let g = match IMPORT_LOCK.try_lock() {
         Ok(g) => g,
-        Err(_) => {
+        // an import crashed: the lock is ours all the same (waiting for it again would be for ever)
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => {
             set_progress(|p| { p.waiting = true; });
             IMPORT_LOCK.lock().unwrap_or_else(|e| e.into_inner())
         }
