@@ -413,3 +413,79 @@ fn a_picture_deleted_while_the_model_looks_at_it_does_not_end_the_run() {
     assert_eq!((st.outcome, st.done, b.tagged()), ("succeeded", 2, vec![0, 2]), "{st:?}");
     assert!(b.attempts().is_empty());
 }
+
+#[test]
+fn new_media_wait_while_someone_uses_the_computer_and_go_on_after() {
+    let b = bench(4, 0);
+    let (gate, calls) = (Gate::default(), Arc::new(Mutex::new(vec![])));
+    let (g, c) = (gate.clone(), calls.clone());
+    let t = tagger(move |r, cancel| {
+        let n = number(r);
+        c.lock().unwrap().push(n);
+        if n == 1 { g.hold(Some(cancel)); cancel.check()?; }
+        Ok(vec!["cat".into()])
+    });
+    let auto = || start("new", &[], serde_json::json!({ "auto": true }));
+    t.start(b.lib.clone(), auto()).unwrap();
+    gate.entered();
+    t.hold();
+    let st = settled(&t);
+    assert_eq!((st.outcome, st.paused, b.tagged()), ("idle", false, vec![0]));
+    assert!(b.attempts().is_empty(), "nothing is counted against the picture it was on");
+    // looked at again and again meanwhile: still at rest
+    for _ in 0..3 { t.start(b.lib.clone(), auto()).unwrap(); assert!(!settled(&t).running); }
+    // what a person chose runs all the same, and the rest goes on waiting after it
+    t.start(b.lib.clone(), start("media", &[3], plain())).unwrap();
+    assert_eq!(settled(&t).outcome, "succeeded");
+    assert_eq!(b.tagged(), [0, 3]);
+    gate.open();
+    t.release(Some(b.lib.clone()));
+    assert_eq!(settled(&t).outcome, "succeeded");
+    assert_eq!((b.tagged(), calls.lock().unwrap().clone()), (vec![0, 1, 2, 3], vec![0, 1, 3, 1, 2]));
+}
+
+#[test]
+fn a_run_asked_for_while_the_computer_is_used_starts_when_it_is_not() {
+    let b = bench(2, 0);
+    let t = tagger(|_, _| Ok(vec!["cat".into()]));
+    t.hold();
+    t.start(b.lib.clone(), start("new", &[], serde_json::json!({ "auto": true }))).unwrap();
+    assert!(!settled(&t).running && b.tagged().is_empty());
+    t.release(Some(b.lib.clone()));
+    settled(&t);
+    assert_eq!(b.tagged(), [0, 1]);
+}
+
+#[test]
+fn a_stop_or_a_pause_outlasts_the_wait_for_an_idle_computer() {
+    for step in ["stop", "pause"] {
+        let b = bench(2, 0);
+        let gate = Gate::default();
+        let g = gate.clone();
+        let t = tagger(move |_, cancel| { g.hold(Some(cancel)); cancel.check()?; Ok(vec!["cat".into()]) });
+        t.start(b.lib.clone(), start("new", &[], plain())).unwrap();
+        gate.entered();
+        t.hold();
+        if step == "stop" { t.stop(true) } else { t.pause() }
+        settled(&t);
+        gate.open();
+        t.release(Some(b.lib.clone()));
+        t.start(b.lib.clone(), start("new", &[], serde_json::json!({ "auto": true }))).unwrap();
+        settled(&t);
+        assert!(b.tagged().is_empty(), "{step}");
+        if step == "pause" { t.resume(b.lib.clone()); settled(&t); assert_eq!(b.tagged(), [0, 1]); }
+    }
+}
+
+#[test]
+fn a_service_and_a_run_over_everything_do_not_wait() {
+    let b = bench(2, 0);
+    let t = tagger(|_, _| Ok(vec!["cat".into()]));
+    t.hold();
+    let service = serde_json::json!({ "model": { "kind": "external", "id": "ext:a", "url": "http://127.0.0.1:9", "model": "m", "key": null }, "auto": true });
+    t.start(b.lib.clone(), start("new", &[], service)).unwrap();
+    settled(&t);
+    assert_eq!(b.tagged(), [0, 1]);
+    t.start(b.lib.clone(), start("all", &[], plain())).unwrap();
+    assert_eq!(settled(&t).done, 2);
+}

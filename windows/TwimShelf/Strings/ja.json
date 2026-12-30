@@ -468,6 +468,8 @@
   "models.addExternal": "外部モデルを追加",
   "models.addExternalEllipsis": "外部モデルを追加…",
   "models.appleOnly.footer": "モデルの書き出し・読み込み・取得は同じ種類のデバイス間で行えます：Apple デバイス間は MLX モデル、Android・Windows・Linux 間は GGUF モデルです。",
+  "models.idleOnly": "アイドル時のみタグ付け",
+  "models.idleOnly.detail": "キーボードとマウスの操作が 5 分間ないと自動タグ付けを始めます。外部サービスは制限されません。",
   "models.autoTag": "新しいメディアに自動でタグ付け",
   "models.busy": "すでにモデルをダウンロード中です",
   "models.cancelDownload": "モデルのダウンロードをキャンセル",

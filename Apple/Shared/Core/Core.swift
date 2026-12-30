@@ -583,7 +583,7 @@ enum Core {
     struct TaggingStatus: Decodable {
         struct Failure: Decodable { let message: String }
         struct Want: Decodable { let mediaId: String; let path: String; let kind: String }
-        let version: UInt64; let running: Bool; let outcome: String; let title: String
+        let version: UInt64; let running: Bool; let outcome: String; let title: String; let scope: String?
         let done: Int; let total: Int; let path: String?; let kind: String?
         let error: Failure?; let wants: Want?; let written: UInt64
     }
@@ -592,7 +592,7 @@ enum Core {
         let json = String(decoding: try JSONSerialization.data(withJSONObject: start), as: UTF8.self)
         return try call(tl_tagging_start(json), as: TaggingStatus.self)
     }
-    enum TaggingStep: String { case stop, cancel, pause, resume }
+    enum TaggingStep: String { case stop, cancel, pause, resume, hold, release }
     static func taggingControl(_ step: TaggingStep) { _ = try? call(tl_tagging_control(step.rawValue), as: TaggingStatus.self) }
     /// Once it is past `seen`, or after `wait` milliseconds (blocks meanwhile). Whoever asks answers `wants`.
     static func taggingStatus(seen: UInt64 = 0, wait: UInt32 = 0) -> TaggingStatus? { try? call(tl_tagging_status(seen, wait, true), as: TaggingStatus.self) }

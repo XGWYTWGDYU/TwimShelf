@@ -55,9 +55,19 @@ pub extern "C" fn tl_tagging_start(json: *const c_char) -> *mut c_char {
 
 /// `step`: "stop" (what runs and what waits; automatic runs too, until someone asks again), "cancel"
 /// (without holding those off), "end" (the same, and back once the run is over), "pause" (goes on from the
-/// picture it was on with), "resume". Returns the status.
+/// picture it was on with), "resume"; "hold" (someone uses the computer: new media wait, unless a service
+/// tags them) and "release". Returns the status.
 #[no_mangle]
 pub extern "C" fn tl_tagging_control(step: *const c_char) -> *mut c_char {
+    // (these count before a library is open too)
+    let held = s(step);
+    if held == "hold" || held == "release" {
+        return respond(|| {
+            let t = crate::tagging::tagger();
+            if held == "hold" { t.hold() } else { t.release(crate::library::current()) }
+            Ok(t.status(0, std::time::Duration::ZERO, false))
+        });
+    }
     with(|l| {
         let t = crate::tagging::tagger();
         match s(step).as_str() {

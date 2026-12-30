@@ -20,6 +20,7 @@ final class AutoTagger {
     private(set) var done = 0
     private(set) var total = 0
     private(set) var title = ""
+    private var scope: String?
     /// The media currently being analysed (for progress previews).
     private(set) var currentPath: String?
     private(set) var currentKind: String = "photo"
@@ -84,6 +85,9 @@ final class AutoTagger {
     /// Starts automatic tagging of not-yet-analysed media if enabled. `asked`: someone turned it on or
     /// wants another try, which also ends a stop.
     func startIfEnabled(asked: Bool = false) {
+        #if os(macOS)
+        IdleTagging.shared.check()
+        #endif
         guard ModelStore.shared.autoTag, active, let model = ModelStore.shared.activeTaggerId, AIEngine.canRun(model) else { return }
         #if os(iOS)
         // not while the app is starting (sync, thumbnails and the first screens need the memory
@@ -130,6 +134,17 @@ final class AutoTagger {
     /// The memory is needed: as `interrupt`, but a pause of the person's stays (nothing runs then).
     func interruptForMemory() { if !paused { interrupt() } }
 
+    #if os(macOS)
+    /// Someone uses the Mac (`IdleTagging`): new media wait, and the model gives its memory back as
+    /// soon as it is through with the picture it is on.
+    func hold(_ on: Bool) {
+        let tagsNew = running && scope == "new"
+        Core.taggingControl(on ? .hold : .release)
+        if on, tagsNew { Task { await AIEngine.shared.unloadAll() } }
+        follow()
+    }
+    #endif
+
     private func start(_ model: String, scope: String, media: [String] = [], title key: String, replaceOld: Bool = false, auto: Bool = false) {
         guard AIEngine.canRun(model) else { lastError = AIEngine.EngineError.simulator.localizedDescription; post(); return }
         _ = AIEngine.registered
@@ -172,6 +187,7 @@ final class AutoTagger {
         done = s.done
         total = max(s.total, s.done)
         title = s.title
+        scope = s.scope
         currentPath = s.path
         currentKind = s.kind ?? "photo"
         if let e = s.error, e.message != lastError { AppLog.error("ai", e.message) }

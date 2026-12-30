@@ -159,6 +159,10 @@ export async function testModel(model: ExternalModel, key: string, clear: boolea
 
 export const activeTagger = store('');
 export const autoTag = store(true);
+/** Only while nobody uses the computer; null: not the desktop app, there is no such choice. */
+export const idleOnly = store<boolean | null>(null);
+/** This desktop does not say how long it is idle. */
+export const idleUnknown = store(false);
 
 export interface TaggingState {
   running: boolean;
@@ -173,7 +177,7 @@ export interface TaggingState {
 
 export const tagging = store<TaggingState>({ running: false, paused: false, modelName: '', done: 0, total: 0, currentPath: null, currentKind: '', error: '' });
 
-interface Choice { known: boolean; model: string; auto: boolean }
+interface Choice { known: boolean; model: string; auto: boolean; idle?: boolean; idle_unknown?: boolean }
 interface Status {
   running: boolean;
   paused: boolean;
@@ -200,11 +204,13 @@ async function ask<T>(path: string, body?: unknown): Promise<T> {
 function chosen(c: Choice) {
   if (activeTagger.get() !== c.model) activeTagger.set(c.model);
   if (autoTag.get() !== c.auto) autoTag.set(c.auto);
+  if (idleOnly.get() !== (c.idle ?? null)) idleOnly.set(c.idle ?? null);
+  if (idleUnknown.get() !== !!c.idle_unknown) idleUnknown.set(!!c.idle_unknown);
 }
 
 // changes go to the server one after the other, in the order they were made
 let changes: Promise<unknown> = Promise.resolve();
-function choose(change: { model?: string; auto?: boolean }) {
+function choose(change: { model?: string; auto?: boolean; idle?: boolean }) {
   changes = changes.then(() => ask<Choice>('tagger', change)).then(() => wake()).catch(() => {});
 }
 
@@ -216,6 +222,11 @@ export function selectTagger(id: string) {
 export function setAuto(enabled: boolean) {
   autoTag.set(enabled);
   choose({ auto: enabled });
+}
+
+export function setIdleOnly(on: boolean) {
+  idleOnly.set(on);
+  choose({ idle: on });
 }
 
 let written = -1;

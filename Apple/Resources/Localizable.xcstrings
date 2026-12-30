@@ -16725,6 +16725,64 @@
         }
       }
     },
+    "models.idleOnly" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tag Only When Idle"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アイドル時のみタグ付け"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅在空闲时标记"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅在閒置時標記"
+          }
+        }
+      }
+    },
+    "models.idleOnly.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic tagging starts after 5 minutes without keyboard or mouse input. External services are not limited."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーボードとマウスの操作が 5 分間ないと自動タグ付けを始めます。外部サービスは制限されません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "键盘和鼠标 5 分钟没有操作后才开始自动标记。外部服务不受限制。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "鍵盤和滑鼠 5 分鐘沒有操作後才開始自動標記。外部服務不受限制。"
+          }
+        }
+      }
+    },
     "models.autoTag" : {
       "extractionState" : "manual",
       "localizations" : {

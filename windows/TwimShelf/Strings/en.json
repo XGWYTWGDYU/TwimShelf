@@ -531,6 +531,8 @@
   "models.addExternal": "Add External Model",
   "models.addExternalEllipsis": "Add External Model…",
   "models.appleOnly.footer": "Models are exported, imported and pulled between devices of the same kind: MLX models between Apple devices, GGUF models between Android, Windows and Linux.",
+  "models.idleOnly": "Tag Only When Idle",
+  "models.idleOnly.detail": "Automatic tagging starts after 5 minutes without keyboard or mouse input. External services are not limited.",
   "models.autoTag": "Tag New Media Automatically",
   "models.busy": "A model is already downloading",
   "models.cancelDownload": "Cancel Model Download",

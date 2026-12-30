@@ -11,9 +11,9 @@ import { core } from '../../lib/core';
 import { useAsync, useInterval, useStore } from '../../lib/hooks';
 import { libraryVersion } from '../../lib/library';
 import {
-  activeTagger, autoTag, checkService, defaultPrompt, deleteModel, externalModels,
+  activeTagger, autoTag, checkService, defaultPrompt, deleteModel, externalModels, idleOnly, idleUnknown,
   checkAutoTagging, getPrompt, localAIInfo, modelTitle, promptFields, runTagging, saveModel, savePrompt, selectTagger,
-  pauseTagging, setAuto, stopTagging, tagging, testModel, unloadLocalModels, type CudaInfo, type ExternalModel, type Prompt,
+  pauseTagging, setAuto, setIdleOnly, stopTagging, tagging, testModel, unloadLocalModels, type CudaInfo, type ExternalModel, type Prompt,
 } from './aiTagging';
 import { MODEL_SOURCES, ModelProgress } from './ModelHubPage';
 import { readSecret, size } from './serverFiles';
@@ -44,6 +44,8 @@ export default function AIPage() {
   const version = useStore(libraryVersion);
   const selected = useStore(activeTagger);
   const automatic = useStore(autoTag);
+  const idle = useStore(idleOnly);
+  const noIdleTime = useStore(idleUnknown);
   const activity = useStore(tagging);
   const models = useAsync(externalModels, [version]);
   const counts = useAsync(() => core.read<[number, number]>(core.b.tl_ai_counts()), [version, activity.done, activity.running]);
@@ -264,6 +266,16 @@ export default function AIPage() {
             }}
           />
           <RowDivider />
+          {idle !== null && <>
+            <ToggleRow
+              title={L('models.idleOnly')}
+              detail={L(idle && noIdleTime ? 'models.idleOnly.unknown' : 'models.idleOnly.detail')}
+              checked={idle}
+              disabled={!activeChoice || !automatic}
+              onChange={setIdleOnly}
+            />
+            <RowDivider />
+          </>}
           <CardRow
             title={L('models.tagger')}
             trailing={!taggerOptions.length ? <span>{L('common.notInstalled')}</span> : (

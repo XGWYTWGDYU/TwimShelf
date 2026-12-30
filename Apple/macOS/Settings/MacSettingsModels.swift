@@ -287,7 +287,11 @@ struct ModelsPageView: View {
         let failures = Core.aiFailures()
         return section(L("models.tagging")) {
             ToggleRow(symbol: "wand.and.stars", title: L("models.autoTag"),
-                      isOn: Binding(get: { store.autoTag }, set: { store.autoTag = $0; if $0 { AutoTagger.shared.startIfEnabled(asked: true) } }))
+                      isOn: Binding(get: { store.autoTag }, set: { store.autoTag = $0; IdleTagging.shared.check(); if $0 { AutoTagger.shared.startIfEnabled(asked: true) } }))
+            RowDivider(inset: 38)
+            ToggleRow(symbol: "moon.zzz", title: L("models.idleOnly"), detail: L("models.idleOnly.detail"),
+                      isOn: Binding(get: { IdleTagging.shared.isOn }, set: { IdleTagging.shared.isOn = $0; NotificationCenter.default.post(name: AutoTagger.progressChanged, object: nil) }),
+                      disabled: !store.autoTag)
             RowDivider(inset: 38)
             CardRow(symbol: "photo.stack", title: L("models.analysed")) { ValueText("\(c.done) / \(c.total)") }
             if let e = AutoTagger.shared.lastError {

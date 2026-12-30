@@ -468,6 +468,8 @@
   "models.addExternal": "添加外部模型",
   "models.addExternalEllipsis": "添加外部模型…",
   "models.appleOnly.footer": "模型只在同类设备之间导出、导入和拉取：Apple 设备之间是 MLX 模型，Android、Windows 和 Linux 之间是 GGUF 模型。",
+  "models.idleOnly": "仅在空闲时标记",
+  "models.idleOnly.detail": "键盘和鼠标 5 分钟没有操作后才开始自动标记。外部服务不受限制。",
   "models.autoTag": "自动标记新媒体",
   "models.busy": "已有模型正在下载",
   "models.cancelDownload": "取消模型下载",

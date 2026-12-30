@@ -191,7 +191,7 @@ void tl_ai_set_mlx(tl_mlx_describe describe, tl_mlx_free free_text, uint64_t mem
 char *tl_ai_tag(const char *request_json);
 void tl_ai_cancel(const char *job);
 /// The tagging queue (core/src/tagging/mod.rs): start (a Start), control ("stop", "cancel", "end",
-/// "pause", "resume"), its status once it is past `seen` or after `wait_ms` (blocks meanwhile; `frames`: the
+/// "pause", "resume", "hold" and "release" while someone uses the computer), its status once it is past `seen` or after `wait_ms` (blocks meanwhile; `frames`: the
 /// caller answers `wants`), and the picture the status wants (empty: it cannot be read).
 char *tl_tagging_start(const char *json);
 char *tl_tagging_control(const char *step);

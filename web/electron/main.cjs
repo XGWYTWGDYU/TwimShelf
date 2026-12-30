@@ -1,7 +1,7 @@
 // The TwimShelf desktop app (Linux; a macOS build exists for testing only): starts the bundled
 // TwimShelf server on 127.0.0.1 with a token only this app knows, and shows the React app the
 // server serves. The window and the web page are the same code; only the server is local.
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, nativeTheme, screen, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, screen, session, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -231,6 +231,23 @@ function setKeepRunning(on) {
   return on;
 }
 
+/** Tells the server how long nobody has touched the keyboard and the mouse (仅在空闲时标记): often while
+ *  that is wanted, so that tagging makes way at once. Chromium asks X11 or the Wayland desktop. */
+function reportIdle(base, token) {
+  const report = async () => {
+    let wanted = false;
+    try {
+      const r = await fetch(`${base}/api/ai/idle`, {
+        method: 'POST', headers: { cookie: `tl_desktop=${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ seconds: Math.max(0, Math.floor(powerMonitor.getSystemIdleTime())) }),
+      });
+      wanted = r.ok && (await r.json()).wanted === true;
+    } catch { /* asked again */ }
+    if (!app.isQuitting) setTimeout(report, wanted ? 2000 : 15_000);
+  };
+  void report();
+}
+
 /** The Linux window controls drawn over the toolbar: no plate of their own, symbols in the text colour. */
 function overlayColors() {
   return { color: '#00000000', symbolColor: nativeTheme.shouldUseDarkColors ? '#e8e8ec' : '#1d1d1f', height: 52 };
@@ -238,6 +255,7 @@ function overlayColors() {
 
 async function createWindow() {
   const { base, token } = await startServer();
+  reportIdle(base, token);
   keepRunning();
   await session.defaultSession.cookies.set({ url: base, name: 'tl_desktop', value: token, httpOnly: true, sameSite: 'strict' });
   const mac = process.platform === 'darwin';

@@ -81,7 +81,8 @@ public sealed partial class AiSettings : SettingsSubpage
         else
         {
             Header(L("models.tagging"));
-            Switch(L("models.autoTag"), null, Sparkle, Ai.Models.AutoTag, async v => { await Ai.Models.SetAutoTag(v); if (v) await t.StartIfEnabled(asked: true); });
+            Switch(L("models.autoTag"), null, Sparkle, Ai.Models.AutoTag, async v => { await Ai.Models.SetAutoTag(v); t.CheckIdle(); if (v) await t.StartIfEnabled(asked: true); });
+            Switch(L("models.idleOnly"), L("models.idleOnly.detail"), "\uE708", Ai.Models.IdleOnly, async v => { await Ai.Models.SetIdleOnly(v); t.CheckIdle(); });
             var box = new ComboBox { MinWidth = 220, PlaceholderText = L("models.noneInstalled") };
             foreach (var (id, title) in taggers) box.Items.Add(new ComboBoxItem { Content = title, Tag = id });
             box.SelectedItem = box.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == active);

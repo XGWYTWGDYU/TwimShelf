@@ -132,6 +132,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/gfonts/{*path}", get(gfont))
         .route("/api/ai/tagger", get(tagger::get).post(tagger::set))
         .route("/api/ai/tagging", post(tagger::run))
+        .route("/api/ai/idle", post(tagger::idle))
         .route("/login", get(gate::login_page).post(gate::login).layer(DefaultBodyLimit::max(64 << 10)))
         .route("/logout", get(gate::logout))
         .route("/ext/{*rest}", axum::routing::any(gate::ext).layer(DefaultBodyLimit::max(1 << 20)))

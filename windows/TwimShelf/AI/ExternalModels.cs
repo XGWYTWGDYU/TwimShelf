@@ -172,6 +172,9 @@ public sealed class ExternalModels
     }
 
     public bool AutoTag => Prefs.Instance.Raw("ai.autotag") is JsonValue v && v.TryGetValue<bool>(out var b) ? b : true;
+    /// 仅在空闲时标记 (IdleTagging).
+    public bool IdleOnly => Prefs.Instance.Raw("ai.idleOnly") is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+    public Task SetIdleOnly(bool value) => Serial(() => { Prefs.Instance.Set("ai.idleOnly", value); return Task.CompletedTask; });
     public string? ActiveTaggerId => Prefs.Instance.String("ai.tagger.id");
     public Task SetAutoTag(bool value) => Serial(() => { Prefs.Instance.Set("ai.autotag", value); return Task.CompletedTask; });
     public Task SetActiveTagger(string? value) => Serial(() => { Prefs.Instance.Set("ai.tagger.id", value); return Task.CompletedTask; });

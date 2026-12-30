@@ -19,7 +19,8 @@ public sealed class AutoTagger
     Task _starts = Task.CompletedTask;
     Task? _following;
     string? _framing, _refused;
-    bool _closed;
+    bool _closed, _held;
+    DispatcherQueueTimer? _watch;
 
     public event Action? Changed;
     public bool Running => _status.Running;
@@ -54,9 +55,29 @@ public sealed class AutoTagger
     public Task StartIfEnabled(bool asked = false)
     {
         var id = _models.ActiveTaggerId;
+        CheckIdle();
         if (_closed || Running || Paused || !_models.AutoTag || id == null) return Task.CompletedTask;
         if (_models.Find(id) == null && LocalModels.Instance.Find(id) is not { Vision: true }) return Task.CompletedTask;
         return Start(id, "new", "ai.activity.new", auto: !asked);
+    }
+
+    /// 仅在空闲时标记: before tagging starts, when a switch changes, and every two seconds while it is on.
+    public void CheckIdle()
+    {
+        if (_closed) return;
+        var on = _models.IdleOnly && _models.AutoTag;
+        if (on && _watch == null)
+        {
+            _watch = _ui.CreateTimer();
+            _watch.Interval = TimeSpan.FromSeconds(2);
+            _watch.Tick += (_, _) => CheckIdle();
+            _watch.Start();
+        }
+        else if (!on) { _watch?.Stop(); _watch = null; }
+        var wait = on && IdleTagging.Idle < IdleTagging.After;
+        if (wait == _held) return;
+        _held = wait;
+        Control(wait ? "hold" : "release");
     }
 
     /// Tags what is new now, also with automatic tagging off.
@@ -167,6 +188,7 @@ public sealed class AutoTagger
     public void Close()
     {
         if (_closed) return;
+        _watch?.Stop();
         try { TlCore.TaggingControl("cancel"); } catch { }
         _closed = true;
     }

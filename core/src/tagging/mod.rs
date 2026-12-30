@@ -52,6 +52,8 @@ struct Job { start: Start, after: String, done_before: i64 }
 
 impl Job {
     fn whole_library(&self) -> bool { self.start.scope != Scope::Media }
+    /// Rests while someone uses the computer (`Tagger::hold`): new media, with a model on this device.
+    fn yields(&self) -> bool { self.start.scope == Scope::New && matches!(self.start.model, ModelRef::Local { .. }) }
     /// The same work, asked for twice.
     fn same(&self, o: &Job) -> bool {
         self.start.scope == o.start.scope && self.start.model.id() == o.start.model.id()
@@ -109,6 +111,8 @@ struct State {
     /// A stop holds until a person asks for tagging again: the next change to the library must not
     /// start it.
     stopped: bool,
+    /// Someone uses the computer: `Job::yields` wait.
+    held: bool,
     /// Where the run is: the last media done (`Scope::All`), how many of the chosen are through.
     after: String,
     handled: usize,
@@ -332,6 +336,22 @@ impl Tagger {
         self.pump(lib);
     }
 
+    /// Someone uses the computer: new media wait for `release`, after the picture that is being looked
+    /// at, and the model gives its memory back. What a person chose, and services, go on.
+    pub fn hold(&self) {
+        if self.lock().held { return; }
+        self.change(|s| {
+            s.held = true;
+            if s.current.as_ref().is_some_and(Job::yields) && !s.cancel.cancelled() { s.again = true; s.cancel.cancel(); }
+        });
+    }
+
+    pub fn release(self: &Arc<Self>, lib: Option<Arc<Library>>) {
+        if !self.lock().held { return; }
+        self.change(|s| s.held = false);
+        if let Some(lib) = lib { self.pump(lib); }
+    }
+
     /// The picture `Status::wants` asked for (none: it cannot be read). The file is the caller's again
     /// when this returns.
     pub fn frame(&self, media_id: &str, picture: Option<&Path>) {
@@ -353,7 +373,8 @@ impl Tagger {
     fn pump(self: &Arc<Self>, lib: Arc<Library>) {
         let job = self.change(|s| {
             if s.current.is_some() || s.status.paused { return None; }
-            let job = s.queue.pop_front()?;
+            let next = s.queue.iter().position(|j| !(s.held && j.yields()))?;
+            let job = s.queue.remove(next)?;
             s.cancel = Cancel::default();
             s.again = false;
             s.after = job.after.clone();
@@ -373,13 +394,19 @@ impl Tagger {
             let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| me.run(&lib, &job, &cancel)))
                 .unwrap_or_else(|_| Err(Stop(Failure { ai: None, message: tr!("ai.notDone") })));
             me.ended(job, &cancel, end.err());
+            // (not at its next idle moment, 30 s on)
+            if me.resting() { crate::ai::engine::unload(); }
             me.pump(lib);
         });
         if spawned.is_err() { self.change(|s| { s.current = None; s.status.running = false; s.status.outcome = "failed"; }); }
     }
 
+    /// Whether what is left waits for `release`.
+    fn resting(&self) -> bool { let s = self.lock(); s.held && !s.queue.is_empty() && s.queue.iter().all(Job::yields) }
+
     fn ended(&self, mut job: Job, cancel: &Cancel, stop: Option<Stop>) {
         self.change(|s| {
+            let waits = cancel.cancelled() && s.again && s.held && job.yields();
             if cancel.cancelled() && s.again {
                 match job.start.scope {
                     Scope::New => {}
@@ -392,7 +419,8 @@ impl Tagger {
             }
             s.again = false;
             if let Some(Stop(f)) = stop { s.status.error = Some(f); s.ailing = Some(Instant::now()); }
-            s.status.outcome = if cancel.cancelled() { "cancelled" }
+            s.status.outcome = if waits { "idle" }
+                else if cancel.cancelled() { "cancelled" }
                 else if s.status.error.is_none() { "succeeded" }
                 else if s.status.done > 0 { "partial" } else { "failed" };
             s.status.running = false;
