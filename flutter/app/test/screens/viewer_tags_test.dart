@@ -181,15 +181,19 @@ void main() {
     expect(_position(t), '1 / 3');
   });
 
-  testWidgets('beside the media on a tablet held sideways, under it when upright', (t) async {
+  testWidgets('beside the media on a tablet held sideways, under it when upright; turning closes them', (t) async {
     await open(t, size: const Size(1200, 800));
     await openTags(t);
     final media = t.getRect(find.byKey(const ValueKey('viewerPages')));
     expect(media.right, lessThanOrEqualTo(t.getRect(_panel).left));
     expect(media.height, 800);
     t.view.physicalSize = const Size(800, 1200);
+    await t.pump();
+    expect(_panel, findsNothing, reason: 'at once');
+    expect(t.getSize(find.byKey(const ValueKey('viewerPages'))), const Size(800, 1200));
     await t.pumpAndSettle();
-    expect(_panel, findsOneWidget);
+    expect(find.byType(ViewerPage), findsOneWidget);
+    await openTags(t);
     expect(t.getRect(find.byKey(const ValueKey('viewerPages'))).bottom, lessThanOrEqualTo(t.getRect(_panel).top));
   });
 

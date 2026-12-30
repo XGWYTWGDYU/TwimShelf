@@ -159,6 +159,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
       _heading = null;
       _pages.jumpToPage(to);
     }
+    _tagsAtOnce = false;
     setState(() => _tagsOpen = _tagsGround = true);
   }
 
@@ -323,6 +324,14 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // turned with the tags open: they close at once, and only the media turns
+    final screen = MediaQuery.sizeOf(context), before = _screen;
+    _screen = screen;
+    if (_tagsOpen && before != null && ((screen.width > screen.height) != (before.width > before.height) || tagsBeside(screen) != tagsBeside(before))) {
+      _tagsAtOnce = true;
+      _tagsOpen = _tagsGround = false;
+      _keys.requestFocus();
+    }
     _prepareNeighbours();
   }
 
@@ -485,6 +494,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
 
   bool _closing = false;
   bool _tagsAtOnce = false;
+  Size? _screen;
   /// Black behind the tags, until they have slid away: the page under the viewer would show at
   /// their round corners.
   bool _tagsGround = false;
