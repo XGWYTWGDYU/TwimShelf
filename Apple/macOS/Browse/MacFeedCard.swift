@@ -28,7 +28,6 @@ final class FeedCard: NSCollectionViewItem {
     private var resumeImage: NSImage?
     /// The frame where the card's video stopped (nil while it plays or before it played).
     var inlineStill: NSImage? { resumeImage }
-    private let playBadge = NSImageView()
     private let badBadge = NSTextField(labelWithString: L("card.badge.damaged"))
     private let cloudBadge = NSImageView()
     private let counter = NSTextField(labelWithString: "")
@@ -79,9 +78,6 @@ final class FeedCard: NSCollectionViewItem {
         mediaView.layer?.backgroundColor = MacCardView.mediaFill.cgColor
         playerLayer.videoGravity = .resizeAspect
         mediaView.layer?.addSublayer(playerLayer)
-        playBadge.image = NSImage(systemSymbolName: "play.circle.fill", accessibilityDescription: L("place.videos"))
-        playBadge.symbolConfiguration = .init(pointSize: 40, weight: .regular)
-        playBadge.contentTintColor = .white.withAlphaComponent(0.9)
         counter.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
         counter.textColor = .white
         counter.wantsLayer = true
@@ -109,10 +105,10 @@ final class FeedCard: NSCollectionViewItem {
         cloudBadge.layer?.cornerRadius = 11
         cloudBadge.isHidden = true
         cloudBadge.setAccessibilityIdentifier("offloadedBadge")
-        [mediaImage, playBadge, counter, prevButton, nextButton, badBadge, cloudBadge].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; mediaView.addSubview($0) }
+        [mediaImage, counter, prevButton, nextButton, badBadge, cloudBadge].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; mediaView.addSubview($0) }
         // back to front: the still picture, the playing video over it, the card's controls on top
         playerLayer.zPosition = 1
-        for v in [playBadge, counter, prevButton, nextButton, badBadge, cloudBadge] as [NSView] { v.wantsLayer = true; v.layer?.zPosition = 2 }
+        for v in [counter, prevButton, nextButton, badBadge, cloudBadge] as [NSView] { v.wantsLayer = true; v.layer?.zPosition = 2 }
         NSLayoutConstraint.activate([
             // bottom left: the page counter is at the top right (and next to the bottom right on a short media)
             cloudBadge.bottomAnchor.constraint(equalTo: mediaView.bottomAnchor, constant: -10),
@@ -145,7 +141,6 @@ final class FeedCard: NSCollectionViewItem {
         NSLayoutConstraint.activate([
             mediaImage.topAnchor.constraint(equalTo: mediaView.topAnchor), mediaImage.bottomAnchor.constraint(equalTo: mediaView.bottomAnchor),
             mediaImage.leadingAnchor.constraint(equalTo: mediaView.leadingAnchor), mediaImage.trailingAnchor.constraint(equalTo: mediaView.trailingAnchor),
-            playBadge.centerXAnchor.constraint(equalTo: mediaView.centerXAnchor), playBadge.centerYAnchor.constraint(equalTo: mediaView.centerYAnchor),
             counter.topAnchor.constraint(equalTo: mediaView.topAnchor, constant: 10), counter.trailingAnchor.constraint(equalTo: mediaView.trailingAnchor, constant: -10),
             badBadge.topAnchor.constraint(equalTo: mediaView.topAnchor, constant: 10), badBadge.leadingAnchor.constraint(equalTo: mediaView.leadingAnchor, constant: 10),
             prevButton.leadingAnchor.constraint(equalTo: mediaView.leadingAnchor, constant: 8), prevButton.centerYAnchor.constraint(equalTo: mediaView.centerYAnchor),
@@ -265,7 +260,6 @@ final class FeedCard: NSCollectionViewItem {
         let still = NSImage(cgImage: image, size: .zero)
         resumeImage = still
         mediaImage.image = still
-        playBadge.isHidden = true
     }
 
     /// A video of the card's own shape covers its media area exactly. Fitted inside it, the part
@@ -294,7 +288,6 @@ final class FeedCard: NSCollectionViewItem {
             videoShape = nil
             playerLayer.player = nil
         }
-        playBadge.isHidden = current?.kind != .video || player != nil || resumeImage != nil
     }
 
     private func show() {
