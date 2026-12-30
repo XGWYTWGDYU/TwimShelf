@@ -220,7 +220,10 @@ final class MacPhotoView: NSView {
         // start, or their first frame would be dark
         for v in [panelSurface, ground] { v.appearance = NSApp.effectiveAppearance }
         appearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak self] app, _ in
-            DispatchQueue.main.async { self?.panelSurface.appearance = app.effectiveAppearance; self?.ground.appearance = app.effectiveAppearance }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                for v in [self.panelSurface, self.ground, self.bar].compactMap({ $0 as NSView? }) { v.appearance = app.effectiveAppearance }
+            }
         }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self))
         observers = [
@@ -417,6 +420,8 @@ final class MacPhotoView: NSView {
         if let bar { bar.rootView = MacVideoBar(video: p.playback); return }
         let b = NSHostingView(rootView: MacVideoBar(video: p.playback))
         b.sizingOptions = []
+        // its glass is the app's, light in a light app (the viewer's other glass is always dark)
+        b.appearance = NSApp.effectiveAppearance
         b.translatesAutoresizingMaskIntoConstraints = false
         addSubview(b, positioned: .above, relativeTo: caption)
         let w = b.widthAnchor.constraint(equalToConstant: ViewerRules.barWidth(media: mediaWidth))
@@ -587,6 +592,8 @@ final class MacPhotoView: NSView {
         }
         let host = NSHostingView(rootView: view)
         host.sizingOptions = []
+        // (the window's title bar has nothing on this side to keep clear of)
+        host.safeAreaRegions = []
         host.translatesAutoresizingMaskIntoConstraints = false
         tagsHost?.removeFromSuperview()
         panelSurface.addSubview(host)
