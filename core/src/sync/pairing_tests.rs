@@ -29,10 +29,10 @@ async fn two_installs_with_one_identity_both_take_a_new_one_then_sync() {
     // them says it replaced that id (old and new must never count as two copies)
     let c = node("dup-c");
     let now = now_ms();
+    let c_port = c.start(Some(acct.clone()), "Mac".into()).await.unwrap();
     c.lib.db().copy_peer_seen(&shared, crate::offload::DeviceKind::App, now).unwrap();
     c.lib.db().set_peer_full(&shared, true).unwrap();
     c.lib.db().record_copy(&"e".repeat(64), &shared, 1, 0, now).unwrap();
-    let c_port = c.start(Some(acct.clone()), "Mac".into()).await.unwrap();
     b.sync_with("127.0.0.1", c_port).await.expect("c syncs with b");
     assert!(c.lib.db().copies(&"e".repeat(64)).unwrap().is_empty(), "the old id's confirmation is gone");
     assert_eq!(c.lib.db().full_peers(now).unwrap().0, 1, "only b counts, once");

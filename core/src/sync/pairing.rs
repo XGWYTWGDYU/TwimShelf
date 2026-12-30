@@ -55,7 +55,8 @@ impl SyncNode {
             if revision.has_changed().unwrap_or(true) { return; }
             let mut j = me.join.lock().unwrap();
             j.running = false;
-            match r {
+            // the devices of the account before are none of this one's
+            match r.and_then(|acct| { me.lib.db().copies_belong_to(&acct.id)?; Ok(acct) }) {
                 Ok(acct) => {
                     if account.as_ref().map(|a| a.key) != Some(acct.key) {
                         me.account_revision.send_modify(|r| *r = r.wrapping_add(1));

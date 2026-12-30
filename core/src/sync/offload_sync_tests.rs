@@ -602,3 +602,45 @@ async fn yes_for_media_not_asked_about_is_ignored() {
     assert_eq!(l.db().copies(&id).unwrap().len(), 1);
     assert!(l.db().copies(&other).unwrap().is_empty(), "not asked: not recorded");
 }
+
+/// Devices of an account this device has left keep nothing for it any more: it could not fetch an
+/// original back from them. Neither the switch nor a removal may count them, however the account
+/// was left; starting again in the same account changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn devices_of_an_account_that_was_left_count_for_nothing() {
+    for way in ["another account", "no account", "clear all data", "joined by a code", "the same account"] {
+        let (_from, to, a, b, port, ids) = pair(&format!("left-{}", way.replace(' ', "-")), 3, true).await;
+        b.sync_with("127.0.0.1", port).await.unwrap();   // (everything comes in, nothing is removed yet)
+        crate::offloader::switch_role(&to, Role::Offloading, 0, true).unwrap();
+        crate::offload_policy::set_policy(&to, crate::offload_policy::Policy::Target { bytes: 1 << 40 }).unwrap();
+        b.sync_with("127.0.0.1", port).await.unwrap();
+        let confirmed = |ids: &[String]| ids.iter().filter(|i| to.db().enough_copies(i, now_ms()).unwrap()).count();
+        assert_eq!(confirmed(&ids), 3, "{way}: the server confirmed them");
+        a.stop();
+        let same = b.account();
+        // (a second start is a restart of the app: the library alone knows whose they were)
+        let fresh = SyncNode::new(to.clone());
+        match way {
+            "another account" => { fresh.start(Some(Account::generate()), "B".into()).await.unwrap(); }
+            "no account" => { fresh.start(None, "B".into()).await.unwrap(); }
+            "clear all data" => b.reset(),
+            "joined by a code" => {
+                let host = SyncNode::new(lib("left-host"));
+                let port = host.start(Some(Account::generate()), "H".into()).await.unwrap();
+                let code = host.begin_pairing().unwrap();
+                b.join("127.0.0.1".into(), port, code);
+                tokio::time::timeout(Duration::from_secs(20), async { while b.status().join.running { tokio::time::sleep(Duration::from_millis(20)).await; } }).await.unwrap();
+                assert_eq!(b.status().join.error, None);
+                host.stop();
+            }
+            _ => { fresh.start(same, "B".into()).await.unwrap(); }
+        }
+        let peers = to.db().full_peers(now_ms()).unwrap();
+        crate::offload_policy::set_policy(&to, crate::offload_policy::Policy::Target { bytes: 0 }).unwrap();
+        crate::offload_policy::run_pass(&to).unwrap();
+        let gone = ids.iter().filter(|i| !file(&to, i).exists()).count();
+        let expected = if way == "the same account" { ((0, true), 3) } else { ((0, false), 0) };
+        assert_eq!((peers, gone), expected, "{way}: (full devices, originals removed)");
+        b.stop(); fresh.stop();
+    }
+}

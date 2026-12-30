@@ -234,6 +234,7 @@ impl SyncNode {
     pub async fn start(self: &Arc<Self>, account: Option<Account>, name: String) -> anyhow::Result<u16> {
         {
             let mut current = self.account.lock().unwrap();
+            self.lib.db().copies_belong_to(account.as_ref().map_or("", |a| &a.id))?;
             if current.as_ref().map(|a| a.key) != account.as_ref().map(|a| a.key) {
                 self.account_revision.send_modify(|r| *r = r.wrapping_add(1));
                 *self.pairing.lock().unwrap() = None;
@@ -301,7 +302,12 @@ impl SyncNode {
     /// Forgets the account and everything learned about peers. Used by "清除所有数据".
     pub fn reset(&self) {
         self.stop();
-        *self.account.lock().unwrap() = None;
+        {
+            let mut account = self.account.lock().unwrap();
+            *account = None;
+            // (should this fail, the next `start` does it)
+            if let Err(e) = self.lib.db().copies_belong_to("") { log::debug(&format!("forgetting the account's devices: {e}")); }
+        }
         *self.pairing.lock().unwrap() = None;
         self.peers.lock().unwrap().clear();
         *self.join.lock().unwrap() = JoinState::default();

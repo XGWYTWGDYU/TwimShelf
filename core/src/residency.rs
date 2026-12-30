@@ -328,6 +328,18 @@ impl Store {
         Ok(())
     }
 
+    /// The confirmations and devices known here are those of this account ("" for none). When it is
+    /// another one than before, all of them go: an original could not be fetched back from a device
+    /// of an account this one has left. Kept with the library, so it also holds after a restart.
+    pub fn copies_belong_to(&self, account: &str) -> rusqlite::Result<()> {
+        if self.meta_get("copy_account")?.as_deref() == Some(account) { return Ok(()); }
+        self.atomic(|| {
+            self.forget_copies()?;
+            self.conn().execute("DELETE FROM copy_peer", [])?;
+            self.meta_set("copy_account", account)
+        })
+    }
+
     /// Drops every confirmation (after a role switch they can never count again; kept small).
     pub fn forget_copies(&self) -> rusqlite::Result<()> {
         self.conn().execute("DELETE FROM remote_copy", []).map(|_| ())
