@@ -5,7 +5,9 @@
   all: unset;
   box-sizing: border-box;
   width: 34.75px; height: 34.75px;
-  margin-left: -8px;
+  /* the round hover area takes up no more room than the icon, as X's own do: any taller and the bar
+     grows, and X's Grok button, which stays at the bar's top, no longer lines up with the others */
+  margin: -8px 0 -8px -8px;
   display: inline-flex; align-items: center; justify-content: center;
   border-radius: 9999px;
   color: rgb(113, 118, 123);
