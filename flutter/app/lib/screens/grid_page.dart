@@ -32,7 +32,6 @@ class GridPage extends StatefulWidget {
 
 class _GridPageState extends State<GridPage> {
   final _grid = GlobalKey<ZoomGridState>();
-  bool _canZoomIn = true, _canZoomOut = true;
 
   /// The "…" menu, as the native grid's: 在浏览中查看, and for a folder its ZIP,
   /// renaming and deleting; the bin's: when it empties itself, restore all, empty it.
@@ -336,10 +335,6 @@ class _GridPageState extends State<GridPage> {
               onPressed: () => setState(() => selected.length == items.length ? _selected!.clear() : _selected!.addAll(items.map((i) => i.media_id))),
               child: Text(selected.length == items.length ? L('grid.deselectAll') : L('grid.selectAll')),
             ),
-          if (selected == null && items != null && items.isNotEmpty) ...[
-            IconButton(key: const ValueKey('gridZoomOut'), tooltip: L('grid.zoomOut'), icon: const Icon(Icons.zoom_out), onPressed: _canZoomOut ? () => _grid.currentState?.step(1) : null),
-            IconButton(key: const ValueKey('gridZoomIn'), tooltip: L('grid.zoomIn'), icon: const Icon(Icons.zoom_in), onPressed: _canZoomIn ? () => _grid.currentState?.step(-1) : null),
-          ],
           if (selected == null) _moreMenu(items ?? const []),
           if (items != null && items.isNotEmpty)
             TextButton(
@@ -438,14 +433,6 @@ class _GridPageState extends State<GridPage> {
                   padding: EdgeInsets.only(top: pad.top + 64, bottom: pad.bottom),
                   selected: selected,
                   hiddenMediaId: ViewerPage.activeMediaId,
-                  onZoomLimits: (zoomIn, zoomOut) {
-                    if (mounted) {
-                      setState(() {
-                        _canZoomIn = zoomIn;
-                        _canZoomOut = zoomOut;
-                      });
-                    }
-                  },
                   onUnfavorite: inBin ? null : (i) {
                     runMediaAction(context, widget.library, ActionKind.unfavorite,
                         media: [items[i].media_id], done: (n) => L('favorite.removed', [n]));

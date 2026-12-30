@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:twimshelf/app/library.dart';
@@ -64,31 +65,32 @@ void main() {
     expect(state.rest!.level, lessThan(3));
   });
 
-  testWidgets('the toolbar buttons zoom one level each, without springing back', (tester) async {
+  testWidgets('Ctrl with + and - zooms one level each, without springing back', (tester) async {
     await tester.pumpWidget(MaterialApp(home: GridPage(library: library, place: Place.photos)));
     for (var i = 0; i < 50 && find.byType(ZoomGrid).evaluate().isEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     final state = tester.state<ZoomGridState>(find.byType(ZoomGrid));
-    Future<void> tap(String key) async {
-      await tester.tap(find.byKey(ValueKey(key)));
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       for (var i = 0; i < 120; i++) {
         await tester.pump(const Duration(milliseconds: 16));
       }
     }
-    bool enabled(String key) => tester.widget<IconButton>(find.byKey(ValueKey(key))).onPressed != null;
+    const zoomIn = LogicalKeyboardKey.equal, zoomOut = LogicalKeyboardKey.minus;
     expect(state.rest!.level, 2);
-    await tap('gridZoomIn');
+    await press(zoomIn);
     expect(state.rest!.level, 3, reason: 'fewer columns');
-    expect(enabled('gridZoomIn'), isFalse, reason: 'the biggest level');
-    for (final level in [2, 1, 0]) {
-      await tap('gridZoomOut');
+    await press(zoomIn);
+    expect(state.rest!.level, 3, reason: 'the biggest level');
+    for (final level in [2, 1, 0, 0]) {
+      await press(zoomOut);
       expect(state.rest!.level, level);
     }
-    expect(enabled('gridZoomOut'), isFalse, reason: 'the densest level');
-    await tap('gridZoomIn');
+    await press(zoomIn);
     expect(state.rest!.level, 1);
-    expect(enabled('gridZoomOut'), isTrue);
   });
 
   testWidgets('the storage page measures', (tester) async {

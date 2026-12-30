@@ -362,8 +362,6 @@
     "one": "%lld video",
     "other": "%lld videos"
   },
-  "grid.zoomIn": "Zoom In",
-  "grid.zoomOut": "Zoom Out",
   "home.tab.byTime": "By Time",
   "home.tab.random": "Random",
   "hub.claim": "Community-labeled low restriction (unverified)",

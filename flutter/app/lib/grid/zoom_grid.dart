@@ -31,7 +31,6 @@ class ZoomGrid extends StatefulWidget {
     this.initialLevel = 2,
     this.padding = EdgeInsets.zero,
     this.selected,
-    this.onZoomLimits,
     this.hiddenMediaId,
   });
 
@@ -46,8 +45,6 @@ class ZoomGrid extends StatefulWidget {
   final EdgeInsets padding;
   /// Selection mode: the indices chosen (drawn with a check), or null when not selecting.
   final Set<int>? selected;
-  /// Whether another step in and out is possible, whenever that changes (the page's buttons).
-  final void Function(bool canZoomIn, bool canZoomOut)? onZoomLimits;
   /// Media currently flying in the viewer: its tile draws as a placeholder slot.
   final ValueListenable<String?>? hiddenMediaId;
 
@@ -175,18 +172,7 @@ class ZoomGridState extends State<ZoomGrid> with SingleTickerProviderStateMixin 
       }
       setState(() => _syncingScroll = false);
       _requestFrame();
-      _reportLimits();
     });
-  }
-
-  (bool, bool)? _limits;
-  void _reportLimits() {
-    final e = _engine;
-    if (e == null) return;
-    final limits = (e.rest.level < e.cfg.levels - 1, e.rest.level > 0);
-    if (limits == _limits) return;
-    _limits = limits;
-    widget.onZoomLimits?.call(limits.$1, limits.$2);
   }
 
   void _scrolled() {
