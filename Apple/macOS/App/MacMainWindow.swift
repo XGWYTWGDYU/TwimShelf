@@ -67,8 +67,8 @@ final class MacRootViewController: NSViewController {
     /// How far the sidebar reaches into the window.
     var sidebarEdge: CGFloat { sidebar.view.window == nil ? 0 : max(0, sidebar.view.convert(sidebar.view.bounds, to: split.view).maxX) }
 
-    /// Goes somewhere: the sidebar selects it, the content follows. The settings are a window.
-    func go(_ p: MacPlace) { p == .settings ? sidebar.onSettings?() : sidebar.select(p) }
+    /// Goes somewhere: the sidebar selects it, the content follows.
+    func go(_ p: MacPlace) { sidebar.select(p) }
 }
 
 // MARK: - Sidebar
@@ -78,8 +78,6 @@ final class MacRootViewController: NSViewController {
 final class MacSidebarViewController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate {
     var onSelect: ((MacPlace) -> Void)?
     var onShowFolderInBrowse: ((String) -> Void)?
-    /// 设置 is a window of its own: its row opens it and is never the selected one.
-    var onSettings: (() -> Void)?
     private let outline = NSOutlineView()
 
     private final class Section { let title: String; var rows: [Row]; init(_ t: String, _ r: [Row]) { title = t; rows = r } }
@@ -136,7 +134,6 @@ final class MacSidebarViewController: NSViewController, NSOutlineViewDataSource,
             Section(L("sidebar.mediaTypes"), [Row(.photos, o?.photos), Row(.videos, o?.videos)]),
             Section(L("place.folders"), [Row(.allFolders, nil)] + (o?.folders ?? []).map { Row(.folder($0.name), $0.count) }),
             Section(L("sidebar.other"), other),
-            Section(L("sidebar.app"), [Row(.settings, nil)]),
         ]
         outline.reloadData()
         for s in sections { outline.expandItem(s) }
@@ -173,7 +170,7 @@ final class MacSidebarViewController: NSViewController, NSOutlineViewDataSource,
     }
     func outlineView(_ o: NSOutlineView, isItemExpandable item: Any) -> Bool { item is Section }
     func outlineView(_ o: NSOutlineView, isGroupItem item: Any) -> Bool { item is Section }
-    func outlineView(_ o: NSOutlineView, shouldSelectItem item: Any) -> Bool { (item as? Row).map { $0.place != .settings } ?? false }
+    func outlineView(_ o: NSOutlineView, shouldSelectItem item: Any) -> Bool { item is Row }
     // the sections always stay open: no disclosure arrows, no folding
     func outlineView(_ o: NSOutlineView, shouldShowOutlineCellForItem item: Any) -> Bool { false }
     func outlineView(_ o: NSOutlineView, shouldCollapseItem item: Any) -> Bool { false }
@@ -210,7 +207,6 @@ final class MacSidebarViewController: NSViewController, NSOutlineViewDataSource,
 
     @objc private func pulseClickedRow() {
         pulseRow(outline.clickedRow)
-        if outline.clickedRow >= 0, (outline.item(atRow: outline.clickedRow) as? Row)?.place == .settings { onSettings?(); return }
         if outline.clickedRow >= 0, let r = outline.item(atRow: outline.clickedRow) as? Row, r.place == current {
             onSelect?(r.place)
         }

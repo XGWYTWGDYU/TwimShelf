@@ -226,8 +226,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             self.viewerOpen = open
             self.refreshChrome()
         }
-        // 设置 in the sidebar opens the settings window, as ⌘, does
-        root.sidebar.onSettings = { [weak self] in self?.openSettings() }
         window.setFrameAutosaveName("MainWindow")
         window.toolbarStyle = .unified
         refreshChrome()
@@ -737,10 +735,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
             item.isBordered = true
             return item
         case ID.reshuffle:
-            item.autovalidates = false
-            item.isEnabled = !LibraryPrefs.feedByAdded
             let item = button("shuffle", L("feed.reshuffle"), #selector(reshuffle))
             item.isBordered = true
+            item.autovalidates = false
+            item.isEnabled = !LibraryPrefs.feedByAdded
             return item
         case ID.searchExport:
             let item = button("square.and.arrow.up", L("search.export"), #selector(searchExportToolbarTapped(_:)))

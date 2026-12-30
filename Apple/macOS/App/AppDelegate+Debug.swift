@@ -515,7 +515,7 @@ extension AppDelegate {
             }),
             ("E4-tag-card-click", {
                 self.tokenSearch.field.objectValue = []
-                self.root.go(.settings)
+                self.openSettings()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     NotificationCenter.default.post(name: MacFeedViewController.showLabelNote, object: "猫")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
@@ -545,10 +545,11 @@ extension AppDelegate {
                 self.tokenSearch.debugType("视频 照片 ")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { log.append("视频+照片: results=\(self.feed.resultMediaIds.count)") }
             }),
-            ("5-tags", { self.settings.open(); self.settings.open(L("common.tags")) }),
-            ("6b-settings-root", { self.settings.open(L("common.library")) }),
             ("T1-sort", { self.root.go(.browse); self.pressToolbar("sortByAdded") }),
             ("T2-sort-back", { self.pressToolbar("sortByAdded") }),
+            ("5-tags", { self.settings.open(); self.settings.open(L("common.tags")) }),
+            ("6b-settings-root", { self.settings.open(L("common.library")) }),
+            ("6c-settings-storage", { self.settings.open(); self.settings.open(L("storage.title")) }),
             ("V1-photo-viewer", {
                 self.root.go(.browse)
                 let items = (try? Core.feed(FeedRequest())) ?? []
@@ -736,15 +737,15 @@ extension AppDelegate {
     }
 
 
-    /// TL_VIEWER_TOUR=<folder> (with TL_TOUR_POSTS): a photo opened from 浏览 and from 图片, brought near
-    /// and pulled shut (synthetic events count the other way than fingers), each step pictured as it is on the screen and written down.
-    @MainActor func runViewerTour(_ dir: String) async {
     /// Presses an item of the toolbar.
     private func pressToolbar(_ id: String) {
         guard let it = window.toolbar?.items.first(where: { $0.itemIdentifier.rawValue == id }), let action = it.action else { return }
         NSApp.sendAction(action, to: it.target, from: it)
     }
 
+    /// TL_VIEWER_TOUR=<folder> (with TL_TOUR_POSTS): a photo opened from 浏览 and from 图片, brought near
+    /// and pulled shut (synthetic events count the other way than fingers), each step pictured as it is on the screen and written down.
+    @MainActor func runViewerTour(_ dir: String) async {
         var log: [String] = []
         func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
         func shot(_ name: String) async {

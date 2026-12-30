@@ -460,7 +460,7 @@ private struct StageContainer<Content: View>: View {
 // MARK: - Shared Miniature macOS TwimShelf Chrome
 
 private enum MiniSidebarItem: CaseIterable {
-    case browse, photos, videos, folders, settings
+    case browse, photos, videos, folders
 
     var symbol: String {
         switch self {
@@ -468,7 +468,6 @@ private enum MiniSidebarItem: CaseIterable {
         case .photos: "photo"
         case .videos: "video"
         case .folders: "rectangle.stack"
-        case .settings: "gearshape"
         }
     }
 
@@ -478,7 +477,6 @@ private enum MiniSidebarItem: CaseIterable {
         case .photos: L("place.photos")
         case .videos: L("place.videos")
         case .folders: L("place.folders")
-        case .settings: L("place.settings")
         }
     }
 }
@@ -486,7 +484,8 @@ private enum MiniSidebarItem: CaseIterable {
 /// Faithful miniature TwimShelf macOS window chrome: translucent left sidebar + unified toolbar +
 /// main content pane. Keeps every page grounded in the app's actual layout.
 private struct MiniAppWindow<Toolbar: View, BodyContent: View>: View {
-    let selected: MiniSidebarItem
+    /// nil: a page of the settings, which are a window of their own
+    let selected: MiniSidebarItem?
     let accent: Color
     @ViewBuilder var toolbar: () -> Toolbar
     @ViewBuilder var bodyContent: () -> BodyContent
@@ -878,7 +877,7 @@ private struct DownloadBatchStage: View {
     private var inSettings: Bool { phase >= 2 }
 
     var body: some View {
-        MiniAppWindow(selected: inSettings ? .settings : .browse, accent: .cyan) {
+        MiniAppWindow(selected: inSettings ? nil : .browse, accent: .cyan) {
             if !inSettings {
                 MiniBrowseToolbar(highlight: .download, downloadPulse: phase == 0)
             } else {
@@ -1042,7 +1041,7 @@ private struct AIModelTagStage: View {
     @State private var step = 0 // 0: download model, 1: toggle auto-tag ON + scan, 2: purple tags added to card
 
     var body: some View {
-        MiniAppWindow(selected: .settings, accent: .purple) {
+        MiniAppWindow(selected: nil, accent: .purple) {
             Image(systemName: "sparkles").font(.system(size: 11, weight: .semibold)).foregroundStyle(.purple)
             Text(L("common.aiModels")).font(.system(size: 11.5, weight: .semibold))
             Spacer()
@@ -1498,7 +1497,7 @@ private struct ImportExportStage: View {
     @State private var phase = 0 // 0: import flowing in, 1: library vault pulse, 2: .tlpack export with shield
 
     var body: some View {
-        MiniAppWindow(selected: .settings, accent: .pink) {
+        MiniAppWindow(selected: nil, accent: .pink) {
             Image(systemName: "arrow.left.arrow.right.circle.fill")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.pink)
