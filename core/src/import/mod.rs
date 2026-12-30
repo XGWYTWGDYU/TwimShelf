@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 mod pack;
+pub mod rules;
 pub use pack::{import_pack, import_pack_into, import_pack_with, pack_lock, PackLock};
 
 /// One thing the import did not take as a normal new media.
@@ -97,6 +98,13 @@ impl ImportReport {
     pub(crate) fn note_file(&mut self, sha: &str, src: &str, post_id: &str) {
         self.shas_by_post.entry(post_id.to_string()).or_default().push(sha.to_string());
         self.first_by_sha.entry(sha.to_string()).or_insert_with(|| src.to_string());
+    }
+
+    /// Counts one stored file (`rules::count`).
+    fn count(&mut self, step: rules::Step) {
+        let t = rules::Tally { taken: self.media, new: self.new_media, repeat: self.duplicate_media, in_bin: self.deleted, to_bin: self.to_bin };
+        let t = rules::count(t, step);
+        (self.media, self.new_media, self.duplicate_media, self.deleted, self.to_bin) = (t.taken, t.new, t.repeat, t.in_bin, t.to_bin);
     }
 
     pub(crate) fn issue(&mut self, category: &str, path: &str, reason: impl Into<String>, same_as: Option<String>) {
@@ -897,38 +905,27 @@ impl Library {
         Ok(())
     }
 
-    /// Records one stored file under its post, inside the post's transaction.
+    /// Records one stored file under its post, inside the post's transaction, as `rules` decides.
     fn record_file(&self, db: &crate::store::Store, post: &str, f: &ImportedFile, rep: &mut ImportReport) -> anyhow::Result<()> {
-        let Some(purged) = self.reimport_state(db, f.sha, f.rel, f.src, rep)? else { return Ok(()) };
-        let row_here = db.media_row(f.sha)?.is_some();
-        let known = !purged && row_here;
-        // a backup's binned media goes back to the bin only when that bins nothing that exists here
-        let to_bin = crate::rules::restore_to_bin(f.packed.is_some_and(|m| m.trashed), row_here, db.trash_reg(f.sha)?);
+        use rules::Outcome;
+        let reg = db.trash_reg(f.sha)?;
+        // (the file was stored a moment ago: only a permanent deletion can have removed it since)
+        let here = rules::Here { reg, row: db.media_row(f.sha)?.is_some(), file: reg.state != crate::rules::PURGED || self.dir.join(f.rel).exists() };
+        let step = rules::record_step(here, f.packed.is_some_and(|m| m.trashed));
+        rep.count(step);
+        if step.outcome == Outcome::Gone { rep.issue("unreadable", f.src, tr!("download.cleanedUp"), None); return Ok(()); }
         // (a pack's paths mean nothing outside it: its repeats only show the library's copy)
         let same = f.packed.is_none().then(|| rep.first_by_sha.get(f.sha).cloned().unwrap_or_else(|| tr!("import.existingFile").into()));
         rep.note_file(f.sha, f.src, post);
-        if !db.add_media(f.sha, post, f.ordinal, f.kind, f.rel, purged)? {
-            rep.deleted += 1;
+        if step.outcome == Outcome::InBin {
             rep.issue("in_bin", f.src, tr!("import.inBin"), None);
             return self.imported_blob_arrived(db, f.sha, f.rel);
         }
-        rep.media += 1;
-        if known { rep.duplicate_media += 1; rep.duplicate(f.src, f.sha, same); } else { rep.new_media += 1; }
+        db.add_media(f.sha, post, f.ordinal, f.kind, f.rel, step.revive)?;
+        if step.outcome == Outcome::Repeat { rep.duplicate(f.src, f.sha, same); }
         if let Some(m) = f.packed { restore_details(db, m)?; }
-        if to_bin { db.trash_action(f.sha, crate::rules::TrashAction::Trash)?; rep.to_bin += 1; }
+        if step.to_bin { db.trash_action(f.sha, crate::rules::TrashAction::Trash)?; }
         Ok(())
-    }
-
-    /// Whether a stored file's media was deleted permanently, so that this import, which the user
-    /// asked for, brings it back. None (and an issue in the report) when its file is gone: the bin
-    /// was emptied after the file was stored, and a media without its file must not come back.
-    fn reimport_state(&self, db: &crate::store::Store, sha: &str, rel: &str, src: &str, rep: &mut ImportReport) -> anyhow::Result<Option<bool>> {
-        let purged = db.trash_reg(sha)?.state == crate::rules::PURGED;
-        if purged && !self.dir.join(rel).exists() {
-            rep.issue("unreadable", src, tr!("download.cleanedUp"), None);
-            return Ok(None);
-        }
-        Ok(Some(purged))
     }
 
     /// Puts every live media of every post the import touched into `folder` — also media of those

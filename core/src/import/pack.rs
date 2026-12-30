@@ -1,4 +1,5 @@
 //! Import of a `.tlpack` (see `crate::pack`), also of a backup with a password.
+use super::rules::{self, Check, Unpacked};
 use super::{ImportReport, ImportedFile, ImportedPost};
 use crate::library::Library;
 use crate::model::MediaKind;
@@ -82,7 +83,7 @@ fn store_media(lib: &Library, z: &mut Pack, m: &PackMedia, remaining: &mut u64, 
     let read = (|| -> anyhow::Result<()> {
         let mut e = z.by_name(&m.file).with_context(|| tr!("pack.missingFile", file = m.file))?;
         if crate::rules::pack_bytes_left(*remaining, e.size(), MAX_MEDIA_BYTES).is_none() { bail!(tr!("pack.mediaTooBig")); }
-        let mut media_bytes = 0u64;
+        let mut unpacked = Unpacked { file: 0, left: *remaining };
         let file = File::create(&tmp).inspect_err(|e| store_failed = Some(e.to_string()))?;
         let mut w = BufWriter::new(file);
         let mut buf = vec![0u8; 1 << 20];
@@ -90,9 +91,9 @@ fn store_media(lib: &Library, z: &mut Pack, m: &PackMedia, remaining: &mut u64, 
             if super::cancelled() { bail!(tr!("import.cancelled")); }
             let n = e.read(&mut buf)?;
             if n == 0 { break; }
-            media_bytes += n as u64;
-            if media_bytes > MAX_MEDIA_BYTES || n as u64 > *remaining { bail!(tr!("pack.mediaTooBig")); }
-            *remaining -= n as u64;
+            let Some(next) = rules::unpack(unpacked, n as u64, MAX_MEDIA_BYTES) else { bail!(tr!("pack.mediaTooBig")) };
+            unpacked = next;
+            *remaining = next.left;
             if head.len() < 16 { head.extend_from_slice(&buf[..n.min(16 - head.len())]); }
             h.update(&buf[..n]); w.write_all(&buf[..n]).inspect_err(|e| store_failed = Some(e.to_string()))?;
         }
@@ -101,14 +102,16 @@ fn store_media(lib: &Library, z: &mut Pack, m: &PackMedia, remaining: &mut u64, 
     })();
     if super::cancelled() { return Ok(None); }
     if let Some(why) = store_failed { rep.incomplete = Some(why); }
-    if let Err(e) = read { rep.issue("unreadable", &m.file, format!("{e:#}"), None); return Ok(None); }
     let sha = hex::encode(h.finalize());
-    if sha != m.sha256 { rep.issue("unreadable", &m.file, tr!("pack.damaged"), None); return Ok(None); }
-    // the same content check as downloads and imports: a matching checksum only proves the
-    // file is what the package says, not that it is a picture or a video
     let photo = m.kind == MediaKind::Photo;
-    let sn = crate::rules::sniff(&head);
-    if !crate::rules::sniff_ok(sn, photo) { rep.issue("not_media", &m.file, Library::not_media_reason(sn, photo), None); return Ok(None); }
+    let content = crate::rules::sniff(&head);
+    let refused = match rules::check_unpacked(read.is_ok(), sha == m.sha256, content, photo) {
+        Check::Good => None,
+        Check::Unreadable => Some(("unreadable", read.err().map(|e| format!("{e:#}")).unwrap_or_default())),
+        Check::Damaged => Some(("unreadable", tr!("pack.damaged").into())),
+        Check::NotMedia => Some(("not_media", Library::not_media_reason(content, photo))),
+    };
+    if let Some((category, why)) = refused { rep.issue(category, &m.file, why, None); return Ok(None); }
     // optimize storage leaves this original alone from now until it is recorded: a file already
     // here that it removed in between would be recorded as present
     let lease = crate::offloader::lease(&sha);
@@ -125,9 +128,8 @@ fn import_pack_inner(lib: &Library, path: &Path, folder: Option<&str>, password:
     rep.source = path.to_string_lossy().into_owned();
     // a post downloaded on the share page (`share::pack`), waiting in its share's folder
     if path.file_name().is_some_and(|n| n == "post.tlpack") { rep.shared_at = path.parent().and_then(super::share_time); }
-    // a restored post keeps the time it was added at (never one that has not come yet: a wrong clock)
     let now_ms = now() * 1000;
-    let added = |at: u64| manifest.added_times.then_some(at.min(now_ms));
+    let added = |at: u64| rules::restored_time(manifest.added_times, at, now_ms);
     let had: Vec<String> = lib.db().folders()?.into_iter().map(|(n, _)| n).collect();
     super::set_progress(|pr| pr.folders_total = manifest.posts.len());
     for p in &manifest.posts {
@@ -196,6 +198,26 @@ mod tests {
     use crate::export::*;
     use crate::model::{Origin, PostMeta};
     use std::path::PathBuf;
+
+    /// The files of a package share one budget: what one takes is gone for the next.
+    #[test]
+    fn all_files_together_stay_within_the_budget() {
+        let d = tmpdir("budget");
+        let lib = Library::open(d.join("a")).unwrap();
+        let bytes = |n: u8| [b"\x89PNG\r\n\x1a\n".as_slice(), &[n; 92]].concat();
+        let media = |n: u8| PackMedia { file: format!("{n}.png"), sha256: hex::encode(Sha256::digest(bytes(n))), kind: MediaKind::Photo, ordinal: 0, tags: vec![], ai_models: vec![], folders: vec![], trashed: false, album: false, favorite: false };
+        let out = d.join("p.zip");
+        let mut w = zip::ZipWriter::new(File::create(&out).unwrap());
+        for n in 0..3 { w.start_file(format!("{n}.png"), zip::write::SimpleFileOptions::default()).unwrap(); w.write_all(&bytes(n)).unwrap(); }
+        w.finish().unwrap();
+        let mut z: Pack = zip::ZipArchive::new(Box::new(File::open(&out).unwrap()) as Box<dyn Source>).unwrap();
+        let _import = super::super::begin_in(&lib, "tlpack").unwrap();
+        let (mut left, mut rep) = (250, ImportReport::default());
+        let taken: Vec<bool> = (0..3).map(|n| store_media(&lib, &mut z, &media(n), &mut left, &mut rep).unwrap().is_some()).collect();
+        assert_eq!((taken, left), (vec![true, true, false], 50));
+        assert_eq!(rep.issues.iter().map(|i| (i.category.as_str(), i.path.as_str())).collect::<Vec<_>>(), [("unreadable", "2.png")]);
+        let _ = fs::remove_dir_all(d);
+    }
 
     /// A share's package goes away only when what is missing cannot come in later: a device that
     /// cannot store a file says so in `incomplete`, a damaged package only in `issues`.

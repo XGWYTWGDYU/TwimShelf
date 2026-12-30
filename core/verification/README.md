@@ -11,6 +11,7 @@ They cover these files in `core/src`:
 | `crdt.rs` | which change wins when two devices sync |
 | `tags/rules.rs` | whose a tag is, renamed tags, and what tagging again may remove |
 | `rules.rs` | smaller things, such as which changes another device still needs, which file names are safe, and when the bin is emptied |
+| `import/rules.rs` | what an import does with each file: new, already here, left in the bin or brought back, what the report counts, and how much a package may unpack to |
 | `offload.rs` | when a device may delete its copy of a photo or video, how it gets it back, how much it may receive, and when it may leave a photo it never had on the devices that keep it |
 
 Run the commands below from the root of the repository.

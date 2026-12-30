@@ -8,5 +8,9 @@ pub mod rules;
 pub mod tags {
     pub mod rules;
 }
+#[path = "../../src/import"]
+pub mod import {
+    pub mod rules;
+}
 #[path = "../../src/offload.rs"]
 pub mod offload;
