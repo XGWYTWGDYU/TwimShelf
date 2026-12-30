@@ -1,13 +1,13 @@
 //! Import of a `.tlpack` (see `crate::pack`), also of a backup with a password.
-use super::ImportReport;
+use super::{ImportReport, ImportedFile, ImportedPost};
 use crate::library::Library;
-use crate::model::{MediaKind, Origin};
+use crate::model::MediaKind;
 use crate::pack::*;
 use crate::sealed_file::SealedReader;
 use anyhow::{bail, Context};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, Write};
 use std::path::Path;
 
@@ -53,16 +53,74 @@ pub fn pack_lock(path: &Path, password: &str) -> anyhow::Result<PackLock> {
 trait Source: Read + Seek {}
 impl<T: Read + Seek> Source for T {}
 
-fn import_pack_inner(lib: &Library, path: &Path, folder: Option<&str>, password: &str) -> anyhow::Result<ImportReport> {
-    lib.diag_import_start("tlpack");
+type Pack = zip::ZipArchive<Box<dyn Source>>;
+
+/// Opens a pack and reads its list of contents, refusing one that is not a pack, too new or too big.
+fn open_pack(path: &Path, password: &str) -> anyhow::Result<(Pack, Manifest)> {
     let source: Box<dyn Source> = if crate::sealed_file::is_sealed(path) { Box::new(SealedReader::open(path, password)?) } else { Box::new(BufReader::new(File::open(path)?)) };
     let mut z = zip::ZipArchive::new(source)?;
     if z.len() > MAX_PACK_ENTRIES { bail!(tr!("pack.tooManyFiles")); }
     let manifest: Manifest = serde_json::from_slice(&read_bounded(z.by_name("manifest.json").context(tr!("pack.noManifest"))?, MAX_MANIFEST_BYTES)?)?;
     if manifest.posts.len() > MAX_PACK_ENTRIES || manifest.posts.iter().map(|p| p.media.len()).sum::<usize>() > MAX_PACK_ENTRIES { bail!(tr!("pack.tooManyRecords")); }
-    let mut remaining = MAX_PACK_BYTES;
     if manifest.format != FORMAT { bail!(tr!("pack.notPack")); }
     if manifest.version > VERSION { bail!(tr!("pack.newer", version = manifest.version)); }
+    Ok((z, manifest))
+}
+
+/// Reads one file of the pack, checks it and stores it: its path in the library, and the lease that
+/// keeps the original here until it is recorded. None when it was not taken in: the report says
+/// why, unless the import was cancelled. `remaining`: what the pack may still unpack to.
+fn store_media(lib: &Library, z: &mut Pack, m: &PackMedia, remaining: &mut u64, rep: &mut ImportReport) -> anyhow::Result<Option<(String, crate::offloader::Lease)>> {
+    if safe_relative(&m.file).is_none() { rep.issue("unsafe_path", &m.file, tr!("pack.unsafePath"), None); return Ok(None); }
+    let ext = Path::new(&m.file).extension().and_then(|e| e.to_str()).unwrap_or("bin").to_ascii_lowercase();
+    if !crate::rules::valid_ext(ext.as_bytes()) { rep.issue("unsupported", &m.file, tr!("pack.badExt"), None); return Ok(None); }
+    let tmp = lib.tmp_path();
+    let _cleanup = crate::library::TempFile(tmp.clone());
+    let mut h = Sha256::new();
+    let mut head: Vec<u8> = Vec::with_capacity(16);
+    let mut store_failed = None;
+    let read = (|| -> anyhow::Result<()> {
+        let mut e = z.by_name(&m.file).with_context(|| tr!("pack.missingFile", file = m.file))?;
+        if crate::rules::pack_bytes_left(*remaining, e.size(), MAX_MEDIA_BYTES).is_none() { bail!(tr!("pack.mediaTooBig")); }
+        let mut media_bytes = 0u64;
+        let file = File::create(&tmp).inspect_err(|e| store_failed = Some(e.to_string()))?;
+        let mut w = BufWriter::new(file);
+        let mut buf = vec![0u8; 1 << 20];
+        loop {
+            if super::cancelled() { bail!(tr!("import.cancelled")); }
+            let n = e.read(&mut buf)?;
+            if n == 0 { break; }
+            media_bytes += n as u64;
+            if media_bytes > MAX_MEDIA_BYTES || n as u64 > *remaining { bail!(tr!("pack.mediaTooBig")); }
+            *remaining -= n as u64;
+            if head.len() < 16 { head.extend_from_slice(&buf[..n.min(16 - head.len())]); }
+            h.update(&buf[..n]); w.write_all(&buf[..n]).inspect_err(|e| store_failed = Some(e.to_string()))?;
+        }
+        w.flush().and_then(|_| w.get_ref().sync_all()).inspect_err(|e| store_failed = Some(e.to_string()))?;
+        Ok(())
+    })();
+    if super::cancelled() { return Ok(None); }
+    if let Some(why) = store_failed { rep.incomplete = Some(why); }
+    if let Err(e) = read { rep.issue("unreadable", &m.file, format!("{e:#}"), None); return Ok(None); }
+    let sha = hex::encode(h.finalize());
+    if sha != m.sha256 { rep.issue("unreadable", &m.file, tr!("pack.damaged"), None); return Ok(None); }
+    // the same content check as downloads and imports: a matching checksum only proves the
+    // file is what the package says, not that it is a picture or a video
+    let photo = m.kind == MediaKind::Photo;
+    let sn = crate::rules::sniff(&head);
+    if !crate::rules::sniff_ok(sn, photo) { rep.issue("not_media", &m.file, Library::not_media_reason(sn, photo), None); return Ok(None); }
+    // optimize storage leaves this original alone from now until it is recorded: a file already
+    // here that it removed in between would be recorded as present
+    let lease = crate::offloader::lease(&sha);
+    let rel = lib.commit_tmp(&tmp, &sha, &ext)?;
+    super::set_progress(|pr| { pr.files_done += 1; pr.current = Some(lib.dir.join(&rel).to_string_lossy().into_owned()); });
+    Ok(Some((rel, lease)))
+}
+
+fn import_pack_inner(lib: &Library, path: &Path, folder: Option<&str>, password: &str) -> anyhow::Result<ImportReport> {
+    lib.diag_import_start("tlpack");
+    let (mut z, manifest) = open_pack(path, password)?;
+    let mut remaining = MAX_PACK_BYTES;
     let mut rep = ImportReport::default();
     rep.source = path.to_string_lossy().into_owned();
     // a post downloaded on the share page (`share::pack`), waiting in its share's folder
@@ -79,131 +137,16 @@ fn import_pack_inner(lib: &Library, path: &Path, folder: Option<&str>, password:
         for m in &p.media {
             if super::cancelled() { break; }
             rep.entries += 1;
-            if safe_relative(&m.file).is_none() { rep.issue("unsafe_path", &m.file, tr!("pack.unsafePath"), None); continue; }
-            let ext = Path::new(&m.file).extension().and_then(|e| e.to_str()).unwrap_or("bin").to_ascii_lowercase();
-            if !crate::rules::valid_ext(ext.as_bytes()) { rep.issue("unsupported", &m.file, tr!("pack.badExt"), None); continue; }
-            let tmp = lib.tmp_path();
-            let _cleanup = crate::library::TempFile(tmp.clone());
-            let mut h = Sha256::new();
-            let mut head: Vec<u8> = Vec::with_capacity(16);
-            let mut store_failed = None;
-            let read = (|| -> anyhow::Result<()> {
-                let mut e = z.by_name(&m.file).with_context(|| tr!("pack.missingFile", file = m.file))?;
-                if crate::rules::pack_bytes_left(remaining, e.size(), MAX_MEDIA_BYTES).is_none() { bail!(tr!("pack.mediaTooBig")); }
-                let mut media_bytes = 0u64;
-                let file = File::create(&tmp).inspect_err(|e| store_failed = Some(e.to_string()))?;
-                let mut w = BufWriter::new(file);
-                let mut buf = vec![0u8; 1 << 20];
-                loop {
-                    if super::cancelled() { bail!(tr!("import.cancelled")); }
-                    let n = e.read(&mut buf)?;
-                    if n == 0 { break; }
-                    media_bytes += n as u64;
-                    if media_bytes > MAX_MEDIA_BYTES || n as u64 > remaining { bail!(tr!("pack.mediaTooBig")); }
-                    remaining -= n as u64;
-                    if head.len() < 16 { head.extend_from_slice(&buf[..n.min(16 - head.len())]); }
-                    h.update(&buf[..n]); w.write_all(&buf[..n]).inspect_err(|e| store_failed = Some(e.to_string()))?;
-                }
-                w.flush().and_then(|_| w.get_ref().sync_all()).inspect_err(|e| store_failed = Some(e.to_string()))?;
-                Ok(())
-            })();
-            if super::cancelled() { break; }
-            if let Some(why) = store_failed { rep.incomplete = Some(why); }
-            if let Err(e) = read { let _ = fs::remove_file(&tmp); rep.issue("unreadable", &m.file, format!("{e:#}"), None); continue; }
-            let sha = hex::encode(h.finalize());
-            if sha != m.sha256 { let _ = fs::remove_file(&tmp); rep.issue("unreadable", &m.file, tr!("pack.damaged"), None); continue; }
-            // the same content check as downloads and imports: a matching checksum only proves the
-            // file is what the package says, not that it is a picture or a video
-            let photo = m.kind == MediaKind::Photo;
-            let sn = crate::rules::sniff(&head);
-            if !crate::rules::sniff_ok(sn, photo) { let _ = fs::remove_file(&tmp); rep.issue("not_media", &m.file, Library::not_media_reason(sn, photo), None); continue; }
-            // optimize storage leaves this original alone from now until it is recorded below: a
-            // file already here that it removed in between would be recorded as present
-            let lease = crate::offloader::lease(&sha);
-            let rel = lib.commit_tmp(&tmp, &sha, &ext)?;
-            super::set_progress(|pr| { pr.files_done += 1; pr.current = Some(lib.dir.join(&rel).to_string_lossy().into_owned()); });
-            stored.push((m, rel, lease));
+            if let Some((rel, lease)) = store_media(lib, &mut z, m, &mut remaining, &mut rep)? { stored.push((m, rel, lease)); }
         }
         super::set_progress(|pr| { pr.folders_done += 1; pr.issues = rep.issues.len(); });
         if stored.is_empty() { continue; }
-        {
-            let db = lib.db();
-            let tx = db.conn().unchecked_transaction()?;
-            if db.post_meta(&p.meta.id)?.is_some() { rep.merged_posts += 1; }
-            // fields beyond their limits are cut (see `PostMeta::clamped`), and the report says so
-            let (meta, cut) = p.meta.clamped();
-            for field in cut { rep.issue("post_text_truncated", &p.meta.id, tr!("import.fieldCut", id = p.meta.id, field = crate::i18n::text(field)), None); }
-            db.upsert_post_at(&meta, rep.shared_at.or_else(|| added(p.added_at)), |id, ext| lib.dir.join(crate::oplog::blob_rel(id, ext)).exists())?;
-            for (m, rel, _) in &stored {
-                let Some(purged) = lib.reimport_state(&db, &m.sha256, rel, &m.file, &mut rep)? else { continue };
-                rep.note_file(&m.sha256, &m.file, &p.meta.id);
-                let existed = !purged && db.media_row(&m.sha256)?.is_some();
-                // a backup's binned media goes back to the bin only when that bins nothing that exists here
-                let to_bin = crate::rules::restore_to_bin(m.trashed, db.media_row(&m.sha256)?.is_some(), db.trash_reg(&m.sha256)?);
-                if existed && db.trash_reg(&m.sha256)?.state == crate::rules::LIVE {
-                    rep.duplicate_media += 1;
-                    // listed like any import's repeat: the record shows the library's copy
-                    rep.duplicate(&m.file, &m.sha256, None);
-                }
-                // Media in the recycle bin stay there (restore them from the bin); one that was
-                // deleted permanently comes back.
-                if !db.add_media(&m.sha256, &p.meta.id, m.ordinal, &m.kind, rel, purged)? {
-                    rep.deleted += 1;
-                    rep.issue("in_bin", &m.file, tr!("import.inBin"), None);
-                    lib.imported_blob_arrived(&db, &m.sha256, rel)?;
-                    continue;
-                }
-                for t in &m.tags {
-                    db.tag_media(&m.sha256, &t.label, Origin(t.origin & 3))?;
-                    for model in &t.models { db.set_tag_source(&m.sha256, &t.label, model, true)?; }
-                }
-                if !existed { rep.new_media += 1; }
-                for model in &m.ai_models { db.mark_ai_done(&m.sha256, model)?; }
-                for f in &m.folders { db.add_to_folder(f, &[m.sha256.clone()])?; }
-                if m.album { db.mark_album(&m.sha256)?; }
-                if m.favorite { db.set_favorite(&m.sha256, true)?; }
-                if to_bin { db.trash_action(&m.sha256, crate::rules::TrashAction::Trash)?; rep.to_bin += 1; }
-                rep.media += 1;
-            }
-            if p.recent_at != 0 { db.mark_recent(&p.meta.id, p.recent_at)?; }
-            tx.commit()?;
-        }
-        rep.posts += 1;
-        rep.ids.push(p.meta.id.clone());
+        let files = stored.iter().map(|(m, rel, _)| ImportedFile { sha: &m.sha256, rel, kind: &m.kind, src: &m.file, ordinal: m.ordinal, packed: Some(m) }).collect();
+        lib.record_post(&ImportedPost { meta: &p.meta, folder: None, added_at: added(p.added_at), recent_at: p.recent_at, files }, &mut rep)?;
     }
-    if super::cancelled() {
-        rep.incomplete = Some(tr!("import.cancelled"));
-        lib.import_into_folder(&mut rep, folder)?;
-        lib.finish_report(&mut rep)?;
-        return Ok(rep);
-    }
-    // the other posts a media belongs to, for media that came in
-    for c in &manifest.also_claimed {
-        if c.post.id.len() > MAX_POST_ID_BYTES { continue; }
-        let db = lib.db();
-        let Some((_, _, kind, rel)) = db.media_row(&c.media)? else { continue };
-            if db.trash_reg(&c.media)?.state == crate::rules::PURGED { continue; }
-        let kind = if kind == "video" { MediaKind::Video } else { MediaKind::Photo };
-        let tx = db.conn().unchecked_transaction()?;
-        let (meta, _) = c.post.clamped();
-        db.upsert_post_at(&meta, added(c.added_at), |id, ext| lib.dir.join(crate::oplog::blob_rel(id, ext)).exists())?;
-            db.record_claim(&c.media, &meta.id, c.ordinal, &kind, &rel)?;
-        tx.commit()?;
-    }
-    {
-        let db = lib.db();
-        let tx = db.conn().unchecked_transaction()?;
-        let have: Vec<String> = db.folders()?.into_iter().map(|(n, _)| n).collect();
-        for f in &manifest.folders_all {
-            if !have.contains(f) { db.create_folder(f)?; }
-            // (one that came back with its media is there by now: it counts too)
-            if !had.contains(f) { rep.folders_restored += 1; }
-        }
-        for (old, shown) in &manifest.renames {
-            // only where this library has no rule of its own for that name
-            if db.restore_rename(old, shown)? { rep.renames_restored += 1; }
-        }
-        tx.commit()?;
+    if !super::cancelled() {
+        restore_claims(lib, &manifest, &added)?;
+        restore_folders(lib, &manifest, &had, &mut rep)?;
     }
     if super::cancelled() { rep.incomplete = Some(tr!("import.cancelled")); }
     lib.import_into_folder(&mut rep, folder)?;
@@ -211,11 +154,47 @@ fn import_pack_inner(lib: &Library, path: &Path, folder: Option<&str>, password:
     Ok(rep)
 }
 
+/// The other posts a media belongs to, for media that came in.
+fn restore_claims(lib: &Library, manifest: &Manifest, added: &dyn Fn(u64) -> Option<u64>) -> anyhow::Result<()> {
+    for c in &manifest.also_claimed {
+        if c.post.id.len() > MAX_POST_ID_BYTES { continue; }
+        let db = lib.db();
+        let Some((_, _, kind, rel)) = db.media_row(&c.media)? else { continue };
+        if db.trash_reg(&c.media)?.state == crate::rules::PURGED { continue; }
+        let kind = if kind == "video" { MediaKind::Video } else { MediaKind::Photo };
+        let tx = db.conn().unchecked_transaction()?;
+        let (meta, _) = c.post.clamped();
+        db.upsert_post_at(&meta, added(c.added_at), |id, ext| lib.dir.join(crate::oplog::blob_rel(id, ext)).exists())?;
+        db.record_claim(&c.media, &meta.id, c.ordinal, &kind, &rel)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+/// A backup's folders, also empty ones, and its rename rules. `had`: the folders before the import.
+fn restore_folders(lib: &Library, manifest: &Manifest, had: &[String], rep: &mut ImportReport) -> anyhow::Result<()> {
+    let db = lib.db();
+    let tx = db.conn().unchecked_transaction()?;
+    let have: Vec<String> = db.folders()?.into_iter().map(|(n, _)| n).collect();
+    for f in &manifest.folders_all {
+        if !have.contains(f) { db.create_folder(f)?; }
+        // (one that came back with its media is there by now: it counts too)
+        if !had.contains(f) { rep.folders_restored += 1; }
+    }
+    for (old, shown) in &manifest.renames {
+        // only where this library has no rule of its own for that name
+        if db.restore_rename(old, shown)? { rep.renames_restored += 1; }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use crate::export::*;
-    use crate::model::PostMeta;
+    use crate::model::{Origin, PostMeta};
     use std::path::PathBuf;
 
     /// A share's package goes away only when what is missing cannot come in later: a device that

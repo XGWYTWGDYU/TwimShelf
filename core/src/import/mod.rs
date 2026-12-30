@@ -749,6 +749,36 @@ pub fn import_dir(lib: &Library, root: &Path, folder: Option<&str>) -> anyhow::R
 /// A file the import stored, with where it came from.
 pub struct Stored { pub sha: String, pub rel: String, pub kind: MediaKind, pub src: String }
 
+/// One post of an import with its stored files, as `Library::record_post` takes it.
+struct ImportedPost<'a> {
+    meta: &'a crate::model::PostMeta,
+    /// The folder (or the loose file) it was read from; None for a pack's post, known by its ID.
+    folder: Option<&'a str>,
+    /// When a pack says the post was added, and its "最近添加" mark (0 = none).
+    added_at: Option<u64>,
+    recent_at: u64,
+    files: Vec<ImportedFile<'a>>,
+}
+
+/// One stored file of it; `packed`: what a pack carries about it (tags, folders, the bin).
+struct ImportedFile<'a> {
+    sha: &'a str, rel: &'a str, kind: &'a MediaKind, src: &'a str, ordinal: i64,
+    packed: Option<&'a crate::pack::PackMedia>,
+}
+
+/// What a pack says about a media besides its file. Tags merge by OR-ing origins.
+fn restore_details(db: &crate::store::Store, m: &crate::pack::PackMedia) -> anyhow::Result<()> {
+    for t in &m.tags {
+        db.tag_media(&m.sha256, &t.label, crate::model::Origin(t.origin & 3))?;
+        for model in &t.models { db.set_tag_source(&m.sha256, &t.label, model, true)?; }
+    }
+    for model in &m.ai_models { db.mark_ai_done(&m.sha256, model)?; }
+    for f in &m.folders { db.add_to_folder(f, &[m.sha256.clone()])?; }
+    if m.album { db.mark_album(&m.sha256)?; }
+    if m.favorite { db.set_favorite(&m.sha256, true)?; }
+    Ok(())
+}
+
 fn run(lib: &Library, src: &mut dyn Source, folder: Option<&str>) -> anyhow::Result<ImportReport> {
     let _g = begin_in(lib, "folder")?;
     lib.diag_import_start("folder");
@@ -827,51 +857,63 @@ fn import_post_folder(lib: &Library, src: &mut dyn Source, rep: &mut ImportRepor
 }
 
 impl Library {
-    /// Records one imported post and its stored files in one short transaction. Media in the
-    /// recycle bin stay there; one that was deleted permanently is taken in again.
+    /// Records the post of a folder (or a loose file) and its stored files, in their order.
     pub fn record_import(&self, meta: &crate::model::PostMeta, stored: &[Stored], folder: &str, rep: &mut ImportReport) -> anyhow::Result<()> {
+        let files = stored.iter().enumerate().map(|(i, f)| ImportedFile { sha: &f.sha, rel: &f.rel, kind: &f.kind, src: &f.src, ordinal: i as i64, packed: None }).collect();
+        self.record_post(&ImportedPost { meta, folder: Some(folder), added_at: None, recent_at: 0, files }, rep)
+    }
+
+    /// Records one imported post and its stored files in one short transaction: every import ends
+    /// up here. Media in the recycle bin stay there; one that was deleted permanently is taken in
+    /// again.
+    fn record_post(&self, post: &ImportedPost, rep: &mut ImportReport) -> anyhow::Result<()> {
         // fields beyond their limits are cut (see `PostMeta::clamped`), and the report says so
-        let (clamped, cut) = meta.clamped();
-        let meta = &clamped;
-        for field in cut { rep.issue("post_text_truncated", folder, tr!("import.fieldCut", id = meta.id, field = crate::i18n::text(field)), None); }
+        let (meta, cut) = post.meta.clamped();
+        for field in cut { rep.issue("post_text_truncated", post.folder.unwrap_or(&meta.id), tr!("import.fieldCut", id = meta.id, field = crate::i18n::text(field)), None); }
         {
             let db = self.db();
             let tx = db.conn().unchecked_transaction()?;
-            let merged_with = rep.folder_by_post.get(&meta.id).cloned();
             let existed = db.post_meta(&meta.id)?.is_some();
-            if existed {
-                rep.merged_posts += 1;
-                // a loose media's "post" is its content: a repeat is already listed as a duplicate file
-                if !meta.id.starts_with(LOOSE_PREFIX) { rep.issue("post_merged", folder, tr!("import.merged", id = meta.id),
-                          Some(merged_with.unwrap_or_else(|| tr!("import.existingPost").into()))); }
-            } else {
-                rep.folder_by_post.insert(meta.id.clone(), folder.to_string());
-            }
-            db.upsert_post_at(meta, rep.shared_at, |id, ext| self.dir.join(crate::oplog::blob_rel(id, ext)).exists())?;
-            for (ordinal, f) in stored.iter().enumerate() {
-                let Some(purged) = self.reimport_state(&db, &f.sha, &f.rel, &f.src, rep)? else { continue };
-                let known = !purged && db.media_row(&f.sha)?.is_some();
-                rep.shas_by_post.entry(meta.id.clone()).or_default().push(f.sha.clone());
-                if db.add_media(&f.sha, &meta.id, ordinal as i64, &f.kind, &f.rel, purged)? {
-                    rep.media += 1;
-                    if known {
-                        rep.duplicate_media += 1;
-                        let same = rep.first_by_sha.get(&f.sha).cloned().unwrap_or_else(|| tr!("import.existingFile").into());
-                        rep.duplicate(&f.src, &f.sha, Some(same));
-                    } else {
-                        rep.new_media += 1;
-                    }
-                } else {
-                    rep.deleted += 1;
-                    rep.issue("in_bin", &f.src, tr!("import.inBin"), None);
-                    self.imported_blob_arrived(&db, &f.sha, &f.rel)?;
+            if existed { rep.merged_posts += 1; }
+            if let Some(folder) = post.folder {
+                let merged_with = rep.folder_by_post.get(&meta.id).cloned();
+                if !existed {
+                    rep.folder_by_post.insert(meta.id.clone(), folder.to_string());
+                } else if !meta.id.starts_with(LOOSE_PREFIX) {
+                    // a loose media's "post" is its content: a repeat is already listed as a duplicate file
+                    rep.issue("post_merged", folder, tr!("import.merged", id = meta.id),
+                              Some(merged_with.unwrap_or_else(|| tr!("import.existingPost").into())));
                 }
-                rep.first_by_sha.entry(f.sha.clone()).or_insert_with(|| f.src.clone());
             }
+            db.upsert_post_at(&meta, rep.shared_at.or(post.added_at), |id, ext| self.dir.join(crate::oplog::blob_rel(id, ext)).exists())?;
+            for f in &post.files { self.record_file(&db, &meta.id, f, rep)?; }
+            if post.recent_at != 0 { db.mark_recent(&meta.id, post.recent_at)?; }
             tx.commit()?;
         }
         rep.posts += 1;
-        rep.ids.push(meta.id.clone());
+        rep.ids.push(meta.id);
+        Ok(())
+    }
+
+    /// Records one stored file under its post, inside the post's transaction.
+    fn record_file(&self, db: &crate::store::Store, post: &str, f: &ImportedFile, rep: &mut ImportReport) -> anyhow::Result<()> {
+        let Some(purged) = self.reimport_state(db, f.sha, f.rel, f.src, rep)? else { return Ok(()) };
+        let row_here = db.media_row(f.sha)?.is_some();
+        let known = !purged && row_here;
+        // a backup's binned media goes back to the bin only when that bins nothing that exists here
+        let to_bin = crate::rules::restore_to_bin(f.packed.is_some_and(|m| m.trashed), row_here, db.trash_reg(f.sha)?);
+        // (a pack's paths mean nothing outside it: its repeats only show the library's copy)
+        let same = f.packed.is_none().then(|| rep.first_by_sha.get(f.sha).cloned().unwrap_or_else(|| tr!("import.existingFile").into()));
+        rep.note_file(f.sha, f.src, post);
+        if !db.add_media(f.sha, post, f.ordinal, f.kind, f.rel, purged)? {
+            rep.deleted += 1;
+            rep.issue("in_bin", f.src, tr!("import.inBin"), None);
+            return self.imported_blob_arrived(db, f.sha, f.rel);
+        }
+        rep.media += 1;
+        if known { rep.duplicate_media += 1; rep.duplicate(f.src, f.sha, same); } else { rep.new_media += 1; }
+        if let Some(m) = f.packed { restore_details(db, m)?; }
+        if to_bin { db.trash_action(f.sha, crate::rules::TrashAction::Trash)?; rep.to_bin += 1; }
         Ok(())
     }
 
