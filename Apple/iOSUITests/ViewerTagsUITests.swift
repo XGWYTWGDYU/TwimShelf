@@ -1,7 +1,7 @@
 import XCTest
 
-/// The tags of the media on screen: a sheet on iPhone and an upright iPad, beside the media on an
-/// iPad held sideways. Nothing turns while they are open.
+/// The tags of the media on screen, in a sheet over it: from the bottom on an iPhone, in the middle
+/// of an iPad. The media stays where it is.
 /// Run with TEST_RUNNER_TL_LIBRARY_DIR: a synthetic library with a post of a few photos and a
 /// video (it is written to).
 final class ViewerTagsUITests: XCTestCase {
@@ -60,9 +60,6 @@ final class ViewerTagsUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 4))
         sleep(1)
         snap("photo-tags")
-        XCTAssertFalse(el("photoCounter").exists, "the strip goes while the tags are open")
-        sweep(0.6, 0.1)
-        snap("photo-tags-swept")
 
         field.tap()
         let name = "t\(Int(Date().timeIntervalSince1970) % 100000)"
@@ -96,10 +93,6 @@ final class ViewerTagsUITests: XCTestCase {
         XCTAssertTrue(el("photoCounter").waitForExistence(timeout: 4))
         snap("photo-swept-closed")
 
-        // the way back works with the tags open too
-        tags.tap()
-        XCTAssertTrue(field.waitForExistence(timeout: 4))
-        sleep(1)
         el("photoClose").tap()
         XCTAssertTrue(gone(el("photoViewer")))
         snap("photo-closed")
@@ -117,18 +110,6 @@ final class ViewerTagsUITests: XCTestCase {
         let time = shown("time").label
         sleep(2)
         XCTAssertNotEqual(shown("time").label, time, "it plays on")
-        // its controls are above the sheet, and answer (XCTest calls nothing behind a sheet hittable)
-        let play = shown("playPause").frame
-        XCTAssertLessThan(play.maxY, el("viewerTagsClose").frame.minY)
-        let press = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: play.midX, dy: play.midY))
-        press.tap()
-        usleep(500_000)
-        let paused = shown("time").label
-        sleep(2)
-        XCTAssertEqual(shown("time").label, paused, "paused")
-        press.tap()
-        sweep(0.6, 0.1)
-        snap("video-tags-swept")
         el("viewerTagsClose").tap()
         XCTAssertTrue(gone(el("viewerTagField")))
         sleep(1)
@@ -143,14 +124,12 @@ final class ViewerTagsUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         sleep(2)
         snap("video-turned-back")
-        XCTAssertTrue(el("viewerTagField").waitForExistence(timeout: 4), "the same tags, after turning")
-        el("viewerTagsClose").tap()
-        XCTAssertTrue(gone(el("viewerTagField")))
+        XCTAssertFalse(el("viewerTagField").exists, "closed by turning")
         shown("playerClose").tap()
         XCTAssertTrue(gone(el("photoViewer")))
     }
 
-    /// An iPad held sideways: beside the media; upright: under it.
+    /// In the middle of an iPad, held either way. Turned, they close.
     func testTurningAnIPad() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "an iPad's")
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -161,19 +140,24 @@ final class ViewerTagsUITests: XCTestCase {
         let field = el("viewerTagField")
         XCTAssertTrue(field.waitForExistence(timeout: 4))
         sleep(1)
-        snap("pad-beside")
-        XCTAssertGreaterThan(field.frame.minX, el("photoGlassTags").frame.maxX, "beside the media")
+        snap("pad-sideways")
+        XCTAssertEqual(field.frame.midX, app.frame.midX, accuracy: 30, "in the middle")
+        XCTAssertEqual((el("viewerTagsClose").frame.minY + 270), app.frame.midY, accuracy: 60, "up and down too")
         XCUIDevice.shared.orientation = .portrait
         sleep(2)
+        XCTAssertFalse(field.exists, "closed by turning")
+        snap("pad-turned-upright")
+        el("photoGlassTags").tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 4))
+        sleep(1)
         snap("pad-upright")
-        XCTAssertGreaterThan(field.frame.minY, el("photoGlassTags").frame.maxY, "under the media")
+        XCTAssertEqual(field.frame.midX, app.frame.midX, accuracy: 30, "in the middle")
+        XCTAssertEqual((el("viewerTagsClose").frame.minY + 270), app.frame.midY, accuracy: 60, "up and down too")
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(2)
-        XCTAssertGreaterThan(field.frame.minX, el("photoGlassTags").frame.maxX, "and beside it again")
-        el("viewerTagsClose").tap()
-        XCTAssertTrue(gone(field))
+        XCTAssertFalse(field.exists, "closed by turning back")
         XCTAssertTrue(el("photoCounter").waitForExistence(timeout: 4))
-        snap("pad-closed")
+        snap("pad-turned-back")
         el("photoClose").tap()
         XCTAssertTrue(gone(el("photoViewer")))
     }

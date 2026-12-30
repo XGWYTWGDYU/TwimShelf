@@ -38,15 +38,6 @@ protocol ViewerPage: UIViewController {
     func insertTransitionMorph(_ morph: UIView)
 }
 
-extension UIViewController {
-    /// What can present something over this one (a sheet may be open over the viewer).
-    var topPresented: UIViewController {
-        var v = self
-        while let p = v.presentedViewController, !p.isBeingDismissed { v = p }
-        return v
-    }
-}
-
 /// The viewers' tags button: a tag and how many the media has.
 enum ViewerTagsButton {
     static func make(tint: UIColor, id: String) -> UIButton {
@@ -59,15 +50,14 @@ enum ViewerTagsButton {
         b.accessibilityLabel = L("viewer.tags")
         b.accessibilityIdentifier = id
         b.setContentCompressionResistancePriority(.required, for: .horizontal)
-        update(b, count: 0, open: false)
+        update(b, count: 0)
         return b
     }
 
-    static func update(_ b: UIButton, count: Int, open: Bool) {
-        b.configuration?.image = UIImage(systemName: open ? "tag.fill" : "tag", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
+    static func update(_ b: UIButton, count: Int) {
+        b.configuration?.image = UIImage(systemName: "tag", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
         b.configuration?.title = count > 0 ? "\(count)" : nil
         b.accessibilityValue = "\(count)"
-        if open { b.accessibilityTraits.insert(.selected) } else { b.accessibilityTraits.remove(.selected) }
     }
 }
 

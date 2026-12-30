@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The tags of the media on screen, while they are open beside it (the Mac, a wide iPad) or under
-/// it (the iPhone, a sheet): adding, approving, removing, and taking the last steps back.
+/// The tags of the media on screen, while they are open beside it (the Mac) or in a sheet over it
+/// (iPhone, iPad): adding, approving, removing, and taking the last steps back.
 @MainActor
 final class ViewerTagsModel: ObservableObject {
     let item: FeedItem

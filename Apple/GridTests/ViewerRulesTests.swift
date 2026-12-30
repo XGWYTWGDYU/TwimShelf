@@ -28,13 +28,6 @@ final class ViewerRulesTests: XCTestCase {
         XCTAssertTrue(ViewerRules.controlsStay(videoPlaying: true, scrubbing: false, tagsOpen: false, textOpen: true))
     }
 
-    func testTheTagsAreBesideTheMediaOnlyOnAnIPadHeldSideways() {
-        XCTAssertTrue(ViewerRules.tagsBeside(size: CGSize(width: 1194, height: 834), isPad: true))
-        XCTAssertFalse(ViewerRules.tagsBeside(size: CGSize(width: 834, height: 1194), isPad: true))
-        XCTAssertFalse(ViewerRules.tagsBeside(size: CGSize(width: 600, height: 500), isPad: true))
-        XCTAssertFalse(ViewerRules.tagsBeside(size: CGSize(width: 956, height: 440), isPad: false))
-    }
-
     /// At every width, the text is above the bar or ends before it.
     func testTheTextNeverRunsUnderTheBar() {
         for media in stride(from: CGFloat(200), through: 3000, by: 7) {

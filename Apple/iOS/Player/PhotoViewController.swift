@@ -7,7 +7,7 @@ import SwiftUI
 /// Full-screen viewer: swipe left / right through every photo and video of the list it was opened
 /// from (on past the end of a post into the next one), pinch or double-tap to zoom, tap or swipe down to close; the share button sends the
 /// current file to other apps, Files, AirDrop, or copies it.
-final class PhotoViewController: UIViewController, UIPageViewControllerDataSource, UIPageViewControllerDelegate, UIGestureRecognizerDelegate, UISheetPresentationControllerDelegate {
+final class PhotoViewController: UIViewController, UIPageViewControllerDataSource, UIPageViewControllerDelegate, UIGestureRecognizerDelegate {
     private var items: [FeedItem]
     private var index: Int
     /// The first page has been made: every page made after it was turned to.
@@ -47,17 +47,8 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     private let glassFavoriteButton = UIButton(type: .system)
     private let glassShareButton = UIButton(type: .system)
     private let glassTagsButton = ViewerTagsButton.make(tint: .label, id: "photoGlassTags")
-    /// The tags of the media on screen, while they are open: beside it, or in a sheet.
-    private var tags: ViewerTagsModel?
-    private var tagsPanel: UIViewController?
-    private var tagsPanelEdge: NSLayoutConstraint?
-    private var tagsSheet: UIViewController?
-    /// What the open tags take of the screen: the media and its controls have the rest.
-    private var tagsRoom = UIEdgeInsets.zero
-    private var resizing = false
-    /// The safe area without the open tags' room: the viewer's own controls keep to it.
-    private let free = UILayoutGuide()
-    private var freeTrailing: NSLayoutConstraint!, freeBottom: NSLayoutConstraint!, captionTrailing: NSLayoutConstraint!
+    /// The tags of the media on screen, while they are open.
+    private weak var tagsSheet: UIViewController?
     private var libraryObserver: NSObjectProtocol?
     private let offloadProgressBar = UIProgressView(progressViewStyle: .bar)
     private let offloadBanner = UIStackView()
@@ -181,7 +172,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
             return AVMakeRect(aspectRatio: context.sourceView.bounds.size, insideRect: frame)
         }
         options.interactiveDismissShouldBegin = { [weak self] context in
-            let begins = context.willBegin && self?.tags == nil && self?.currentPlayer == nil
+            let begins = context.willBegin && self?.currentPlayer == nil
                 && (self?.pages.viewControllers?.first as? ZoomPage)?.isZoomed != true
             // the zoom takes the viewer as it is when it starts: the controls and the caption
             // must already be going, or they shrink with the photo into its card
@@ -550,7 +541,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         }
         styleGlass(glassFavoriteButton, "star", L("common.favorite"), "photoGlassFavorite", #selector(toggleFavorite))
         styleGlass(glassShareButton, "square.and.arrow.up", L("viewer.share"), "photoGlassShare", #selector(share))
-        glassTagsButton.addTarget(self, action: #selector(toggleTags), for: .touchUpInside)
+        glassTagsButton.addTarget(self, action: #selector(openTags), for: .touchUpInside)
         glassTagsButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 38).isActive = true
         glassTagsButton.heightAnchor.constraint(equalToConstant: 36).isActive = true
         libraryObserver = NotificationCenter.default.addObserver(forName: .libraryChanged, object: nil, queue: .main) { [weak self] _ in
@@ -603,13 +594,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         offloadBanner.addArrangedSubview(offloadRetryButton)
         view.addSubview(offloadBanner)
 
-        view.addLayoutGuide(free)
-        freeTrailing = free.trailingAnchor.constraint(equalTo: view.trailingAnchor)
-        freeBottom = free.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         NSLayoutConstraint.activate([
-            free.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            free.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-            freeTrailing, freeBottom,
             photoDock.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             photoDock.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             photoDock.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -621,20 +606,20 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
             glassRow.trailingAnchor.constraint(equalTo: photoGlassPill.contentView.trailingAnchor, constant: -8),
             glassRow.topAnchor.constraint(equalTo: photoGlassPill.contentView.topAnchor, constant: 4),
             glassRow.bottomAnchor.constraint(equalTo: photoGlassPill.contentView.bottomAnchor, constant: -4),
-            photoGlassPill.trailingAnchor.constraint(equalTo: free.trailingAnchor, constant: -16),
+            photoGlassPill.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
             photoBack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
             photoBack.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
             photoBack.widthAnchor.constraint(equalToConstant: 44), photoBack.heightAnchor.constraint(equalToConstant: 44),
-            photoGlassPill.bottomAnchor.constraint(equalTo: free.bottomAnchor, constant: -12),
+            photoGlassPill.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
             offloadProgressBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             offloadProgressBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             offloadProgressBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             offloadProgressBar.heightAnchor.constraint(equalToConstant: 2),
-            offloadBanner.centerXAnchor.constraint(equalTo: free.centerXAnchor),
+            offloadBanner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             offloadBanner.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
             // clear of the back button at the top left (centred: as far from the right edge)
             offloadBanner.leadingAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 66),
-            offloadBanner.trailingAnchor.constraint(lessThanOrEqualTo: free.trailingAnchor, constant: -66),
+            offloadBanner.trailingAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -66),
         ])
         // the caption's host fills the screen above the bar (the caption sits at its bottom and
         // may grow when opened); only the caption itself takes touches
@@ -647,11 +632,10 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         caption.view.frame = captionHost.bounds
         caption.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         captionHost.translatesAutoresizingMaskIntoConstraints = false
-        captionTrailing = captionHost.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         captionPhotoConstraints = [
             captionHost.topAnchor.constraint(equalTo: view.topAnchor),
             captionHost.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            captionTrailing,
+            captionHost.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ]
         captionAboveBar = captionHost.bottomAnchor.constraint(equalTo: photoDock.topAnchor)
         captionAboveLandscape = captionHost.bottomAnchor.constraint(equalTo: view.bottomAnchor)
@@ -673,7 +657,6 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        layoutTagsRoom()
         let landscape = isLandscapePhoto
         if lastLandscapePhoto != landscape {
             lastLandscapePhoto = landscape
@@ -728,7 +711,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
                                 lent != nil && self?.isBeingDismissed == true
                             },
                             toggleFavorite: { [weak self] in self?.toggleFavorite() },
-                            toggleTags: { [weak self] in self?.toggleTags() },
+                            openTags: { [weak self] in self?.openTags() },
                             pipWillStart: { [weak self, weak p] in
                                 guard let self else { return }
                                 Self.inPiP = self
@@ -845,7 +828,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         updateTagsButtons()
         updateCaption()
         let scroll = pages.view.subviews.compactMap { $0 as? UIScrollView }.first
-        scroll?.isScrollEnabled = items.count > 1 && ViewerRules.canTurnPages(tagsOpen: tags != nil) && (video?.dragGestures != true) && !turned
+        scroll?.isScrollEnabled = items.count > 1 && (video?.dragGestures != true) && !turned
         if photoChromeFaded {
             // on a video the photo pieces are hidden now; back on a photo (a swipe given up) they return
             photoChromeFaded = false
@@ -893,7 +876,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     /// The arrows of a video page.
     private func step(_ d: Int) {
         let i = index + d
-        guard items.indices.contains(i), ViewerRules.canTurnPages(tagsOpen: tags != nil) else { return }
+        guard items.indices.contains(i) else { return }
         pages.setViewControllers([page(i)], direction: d > 0 ? .forward : .reverse, animated: true) { [weak self] _ in
             self?.index = i
             self?.pageChanged()
@@ -912,14 +895,11 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         }
         captionAboveBar.isActive = !landscape
         captionAboveLandscape.isActive = landscape
-        captionAboveLandscape.constant = -tagsRoom.bottom
-        captionTrailing.constant = -tagsRoom.right
-        let right = tagsRoom.right > 0 ? 0 : view.safeAreaInsets.right, bottom = tagsRoom.bottom > 0 ? 0 : view.safeAreaInsets.bottom
-        caption.rootView = PostCaptionView(item: it, maxExpandedHeight: (view.bounds.height - tagsRoom.bottom) * 0.45,
+        caption.rootView = PostCaptionView(item: it, maxExpandedHeight: view.bounds.height * 0.45,
                                            leadingInset: 16 + view.safeAreaInsets.left,
-                                           trailingInset: (landscape ? photoGlassPill.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width + 32 : 16) + right,
+                                           trailingInset: (landscape ? photoGlassPill.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width + 32 : 16) + view.safeAreaInsets.right,
                                            // level with the capsule (12 pt above the safe area)
-                                           bottomInset: landscape ? bottom + 12 : 12,
+                                           bottomInset: landscape ? view.safeAreaInsets.bottom + 12 : 12,
                                            onHeight: { [weak self] h in self?.captionHost.activeHeight = h },
                                            header: stripHeader(for: index))
         stripShown = index
@@ -938,24 +918,24 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        // turned with the tags open: they close at once, and only the media turns
+        let now = view.bounds.size
+        if (size.width > size.height) != (now.width > now.height) { closeTags(animated: false) }
         super.viewWillTransition(to: size, with: coordinator)
-        coordinator.animate(alongsideTransition: nil) { _ in
-            self.placeTagsAfterTurning()
-            self.pageChanged()
-        }
+        coordinator.animate(alongsideTransition: nil) { _ in self.pageChanged() }
     }
 
     /// Dragging down shrinks the page with the finger and closes it on release (or springs back),
     /// a photo or a video alike; not a video whose vertical drags set volume and brightness.
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         if g === dismissPan {
-            guard tags == nil, currentPlayer?.allowsDragToClose ?? true,
+            guard currentPlayer?.allowsDragToClose ?? true,
                   (pages.viewControllers?.first as? ZoomPage)?.isZoomed != true,
                   let pan = g as? UIPanGestureRecognizer else { return false }
             let v = pan.velocity(in: view)
             return v.y > 0 && v.y > abs(v.x)
         }
-        return !(g is UISwipeGestureRecognizer && (currentPlayer != nil || tags != nil))
+        return !(g is UISwipeGestureRecognizer && currentPlayer != nil)
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
@@ -1020,7 +1000,6 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     /// The strip above the post's text for the media at `i`: none for media alone (loose media,
     /// or a post of one).
     private func stripHeader(for i: Int) -> AnyView? {
-        guard ViewerRules.canTurnPages(tagsOpen: tags != nil) else { return nil }
         let r = postRange(i)
         let post = Array(items[r])
         guard PostMediaStrip.wanted(post) else { return nil }
@@ -1046,7 +1025,6 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     }
 
     private func pagesScrolled(_ sv: UIScrollView) {
-        guard !resizing else { return }
         let w = sv.bounds.width
         // while sliding, one back button: the viewer's, shown as it was on the page the swipe left
         if w > 0, abs(sv.contentOffset.x - w) > 0.5, hasAppeared, !closing {
@@ -1079,7 +1057,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
 
     /// To another media at once (the strip): no sliding, the page is simply the other one.
     private func jump(to i: Int) {
-        guard items.indices.contains(i), i != index, !closing, ViewerRules.canTurnPages(tagsOpen: tags != nil) else { return }
+        guard items.indices.contains(i), i != index, !closing else { return }
         pages.setViewControllers([page(i)], direction: i > index ? .forward : .reverse, animated: false)
         index = i
         pageChanged()
@@ -1116,7 +1094,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     // MARK: Tags
 
     private func updateTagsButtons() {
-        ViewerTagsButton.update(glassTagsButton, count: items[index].tags.count, open: tags != nil)
+        ViewerTagsButton.update(glassTagsButton, count: items[index].tags.count)
         currentPlayer?.tagCount = items[index].tags.count
     }
 
@@ -1134,158 +1112,34 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         if !captionHost.isHidden { updateCaption() }
     }
 
-    @objc private func toggleTags() {
-        if tags != nil { closeTags() } else { openTags() }
-    }
-
-    private var tagsBeside: Bool { ViewerRules.tagsBeside(size: view.bounds.size, isPad: traitCollection.userInterfaceIdiom == .pad) }
-
-    private func openTags() {
-        guard tags == nil, tagsSheet == nil, !closing, !isBeingDismissed, let model = ViewerTagsModel(item: items[index]) else { return }
-        tags = model
-        // a video turned on its own stands upright again: the tags do not turn with it
-        currentPlayer?.setQuarterTurns(0, animated: false)
-        (pages.viewControllers?.first as? ZoomPage)?.unzoom()
-        tagsChanged()
-        showTags(model)
-    }
-
-    private func showTags(_ model: ViewerTagsModel) {
-        // (a ground of its own: a sheet's glass over the viewer's black is a grey the text is lost on)
+    /// In a sheet over the media, as the cards' tag picker: from the bottom on a phone, in the
+    /// middle of an iPad.
+    @objc private func openTags() {
+        guard presentedViewController == nil, !closing, !isBeingDismissed, let model = ViewerTagsModel(item: items[index]) else { return }
+        // (a ground of its own: on a sheet's glass over the viewer's black the text and the colours are lost)
         let host = UIHostingController(rootView: ViewerTagsView(model: model) { [weak self] in self?.closeTags() }
             .background(Color(uiColor: .secondarySystemBackground), ignoresSafeAreaEdges: .all))
         host.overrideUserInterfaceStyle = .dark
-        if tagsBeside { showPanel(host) } else { showSheet(host) }
-    }
-
-    private func showPanel(_ host: UIViewController) {
-        let width = ViewerRules.tagsWidth(available: view.bounds.width) + view.safeAreaInsets.right
-        addChild(host)
-        host.view.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(host.view)
-        let edge = host.view.leadingAnchor.constraint(equalTo: view.trailingAnchor)
-        NSLayoutConstraint.activate([edge, host.view.widthAnchor.constraint(equalToConstant: width),
-                                     host.view.topAnchor.constraint(equalTo: view.topAnchor), host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)])
-        host.didMove(toParent: self)
-        tagsPanel = host
-        tagsPanelEdge = edge
-        view.layoutIfNeeded()
-        edge.constant = -width
-        setTagsRoom(UIEdgeInsets(top: 0, left: 0, bottom: 0, right: width), animated: true)
-    }
-
-    private func showSheet(_ host: UIViewController) {
-        host.modalPresentationStyle = .pageSheet
+        host.modalPresentationStyle = .formSheet
         if let sheet = host.sheetPresentationController {
-            // (an iPad held upright too: from the bottom edge, not a card in the middle)
-            sheet.traitOverrides.horizontalSizeClass = .compact
-            let half = UISheetPresentationController.Detent.custom(identifier: .init("half")) { $0.maximumDetentValue * 0.5 }
-            sheet.detents = [half, .large()]
-            // the media above it can still be played, sought and zoomed
-            sheet.largestUndimmedDetentIdentifier = half.identifier
-            sheet.prefersGrabberVisible = true
-            sheet.prefersScrollingExpandsWhenScrolledToEdge = false
-            sheet.delegate = self
+            if traitCollection.userInterfaceIdiom == .pad {
+                // no half height: with one, the system keeps the card at the bottom of the screen
+                sheet.detents = [.large()]
+                host.preferredContentSize = CGSize(width: 480, height: 560)
+            } else {
+                let half = UISheetPresentationController.Detent.medium(), whole = UISheetPresentationController.Detent.large()
+                if #available(iOS 26.1, *) { for d in [half, whole] { d.backgroundEffect = UIColorEffect(color: .secondarySystemBackground) } }
+                sheet.detents = [half, whole]
+                sheet.prefersGrabberVisible = true
+            }
         }
         tagsSheet = host
         present(host, animated: true)
-        setTagsRoom(sheetRoom, animated: true)
-    }
-
-    /// A sheet over half the height leaves the media the rest; on a phone held sideways it covers all.
-    private var sheetRoom: UIEdgeInsets {
-        guard view.bounds.height > view.bounds.width || view.bounds.height >= 600 else { return .zero }
-        let safe = view.safeAreaInsets
-        return UIEdgeInsets(top: 0, left: 0, bottom: ((view.bounds.height - safe.top - safe.bottom) * 0.5 + safe.bottom).rounded(), right: 0)
     }
 
     private func closeTags(animated: Bool = true, then done: (() -> Void)? = nil) {
-        guard tags != nil else { done?(); return }
-        tags = nil
-        tagsChanged()
-        let panel = tagsPanel, sheet = tagsSheet
-        tagsPanel = nil
-        tagsSheet = nil
-        view.endEditing(true)
-        tagsPanelEdge?.constant = 0
-        tagsPanelEdge = nil
-        setTagsRoom(.zero, animated: animated) {
-            panel?.willMove(toParent: nil)
-            panel?.view.removeFromSuperview()
-            panel?.removeFromParent()
-            if sheet == nil { done?() }
-        }
-        sheet?.dismiss(animated: animated) { done?() }
-    }
-
-    /// The sheet was swept down.
-    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-        guard tagsSheet === presentationController.presentedViewController else { return }
-        tagsSheet = nil
-        tags = nil
-        tagsChanged()
-        setTagsRoom(.zero, animated: true)
-    }
-
-    /// The tags opened or closed: no page is turned meanwhile, and what turns pages goes.
-    private func tagsChanged() {
-        for case let p as PlayerViewController in pages.children {
-            p.sizeBesideTags = tags == nil ? nil : view.bounds.size
-            p.captionHeader = stripHeader(for: p.viewerIndex)
-        }
-        pageChanged()
-    }
-
-    /// The screen turned with the tags open: the same tags, in the place they have now.
-    private func placeTagsAfterTurning() {
-        guard let model = tags else { return }
-        for case let p as PlayerViewController in pages.children { p.sizeBesideTags = view.bounds.size }
-        if tagsBeside == (tagsPanel != nil) {
-            if tagsSheet != nil { setTagsRoom(sheetRoom, animated: true) }
-            return
-        }
-        if let panel = tagsPanel {
-            panel.willMove(toParent: nil)
-            panel.view.removeFromSuperview()
-            panel.removeFromParent()
-            tagsPanel = nil
-            tagsPanelEdge = nil
-            showTags(model)
-        } else if let sheet = tagsSheet {
-            tagsSheet = nil
-            sheet.dismiss(animated: false) { [weak self] in
-                guard let self, self.tags === model else { return }
-                self.showTags(model)
-            }
-        }
-    }
-
-    private func setTagsRoom(_ room: UIEdgeInsets, animated: Bool, then done: (() -> Void)? = nil) {
-        tagsRoom = room
-        let players = pages.children.compactMap { $0 as? PlayerViewController }
-        let apply = {
-            self.resizing = true
-            for p in players { p.resizing = true }
-            self.layoutTagsRoom()
-            if self.currentPlayer == nil { self.updateCaption() }
-            self.view.layoutIfNeeded()
-            self.pages.view.layoutIfNeeded()
-            for p in players { p.resizing = false }
-            self.resizing = false
-        }
-        guard animated, view.window != nil, !UIAccessibility.isReduceMotionEnabled else { apply(); done?(); return }
-        UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .curveEaseOut, .allowUserInteraction], animations: apply) { _ in done?() }
-    }
-
-    private func layoutTagsRoom() {
-        let safe = view.safeAreaInsets
-        freeTrailing.constant = -max(safe.right, tagsRoom.right)
-        freeBottom.constant = -max(safe.bottom, tagsRoom.bottom)
-        // (not while the finger drags the page down)
-        if pages.view.transform.isIdentity {
-            let f = view.bounds.inset(by: tagsRoom)
-            if pages.view.frame != f { pages.view.frame = f }
-        }
+        guard let sheet = tagsSheet, !sheet.isBeingDismissed else { done?(); return }
+        sheet.dismiss(animated: animated) { done?() }
     }
 
     @objc private func toggleFavorite() {
@@ -1308,7 +1162,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
         let alert = UIAlertController(title: L("offload.share.fetching"), message: nil, preferredStyle: .alert)
         var task: Task<Void, Never>?
         alert.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel) { _ in task?.cancel() })
-        topPresented.present(alert, animated: true)
+        present(alert, animated: true)
         task = Task { [weak self] in
             let outcome = await OffloadSupport.ensureOriginal(item.mediaId) { st in
                 if let p = st.progress {
@@ -1325,7 +1179,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
                     case .unavailable, .failed:
                         let err = UIAlertController(title: L("common.notDone"), message: L("offload.share.unavailable"), preferredStyle: .alert)
                         err.addAction(UIAlertAction(title: L("common.ok"), style: .default))
-                        self.topPresented.present(err, animated: true)
+                        self.present(err, animated: true)
                     case .cancelled:
                         break
                     }
@@ -1337,7 +1191,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     private func presentShareSheet(for url: URL) {
         let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         vc.popoverPresentationController?.sourceView = isLandscapePhoto ? glassShareButton : shareButton
-        topPresented.present(vc, animated: true)
+        present(vc, animated: true)
     }
     /// (A turned video turned only itself: nothing to turn back.)
     /// The controls and the caption fade first (briefly, as in Photos): the way back into the
@@ -1345,7 +1199,7 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
     /// page), so anything still showing over it would shrink with it into the card.
     @objc private func close() {
         guard !closing else { return }
-        if tags != nil { closeTags(animated: false) { [weak self] in self?.close() }; return }
+        if let sheet = tagsSheet, !sheet.isBeingDismissed { closeTags(animated: false) { [weak self] in self?.close() }; return }
         closing = true
         let go = { [weak self] in
             guard let self else { return }

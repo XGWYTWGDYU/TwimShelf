@@ -33,7 +33,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         var paused: (CMTime) -> Void = { _ in }
         var keepsPlayingOnDismiss: () -> Bool = { false }
         var toggleFavorite: () -> Void = {}
-        var toggleTags: () -> Void = {}
+        var openTags: () -> Void = {}
         var pipWillStart: () -> Void = {}
         var pipDidStart: () -> Void = {}
         var pipRestore: (@escaping (Bool) -> Void) -> Void = { $0(true) }
@@ -60,17 +60,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
     var isFavorited = false { didSet { updateFavoriteButton() } }
     var onToggleFavorite: (() -> Void)?
     var tagCount = 0 { didSet { updateTagsButton() } }
-    /// The viewer's size while its tags take some of it: this page is smaller then, but keeps the
-    /// layout of the whole screen, and does not turn to its neighbours. Nil while they are closed.
-    var sizeBesideTags: CGSize? {
-        didSet {
-            updateTagsButton()
-            for b in turnButtons { b.isHidden = sizeBesideTags != nil }
-        }
-    }
-    /// The page is growing or shrinking for the tags: the video goes along with it.
-    var resizing = false
-    private var turnButtons: [UIView] = []
     private let player: AVPlayer
     private let startAt: CMTime
     private var initialSeekTime: CMTime?
@@ -346,10 +335,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
     /// Whether the stage (what the player shows) is wider than tall.
     private var isLandscape: Bool { stage.bounds.width > stage.bounds.height }
     /// Compact-screen landscape (iPhone physical or rotated landscape, not iPad).
-    var isCompactLandscape: Bool {
-        let s = sizeBesideTags ?? stage.bounds.size
-        return s.width > s.height && min(s.width, s.height) < 600
-    }
+    var isCompactLandscape: Bool { stage.bounds.width > stage.bounds.height && min(stage.bounds.width, stage.bounds.height) < 600 }
     /// Stage height in the player's own (possibly quarter-turned) coordinate space.
     var stageHeight: CGFloat { isViewLoaded && stage.bounds.height > 0 ? stage.bounds.height : view.bounds.height }
     /// Trailing clearance reserved for the bottom-right landscape action pill.
@@ -726,11 +712,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         layoutStage()
         applyLayoutMode()
         stage.layoutIfNeeded()
-        CATransaction.begin()
-        if resizing, UIView.inheritedAnimationDuration > 0 {
-            CATransaction.setAnimationDuration(UIView.inheritedAnimationDuration)
-            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
-        } else { CATransaction.setDisableActions(true) }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
         if parkedPiPWindow == nil { playerLayer.frame = stage.bounds }
         posterView.frame = stage.bounds
         CATransaction.commit()
@@ -965,7 +947,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         shareButton.accessibilityLabel = L("viewer.share")
         shareButton.accessibilityIdentifier = "playerShare"
 
-        tagsButton.addTarget(self, action: #selector(toggleTags), for: .touchUpInside)
+        tagsButton.addTarget(self, action: #selector(openTags), for: .touchUpInside)
         tagsButton.isHidden = embedding == nil
         updateTagsButton()
 
@@ -1088,8 +1070,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
                                                           (e.hasNext, "chevron.right", L("viewer.next"), "playerNext", #selector(stepNext), false)] where on {
                 let b = Self.makeAdaptiveNavButton(symbol: symbol, label: label, id: id, target: self, action: action)
                 controls.addSubview(b)
-                b.isHidden = sizeBesideTags != nil
-                turnButtons.append(b)
                 NSLayoutConstraint.activate([
                     b.widthAnchor.constraint(equalToConstant: 44), b.heightAnchor.constraint(equalToConstant: 44),
                     b.centerYAnchor.constraint(equalTo: stage.centerYAnchor),
@@ -1226,18 +1206,18 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate,
         guard !isPending else { return }      // (the original is still on its way)
         let vc = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         vc.popoverPresentationController?.sourceView = shareButton
-        topPresented.present(vc, animated: true)
+        present(vc, animated: true)
     }
 
     @objc private func toggleFavorite() {
         if let embedding { embedding.toggleFavorite() } else { onToggleFavorite?() }
     }
 
-    @objc private func toggleTags() {
+    @objc private func openTags() {
         dismissSpeedMenu(animated: false)
-        embedding?.toggleTags()
+        embedding?.openTags()
     }
-    private func updateTagsButton() { ViewerTagsButton.update(tagsButton, count: tagCount, open: sizeBesideTags != nil) }
+    private func updateTagsButton() { ViewerTagsButton.update(tagsButton, count: tagCount) }
 
     private func updateFavoriteButton() {
         let sym = isFavorited ? "star.fill" : "star"
