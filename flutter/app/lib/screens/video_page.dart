@@ -45,7 +45,7 @@ class VideoPage extends StatefulWidget {
     this.onToggleFavorite,
     this.tagCount = 0,
     this.onToggleTags,
-    this.sizeBesideTags,
+    this.tagsOpen = false,
     required this.canPrevious,
     required this.canNext,
     this.onControlsChanged,
@@ -82,9 +82,7 @@ class VideoPage extends StatefulWidget {
   final int tagCount;
   /// Opens or closes the media's tags.
   final VoidCallback? onToggleTags;
-  /// The screen's size while the open tags take some of it: this page is smaller then, but keeps
-  /// the layout of the whole screen. Null while they are closed.
-  final Size? sizeBesideTags;
+  final bool tagsOpen;
   final bool canPrevious, canNext;
   final ValueChanged<bool>? onControlsChanged;
   /// Optional fallback image (e.g. the grid's decoded thumbnail) shown while opening.
@@ -656,8 +654,7 @@ class VideoPageState extends State<VideoPage> {
         );
       }
 
-      final screen = widget.sizeBesideTags ?? size;
-      final compactLandscape = screen.width > screen.height && screen.shortestSide < 600;
+      final compactLandscape = size.width > size.height && size.shortestSide < 600;
       return _pinnedControls(size, [ // (the video first: it slides; the rest stays put)
         Positioned.fill(
           // the long press (2.5×) answers after a quarter second, as native
@@ -782,7 +779,7 @@ class VideoPageState extends State<VideoPage> {
                                   padding: const EdgeInsets.symmetric(horizontal: 6),
                                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                                     if (widget.onToggleTags != null)
-                                      ViewerTagsButton(key: const ValueKey('videoTags'), count: widget.tagCount, open: widget.sizeBesideTags != null, onPressed: widget.onToggleTags!),
+                                      ViewerTagsButton(key: const ValueKey('videoTags'), count: widget.tagCount, open: widget.tagsOpen, onPressed: widget.onToggleTags!),
                                     if (widget.onToggleFavorite != null)
                                       _BarButton(
                                         key: const ValueKey('videoFavorite'),
@@ -976,7 +973,7 @@ class VideoPageState extends State<VideoPage> {
                                     if (_pipSupported)
                                       _BarButton(key: const ValueKey('videoPip'), icon: Icons.picture_in_picture_alt, tooltip: L('viewer.pip'), onPressed: _enterPip),
                                     if (widget.onToggleTags != null)
-                                      ViewerTagsButton(key: const ValueKey('videoTags'), count: widget.tagCount, open: widget.sizeBesideTags != null, onPressed: widget.onToggleTags!),
+                                      ViewerTagsButton(key: const ValueKey('videoTags'), count: widget.tagCount, open: widget.tagsOpen, onPressed: widget.onToggleTags!),
                                     if (widget.onToggleFavorite != null)
                                       _BarButton(
                                         key: const ValueKey('videoFavorite'),

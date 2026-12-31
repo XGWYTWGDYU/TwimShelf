@@ -138,6 +138,33 @@ void main() {
     expect(find.byType(ViewerPage), findsNothing);
   });
 
+  testWidgets('closed while enlarged, a photo is whole again before it goes back into its card', (t) async {
+    await openViewer(t, [_photo('p0'), _photo('p1')]);
+    final photo = find.byType(InteractiveViewer).first;
+    double enlarged() => t.widget<InteractiveViewer>(photo).transformationController!.value.getMaxScaleOnAxis();
+    for (final close in [() => t.tap(find.byKey(const ValueKey('photoClose'))), t.binding.handlePopRoute]) {
+      await t.tapAt(const Offset(200, 400));
+      await t.pump(const Duration(milliseconds: 60));
+      await t.tapAt(const Offset(200, 400));
+      await t.pumpAndSettle();
+      expect(enlarged(), greaterThan(2));
+      await close();
+      // the route goes back only once the photo is whole
+      final route = ModalRoute.of(t.element(photo))!;
+      var frames = 0;
+      while (route.animation!.status != AnimationStatus.reverse && frames++ < 40) {
+        await t.pump(const Duration(milliseconds: 16));
+      }
+      expect(route.animation!.status, AnimationStatus.reverse);
+      expect(enlarged(), closeTo(1, 0.001));
+      expect(frames * 16, lessThan(300), reason: 'quickly');
+      await t.pumpAndSettle();
+      expect(find.byType(ViewerPage), findsNothing);
+      await t.tap(find.text('open'));
+      await t.pumpAndSettle();
+    }
+  });
+
   group('video viewer with gestures disabled (playerGesturesOff)', () {
     setUp(() => Prefs.instance.playerGesturesOff = true);
     tearDown(() => Prefs.instance.playerGesturesOff = false);

@@ -81,9 +81,9 @@ void main() {
     expect(_panel, findsNothing);
     expect(_position(t), '1 / 3');
     await openTags(t);
-    expect(_strip, findsNothing);
-    // the media is above the tags, not under them
-    expect(t.getRect(find.byKey(const ValueKey('viewerPages'))).bottom, lessThanOrEqualTo(t.getRect(_panel).top));
+    // over the media, which stays where it is
+    expect(t.getRect(find.byKey(const ValueKey('viewerPages'))), Offset.zero & const Size(400, 800));
+    expect(t.getRect(_panel), const Rect.fromLTRB(0, 400, 400, 800));
 
     await t.dragFrom(const Offset(200, 200), const Offset(-260, 0));
     await t.pumpAndSettle();
@@ -112,14 +112,6 @@ void main() {
     for (final f in [find.text('cat'), find.text('night'), find.text(L('viewer.tags')), find.byKey(const ValueKey('viewerTagsClose'))]) {
       expect((colorOf(f).computeLuminance() + 0.05) / (ground + 0.05), greaterThan(4.5), reason: '$f');
     }
-    // the page under the viewer does not show at the panel's round corners
-    final behind = find.byKey(const ValueKey('viewerTagsGround'));
-    expect(t.getRect(behind), Offset.zero & const Size(400, 800));
-    await t.tap(find.byKey(const ValueKey('viewerTagsClose')));
-    await t.pump(const Duration(milliseconds: 100));
-    expect(behind, findsOneWidget, reason: 'until they have slid away');
-    await t.pumpAndSettle();
-    expect(behind, findsNothing);
   });
 
   testWidgets('in a light app the status bar is light over the viewer, and dark again after it', (t) async {
@@ -148,7 +140,26 @@ void main() {
     expect(find.byType(ViewerPage), findsOneWidget);
   });
 
-  testWidgets('the system back and Esc close the tags first, the back button both', (t) async {
+  testWidgets('pulled up, the tags take nearly the whole screen, and go back to half', (t) async {
+    await open(t);
+    await openTags(t);
+    await t.dragFrom(t.getRect(_panel).topCenter + const Offset(0, 24), const Offset(0, -300));
+    await t.pumpAndSettle();
+    expect(t.getRect(_panel), const Rect.fromLTRB(0, 8, 400, 800));
+    await t.dragFrom(t.getRect(_panel).topCenter + const Offset(0, 24), const Offset(0, 330));
+    await t.pumpAndSettle();
+    expect(t.getRect(_panel), const Rect.fromLTRB(0, 400, 400, 800));
+  });
+
+  testWidgets('on the keyboard, the tags stand above it', (t) async {
+    await open(t);
+    await openTags(t);
+    t.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await t.pump();
+    expect(t.getRect(_panel), const Rect.fromLTRB(0, 100, 400, 500));
+  });
+
+  testWidgets('a tap beside them, the system back and Esc close the tags first', (t) async {
     await open(t);
     await openTags(t);
     await t.binding.handlePopRoute();
@@ -161,6 +172,10 @@ void main() {
     expect(_panel, findsNothing);
     expect(find.byType(ViewerPage), findsOneWidget);
     await openTags(t);
+    await t.tapAt(const Offset(200, 200));
+    await t.pumpAndSettle();
+    expect(_panel, findsNothing);
+    expect(find.byType(ViewerPage), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('photoClose')));
     await t.pumpAndSettle();
     expect(find.byType(ViewerPage), findsNothing);
@@ -181,12 +196,11 @@ void main() {
     expect(_position(t), '1 / 3');
   });
 
-  testWidgets('beside the media on a tablet held sideways, under it when upright; turning closes them', (t) async {
+  testWidgets('a card in the middle of a tablet, however it is held; turning closes them', (t) async {
     await open(t, size: const Size(1200, 800));
     await openTags(t);
-    final media = t.getRect(find.byKey(const ValueKey('viewerPages')));
-    expect(media.right, lessThanOrEqualTo(t.getRect(_panel).left));
-    expect(media.height, 800);
+    expect(t.getRect(find.byKey(const ValueKey('viewerPages'))), Offset.zero & const Size(1200, 800));
+    expect(t.getRect(_panel), Rect.fromCenter(center: const Offset(600, 400), width: 480, height: 560));
     t.view.physicalSize = const Size(800, 1200);
     await t.pump();
     expect(_panel, findsNothing, reason: 'at once');
@@ -194,7 +208,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byType(ViewerPage), findsOneWidget);
     await openTags(t);
-    expect(t.getRect(find.byKey(const ValueKey('viewerPages'))).bottom, lessThanOrEqualTo(t.getRect(_panel).top));
+    expect(t.getRect(_panel), Rect.fromCenter(center: const Offset(400, 600), width: 480, height: 560));
   });
 
   // with the core itself (scripts/flutter/test.sh builds it)
@@ -257,13 +271,10 @@ void main() {
     expect(find.byKey(const ValueKey('viewerTagsApproveAll')), findsNothing);
   }, skip: Platform.environment['TL_CORE_LIBRARY'] == null);
 
-  test('the tags always leave the media room', () {
-    expect(tagsBeside(const Size(1200, 800)), isTrue);
-    expect(tagsBeside(const Size(900, 400)), isFalse, reason: 'a phone held sideways');
-    expect(tagsBeside(const Size(800, 1200)), isFalse);
-    for (var w = 600.0; w < 2000; w += 10) {
-      expect(tagsWidthFor(w), lessThanOrEqualTo(w / 2));
-    }
+  test('a card on a tablet, a sheet on a phone', () {
+    expect(tagsInTheMiddle(const Size(1200, 800)), isTrue);
+    expect(tagsInTheMiddle(const Size(800, 1200)), isTrue);
+    expect(tagsInTheMiddle(const Size(900, 400)), isFalse, reason: 'a phone held sideways');
     expect(canTurnPages(tagsOpen: true), isFalse);
   });
 }

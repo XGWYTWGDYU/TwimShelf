@@ -12,35 +12,23 @@ import '../widgets/text_menu.dart';
 /// The post's media are not turned while its tags are open: the tags belong to the one on screen.
 bool canTurnPages({required bool tagsOpen}) => !tagsOpen;
 
-/// The tags stand beside the media on a tablet held sideways; elsewhere they come up from the
-/// bottom.
-bool tagsBeside(Size screen) => screen.width > screen.height && screen.shortestSide >= 600;
+/// On a tablet the tags are a card in the middle; on a phone they come up from the bottom.
+bool tagsInTheMiddle(Size screen) => screen.shortestSide >= 600;
 
-double tagsWidthFor(double screen) => math.min(300, math.max(220, (screen * 0.45).roundToDouble()));
+/// The card in the middle of a tablet.
+const tagsCard = Size(480, 560);
 
 /// Half of the screen, and never less than a few tags need (a phone held sideways: nearly all).
 double tagsHeightFor(double screen) => math.min(screen - 24, math.max(360, (screen * 0.5).roundToDouble()));
 
-/// Where the viewer's tags are, sliding in and out. From the bottom they can be swept down, and
-/// they stand on the keyboard while one is typed.
+/// The viewer's tags over its media, sliding in and out; the media stays where it is, darker. From
+/// the bottom they can be pulled up to nearly the whole screen and swept down, and they stand on
+/// the keyboard while one is typed. A tap beside them closes them.
 class ViewerTagsPlace extends StatefulWidget {
-  const ViewerTagsPlace({
-    super.key,
-    required this.open,
-    required this.beside,
-    required this.width,
-    required this.height,
-    required this.slide,
-    required this.onClose,
-    required this.onGone,
-    required this.child,
-  });
-  final bool open, beside;
-  final double width, height;
+  const ViewerTagsPlace({super.key, required this.open, required this.slide, required this.onClose, required this.child});
+  final bool open;
   final Duration slide;
   final VoidCallback onClose;
-  /// They have slid away.
-  final VoidCallback onGone;
   final Widget child;
 
   @override
@@ -48,9 +36,13 @@ class ViewerTagsPlace extends StatefulWidget {
 }
 
 class _ViewerTagsPlaceState extends State<ViewerTagsPlace> {
-  /// How far down a finger holds the sheet.
+  /// How far a finger has moved the sheet's top down (less than 0: up) from where it rests.
   double _down = 0;
   bool _dragging = false;
+  /// Let go, on its way to one of its two heights.
+  bool _settling = false;
+  /// Pulled up to nearly the whole screen.
+  bool _tall = false;
   /// They are made when they open and go once they have slid away.
   late bool _there = widget.open;
 
@@ -59,16 +51,21 @@ class _ViewerTagsPlaceState extends State<ViewerTagsPlace> {
     super.didUpdateWidget(old);
     if (widget.open && !old.open) {
       _there = true;
+      _tall = false;
       _down = 0;
     }
     if (!widget.open && widget.slide == Duration.zero) _there = false;
   }
 
-  void _letGo(double velocity) {
-    final close = velocity > 500 || _down > widget.height * 0.3;
+  void _letGo(double velocity, double half, double whole) {
+    final height = (_tall ? whole : half) - _down;
+    final close = _tall ? height < half * 0.7 : velocity > 500 || height < half * 0.7;
     setState(() {
       _dragging = false;
-      if (!close) _down = 0;
+      if (close) return;
+      _settling = true;
+      _tall = velocity < -500 || (velocity <= 500 && height > (half + whole) / 2);
+      _down = 0;
     });
     if (close) widget.onClose();
   }
@@ -78,52 +75,101 @@ class _ViewerTagsPlaceState extends State<ViewerTagsPlace> {
     if (!_there) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
     final mq = MediaQuery.of(context);
+    final middle = tagsInTheMiddle(mq.size);
+    final keys = mq.viewInsets.bottom;
     final body = Material(
       key: const ValueKey('viewerTagsPanel'),
       color: scheme.surfaceContainerLow,
       clipBehavior: Clip.antiAlias,
-      shape: widget.beside
-          ? Border(left: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)))
-          : const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-      child: Padding(
-        padding: widget.beside
-            ? EdgeInsets.only(top: mq.padding.top, right: mq.padding.right, bottom: math.max(mq.padding.bottom, mq.viewInsets.bottom))
-            : EdgeInsets.only(left: mq.padding.left, right: mq.padding.right, bottom: mq.viewInsets.bottom > 0 ? 0 : mq.padding.bottom),
-        child: widget.child,
-      ),
-    );
-    // it opens from outside the screen
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: widget.slide == Duration.zero ? 1 : 0, end: widget.open ? 1 : 0),
-      duration: widget.slide,
-      curve: Curves.easeOutCubic,
-      onEnd: () {
-        if (widget.open || !mounted) return;
-        setState(() => _there = false);
-        widget.onGone();
-      },
-      builder: (context, shown, child) {
-        if (widget.beside) {
-          return Positioned(top: 0, bottom: 0, right: -widget.width * (1 - shown), width: widget.width, child: child!);
-        }
-        final keys = widget.open ? mq.viewInsets.bottom : 0.0;
-        final height = math.min(widget.height, mq.size.height - keys - mq.padding.top - 8);
-        return Positioned(left: 0, right: 0, height: height, bottom: keys - _down * shown - height * (1 - shown), child: child!);
-      },
-      child: widget.beside
-          ? body
-          : GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onVerticalDragStart: (_) => _dragging = true,
-              onVerticalDragUpdate: (d) => setState(() => _down = math.max(0, _down + d.delta.dy)),
-              onVerticalDragEnd: (d) => _letGo(d.velocity.pixelsPerSecond.dy),
-              onVerticalDragCancel: () {
-                if (_dragging) _letGo(0);
-              },
-              child: body,
+      shape: RoundedRectangleBorder(borderRadius: middle ? BorderRadius.circular(28) : const BorderRadius.vertical(top: Radius.circular(28))),
+      child: middle
+          ? widget.child
+          : Padding(
+              padding: EdgeInsets.only(left: mq.padding.left, right: mq.padding.right, bottom: keys > 0 ? 0 : mq.padding.bottom),
+              child: Column(children: [
+                Container(
+                  width: 32,
+                  height: 4,
+                  margin: const EdgeInsets.only(top: 10),
+                  decoration: BoxDecoration(color: scheme.onSurfaceVariant.withValues(alpha: 0.4), borderRadius: BorderRadius.circular(2)),
+                ),
+                Expanded(child: widget.child),
+              ]),
             ),
     );
+    final whole = mq.size.height - mq.padding.top - 8;
+    final half = math.min(tagsHeightFor(mq.size.height), whole);
+    // it opens from outside the screen
+    return Positioned.fill(
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: widget.slide == Duration.zero ? 1 : 0, end: widget.open ? 1 : 0),
+        duration: widget.slide,
+        curve: Curves.easeOutCubic,
+        onEnd: () {
+          if (!widget.open && mounted) setState(() => _there = false);
+        },
+        child: body,
+        builder: (context, shown, child) => Stack(children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              ignoring: !widget.open,
+              child: Semantics(
+                button: true,
+                label: L('viewer.tags.close'),
+                child: GestureDetector(
+                  key: const ValueKey('viewerTagsBarrier'),
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onTap: widget.onClose,
+                  // (a sweep beside them is not the viewer's)
+                  onPanStart: (_) {},
+                  child: ColoredBox(color: Colors.black.withValues(alpha: 0.4 * shown)),
+                ),
+              ),
+            ),
+          ),
+          if (middle)
+            Positioned.fill(
+              top: mq.padding.top + 8,
+              bottom: math.max(mq.padding.bottom, keys) + 8,
+              child: Center(
+                child: Transform.translate(
+                  offset: Offset(0, mq.size.height * (1 - shown)),
+                  child: SizedBox.fromSize(size: tagsCard, child: child),
+                ),
+              ),
+            )
+          else
+            AnimatedPositioned(
+              // (with a finger and with the keyboard at once)
+              duration: _settling ? widget.slide : Duration.zero,
+              onEnd: () => _settling = false,
+              curve: Curves.easeOutCubic,
+              left: 0,
+              right: 0,
+              height: _heightNow(half, whole, keys),
+              bottom: keys - math.max(0, _tall ? _down - (whole - half) : _down) * shown - _heightNow(half, whole, keys) * (1 - shown),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onVerticalDragStart: (_) {
+                  _dragging = true;
+                  _settling = false;
+                },
+                onVerticalDragUpdate: (d) => setState(() => _down = math.max(_tall ? 0 : half - whole, _down + d.delta.dy)),
+                onVerticalDragEnd: (d) => _letGo(d.velocity.pixelsPerSecond.dy, half, whole),
+                onVerticalDragCancel: () {
+                  if (_dragging) _letGo(0, half, whole);
+                },
+                child: child,
+              ),
+            ),
+        ]),
+      ),
+    );
   }
+
+  /// Never less than half: further down it goes off the screen as it is.
+  double _heightNow(double half, double whole, double keys) => math.min(math.max(half, (_tall ? whole : half) - _down), whole - keys);
 }
 
 /// The tags of the media on screen: adding (to it or to its whole post), approving the AI's,

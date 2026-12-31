@@ -190,7 +190,8 @@ class _PhotoPage extends StatefulWidget {
     this.cropSource = false,
   });
   final FeedItem item;
-  final ValueChanged<bool> onZoomed;
+  /// Zoomed in or whole again, and the page itself ([_PhotoPageState.zoomOut]).
+  final void Function(bool zoomed, _PhotoPageState page) onZoomed;
   final VoidCallback onClose;
   /// A single tap: the viewer shows or hides its controls and the post's text.
   final VoidCallback onTap;
@@ -215,7 +216,7 @@ class _PhotoPageState extends State<_PhotoPage> with SingleTickerProviderStateMi
       final zoomed = _zoomed;
       if (zoomed != _wasZoomed) {
         setState(() => _wasZoomed = zoomed);
-        widget.onZoomed(zoomed);
+        widget.onZoomed(zoomed, this);
       }
     });
     _anim.addListener(() {
@@ -239,6 +240,20 @@ class _PhotoPageState extends State<_PhotoPage> with SingleTickerProviderStateMi
   static ImageProvider image(FeedItem item, int px) {
     final vp = item.offloaded ? OffloadSupport.viewPath(item.media_id) : null;
     return mediaImage(vp?.path ?? item.path, cacheWidth: px.clamp(512, 4096), maxSide: 4096);
+  }
+
+  /// Quickly back to the whole photo, wherever it was moved to.
+  void zoomOut(VoidCallback done) {
+    void whole() {
+      if (mounted) _transform.value = Matrix4.identity();
+      done();
+    }
+
+    if (MediaQuery.disableAnimationsOf(context)) return whole();
+    _zoomAnim = Matrix4Tween(begin: _transform.value, end: Matrix4.identity()).animate(CurvedAnimation(parent: _anim, curve: Curves.easeInOut));
+    _anim.value = 0;
+    // (also when a finger stops it on the way)
+    _anim.animateTo(1, duration: const Duration(milliseconds: 180)).whenCompleteOrCancel(whole);
   }
 
   void _doubleTap() {

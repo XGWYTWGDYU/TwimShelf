@@ -39,8 +39,8 @@ part 'viewer_caption.dart';
 ///  * the post's caption over the bottom (cut to three lines, a tap opens all of it), under one
 ///    shade with the bar: share, close; above the text, where the media is among its post's
 ///    (dots, or the post's photos as small squares to tap or slide along)
-///  * the tags button opens the media's tags: from the bottom, or beside the media on a tablet held
-///    sideways; the media makes room, and no page is turned until they are closed
+///  * the tags button opens the media's tags in a sheet over it: from the bottom, or in the middle
+///    of a tablet; the media stays where it is, and no page is turned until they are closed
 ///  * keys: Esc closes (the tags first), Space plays or pauses, ↑ ↓ the volume
 class ViewerPage extends StatefulWidget {
   const ViewerPage({
@@ -135,7 +135,9 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
   late int _index = widget.index;
   final _videos = <String, GlobalKey<VideoPageState>>{};
   final _favoriteOverrides = <String, bool>{};
-  bool _zoomed = false;
+  /// The photo on screen while it is zoomed in.
+  _PhotoPageState? _zoomedPhoto;
+  bool get _zoomed => _zoomedPhoto != null;
   final _shareAnchor = GlobalKey();
 
   FeedItem get _item => widget.items[_index];
@@ -160,7 +162,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
       _pages.jumpToPage(to);
     }
     _tagsAtOnce = false;
-    setState(() => _tagsOpen = _tagsGround = true);
+    setState(() => _tagsOpen = true);
   }
 
   void _closeTags() {
@@ -327,9 +329,9 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
     // turned with the tags open: they close at once, and only the media turns
     final screen = MediaQuery.sizeOf(context), before = _screen;
     _screen = screen;
-    if (_tagsOpen && before != null && ((screen.width > screen.height) != (before.width > before.height) || tagsBeside(screen) != tagsBeside(before))) {
+    if (_tagsOpen && before != null && ((screen.width > screen.height) != (before.width > before.height) || tagsInTheMiddle(screen) != tagsInTheMiddle(before))) {
       _tagsAtOnce = true;
-      _tagsOpen = _tagsGround = false;
+      _tagsOpen = false;
       _keys.requestFocus();
     }
     _prepareNeighbours();
@@ -495,9 +497,6 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
   bool _closing = false;
   bool _tagsAtOnce = false;
   Size? _screen;
-  /// Black behind the tags, until they have slid away: the page under the viewer would show at
-  /// their round corners.
-  bool _tagsGround = false;
 
   /// Where the page is heading while it moves: [_index] follows only halfway through a turn, and a
   /// step taken before that would aim at the same page again.
@@ -516,7 +515,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
   void _close() {
     if (_closing) return;
     if (_tagsOpen) {
-      // the media has the whole screen again before it goes back into its card
+      // they are gone before the media goes back into its card
       _tagsAtOnce = true;
       _closeTags();
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -528,6 +527,15 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
     _springBack.stop();
     VideoSession.willCloseViewer();
     _video?.leaveForCard();
+    final photo = _zoomedPhoto;
+    if (photo == null || !photo.mounted || widget.sourceRect == null) return _leave();
+    // the way back into the card is made for a whole photo: it is one again first, while the
+    // controls go
+    setState(() => _chromeHidden = true);
+    photo.zoomOut(_leave);
+  }
+
+  void _leave() {
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -584,14 +592,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
   Widget build(BuildContext context) {
     final mq = MediaQuery.of(context);
     final screen = mq.size;
-    // what the open tags take: the media and everything over it have the rest
-    final beside = tagsBeside(screen);
-    final tagsWidth = tagsWidthFor(screen.width) + mq.padding.right;
-    final tagsHeight = tagsHeightFor(screen.height);
-    final roomRight = _tagsOpen && beside ? tagsWidth : 0.0;
-    // (a phone held sideways has no height to share: the tags cover it)
-    final roomBottom = _tagsOpen && !beside && screen.height >= 600 ? tagsHeight : 0.0;
-    final pad = mq.padding.copyWith(right: roomRight > 0 ? 0 : null, bottom: roomBottom > 0 ? 0 : null);
+    final pad = mq.padding;
     final slide = _tagsAtOnce || MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 260);
     final routeAnim = widget.routeAnimation;
     final Animation<double> flightAnim = routeAnim ?? kAlwaysCompleteAnimation;
@@ -609,7 +610,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
           onPageChanged: (i) {
             setState(() {
               _index = i;
-              _zoomed = false;
+              _zoomedPhoto = null;
               _turned = false;
               _scrubTouch = false;
             });
@@ -658,9 +659,9 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                 onToggleFavorite: _toggleFavorite,
                 tagCount: _tagsOf(item).length,
                 onToggleTags: _toggleTags,
-                sizeBesideTags: _tagsOpen ? screen : null,
-                canPrevious: i > 0 && !_tagsOpen,
-                canNext: i < widget.items.length - 1 && !_tagsOpen,
+                tagsOpen: _tagsOpen,
+                canPrevious: i > 0,
+                canNext: i < widget.items.length - 1,
                 onTurn: _turn,
                 onScrubTouch: (on) { if (_scrubTouch != on) setState(() => _scrubTouch = on); },
                 fallbackPreview: thumbWidget != null ? IgnorePointer(child: thumbWidget) : null,
@@ -679,8 +680,8 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
                   previewCacheWidth: widget.previewCacheWidth?.call(item.media_id),
                   thumbFallback: thumb,
                   cropSource: widget.cropSource,
-                  onZoomed: (z) {
-                    if (i == _index && z != _zoomed) setState(() => _zoomed = z);
+                  onZoomed: (z, page) {
+                    if (i == _index && z != _zoomed) setState(() => _zoomedPhoto = z ? page : null);
                   },
                   onClose: _close,
                   onTap: _toggleChrome,
@@ -759,8 +760,8 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
     return Theme(
       data: viewerTheme,
       child: PopScope(
-        // (the system's back closes the tags first)
-        canPop: !_tagsOpen,
+        // (the system's back closes the tags first, and a photo that is zoomed in as the back button does)
+        canPop: !_tagsOpen && !_zoomed,
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) {
             _springBack.stop();
@@ -769,8 +770,10 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
             if (widget.routeAnimation == null) {
               _release();
             }
-          } else {
+          } else if (_tagsOpen) {
             _closeTags();
+          } else {
+            _close();
           }
         },
       child: AnimatedBuilder(
@@ -785,17 +788,7 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
         // the keyboard comes up under the tags, not under the media
         resizeToAvoidBottomInset: false,
         body: Stack(fit: StackFit.expand, children: [
-          if (_tagsOpen || (_tagsGround && !_tagsAtOnce)) const ColoredBox(key: ValueKey('viewerTagsGround'), color: Colors.black),
-          AnimatedPositioned(
-            duration: slide,
-            curve: Curves.easeOutCubic,
-            left: 0,
-            top: 0,
-            right: roomRight,
-            bottom: roomBottom,
-            child: MediaQuery(
-              data: mq.copyWith(size: Size(screen.width - roomRight, screen.height - roomBottom), padding: pad),
-      child: CallbackShortcuts(
+          CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): () => _tagsOpen ? _closeTags() : _close(),
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _step(-1),
@@ -935,18 +928,12 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
               ),
             ]),
         ),
-      ),
-            ),
           ),
           if (widget.items.isNotEmpty)
             ViewerTagsPlace(
               open: _tagsOpen,
-              beside: beside,
-              width: tagsWidth,
-              height: tagsHeight,
               slide: slide,
               onClose: _closeTags,
-              onGone: () => setState(() => _tagsGround = false),
               child: ViewerTags(
                 key: ValueKey('tags-${_item.media_id}'),
                 library: widget.library,
@@ -977,7 +964,6 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
   /// Where the media at [i] is among its post's, over its text; none for media alone (loose
   /// media, or a post of one).
   Widget? _strip(int i, {Key? key}) {
-    if (!canTurnPages(tagsOpen: _tagsOpen)) return null;
     final (lo, hi) = _postRange(i);
     if (hi == lo) return null;
     return _PostStrip(
