@@ -63,6 +63,7 @@ static class Program
         Run("Viewer.PhotoCursorAnchoredZoomAndClamp", ViewerTests.PhotoCursorAnchoredZoomAndClamp);
         Run("Viewer.GridHiddenPhotoAndSourceFrameSync", ViewerTests.GridHiddenPhotoAndSourceFrameSync);
 
+        Run("PlayGlyphs.NoOutlinedPlayOrPause", PlayGlyphsTests.NoOutlinedPlayOrPause);
         Run("ViewerRules.NoPageIsTurnedWhileTheTagsAreOpen", ViewerRulesTests.NoPageIsTurnedWhileTheTagsAreOpen);
         Run("ViewerRules.StripOfThePost", ViewerRulesTests.StripOfThePost);
         Run("ViewerRules.ControlsGoOnlyOverAPlayingVideo", ViewerRulesTests.ControlsGoOnlyOverAPlayingVideo);

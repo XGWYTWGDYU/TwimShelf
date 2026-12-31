@@ -90,7 +90,7 @@ public sealed partial class AiSettings : SettingsSubpage
             Card(L("models.defaultTagger"), null, "", box);
             if (t.Running || t.Paused)
             {
-                var pause = new Button { Content = new FontIcon { Glyph = t.Paused ? "" : "", FontSize = 14 } };
+                var pause = new Button { Content = new FontIcon { Glyph = t.Paused ? PlayGlyphs.Play : PlayGlyphs.Pause, FontSize = 14 } };
                 ToolTipService.SetToolTip(pause, t.Paused ? L("models.tagging.continue") : L("common.pause"));
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(pause, t.Paused ? L("models.tagging.continue") : L("common.pause"));
                 pause.Click += (_, _) => { if (t.Paused) t.Resume(); else t.Pause(); };

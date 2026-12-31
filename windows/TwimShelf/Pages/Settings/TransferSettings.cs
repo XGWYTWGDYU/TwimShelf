@@ -572,7 +572,7 @@ public sealed partial class ImportDuplicatesSettings(string file) : SettingsSubp
                 Padding = new Thickness(5),
                 CornerRadius = new CornerRadius(99),
                 Background = new SolidColorBrush(Windows.UI.Color.FromArgb(150, 0, 0, 0)),
-                Child = new FontIcon { Glyph = "\uE768", FontSize = 11, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) },
+                Child = new FontIcon { Glyph = PlayGlyphs.Play, FontSize = 11, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) },
             });
             mediaContent = box;
         }

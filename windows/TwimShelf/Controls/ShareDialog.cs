@@ -74,7 +74,7 @@ public static class ShareDialog
                 foreach (var (p, video) in media.Take(8))
                 {
                     var tile = new Grid { Width = 100, Height = 100, CornerRadius = new CornerRadius(6), Background = (Brush)Application.Current.Resources["ControlFillColorSecondaryBrush"] };
-                    if (video) tile.Children.Add(new FontIcon { Glyph = "", FontSize = 32 });
+                    if (video) tile.Children.Add(new FontIcon { Glyph = PlayGlyphs.Play, FontSize = 32 });
                     else tile.Children.Add(new Image { Stretch = Stretch.UniformToFill, Source = new BitmapImage { DecodePixelWidth = 200, UriSource = new Uri(p) } });
                     thumbs.Items.Add(tile);
                 }

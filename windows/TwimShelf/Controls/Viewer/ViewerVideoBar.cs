@@ -42,7 +42,7 @@ public sealed partial class ViewerVideoBar : UserControl
         RequestedTheme = ElementTheme.Dark;
         HorizontalAlignment = HorizontalAlignment.Center;
         VerticalAlignment = VerticalAlignment.Bottom;
-        _play = ViewerButtons.Icon("\uE768", L("viewer.play"), () => PlayPressed?.Invoke(), "videoPlay");
+        _play = ViewerButtons.Icon(PlayGlyphs.Play, L("viewer.play"), () => PlayPressed?.Invoke(), "videoPlay");
         _mute = ViewerButtons.Icon("\uE767", L("player.mute"), () => MutePressed?.Invoke(), "videoMute");
         _speed = ViewerButtons.Icon("", L("player.speed"), null, "videoSpeed");
         _speed.Content = new TextBlock { FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Colors.White) };
@@ -86,7 +86,7 @@ public sealed partial class ViewerVideoBar : UserControl
     public void Show(ViewerVideoPage video)
     {
         var playing = video.IsPlaying;
-        ViewerButtons.Say(_play, playing ? "\uE769" : "\uE768", playing ? L("viewer.pause") : L("viewer.play"));
+        ViewerButtons.Say(_play, playing ? PlayGlyphs.Pause : PlayGlyphs.Play, playing ? L("viewer.pause") : L("viewer.play"));
         ViewerButtons.Say(_mute, video.IsMuted ? "\uE74F" : "\uE767", video.IsMuted ? L("audio.turnOn") : L("player.mute"));
         ShowRate(video.Rate);
         _track.Seconds = video.Duration.TotalSeconds;
