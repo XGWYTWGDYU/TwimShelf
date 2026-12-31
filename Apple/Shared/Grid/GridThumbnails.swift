@@ -539,6 +539,15 @@ final class GridThumbnails {
         return texture(px, side: side, device: device)
     }
 
+    /// The small picture as an image, from the same files on the disk (for a grid of views). Not on the main thread.
+    static func smallImage(_ item: FeedItem, scale: CGFloat) -> CGImage? {
+        let side = smallPixels(scale: scale), url = cacheURL(item, in: cacheDirectory(small: side))
+        if fresh(url, for: item), let img = picture(at: url) { return img }
+        guard let img = decodeOriginal(item, minSide: side), let px = square(img, side: side) else { return nil }
+        write(px, to: url)
+        return px
+    }
+
     private static func largeTexture(_ item: FeedItem, side: Int, device: MTLDevice) -> MTLTexture? {
         guard let img = decodeOriginal(item, minSide: side), let px = square(img, side: side) else { return nil }
         return texture(px, side: side, device: device)

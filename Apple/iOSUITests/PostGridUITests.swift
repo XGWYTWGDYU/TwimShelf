@@ -1,0 +1,121 @@
+import XCTest
+
+/// The layouts of the grids that keep posts together (关于 → 网格布局). Run with TEST_RUNNER_TL_LIBRARY_DIR:
+/// a synthetic library with posts of 9, 4 and 2 photos, among others.
+final class PostGridUITests: XCTestCase {
+    var app: XCUIApplication!
+
+    private func launch(_ layout: String?) {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        for k in ["TL_LIBRARY_DIR", "TL_CLOSE_SLOW"] { if let v = ProcessInfo.processInfo.environment[k] { app.launchEnvironment[k] = v } }
+        app.launchEnvironment["TL_RESET_UI_STATE"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        if let layout { app.launchArguments += ["-grid.layout", layout] }
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+    }
+
+    private func el(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+    private func snap(_ name: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
+    private func tab(_ names: String...) {
+        let label = NSPredicate(format: "label IN %@", names)
+        let bar = app.tabBars.buttons.matching(label).firstMatch
+        (bar.waitForExistence(timeout: 6) ? bar : app.descendants(matching: .button).matching(label).firstMatch).tap()
+    }
+    private func tile(_ i: Int, of n: Int) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'grid-photo' AND label ENDSWITH %@", "帖子第 \(i) 张，共 \(n) 张")).firstMatch
+    }
+    private func openPhotos() {
+        tab("资料库", "文件夹")
+        XCTAssertTrue(el("kind-photo").waitForExistence(timeout: 6))
+        el("kind-photo").tap()
+        XCTAssertTrue(el("grid-photo").waitForExistence(timeout: 6))
+        sleep(1)
+    }
+    private func nextPhoto() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.3)).press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.3)), withVelocity: .fast, thenHoldForDuration: 0)
+        usleep(900_000)
+    }
+
+    /// The plain grid at first; what is chosen in 关于 changes the page that is already open.
+    func testChoosingALayout() {
+        launch(nil)
+        openPhotos()
+        XCTAssertTrue(el("mediaGrid").exists)
+        for (name, id) in [("便当拼贴", "postGrid"), ("帖子小标题", "postGrid"), ("正常网格", "mediaGrid")] {
+            tab("设置")
+            let about = app.staticTexts["关于"].firstMatch
+            if !el("aboutVersion").exists {
+                for _ in 0..<4 where !about.isHittable { app.swipeUp() }
+                about.tap()
+            }
+            let menu = app.buttons["网格布局"].firstMatch
+            XCTAssertTrue(menu.waitForExistence(timeout: 5))
+            menu.tap()
+            app.buttons[name].firstMatch.tap()
+            sleep(1)
+            snap("about-" + name)
+            tab("资料库", "文件夹")
+            XCTAssertTrue(el(id).waitForExistence(timeout: 5))
+            sleep(1)
+            snap("grid-" + name)
+            XCTAssertEqual(el("postTitle").exists, name == "帖子小标题")
+        }
+    }
+
+    /// Opened on the first photo of a post, turned to the third, closed: it goes to the third's own place.
+    private func closing(_ layout: String) {
+        launch(layout)
+        openPhotos()
+        snap("rest")
+        tile(1, of: 4).tap()
+        XCTAssertTrue(el("photoViewer").waitForExistence(timeout: 5))
+        sleep(1)
+        nextPhoto(); nextPhoto()
+        el("photoClose").tap()
+        XCTAssertTrue(el("photoViewer").waitForNonExistence(timeout: 12))
+        XCTAssertTrue(tile(3, of: 4).isHittable)
+        app.swipeUp(); app.swipeUp()
+        sleep(1)
+        snap("scrolled")
+    }
+    func testClosingInBento() { closing("bento") }
+    func testClosingInTitled() { closing("titled") }
+
+    func testChoosingAndDeletingInTitled() {
+        launch("titled")
+        openPhotos()
+        el("gridSelect").tap()
+        tile(1, of: 4).tap()
+        tile(2, of: 4).tap()
+        XCTAssertTrue(app.staticTexts["已选择 2 个媒体"].waitForExistence(timeout: 3))
+        XCTAssertTrue(tile(1, of: 4).isSelected)
+        snap("selected")
+        el("gridTrash").tap()
+        let sure = app.buttons["移到回收站"].firstMatch
+        XCTAssertTrue(sure.waitForExistence(timeout: 4))
+        sure.tap()
+        XCTAssertTrue(tile(1, of: 4).waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'grid-photo' AND label ENDSWITH '，共 2 张'")).count, 4, "the other two stay, beside the post that had two")
+        sleep(1)
+        snap("two-gone")
+    }
+
+    /// The last tile of a long post stands for the media not shown, too.
+    func testTheTileOfTheRestInBento() {
+        launch("bento")
+        openPhotos()
+        for _ in 0..<4 where !tile(3, of: 9).isHittable { app.swipeUp(velocity: .slow) }
+        el("gridSelect").tap()
+        sleep(1)
+        tile(3, of: 9).tap()
+        XCTAssertTrue(app.staticTexts["已选择 7 个媒体"].waitForExistence(timeout: 3))
+        snap("rest-selected")
+        el("gridSelectDone").tap()
+        sleep(1)
+        tile(1, of: 9).press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["分享"].firstMatch.waitForExistence(timeout: 4))
+        snap("menu")
+    }
+}

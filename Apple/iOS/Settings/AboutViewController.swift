@@ -1,6 +1,6 @@
 import UIKit
 
-/// 关于: the app's icon, name and version, the welcome, the diagnostic report, and the project.
+/// 关于: the app's icon, name and version, the welcome, the diagnostic report, the project, and what is still being tried out.
 final class AboutViewController: FormViewController {
     private let header = UIStackView()
 
@@ -75,6 +75,13 @@ final class AboutViewController: FormViewController {
             },
             .navigation("GitHub", id: "b:github") {
                 UIApplication.shared.open(UpdateCheck.projectURL)
+            },
+        ]))
+        s.append(Section(id: "experiments", header: L("about.experiments"), footer: L("grid.layout.detail"), rows: [
+            .menu(L("grid.layout"), value: LibraryPrefs.gridLayoutTitle(LibraryPrefs.gridLayout), id: "m:gridLayout") {
+                UIMenu(children: LibraryPrefs.GridLayout.allCases.map { l in
+                    UIAction(title: LibraryPrefs.gridLayoutTitle(l), state: l == LibraryPrefs.gridLayout ? .on : .off) { [weak self] _ in LibraryPrefs.gridLayout = l; self?.build() }
+                })
             },
         ]))
         s.append(Section(id: "acknowledgments", header: L("about.acknowledgments"), rows: [

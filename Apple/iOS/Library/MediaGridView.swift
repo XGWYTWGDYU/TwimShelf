@@ -2,13 +2,36 @@ import SwiftUI
 import MetalKit
 import UIKit
 
+/// What a page needs of the view its media lie in: the grid that zooms (`MediaGridView`) or one that
+/// keeps posts together (`PostGridView`).
+protocol MediaGridPage: UIView {
+    var delegate: MediaGridViewDelegate? { get set }
+    var selecting: Bool { get set }
+    /// Selected tiles by the id of their first media (survives reloads).
+    var selected: Set<String> { get set }
+    var roomy: Bool { get set }
+    var settledIn: Bool { get set }
+    var onScrolled: (() -> Void)? { get set }
+    var onHeaderMoved: (() -> Void)? { get set }
+    var headerHeight: ((CGSize, UIEdgeInsets) -> CGFloat)? { get set }
+    var veilFrom: CGFloat { get set }
+    var veil: CGFloat { get set }
+    var scrolled: CGFloat { get }
+    func setHeader(_ v: UIView?)
+    func forceRedraw()
+    func selectAll(_ on: Bool)
+    func afterMenuCloses(_ work: @escaping () -> Void)
+    func transitionInfo(for mediaId: String, in coordinateSpace: UICoordinateSpace, scrollToVisible: Bool) -> GridTileTransitionInfo?
+    func setHiddenMediaId(_ mediaId: String?)
+}
+
 protocol MediaGridViewDelegate: AnyObject {
-    func mediaGrid(_ g: MediaGridView, didTap index: Int)
-    func mediaGrid(_ g: MediaGridView, menuFor index: Int) -> UIMenu?
-    func mediaGrid(_ g: MediaGridView, didSettleAt level: Int)
-    func mediaGridSelectionChanged(_ g: MediaGridView)
+    func mediaGrid(_ g: any MediaGridPage, didTap index: Int)
+    func mediaGrid(_ g: any MediaGridPage, menuFor index: Int) -> UIMenu?
+    func mediaGrid(_ g: any MediaGridPage, didSettleAt level: Int)
+    func mediaGridSelectionChanged(_ g: any MediaGridPage)
     /// What goes along when this one is dragged to another app.
-    func mediaGrid(_ g: MediaGridView, dragFrom index: Int) -> DragExport?
+    func mediaGrid(_ g: any MediaGridPage, dragFrom index: Int) -> DragExport?
 }
 
 /// The media of a folder or collection as a square grid that zooms like Photos — built on the
@@ -23,7 +46,7 @@ protocol MediaGridViewDelegate: AnyObject {
 ///    removal waits until the menu has flown back, then the later tiles slide into the gap.
 ///  * "选择": tap tiles, or drag sideways across them, to select.
 /// The Mac has the same grid in `MacMediaGridView`.
-final class MediaGridView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate, MTKViewDelegate, UIContextMenuInteractionDelegate, UIDragInteractionDelegate {
+final class MediaGridView: UIView, MediaGridPage, UIScrollViewDelegate, UIGestureRecognizerDelegate, MTKViewDelegate, UIContextMenuInteractionDelegate, UIDragInteractionDelegate {
     weak var delegate: MediaGridViewDelegate?
     private let metalView = MTKView()
     private let scrollView = UIScrollView()

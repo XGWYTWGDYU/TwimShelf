@@ -66,6 +66,18 @@ enum LibraryPrefs {
         set { UserDefaults.standard.set(newValue, forKey: "feed.sortByAdded") }
     }
 
+    /// How the media grids lie (iOS, chosen in 关于): the plain grid that zooms, or one of two that keep
+    /// posts together (`PostGrid`).
+    enum GridLayout: String, CaseIterable { case grid, bento, titled }
+    static let gridLayoutChanged = Notification.Name("GridLayoutChanged")
+    static var gridLayout: GridLayout {
+        get { UserDefaults.standard.string(forKey: "grid.layout").flatMap(GridLayout.init(rawValue:)) ?? .grid }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "grid.layout"); NotificationCenter.default.post(name: gridLayoutChanged, object: nil) }
+    }
+    static func gridLayoutTitle(_ l: GridLayout) -> String {
+        switch l { case .grid: L("grid.layout.grid"); case .bento: L("grid.layout.bento"); case .titled: L("grid.layout.titled") }
+    }
+
     /// 排序方式 of the photo grids (图片, 视频, folders, …; the recycle bin keeps its own order):
     /// 默认 (the library's order), 添加时间 or 发布时间, each newest or oldest first. One choice
     /// for every grid, kept on this device; the same keys as the other versions.

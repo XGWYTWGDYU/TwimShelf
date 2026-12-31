@@ -23,7 +23,9 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
     private var trashedAt: [String: Date] = [:]
     private var entries: [[FeedItem]] = []
     private var items: [FeedItem] = []
-    private let grid = MediaGridView()
+    private var grid: any MediaGridPage = MediaGridView()
+    private var gridLayout = LibraryPrefs.GridLayout.grid
+    private var gridSides: [NSLayoutConstraint] = []
     private let emptyLabel = UILabel()
     private var observers: [NSObjectProtocol] = []
     private let reloadWork = LatestWork()
@@ -55,19 +57,7 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
         navigationItem.standardAppearance = clear
         navigationItem.scrollEdgeAppearance = clear
         navigationItem.compactAppearance = clear
-        // full height (it scrolls under the bars), but within the safe area at the sides: a tab
-        // rail or a notch in landscape would cover its outer columns
-        grid.translatesAutoresizingMaskIntoConstraints = false
-        grid.delegate = self
-        grid.initialLevel = GridConfig.savedLevel("grid")
-        grid.roomy = traitCollection.isRoomy
         registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self]) { (me: Self, _) in me.grid.roomy = me.traitCollection.isRoomy }
-        view.addSubview(grid)
-        NSLayoutConstraint.activate([
-            grid.topAnchor.constraint(equalTo: view.topAnchor), grid.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            grid.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-            grid.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-        ])
         emptyLabel.text = bin ? L("grid.trashEmpty") : L("grid.empty")
         emptyLabel.textColor = .secondaryLabel
         emptyLabel.font = .preferredFont(forTextStyle: .body)
@@ -85,9 +75,12 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
         observers = [
             NotificationCenter.default.addObserver(forName: .libraryChanged, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.reload() } },
             NotificationCenter.default.addObserver(forName: LibraryPrefs.changed, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.rebuild() } },
+            NotificationCenter.default.addObserver(forName: LibraryPrefs.gridLayoutChanged, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.changeLayout() } },
             NotificationCenter.default.addObserver(forName: LibraryPrefs.gridSortChanged, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if self?.bin == false { self?.reload() } } },
         ]
         setupPlace()
+        gridLayout = LibraryPrefs.gridLayout
+        placeGrid()
         updateBarItems()
         reload()
         // media past the retention period leave the bin
@@ -96,6 +89,52 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
         }
     }
     deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+
+    /// The view for the chosen layout, under everything else on the page.
+    private func placeGrid() {
+        let g: any MediaGridPage
+        switch gridLayout {
+        case .grid:
+            let m = MediaGridView()
+            m.initialLevel = GridConfig.savedLevel("grid")
+            g = m
+        case .bento: g = PostGridView(style: .bento)
+        case .titled: g = PostGridView(style: .titled)
+        }
+        NSLayoutConstraint.deactivate(gridSides)
+        grid.setHeader(nil)
+        grid.removeFromSuperview()
+        g.settledIn = grid.settledIn
+        grid = g
+        // full height (it scrolls under the bars), but within the safe area at the sides: a tab
+        // rail or a notch in landscape would cover its outer columns
+        g.translatesAutoresizingMaskIntoConstraints = false
+        g.delegate = self
+        g.roomy = traitCollection.isRoomy
+        view.insertSubview(g, at: 0)
+        gridSides = [
+            g.topAnchor.constraint(equalTo: view.topAnchor), g.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            g.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            g.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+        ]
+        NSLayoutConstraint.activate(gridSides)
+        if let header = placeHost?.view { g.setHeader(header) }
+        g.headerHeight = { [weak self] size, safe in
+            guard let self else { return 0 }
+            return self.placeHost?.rootView.cover != nil ? (size.height * (self.traitCollection.isRoomy ? 0.55 : 0.48)).rounded() : safe.top + 74
+        }
+        g.onScrolled = { [weak self] in self?.updatePlace() }
+        g.onHeaderMoved = { [weak self] in self?.updatePlace() }
+    }
+
+    private func changeLayout() {
+        guard LibraryPrefs.gridLayout != gridLayout else { return }
+        if grid.selecting { setSelecting(false) }
+        gridLayout = LibraryPrefs.gridLayout
+        placeGrid()
+        rebuild()
+        view.setNeedsLayout()
+    }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
@@ -178,7 +217,13 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
         if photos > 0 { parts.append(L("grid.photos", photos)) }
         if videos > 0 { parts.append(L("grid.videos", videos)) }
         showPlace()
-        grid.setTiles(entries.compactMap { e in e.first.map { ZoomGridTile(item: $0, count: e.count, favorited: e.contains(where: \.isFavorite)) } }, footer: parts.joined(separator: L("list.separator")))
+        let footer = parts.joined(separator: L("list.separator"))
+        if let g = grid as? MediaGridView {
+            g.setTiles(entries.compactMap { e in e.first.map { ZoomGridTile(item: $0, count: e.count, favorited: e.contains(where: \.isFavorite)) } }, footer: footer)
+        } else if let g = grid as? PostGridView {
+            // (there an entry is what one tile stands for)
+            entries = g.setPosts(entries, footer: footer)
+        }
         updateSelectionUI()
     }
 
@@ -213,14 +258,7 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
         h.view.backgroundColor = .clear
         addChild(h)
         placeHost = h
-        grid.setHeader(h.view)
         h.didMove(toParent: self)
-        grid.headerHeight = { [weak self] size, safe in
-            guard let self else { return 0 }
-            return self.placeHost?.rootView.cover != nil ? (size.height * (self.traitCollection.isRoomy ? 0.55 : 0.48)).rounded() : safe.top + 74
-        }
-        grid.onScrolled = { [weak self] in self?.updatePlace() }
-        grid.onHeaderMoved = { [weak self] in self?.updatePlace() }
     }
 
     private func showPlace() {
@@ -280,7 +318,7 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
     /// Tap queued while the previous media viewer is finishing its dismiss settle.
     private var pendingGridOpen: (() -> Void)?
 
-    func mediaGrid(_ g: MediaGridView, didTap i: Int) {
+    func mediaGrid(_ g: any MediaGridPage, didTap i: Int) {
         if presentedViewController != nil {
             if presentedViewController?.isBeingDismissed == true {
                 pendingGridOpen = { [weak self, weak g] in
@@ -324,7 +362,7 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
     }
 
     /// One of several selected takes all of them along; a post goes whole.
-    func mediaGrid(_ g: MediaGridView, dragFrom i: Int) -> DragExport? {
+    func mediaGrid(_ g: any MediaGridPage, dragFrom i: Int) -> DragExport? {
         guard !bin, entries.indices.contains(i), let id = entries[i].first?.mediaId else { return nil }
         return DragExport(grid.selecting && grid.selected.contains(id) ? selectedMedia : entries[i])
     }
@@ -346,13 +384,13 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
         }
     }
 
-    func mediaGrid(_ g: MediaGridView, didSettleAt level: Int) {
+    func mediaGrid(_ g: any MediaGridPage, didSettleAt level: Int) {
         UserDefaults.standard.set(level, forKey: "grid.step")
     }
 
-    func mediaGridSelectionChanged(_ g: MediaGridView) { updateSelectionUI() }
+    func mediaGridSelectionChanged(_ g: any MediaGridPage) { updateSelectionUI() }
 
-    func mediaGrid(_ g: MediaGridView, menuFor i: Int) -> UIMenu? {
+    func mediaGrid(_ g: any MediaGridPage, menuFor i: Int) -> UIMenu? {
         guard i < entries.count, let id = entries[i].first?.mediaId else { return nil }
         // on a selected one the menu is for everything selected, on another one for that one alone
         // (as in Photos)
@@ -544,7 +582,7 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
 
     // MARK: Selection
 
-    /// Selected tiles, as whole posts.
+    /// Selected tiles, as whole posts (or, in the layouts of posts, what each stands for).
     private var selectedMedia: [FeedItem] {
         entries.filter { grid.selected.contains($0.first?.mediaId ?? "") }.flatMap { $0 }
     }
@@ -663,7 +701,7 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
             guard let self, let pop = sheet.popoverPresentationController else { return }
             if let tile {
                 pop.sourceView = self.grid
-                pop.sourceRect = self.grid.transitionInfo(for: tile, in: self.grid)?.frame ?? CGRect(x: self.grid.bounds.midX, y: self.grid.bounds.midY, width: 1, height: 1)
+                pop.sourceRect = self.grid.transitionInfo(for: tile, in: self.grid, scrollToVisible: false)?.frame ?? CGRect(x: self.grid.bounds.midX, y: self.grid.bounds.midY, width: 1, height: 1)
             } else { pop.barButtonItem = self.toolbarItems?.first }
         }
         var ready: [URL] = []

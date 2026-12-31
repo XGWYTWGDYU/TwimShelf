@@ -262,6 +262,7 @@ targets:
         excludes: [Fixtures]
       - Shared/Grid/GridConfig.swift
       - Shared/Grid/ZoomEngine.swift
+      - Shared/Grid/PostGrid.swift
       - Shared/Grid/SettleSpring.swift
       - Shared/Library/InlineVideos.swift
       - Shared/Library/ViewerRules.swift
