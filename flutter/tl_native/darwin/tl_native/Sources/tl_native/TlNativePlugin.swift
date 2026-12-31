@@ -22,15 +22,22 @@ public final class TlNativePlugin: NSObject, FlutterPlugin {
     #if os(iOS)
     // the window is there once the app has started
     drop = TlNativeDrop(channel: channel)
+    let drag = TlNativeDrag(channel: channel)
+    Self.drag = drag
     DispatchQueue.main.async {
       let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-      if let window = scene?.windows.first, let drop { window.addInteraction(UIDropInteraction(delegate: drop)) }
+      guard let window = scene?.windows.first else { return }
+      if let drop { window.addInteraction(UIDropInteraction(delegate: drop)) }
+      let out = UIDragInteraction(delegate: drag)
+      out.isEnabled = true  // (on an iPhone it is off unless asked for)
+      window.addInteraction(out)
     }
     #endif
   }
 
   #if os(iOS)
   private static var drop: TlNativeDrop?
+  private static var drag: TlNativeDrag?
   #endif
 
   /// Poster frames decode in parallel, a few at a time (hardware decoders are few).
@@ -59,6 +66,11 @@ public final class TlNativePlugin: NSObject, FlutterPlugin {
           : Self.posterFrame(path: path, atMs: at, sides: sides, out: out)
         DispatchQueue.main.async { result(ok) }
       }
+    #if os(iOS)
+    case "dragReady":
+      Self.drag?.ready(args)
+      result(nil)
+    #endif
     case "sharesRoot":
       // the app's own folder for what is dropped on its window
       result(URL.applicationSupportDirectory.appendingPathComponent("Shares", isDirectory: true).path)
@@ -144,7 +156,8 @@ final class TlNativeDrop: NSObject, UIDropInteractionDelegate {
   init(channel: FlutterMethodChannel) { self.channel = channel }
 
   func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
-    session.hasItemsConforming(toTypeIdentifiers: [UTType.image.identifier, UTType.movie.identifier, UTType.folder.identifier])
+    // (what this app drags itself is in the library already)
+    session.localDragSession == nil && session.hasItemsConforming(toTypeIdentifiers: [UTType.image.identifier, UTType.movie.identifier, UTType.folder.identifier])
   }
 
   func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
@@ -172,6 +185,72 @@ final class TlNativeDrop: NSObject, UIDropInteractionDelegate {
       }
     }
     group.notify(queue: .main) { [channel] in channel.invokeMethod("dropped", arguments: paths.sorted()) }
+  }
+}
+
+/// Media dragged out of a grid drawn by Flutter. The system asks at once what a touch lifts, so Dart
+/// says it beforehand, when the finger comes down; the files are asked for after the drop.
+final class TlNativeDrag: NSObject, UIDragInteractionDelegate {
+  private struct Batch { let id: Int, names: [String], place: CGRect, picture: UIImage? }
+  private let channel: FlutterMethodChannel
+  private var batch: Batch?
+  init(channel: FlutterMethodChannel) { self.channel = channel }
+
+  func ready(_ a: [String: Any]) {
+    guard let id = a["batch"] as? Int, let names = a["names"] as? [String], !names.isEmpty, let at = a["at"] as? [Double], at.count == 4 else {
+      batch = nil
+      return
+    }
+    batch = Batch(id: id, names: names, place: CGRect(x: at[0], y: at[1], width: at[2], height: at[3]),
+                  picture: Self.picture((a["pixels"] as? FlutterStandardTypedData)?.data, a["width"] as? Int ?? 0, a["height"] as? Int ?? 0))
+  }
+
+  private static func picture(_ data: Data?, _ w: Int, _ h: Int) -> UIImage? {
+    guard let data, w > 0, h > 0, data.count >= w * h * 4, let from = CGDataProvider(data: data as CFData) else { return nil }
+    return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: from, decode: nil, shouldInterpolate: true,
+                   intent: .defaultIntent).map { UIImage(cgImage: $0) }
+  }
+
+  func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: UIDragSession) -> [UIDragItem] {
+    guard let batch, let view = interaction.view, batch.place.contains(session.location(in: view)) else { return [] }
+    session.localContext = batch.id
+    return batch.names.enumerated().map { i, name in
+      let p = NSItemProvider()
+      p.suggestedName = (name as NSString).deletingPathExtension
+      let type = UTType(filenameExtension: (name as NSString).pathExtension) ?? .data
+      p.registerFileRepresentation(forTypeIdentifier: type.identifier, fileOptions: [], visibility: .all) { [channel] done in
+        DispatchQueue.main.async {
+          channel.invokeMethod("dragFile", arguments: [batch.id, i]) { path in
+            if let path = path as? String { done(URL(fileURLWithPath: path), false, nil) } else { done(nil, false, CocoaError(.fileNoSuchFile)) }
+          }
+        }
+        return nil
+      }
+      let item = UIDragItem(itemProvider: p)
+      // (one picture for the whole batch; the system counts the rest)
+      if i == 0 { item.localObject = Lifted(place: batch.place, picture: batch.picture) }
+      return item
+    }
+  }
+
+  private final class Lifted {
+    let place: CGRect, picture: UIImage?
+    init(place: CGRect, picture: UIImage?) { (self.place, self.picture) = (place, picture) }
+  }
+
+  func dragInteraction(_ interaction: UIDragInteraction, previewForLifting item: UIDragItem, session: UIDragSession) -> UITargetedDragPreview? {
+    guard let lifted = item.localObject as? Lifted, let view = interaction.view else { return nil }
+    let iv = UIImageView(image: lifted.picture)
+    iv.contentMode = .scaleAspectFill
+    iv.clipsToBounds = true
+    iv.frame = CGRect(origin: .zero, size: lifted.place.size)
+    return UITargetedDragPreview(view: iv, parameters: UIDragPreviewParameters(),
+                                 target: UIDragPreviewTarget(container: view, center: CGPoint(x: lifted.place.midX, y: lifted.place.midY)))
+  }
+
+  func dragInteraction(_ interaction: UIDragInteraction, sessionWillBegin session: UIDragSession) {
+    channel.invokeMethod("dragBegan", arguments: session.localContext as? Int)
   }
 }
 #endif

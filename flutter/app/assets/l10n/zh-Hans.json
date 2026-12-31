@@ -244,6 +244,7 @@
   "download.reason.private.hint": "在「账号 Cookie」中添加一个能看到这个帖子的账号（例如关注了作者的账号）的 Cookie，然后重试。",
   "download.reason.rate_limited": "请求太频繁",
   "download.reason.rate_limited.hint": "X 暂时限制了请求。等几分钟再重试，或者调低同时下载数、调高间隔。",
+  "drag.away": "有原图在其他设备上，不能直接拖出。请用分享，会先取回原图。",
   "drop.hint": "松手导入",
   "export.done": "导出完成",
   "export.doneIncomplete": "导出完成（有遗漏）",

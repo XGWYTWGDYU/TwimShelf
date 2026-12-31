@@ -27,7 +27,22 @@ Future<void> showMediaMenu(
   /// there is nothing to select.
   VoidCallback? onSelect,
   bool selected = false,
+  /// Everything chosen, when [item] is one of them: the menu is for all of it.
+  List<FeedItem>? chosen,
+  /// The choice has been acted on.
+  VoidCallback? onDone,
+  /// What the menu stands beside (its place on the screen) instead of [position].
+  Rect? beside,
 }) async {
+  final media = chosen ?? [item], ids = [for (final i in media) i.media_id], several = media.length > 1;
+  final favorite = media.any((i) => i.favorite);
+  // the first of them to go from the bin
+  final first = media.reduce((a, b) => (binTrashedAt[b.media_id] ?? double.infinity) < (binTrashedAt[a.media_id] ?? double.infinity) ? b : a);
+  void act(ActionKind kind, String Function(int n) done, {String? folder}) {
+    onDone?.call();
+    runMediaAction(context, library, kind, media: ids, folder: folder, done: done);
+  }
+
   final inBin = place == Place.trash;
   final loose = item.post_id.startsWith('loose:');
   final folder = place?.folder;
@@ -41,39 +56,51 @@ Future<void> showMediaMenu(
           Flexible(child: Text(label, style: danger ? TextStyle(color: Theme.of(context).colorScheme.error) : null)),
         ]),
       );
-  final chosen = await showAppMenu<VoidCallback>(
+  final picked = await showAppMenu<VoidCallback>(
     context: context,
-    position: RelativeRect.fromRect(overlay.globalToLocal(position) & const Size(1, 1), Offset.zero & overlay.size),
+    position: RelativeRect.fromRect((beside == null ? overlay.globalToLocal(position) : _besideOf(overlay.globalToLocal(beside.topLeft) & beside.size, overlay.size)) & const Size(1, 1), Offset.zero & overlay.size),
     items: [
       // how long it has left in the bin, as the other apps say it (not something to tap)
-      if (inBin && _daysLeft(item) != null) ...[
-        MenuEntry<VoidCallback>(enabled: false, child: Row(children: [const Icon(Icons.schedule, size: 20), const SizedBox(width: 12), Text(_daysLeft(item)!)])),
+      if (inBin && _daysLeft(first) != null) ...[
+        MenuEntry<VoidCallback>(enabled: false, child: Row(children: [const Icon(Icons.schedule, size: 20), const SizedBox(width: 12), Text(_daysLeft(first)!)])),
         const PopupMenuDivider(),
       ],
       if (onSelect != null) entry(selected ? Icons.radio_button_unchecked : Icons.check_circle_outline, selected ? L('common.deselect') : L('common.select'), onSelect),
       if (inBin) ...[
-        entry(Icons.restore, L('common.restore'), () => runMediaAction(context, library, ActionKind.restore, media: [item.media_id], done: (n) => L('trash.restored', [n]))),
-        entry(Icons.delete_forever_outlined, L('common.deletePermanently'), () => purgeMedia(context, library, [item.media_id]), danger: true),
+        entry(Icons.restore, L('common.restore'), () => act(ActionKind.restore, (n) => L('trash.restored', [n]))),
+        entry(Icons.delete_forever_outlined, L('common.deletePermanently'), () async {
+          await purgeMedia(context, library, ids);
+          onDone?.call();
+        }, danger: true),
       ] else ...[
         // where it is in 浏览: a loose media on its own, a post's media with its post
-        entry(Icons.dynamic_feed_outlined, loose ? L('grid.revealMedia') : L('grid.revealPost'), () => library.reveal(item), key: 'menu-reveal'),
-        entry(Icons.ios_share, L('viewer.share'), () => shareItems(context, [item]), key: 'menu-share'),
-        entry(item.favorite ? Icons.star_border : Icons.star, item.favorite ? L('common.unfavorite') : L('common.favorite'),
-            () => runMediaAction(context, library, item.favorite ? ActionKind.unfavorite : ActionKind.favorite,
-                media: [item.media_id], done: (n) => L(item.favorite ? 'favorite.removed' : 'favorite.added', [n]))),
-        entry(Icons.sell_outlined, L('card.menu.tagMedia'), () => showTagPicker(context, library, item)),
-        if (!loose) entry(Icons.sell, L('card.menu.tagPost'), () => showTagPicker(context, library, item, wholePost: true)),
-        entry(Icons.create_new_folder_outlined, L('common.addToFolder'), () => addToFolder(context, library, [item])),
+        if (!several) entry(Icons.dynamic_feed_outlined, loose ? L('grid.revealMedia') : L('grid.revealPost'), () => library.reveal(item), key: 'menu-reveal'),
+        entry(Icons.ios_share, L('viewer.share'), () => shareItems(context, media), key: 'menu-share'),
+        entry(favorite ? Icons.star_border : Icons.star, favorite ? L('common.unfavorite') : L('common.favorite'),
+            () => act(favorite ? ActionKind.unfavorite : ActionKind.favorite, (n) => L(favorite ? 'favorite.removed' : 'favorite.added', [n]))),
+        if (!several) entry(Icons.sell_outlined, L('card.menu.tagMedia'), () => showTagPicker(context, library, item)),
+        if (!loose && !several) entry(Icons.sell, L('card.menu.tagPost'), () => showTagPicker(context, library, item, wholePost: true)),
+        entry(Icons.create_new_folder_outlined, L('common.addToFolder'), () async {
+          await addToFolder(context, library, media);
+          onDone?.call();
+        }),
         if (folder != null)
           entry(Icons.folder_off_outlined, L('common.removeFromFolder'),
-              () => runMediaAction(context, library, ActionKind.folderRemove, media: [item.media_id], folder: folder, done: (n) => L('folder.removed', [n, folder]))),
-        entry(Icons.delete_outline, L('grid.trashMedia'), () => runMediaAction(context, library, ActionKind.trash, media: [item.media_id], done: (n) => L('trash.moved', [n])), danger: true),
-        if (!loose)
+              () => act(ActionKind.folderRemove, (n) => L('folder.removed', [n, folder]), folder: folder)),
+        entry(Icons.delete_outline, L(several ? 'grid.moveToTrash' : 'grid.trashMedia'), () => act(ActionKind.trash, (n) => L('trash.moved', [n])), danger: true),
+        if (!loose && !several)
           entry(Icons.delete_sweep_outlined, L('grid.trashPost'), () => runMediaAction(context, library, ActionKind.trash, posts: [item.post_id], done: (n) => L('trash.moved', [n])), danger: true),
       ],
     ],
   );
-  chosen?.call();
+  picked?.call();
+}
+
+/// Where a menu's corner goes to leave [r] in sight: under it, or over it near the screen's foot.
+Offset _besideOf(Rect r, Size screen) {
+  // (the longest for several media: six rows and its padding)
+  const height = 6 * kMinInteractiveDimension + 12, gap = 16.0;
+  return Offset(r.left, screen.height - r.bottom - gap >= height || r.top < height + gap ? r.bottom + gap : r.top - gap - height);
 }
 
 /// Runs an action and leaves a message with 撤销.

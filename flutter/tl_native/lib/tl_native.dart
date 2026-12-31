@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -9,13 +10,58 @@ class TlNative {
   TlNative._();
   static const _channel = MethodChannel('tl/native');
 
+  static void Function(List<String>)? _dropped;
+  static void Function(int batch)? _dragBegan;
+  static Future<String?> Function(int batch, int index)? _dragFile;
+
+  static Future<Object?> _called(MethodCall call) async {
+    switch (call.method) {
+      case 'dropped':
+        _dropped?.call((call.arguments as List).cast<String>());
+      case 'dragBegan':
+        _dragBegan?.call(call.arguments as int);
+      case 'dragFile':
+        final [batch, index] = (call.arguments as List).cast<int>();
+        return _dragFile?.call(batch, index);
+    }
+    return null;
+  }
+
   /// Files dropped on the window (iOS): copies in the app's temporary folder.
   static set onDropped(void Function(List<String>)? f) {
-    _channel.setMethodCallHandler(f == null
-        ? null
-        : (call) async {
-            if (call.method == 'dropped') f((call.arguments as List).cast<String>());
-          });
+    _dropped = f;
+    _channel.setMethodCallHandler(_called);
+  }
+
+  /// iOS: [began]: the batch made ready has been lifted and moved. [file]: the path of one of its
+  /// files is wanted, after the drop (null: it cannot be had).
+  static void onDrag({required void Function(int batch) began, required Future<String?> Function(int batch, int index) file}) {
+    _dragBegan = began;
+    _dragFile = file;
+    _channel.setMethodCallHandler(_called);
+  }
+
+  /// iOS: what a touch held inside [at] (window points) lifts from now on: files of these names,
+  /// drawn as [pixels] (RGBA). No names: nothing.
+  static Future<void> dragReady(int batch, List<String> names, Rect at, List<int>? pixels, int width, int height) async {
+    try {
+      await _channel.invokeMethod<void>('dragReady', {
+        'batch': batch, 'names': names, 'at': [at.left, at.top, at.width, at.height], 'pixels': pixels, 'width': width, 'height': height,
+      });
+    } on MissingPluginException {
+      return;
+    }
+  }
+
+  /// Android: drags the files out from under the finger, drawn as [pixels] (RGBA).
+  static Future<bool> dragStart(List<String> paths, List<int> pixels, int width, int height) async {
+    try {
+      return await _channel.invokeMethod<bool>('dragStart', {'paths': paths, 'pixels': pixels, 'width': width, 'height': height}) ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
   }
 
   /// (The Mac too: the unit tests run there, on its AVFoundation.)

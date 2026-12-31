@@ -244,6 +244,7 @@
   "download.reason.private.hint": "「アカウントの Cookie」に、この投稿を見られるアカウント（作者をフォローしているアカウントなど）の Cookie を追加してから再試行してください。",
   "download.reason.rate_limited": "リクエストが多すぎます",
   "download.reason.rate_limited.hint": "X が一時的にリクエストを制限しています。数分待って再試行するか、同時数を下げて間隔を長くしてください。",
+  "drag.away": "ほかのデバイスにあるオリジナルが含まれるため、ドラッグで取り出せません。共有を使うと先に取得します。",
   "drop.hint": "ドロップして読み込む",
   "export.done": "書き出し完了",
   "export.doneIncomplete": "書き出し完了（一部未書き出し）",

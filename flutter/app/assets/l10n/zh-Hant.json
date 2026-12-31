@@ -244,6 +244,7 @@
   "download.reason.private.hint": "在「帳號 Cookie」中加入一個能看到這則貼文的帳號（例如追蹤了作者的帳號）的 Cookie，然後重試。",
   "download.reason.rate_limited": "請求太頻繁",
   "download.reason.rate_limited.hint": "X 暫時限制了請求。等幾分鐘再重試，或者調低同時下載數、調高間隔。",
+  "drag.away": "有原圖在其他裝置上，無法直接拖出。請用分享，會先取回原圖。",
   "drop.hint": "放開以匯入",
   "export.done": "匯出完成",
   "export.doneIncomplete": "匯出完成（有遺漏）",

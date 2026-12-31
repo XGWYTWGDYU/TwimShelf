@@ -9,13 +9,16 @@ import android.media.MediaMetadataRetriever
 import android.os.Handler
 import android.os.Looper
 import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.embedding.engine.plugins.activity.ActivityAware
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.concurrent.Executors
 
 /** `tl/native`: what Dart would do slowly. */
-class TlNativePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
+class TlNativePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware {
+    private var activity: android.app.Activity? = null
     private var channel: MethodChannel? = null
     private var context: android.content.Context? = null
     /** Poster frames decode a few at a time (hardware decoders are few). */
@@ -69,9 +72,36 @@ class TlNativePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                 result.success(true)
             }
+            "dragStart" -> result.success(try { dragStart(call) } catch (_: Exception) { false })
             "updatesDir" -> result.success(context?.let { File(it.cacheDir, "updates").also { d -> d.mkdirs() }.path })
             else -> result.notImplemented()
         }
+    }
+
+    override fun onAttachedToActivity(binding: ActivityPluginBinding) { activity = binding.activity }
+    override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) { activity = binding.activity }
+    override fun onDetachedFromActivityForConfigChanges() { activity = null }
+    override fun onDetachedFromActivity() { activity = null }
+
+    /** Media dragged out from under the finger, into another app beside this one. */
+    private fun dragStart(call: MethodCall): Boolean {
+        val on = activity ?: return false
+        val paths = call.argument<List<String>>("paths")?.takeIf { it.isNotEmpty() } ?: return false
+        val pixels = call.argument<ByteArray>("pixels") ?: return false
+        val picture = Bitmap.createBitmap(call.argument<Int>("width")!!, call.argument<Int>("height")!!, Bitmap.Config.ARGB_8888)
+        picture.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(pixels))
+        val uris = paths.map { androidx.core.content.FileProvider.getUriForFile(on, on.packageName + ".tlfiles", File(it)) }
+        val clip = android.content.ClipData(File(paths[0]).name, uris.map { on.contentResolver.getType(it) ?: "*/*" }.distinct().toTypedArray(), android.content.ClipData.Item(uris[0]))
+        for (uri in uris.drop(1)) clip.addItem(android.content.ClipData.Item(uri))
+        val shadow = object : android.view.View.DragShadowBuilder() {
+            override fun onProvideShadowMetrics(size: android.graphics.Point, touch: android.graphics.Point) {
+                size.set(picture.width, picture.height)
+                touch.set(picture.width / 2, picture.height / 2)
+            }
+            override fun onDrawShadow(canvas: Canvas) { canvas.drawBitmap(picture, 0f, 0f, null) }
+        }
+        return on.window.decorView.startDragAndDrop(clip, shadow, null,
+            android.view.View.DRAG_FLAG_GLOBAL or android.view.View.DRAG_FLAG_GLOBAL_URI_READ)
     }
 
     /** One frame in the video's own shape (a card of 浏览 shows it until the video plays). */

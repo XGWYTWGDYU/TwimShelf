@@ -1,4 +1,7 @@
 
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:tl_core/tl_core.dart';
 
@@ -8,6 +11,7 @@ import '../app/prefs.dart';
 
 import 'package:flutter/services.dart';
 
+import '../actions/drag_out.dart';
 import '../actions/folder_actions.dart';
 import '../actions/media_actions.dart';
 import '../actions/search_export.dart';
@@ -179,6 +183,73 @@ class _GridPageState extends State<GridPage> {
   }
 
   void _endSelecting() => setState(() => _selected = null);
+
+  /// What a slide began with, and whether it chooses or takes out.
+  Set<String> _slideBase = const {};
+  bool _slideAdds = true;
+
+  /// A finger slides over tiles while selecting: all between the first and the last are chosen, or
+  /// taken out when the first one was.
+  void _slide(int from, int to, {required bool begins}) {
+    final items = _items!, chosen = _selected;
+    if (chosen == null || from >= items.length || to >= items.length) return;
+    if (begins) {
+      _slideBase = {...chosen};
+      _slideAdds = !chosen.contains(items[from].media_id);
+    }
+    final over = {for (var i = math.min(from, to); i <= math.max(from, to); i++) items[i].media_id};
+    setState(() => _selected = _slideAdds ? _slideBase.union(over) : _slideBase.difference(over));
+  }
+
+  bool _menuOpen = false;
+
+  /// The long-press menu: on one of the chosen for all of them, gathered in a pile; on another tile
+  /// for that one alone.
+  Future<void> _menu(int i, Offset at) async {
+    HapticFeedback.mediumImpact();
+    final item = _items![i], id = item.media_id;
+    final chosen = _selected?.contains(id) ?? false, all = chosen ? _chosen : null;
+    final pile = all != null && all.length > 1 ? _grid.currentState?.gather(i) : null;
+    _menuOpen = true;
+    await showMediaMenu(context, library: widget.library, item: item, position: at, place: widget.place, selected: chosen, chosen: all, beside: pile,
+        onDone: () {
+          if (chosen && mounted) _endSelecting();
+        },
+        onSelect: () => setState(() {
+              final s = _selected ??= <String>{};
+              s.contains(id) ? s.remove(id) : s.add(id);
+            }));
+    _menuOpen = false;
+    _grid.currentState?.scatter();
+  }
+
+  /// What a drag that begins on this tile takes along: while selecting, and never from the bin.
+  List<FeedItem> _draggedFrom(int i) {
+    if (_selected == null || widget.place == Place.trash) return const [];
+    final item = _items![i];
+    return _selected!.contains(item.media_id) ? _chosen : [item];
+  }
+
+  void _touch(int? i) {
+    final items = i == null ? const <FeedItem>[] : _draggedFrom(i);
+    final at = i == null ? null : _grid.currentState?.tileGlobalRect(_items![i].media_id);
+    if (items.isEmpty || at == null) return DragOut.notReady();
+    unawaited(DragOut.ready(context, items, at, _grid.currentState?.pictureOf(i!), _dragBegan));
+  }
+
+  /// The media are under the finger now: the menu and the pile make way.
+  void _dragBegan() {
+    if (mounted && _menuOpen) Navigator.of(context).pop();
+  }
+
+  Future<void> _dragOut(int i) async {
+    final items = _draggedFrom(i);
+    final picture = items.isEmpty ? null : _grid.currentState?.pilePicture(i, items.length, Theme.of(context).colorScheme.primary);
+    if (picture == null) return;
+    final began = await DragOut.start(context, items, picture);
+    picture.dispose();
+    if (began) _dragBegan();
+  }
 
   /// Several at once are asked about first, as in the other apps.
   Future<bool> _confirmTrash(int count) async =>
@@ -438,15 +509,11 @@ class _GridPageState extends State<GridPage> {
                         media: [items[i].media_id], done: (n) => L('favorite.removed', [n]));
                   },
                   onLongPress: (i, at) {
-                    HapticFeedback.mediumImpact();
-                    final id = items[i].media_id;
-                    showMediaMenu(context, library: widget.library, item: items[i], position: at, place: widget.place,
-                        selected: _selected?.contains(id) ?? false,
-                        onSelect: () => setState(() {
-                              final s = _selected ??= <String>{};
-                              s.contains(id) ? s.remove(id) : s.add(id);
-                            }));
+                    _menu(i, at);
                   },
+                  onSlide: _slide,
+                  onTouch: _touch,
+                  onDragOut: _dragOut,
                   onOpen: (i) {
                     if (selected != null) {
                       _toggle(i);

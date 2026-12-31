@@ -250,6 +250,7 @@
   "download.reason.private.hint": "Add the cookie of an account that can see this post (for example, one that follows the author) under Account Cookie, then retry.",
   "download.reason.rate_limited": "Too many requests",
   "download.reason.rate_limited.hint": "X is limiting requests for now. Wait a few minutes and retry, or lower the concurrency and raise the interval.",
+  "drag.away": "An original is on another device, so these can’t be dragged out. Share fetches it first.",
   "drop.hint": "Drop to import",
   "export.done": "Export Complete",
   "export.doneIncomplete": "Export Complete (Some Items Left Out)",

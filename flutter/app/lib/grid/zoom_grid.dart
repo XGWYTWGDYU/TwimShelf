@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
@@ -28,6 +29,9 @@ class ZoomGrid extends StatefulWidget {
     this.onOpen,
     this.onUnfavorite,
     this.onLongPress,
+    this.onSlide,
+    this.onTouch,
+    this.onDragOut,
     this.initialLevel = 2,
     this.padding = EdgeInsets.zero,
     this.selected,
@@ -39,6 +43,13 @@ class ZoomGrid extends StatefulWidget {
   final void Function(int index)? onOpen;
   final void Function(int index)? onUnfavorite;
   final void Function(int index, Offset globalPosition)? onLongPress;
+  /// While selecting: a finger slides sideways over the tiles, from the first to the one under it
+  /// now (a vertical one scrolls).
+  final void Function(int from, int to, {required bool begins})? onSlide;
+  /// A finger comes down on a tile, or (null) all have gone.
+  final void Function(int? index)? onTouch;
+  /// A tile held is moved away.
+  final void Function(int index)? onDragOut;
   /// The zoom level it opens at (0 is the densest).
   final int initialLevel;
   /// Room kept free at the top and bottom (bars over the grid); the grid scrolls under it.
@@ -52,7 +63,7 @@ class ZoomGrid extends StatefulWidget {
   State<ZoomGrid> createState() => ZoomGridState();
 }
 
-class ZoomGridState extends State<ZoomGrid> with SingleTickerProviderStateMixin {
+class ZoomGridState extends State<ZoomGrid> with TickerProviderStateMixin {
   ZoomEngine? _engine;
   final _scroll = ScrollController();
   late final Ticker _ticker = createTicker(_onTick);
@@ -96,6 +107,51 @@ class ZoomGridState extends State<ZoomGrid> with SingleTickerProviderStateMixin 
     return found;
   }
 
+  // ---------- the chosen media in one pile ----------
+
+  late final AnimationController _pile = AnimationController(vsync: this, duration: const Duration(milliseconds: 260), reverseDuration: const Duration(milliseconds: 200));
+  int? _pileAt;
+
+  /// The chosen media on screen, in one pile at a tile of them with their number, as the native
+  /// grid's under its menu; [scatter] sends them back. The tile's place on the screen.
+  Rect? gather(int index) {
+    final here = _tileLocalRect(index);
+    final box = context.findRenderObject() as RenderBox?;
+    if (here == null || box == null) return null;
+    _pileAt = index;
+    MediaQuery.disableAnimationsOf(context) ? _pile.value = 1 : _pile.forward(from: 0);
+    return box.localToGlobal(here.topLeft) & here.size;
+  }
+
+  void scatter() {
+    if (_pileAt == null) return;
+    MediaQuery.disableAnimationsOf(context) ? _pile.value = 0 : _pile.reverse();
+  }
+
+  @visibleForTesting
+  double get gathered => _pile.value;
+
+  /// The picture drawn for a tile now.
+  ui.Image? pictureOf(int index) => widget.store.image(widget.items[index].media_id, (_engine?.info.side ?? 0) * _scale, item: widget.items[index]);
+
+  /// The tile as a drag shows it, with the number of them all.
+  ui.Image? pilePicture(int index, int count, Color accent) {
+    final img = pictureOf(index), side = (_engine?.info.side ?? 0).clamp(80.0, 160.0);
+    if (img == null) return null;
+    final recorder = ui.PictureRecorder(), room = 14.0, whole = side + room * 2;
+    final canvas = Canvas(recorder, Offset.zero & Size.square(whole * _scale))..scale(_scale);
+    final r = RRect.fromRectAndRadius(Rect.fromLTWH(room, room, side, side), const Radius.circular(8));
+    canvas.save();
+    canvas.clipRRect(r);
+    canvas.drawImageRect(img, Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()), r.outerRect, Paint()..filterQuality = FilterQuality.medium);
+    canvas.restore();
+    if (count > 1) paintPileCount(canvas, r.outerRect.topRight, count, accent, 1);
+    final picture = recorder.endRecording(), side0 = (whole * _scale).ceil();
+    final out = picture.toImageSync(side0, side0);
+    picture.dispose();
+    return out;
+  }
+
   double get _now => SchedulerBinding.instance.currentSystemFrameTimeStamp.inMicroseconds / 1e6;
 
   @override
@@ -120,6 +176,7 @@ class ZoomGridState extends State<ZoomGrid> with SingleTickerProviderStateMixin 
   void dispose() {
     widget.store.removeLoadedListener(_requestFrame);
     _repaint.dispose();
+    _pile.dispose();
     _ticker.dispose();
     _scroll.dispose();
     super.dispose();
@@ -264,6 +321,7 @@ class ZoomGridState extends State<ZoomGrid> with SingleTickerProviderStateMixin 
     // settle is (the engine keeps the picture still). Any other touch ends the settle, to scroll.
     if (!(_settling && _pointers.length == 1)) _interruptSettle();
     _pointers[ev.pointer] = ev.localPosition;
+    if (_pointers.length == 1) widget.onTouch?.call(_indexAt(ev.localPosition));
     if (_pointers.length == 2) {
       final p = _pointers.values.toList();
       _pinchStartDistance = (p[0] - p[1]).distance;
@@ -283,6 +341,7 @@ class ZoomGridState extends State<ZoomGrid> with SingleTickerProviderStateMixin 
   void _pointerUp(PointerEvent ev) {
     final wasPinching = _pointers.length >= 2;
     _pointers.remove(ev.pointer);
+    if (_pointers.isEmpty) widget.onTouch?.call(null);
     if (wasPinching && _pointers.length < 2) {
       _pinchStartDistance = 0;
       _endPinch();
@@ -367,6 +426,9 @@ class ZoomGridState extends State<ZoomGrid> with SingleTickerProviderStateMixin 
 
   // ---------- taps ----------
 
+  /// The tile a long press holds, until it is moved away; the one a slide began on.
+  int? _held, _slideFrom;
+
   int? _indexAt(Offset p) => _zooming ? null : _engine?.indexAt(p.dx, p.dy);
 
   Rect? _tileLocalRect(int index) {
@@ -420,9 +482,30 @@ class ZoomGridState extends State<ZoomGrid> with SingleTickerProviderStateMixin 
             }
           },
           onLongPressStart: (d) {
-            final i = _indexAt(d.localPosition);
+            final i = _held = _indexAt(d.localPosition);
             if (i != null) widget.onLongPress?.call(i, d.globalPosition);
           },
+          onLongPressMoveUpdate: (d) {
+            final i = _held;
+            if (i == null || d.offsetFromOrigin.distance < 14) return;
+            _held = null;
+            widget.onDragOut?.call(i);
+          },
+          // (from where the finger came down, not from where it was found to slide)
+          dragStartBehavior: DragStartBehavior.down,
+          onHorizontalDragStart: widget.selected == null || widget.onSlide == null
+              ? null
+              : (d) {
+                  final i = _slideFrom = _pointers.length > 1 ? null : _indexAt(d.localPosition);
+                  if (i != null) widget.onSlide!(i, i, begins: true);
+                },
+          onHorizontalDragUpdate: widget.selected == null || widget.onSlide == null
+              ? null
+              : (d) {
+                  final from = _slideFrom, to = _indexAt(d.localPosition);
+                  if (from != null && to != null) widget.onSlide!(from, to, begins: false);
+                },
+          onHorizontalDragEnd: widget.selected == null || widget.onSlide == null ? null : (_) => _slideFrom = null,
           // a mouse's way to the same menu
           onSecondaryTapUp: (d) {
             final i = _indexAt(d.localPosition);
@@ -467,9 +550,7 @@ class ZoomGridState extends State<ZoomGrid> with SingleTickerProviderStateMixin 
 class _GridPainter extends CustomPainter {
   _GridPainter(this.state, this.placeholder, this.badge, this.dpr, this.accent)
       : super(
-          repaint: state.widget.hiddenMediaId == null
-              ? state._repaint
-              : Listenable.merge([state._repaint, state.widget.hiddenMediaId!]),
+          repaint: Listenable.merge([state._repaint, state._pile, ?state.widget.hiddenMediaId]),
         );
   final Color accent;
   static final _check = TextPainter(
@@ -506,6 +587,8 @@ class _GridPainter extends CustomPainter {
     final empty = Paint();
     canvas.clipRect(Offset.zero & size);
     var first = items.length, last = -1;
+    final pile = Curves.easeOutCubic.transform(state._pile.value), pileAt = pile > 0 ? state._pileAt : null;
+    final gathered = <(int, Rect, ui.Image?)>[];
     e.tiles((t) {
       if (t.index >= items.length) return;
       first = math.min(first, t.index);
@@ -516,6 +599,10 @@ class _GridPainter extends CustomPainter {
           topLeft: Radius.circular(t.radiusLeft), topRight: Radius.circular(t.radiusRight),
           bottomRight: Radius.circular(t.radiusRight), bottomLeft: Radius.circular(t.radiusLeft));
       final img = store.image(item.media_id, t.side * dpr, item: item);
+      if (pileAt != null && (t.index == pileAt || (state.widget.selected?.contains(t.index) ?? false))) {
+        gathered.add((t.index, rect, img));
+        return;
+      }
       if (item.media_id == state.widget.hiddenMediaId?.value) {
         empty.color = placeholder.withValues(alpha: placeholder.a * t.alpha);
         canvas.drawRRect(rrect, empty);
@@ -547,6 +634,7 @@ class _GridPainter extends CustomPainter {
         if (on) _check.paint(canvas, c - Offset(_check.width / 2, _check.height / 2));
       }
     });
+    if (pileAt != null) _paintPile(canvas, size, gathered, pileAt, pile, state.widget.selected?.length ?? 1);
     // One viewport on either side: visible requests were queued first.
     if (last >= first) {
       final margin = last - first + 1;
@@ -557,6 +645,55 @@ class _GridPainter extends CustomPainter {
     store.endFrame();
   }
 
+  /// The chosen tiles on their way into a pile at [at] ([p] 0 to 1), the nearest on top of the others.
+  void _paintPile(Canvas canvas, Size size, List<(int, Rect, ui.Image?)> tiles, int at, double p, int count) {
+    final top = tiles.where((t) => t.$1 == at).firstOrNull;
+    if (top == null) return;
+    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.black.withValues(alpha: 0.28 * p));
+    final others = tiles.where((t) => t.$1 != at).toList()
+      ..sort((a, b) => (b.$2.center - top.$2.center).distanceSquared.compareTo((a.$2.center - top.$2.center).distanceSquared));
+    for (final (n, (_, rect, img)) in [...others, top].indexed) {
+      final under = others.length - n; // 0: the one held
+      canvas.save();
+      final c = Offset.lerp(rect.center, top.$2.center, p)!;
+      canvas.translate(c.dx, c.dy);
+      canvas.rotate(p * switch (under) { 0 => 0, 1 => 0.10, 2 => -0.12, _ => 0.05 });
+      canvas.scale(1 + (under == 0 ? 0.08 : 0.02) * p);
+      final r = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: rect.width, height: rect.height), Radius.circular(8 * p));
+      // (three show under the one held; the shadows of a whole screenful would be black)
+      final alpha = under > 3 ? 1 - p : 1.0;
+      if (under <= 3) canvas.drawShadow(Path()..addRRect(r), Colors.black, 8 * p, false);
+      if (img == null) {
+        canvas.drawRRect(r, Paint()..color = placeholder.withValues(alpha: alpha));
+      } else {
+        canvas.clipRRect(r);
+        canvas.drawImageRect(img, Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()), r.outerRect,
+            Paint()..filterQuality = FilterQuality.medium..color = Color.fromRGBO(255, 255, 255, alpha));
+      }
+      canvas.restore();
+    }
+    paintPileCount(canvas, top.$2.topRight + Offset(top.$2.width * 0.04, -top.$2.height * 0.04) * p, count, accent, p);
+  }
+
   @override
   bool shouldRepaint(_GridPainter old) => true;
+}
+
+/// How many are in a pile, at its corner.
+void paintPileCount(Canvas canvas, Offset at, int count, Color accent, double shown) {
+  if (shown <= 0) return;
+  final text = TextPainter(
+    text: TextSpan(text: '$count', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Colors.white)),
+    textDirection: TextDirection.ltr,
+  )..layout();
+  final box = Rect.fromCenter(center: Offset.zero, width: math.max(26, text.width + 14), height: 26);
+  canvas.save();
+  // (never off the edge the pile stands at)
+  final screen = canvas.getLocalClipBounds();
+  canvas.translate(math.min(at.dx, screen.right - box.width / 2 - 2), math.max(at.dy, screen.top + box.height / 2 + 2));
+  canvas.scale(shown);
+  canvas.drawRRect(RRect.fromRectAndRadius(box, const Radius.circular(13)), Paint()..color = accent);
+  text.paint(canvas, Offset(-text.width / 2, -text.height / 2));
+  text.dispose();
+  canvas.restore();
 }

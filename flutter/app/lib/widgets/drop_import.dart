@@ -4,6 +4,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart';
 import 'package:tl_native/tl_native.dart';
 
+import '../actions/drag_out.dart';
 import '../l10n/l10n.dart';
 import '../platform/share_inbox.dart';
 import '../platform/os.dart';
@@ -75,10 +76,12 @@ class _DropImportState extends State<DropImport> {
     ]);
     if (OS.isIOS) return page;
     return DropTarget(
-      onDragEntered: (_) => setState(() => _over = true),
+      // (what this app drags itself is in the library already)
+      onDragEntered: (_) => setState(() => _over = !DragOut.active),
       onDragExited: (_) => setState(() => _over = false),
       onDragDone: (d) {
         setState(() => _over = false);
+        if (DragOut.active) return;
         _dropped([for (final f in d.files) f.path]);
       },
       child: page,
