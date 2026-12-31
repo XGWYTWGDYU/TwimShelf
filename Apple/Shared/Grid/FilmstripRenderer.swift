@@ -6,7 +6,6 @@ private struct StripShape {
     var rect: SIMD4<Float>
     var color: SIMD4<Float>
     var radius: Float = 0
-    var line: Float = 0
     var kind: UInt32
     /// Of a frame: 1 open on the left, 2 on the right. Of a tab: its number.
     var info: UInt32 = 0
@@ -75,7 +74,7 @@ final class FilmstripRenderer {
             let a = all.count
             all.append(StripShape(rect: SIMD4(Float(l.x0), 0, Float(l.x1 - l.x0), Float(page.height)), color: paper, kind: 0))
             for f in p.frames[l.frames] {
-                all.append(StripShape(rect: rect(f.rect), color: color(f.color), radius: Float(p.sizes.frameRadius), line: Float(p.sizes.line), kind: 1, info: (f.openLeft ? 1 : 0) | (f.openRight ? 2 : 0)))
+                all.append(StripShape(rect: rect(f.rect), color: color(f.color), radius: Float(p.sizes.frameRadius), kind: 1, info: (f.openLeft ? 1 : 0) | (f.openRight ? 2 : 0)))
             }
             let b = all.count
             for t in p.tabs[l.tabs] {

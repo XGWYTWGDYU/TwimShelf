@@ -231,14 +231,13 @@ fragment float4 veilFragment(VeilOut in [[stage_in]], texture2d<float> strip [[t
     return float4(rgb * a * shade, 1.0 - (1.0 - a) * shade);
 }
 
-// Filmstrips (FilmstripRenderer.swift): the frame round the media of a post, and the tab with their number.
+// Filmstrips (FilmstripRenderer.swift): the tray under the media of a post, and the tab with their number.
 
 // Must match `StripShape` in FilmstripRenderer.swift (stride 48).
 struct StripShape {
     float4 rect;        // x, y, width, height (points)
     float4 color;       // premultiplied
     float  radius;
-    float  line;        // of a frame, points
     uint   kind;        // 0 the page's colour under a layout, 1 frame, 2 tab
     uint   info;        // frame: bit0 open on the left, bit1 on the right; tab: the number
 };
@@ -249,7 +248,6 @@ struct StripOut {
     float2 size [[flat]];
     float4 color [[flat]];
     float  radius [[flat]];
-    float  line [[flat]];
     uint   kind [[flat]];
     uint   info [[flat]];
 };
@@ -265,7 +263,6 @@ vertex StripOut stripVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
     o.size = s.rect.zw;
     o.color = s.color;
     o.radius = s.radius;
-    o.line = s.line;
     o.kind = s.kind;
     o.info = s.info;
     return o;
@@ -279,13 +276,13 @@ static float roundedBox(float2 p, float2 a, float2 b, float r) {
 fragment float4 stripFragment(StripOut in [[stage_in]], texture2d<float> digits [[texture(0)]], constant StripUniforms &u [[buffer(1)]]) {
     constexpr sampler smp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     float2 p = in.local, size = in.size;
-    // where a post goes on in another row, the two lines run straight to the end
+    // where a post goes on in another row, the tray runs straight to the end
     float sides = cover(-p.x, u.scale) * cover(p.x - size.x, u.scale);
     if (in.kind == 0) return in.color * sides;
     if (in.kind == 1) {
         float2 a = float2((in.info & 1u) ? -4 * in.radius : 0.0, 0), b = float2(size.x + ((in.info & 2u) ? 4 * in.radius : 0.0), size.y);
         float d = roundedBox(p, a, b, min(in.radius, size.y * 0.5));
-        return in.color * (cover(d, u.scale) * (1.0 - cover(d + in.line, u.scale)) * sides);
+        return in.color * (cover(d, u.scale) * sides);
     }
     // a tab: round on the left, a point on the right
     float H = size.y, point = 0.42 * H;

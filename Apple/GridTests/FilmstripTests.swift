@@ -225,11 +225,26 @@ final class FilmstripTests: XCTestCase {
         func dot(_ x: CGFloat, _ y: CGFloat) -> [Int] { at(Int(x * 3), Int(y * 3)) }
         for f in s.picture.frames where f.rect.maxY < 870 && f.rect.minY > 0 {
             let c = FilmstripRenderer.colors[f.color] * 255, want = [Int(c.x.rounded()), Int(c.y.rounded()), Int(c.z.rounded())]
-            XCTAssertEqual(dot(f.rect.midX, f.rect.maxY - z.line / 2), want, "its line")
-            XCTAssertEqual(dot(f.rect.midX, f.rect.maxY - z.line - z.pad / 2), [255, 255, 255], "the room inside it")
-            if f.rect.maxX < 400 { XCTAssertEqual(dot(f.rect.maxX - z.line / 2, f.rect.midY), want, "closed on the right") }
-            if f.openRight { XCTAssertNotEqual(dot(f.rect.maxX - z.line / 2, f.rect.midY), want, "open on the right") }
-            if f.openLeft { XCTAssertNotEqual(dot(f.rect.minX + z.line / 2, f.rect.midY), want, "open on the left") }
+            XCTAssertEqual(dot(f.rect.midX, f.rect.maxY - 1), want, "below the media")
+            XCTAssertEqual(dot(f.rect.midX, f.rect.maxY - z.edge + 1), want, "up to them")
+            if f.rect.maxX < 400 { XCTAssertEqual(dot(f.rect.maxX - 1, f.rect.midY), want, "beside them") }
+            if f.openRight { XCTAssertNotEqual(dot(f.rect.maxX - 1, f.rect.midY), want, "open on the right") }
+            if f.openLeft { XCTAssertNotEqual(dot(f.rect.minX + 1, f.rect.midY), want, "open on the left") }
+            // between two media of the strip
+            let on = t.filter { f.rect.contains(CGPoint(x: $0.x + $0.side / 2, y: $0.y + $0.side / 2)) }
+            for a in on where a.x + a.side + z.inside < f.rect.maxX - z.edge { XCTAssertEqual(dot(a.x + a.side + z.inside / 2, a.y + a.side / 2), want, "between them") }
+            // nothing on a tray is of the page's colour (white, lighter than each media here)
+            var light = 0
+            for y in Int(f.rect.minY * 3) + 2..<Int(f.rect.maxY * 3) - 2 {
+                for x in Int(f.rect.minX * 3) + 2..<Int(f.rect.maxX * 3) - 2 {
+                    let p = CGPoint(x: CGFloat(x) / 3, y: CGFloat(y) / 3), r = z.frameRadius
+                    let corner = min(p.x - f.rect.minX, f.rect.maxX - p.x) < r && min(p.y - f.rect.minY, f.rect.maxY - p.y) < r
+                    if corner || s.picture.tabs.contains(where: { $0.rect.insetBy(dx: -1, dy: -1).contains(p) }) { continue }
+                    let c = at(x, y)
+                    if (0..<3).contains(where: { c[$0] > max(want[$0], [221, 210, 201][$0]) + 2 }) { light += 1 }
+                }
+            }
+            XCTAssertEqual(light, 0, "the page shows through a tray")
         }
         for (level, name) in [(0, "rest-10"), (1, "rest-5"), (3, "rest-1")] {
             let s = Self.scene(s.tiles.reduce(into: [String: Int]()) { $0[$1.post!.id] = $1.post!.count }.sorted { Int($0.key.dropFirst())! < Int($1.key.dropFirst())! }.map(\.value), level: level)
