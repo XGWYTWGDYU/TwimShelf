@@ -185,6 +185,7 @@ class _PhotoPage extends StatefulWidget {
     required this.onZoomed,
     required this.onClose,
     required this.onTap,
+    this.original,
     this.previewCacheWidth,
     this.thumbFallback,
     this.cropSource = false,
@@ -195,6 +196,8 @@ class _PhotoPage extends StatefulWidget {
   final VoidCallback onClose;
   /// A single tap: the viewer shows or hides its controls and the post's text.
   final VoidCallback onTap;
+  /// The original's file, once it is known to be here.
+  final String? original;
   final int? previewCacheWidth;
   final ui.Image? thumbFallback;
   final bool cropSource;
@@ -230,6 +233,18 @@ class _PhotoPageState extends State<_PhotoPage> with SingleTickerProviderStateMi
     _anim.dispose();
     _transform.dispose();
     super.dispose();
+  }
+
+  /// The photo has been drawn: it stays, zoomed as it is, until its original can take its place.
+  /// (Going back to the tile's square for that moment, its sides would flash.)
+  bool _drawn = false;
+  /// Another try at a photo that could not be drawn before its original came.
+  int _try = 0;
+
+  @override
+  void didUpdateWidget(_PhotoPage old) {
+    super.didUpdateWidget(old);
+    if (widget.original != old.original && !_drawn) _try++;
   }
 
   bool _wasZoomed = false;
@@ -283,11 +298,13 @@ class _PhotoPageState extends State<_PhotoPage> with SingleTickerProviderStateMi
             maxScale: 6,
             child: SizedBox.expand(
               child: Image(
+                key: ValueKey(_try),
                 image: image(widget.item, px),
                 fit: BoxFit.contain,
                 gaplessPlayback: true,
                 frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-                  if (wasSynchronouslyLoaded || frame != null) return child;
+                  if (wasSynchronouslyLoaded || frame != null) _drawn = true;
+                  if (_drawn) return child;
                   final cardPx = widget.previewCacheWidth;
                   if (cardPx != null) {
                     return SizedBox.expand(

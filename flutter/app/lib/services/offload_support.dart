@@ -106,8 +106,13 @@ class OffloadSupport {
     return made;
   }
 
+  @visibleForTesting
+  static MediaViewPath? Function(String mediaId)? viewPathForTest;
+
   /// Resolves the best path to display a media (original if present, else preview).
   static MediaViewPath? viewPath(String mediaId) {
+    final fake = viewPathForTest;
+    if (fake != null) return fake(mediaId);
     try {
       return Core.mediaViewPath(mediaId);
     } catch (_) {

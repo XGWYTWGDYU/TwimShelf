@@ -675,8 +675,9 @@ class _ViewerPageState extends State<ViewerPage> with SingleTickerProviderStateM
               fit: StackFit.expand,
               children: [
                 _PhotoPage(
-                  key: ValueKey('photo-${item.media_id}-${_ensuredPaths[item.media_id] ?? "p"}'),
+                  key: ValueKey('photo-${item.media_id}'),
                   item: item,
+                  original: _ensuredPaths[item.media_id],
                   previewCacheWidth: widget.previewCacheWidth?.call(item.media_id),
                   thumbFallback: thumb,
                   cropSource: widget.cropSource,
