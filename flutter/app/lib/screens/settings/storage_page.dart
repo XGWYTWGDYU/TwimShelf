@@ -18,8 +18,11 @@ import '../../services/format.dart';
 /// what each part holds. The same groups and the same actions as the native apps': how it compares
 /// with the free space, clearing what can be made again or was asked to go, managing the models.
 class StoragePage extends StatefulWidget {
-  const StoragePage({super.key, required this.library, required this.onDeleteEverything});
+  const StoragePage({super.key, required this.library, required this.onDeleteEverything, @visibleForTesting this.measure});
   final LibraryModel library;
+
+  /// Instead of asking the core (tests).
+  final Future<StorageUsage> Function()? measure;
 
   /// 清除所有数据, asked first.
   final Future<void> Function() onDeleteEverything;
@@ -95,8 +98,7 @@ class _StoragePageState extends State<StoragePage> {
       _error = null;
     });
     try {
-      final places = await storagePlaces(widget.library.thumbs.cacheDir);
-      final u = await loadStorageUsage(places);
+      final u = await (widget.measure?.call() ?? storagePlaces(widget.library.thumbs.cacheDir).then(loadStorageUsage));
       if (mounted) {
         setState(() => _usage = u);
       }
@@ -188,7 +190,7 @@ class _StoragePageState extends State<StoragePage> {
                       ]),
                     ),
                     for (final (title, keys) in _sections) _section(context, u, title, keys),
-                    _wipeSection(),
+                    _wipeSection(margin: 0),
                   ]),
                 ),
               ),
@@ -197,7 +199,7 @@ class _StoragePageState extends State<StoragePage> {
   }
 
   /// Clearing everything this device holds: last on the page, whether or not it could be measured.
-  Widget _wipeSection() => SettingsSection(footer: L('settings.wipe.footer'), children: [
+  Widget _wipeSection({double margin = 16}) => SettingsSection(margin: margin, footer: L('settings.wipe.footer'), children: [
         ListTile(
           key: const ValueKey('storage-wipe'),
           leading: const SettingsIcon(Icons.delete_forever, danger: true),

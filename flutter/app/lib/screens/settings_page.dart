@@ -745,9 +745,11 @@ class SettingsPiece extends StatelessWidget {
 }
 
 class _Section extends StatelessWidget {
-  const _Section({super.key, this.title, this.footer, required this.children});
+  const _Section({super.key, this.title, this.footer, this.margin = 16, required this.children});
   final String? title;
   final String? footer;
+  /// To its left and right (0 on a page with a margin of its own).
+  final double margin;
   final List<Widget> children;
 
   /// A list of its own rows, each a piece: a thin gap between them, and only the group's outer
@@ -760,7 +762,7 @@ class _Section extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 720),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+          padding: EdgeInsets.fromLTRB(margin, 10, margin, 2),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (title != null)
               Padding(
@@ -785,7 +787,7 @@ class _Section extends StatelessWidget {
 
 /// A settings section for the subpages.
 class SettingsSection extends _Section {
-  const SettingsSection({super.key, super.title, super.footer, required super.children});
+  const SettingsSection({super.key, super.title, super.footer, super.margin, required super.children});
 }
 
 /// 正在与其他设备同步 / 正在从其他设备接收媒体, with what is left and a bar, as the native card.
