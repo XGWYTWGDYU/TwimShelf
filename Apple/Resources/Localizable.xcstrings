@@ -182,25 +182,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "In grids, shows every photo and video, with those of a post together on a colored tray. Pinch to zoom as before."
+            "value" : "In grids, shows every photo and video, with those of a post together in a colored frame. Pinch to zoom as before."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "グリッドで写真とビデオを 1 件ずつ表示し、同じ投稿のものを色付きのトレイにまとめます。これまで通りピンチで拡大・縮小できます。"
+            "value" : "グリッドで写真とビデオを 1 件ずつ表示し、同じ投稿のものを色付きの枠にまとめます。これまで通りピンチで拡大・縮小できます。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在网格里逐张显示图片和视频，同一个帖子的放在一个彩色托盘上。仍可用双指缩放。"
+            "value" : "在网格里逐张显示图片和视频，同一个帖子的放在一个彩色框里。仍可用双指缩放。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在格狀檢視中逐一顯示圖片和影片，同一則貼文的放在一個彩色托盤上。仍可用雙指縮放。"
+            "value" : "在格狀檢視中逐一顯示圖片和影片，同一則貼文的放在一個彩色框裡。仍可用雙指縮放。"
           }
         }
       }

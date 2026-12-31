@@ -2,8 +2,7 @@ import CoreGraphics
 
 /// The filmstrip layout of a media grid (iOS, an experiment: 关于).
 ///
-/// Every media has a place of its own, and those of a post lie side by side on one coloured tray, a strip: its
-/// colour is all round them and between them.
+/// Every media has a place of its own, and those of a post lie side by side in one coloured frame, a strip.
 /// Strips stand apart from each other. A strip that does not fit in its row goes on in the next one; there
 /// its frame is open, at the end of the one row and the beginning of the other.
 ///
@@ -16,11 +15,11 @@ import CoreGraphics
 /// alike in the two layouts that fade into each other.
 struct FilmstripSizes: Equatable {
     let cell: CGFloat
-    /// The tray around the media: from its outside to them.
-    var edge: CGFloat
+    /// The frame's line, and the room between it and the media.
+    var line: CGFloat, pad: CGFloat
     /// Between the frames of two strips beside each other, and of two rows.
     var between: CGFloat, rows: CGFloat
-    /// Between two media of a strip, where the tray shows.
+    /// Between two media of a strip.
     var inside: CGFloat
     /// From the edge of the screen to a frame that ends there.
     var margin: CGFloat
@@ -28,12 +27,14 @@ struct FilmstripSizes: Equatable {
     var frameRadius: CGFloat, endRadius: CGFloat, midRadius: CGFloat
     /// The height of the tab with a post's number, and how visible it is: on small media it would cover them.
     var tab: CGFloat, tabAlpha: CGFloat
+    /// From the outside of the frame to the media.
+    var edge: CGFloat { line + pad }
 
     init(cell: CGFloat) {
         self.cell = cell
         // in proportion to the media up to three in a row on a phone; hardly more for larger ones
         let k = cell / 134, u = k < 1 ? k : 1 + 0.1 * (k - 1)
-        edge = 6 * u
+        line = 2.5 * u; pad = 3.5 * u
         between = 10 * u; rows = 9 * u
         inside = 3 * u
         margin = 4 * u
@@ -142,14 +143,14 @@ struct FilmstripLayout {
         } ?? on.lowerBound
     }
 
-    /// The tab of a strip whose first media is here: on the frame's upper side, past its round corner.
+    /// The tab of a strip whose first media is here: on the frame's upper line, past its round corner.
     static func tab(first f: CGRect, count: Int, _ s: FilmstripSizes) -> CGRect {
         let digits = CGFloat(String(count).count)
         return CGRect(x: f.minX - s.edge + s.frameRadius, y: f.minY - s.edge - s.tab * 0.4, width: s.tab * (0.95 + 0.5 * digits), height: s.tab)
     }
 }
 
-/// The frame (the tray) of a strip, or of the part of it that is in one row.
+/// The frame of a strip, or of the part of it that is in one row.
 struct StripFrame {
     var rect: CGRect
     /// The post goes on from the row above, or in the row below.
