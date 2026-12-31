@@ -1359,7 +1359,7 @@
 .number-stepper-buttons button { width: 32px; border: 0; background: none; color: var(--fg); display: grid; place-items: center; padding: 0; }
 .number-stepper-buttons button + button { border-left: 1px solid var(--control-edge); }
 .number-stepper-buttons button:disabled { opacity: 0.35; }
-.cookie-editor { display: flex; flex-direction: column; gap: 12px; padding: 0 0 4px 42px; }
+.cookie-editor { display: flex; flex-direction: column; gap: 12px; padding: 0 0 4px; }
 .cookie-field { display: flex; flex-direction: column; gap: 5px; }
 .cookie-field > span { font-size: var(--text-sm); color: var(--fg-2); }
 .cookie-field.mono > span, .cookie-field.mono input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
