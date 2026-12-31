@@ -46,8 +46,12 @@ final class PostGridTests: XCTestCase {
             for (i, a) in g.blocks.enumerated() {
                 XCTAssertGreaterThanOrEqual(a.rect.minX, 0); XCTAssertLessThanOrEqual(a.rect.maxX, 402); XCTAssertLessThanOrEqual(a.rect.maxY, g.height)
                 for t in g.tiles[a.tiles] { XCTAssertTrue(a.rect.insetBy(dx: -0.01, dy: -0.01).contains(t.rect)) }
+                // on a tray the media are closer to each other than to those of another post
+                let on = g.tiles[a.tiles]
+                for t in on { for u in on where t != u { XCTAssertFalse(t.rect.insetBy(dx: 0.01, dy: 0.01).intersects(u.rect)) } }
+                for t in on where on.count > 1 { XCTAssertTrue(on.contains { $0 != t && $0.rect.insetBy(dx: -PostGrid.inside - 0.01, dy: -PostGrid.inside - 0.01).intersects(t.rect) }) }
                 for b in g.blocks[(i + 1)...] {
-                    XCTAssertFalse(a.rect.insetBy(dx: 0.01, dy: 0.01).intersects(b.rect))
+                    XCTAssertFalse(a.rect.insetBy(dx: 0.01 - PostGrid.blockGap, dy: 0.01 - PostGrid.blockGap).intersects(b.rect), "well apart")
                 }
             }
         }

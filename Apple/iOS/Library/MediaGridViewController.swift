@@ -119,6 +119,8 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
         ]
         NSLayoutConstraint.activate(gridSides)
         if let header = placeHost?.view { g.setHeader(header) }
+        // (there the page's own colour may lie behind the name)
+        placeStack.layer.shadowOpacity = gridLayout == .grid ? 0 : 0.7
         g.headerHeight = { [weak self] size, safe in
             guard let self else { return 0 }
             return self.placeHost?.rootView.cover != nil ? (size.height * (self.traitCollection.isRoomy ? 0.55 : 0.48)).rounded() : safe.top + 74
@@ -234,12 +236,17 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
         if let folder { return .folder(folder) }
         return [.photos, .videos, .loose, .album, .favorites, .unreviewed, .reviewed].first { $0.filter == filter } ?? .browse
     }
-    /// A folder and the media kinds have a picture behind their name.
-    private var hasCover: Bool { switch place { case .folder, .photos, .videos: true; default: false } }
+    /// A folder and the media kinds have a picture behind their name, in the plain grid.
+    private var hasCover: Bool {
+        guard gridLayout == .grid else { return false }
+        switch place { case .folder, .photos, .videos: return true; default: return false }
+    }
 
     private func setupPlace() {
         placeStack.axis = .vertical
         placeStack.alpha = 0
+        placeStack.layer.shadowRadius = 3
+        placeStack.layer.shadowOffset = .zero
         placeStack.isUserInteractionEnabled = false
         placeStack.isAccessibilityElement = false
         placeStack.accessibilityElementsHidden = true      // (the page's own title says it)

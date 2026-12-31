@@ -21,8 +21,8 @@ final class PostGridView: UIView, MediaGridPage, UICollectionViewDataSource, UIC
     private var posts: [[FeedItem]] = []
     private let foot = GridFootModel()
     private lazy var footHost = UIHostingController(rootView: GridFoot(model: foot))
-    private let veilView = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
-    private let veilMask = VeilMask()
+    private let veilView = PostGridVeil(device: MTLCreateSystemDefaultDevice())
+    private var veilWaits = false
     private let drag = UIPanGestureRecognizer()
     private var hiddenId: String?
     private var menuOpen = false
@@ -36,6 +36,7 @@ final class PostGridView: UIView, MediaGridPage, UICollectionViewDataSource, UIC
         layout.style = style
         list.backgroundColor = .clear
         list.contentInsetAdjustmentBehavior = .never
+        list.automaticallyAdjustsScrollIndicatorInsets = false
         list.alwaysBounceVertical = true
         if #available(iOS 26.0, *) { list.topEdgeEffect.isHidden = true }
         list.accessibilityIdentifier = "postGrid"
@@ -50,12 +51,8 @@ final class PostGridView: UIView, MediaGridPage, UICollectionViewDataSource, UIC
         footHost.view.backgroundColor = .clear
         footHost.view.isUserInteractionEnabled = false
         list.addSubview(footHost.view)
-        veilView.isUserInteractionEnabled = false
-        // (dark enough for the white name also where the page itself is white)
-        veilView.contentView.backgroundColor = UIColor.black.withAlphaComponent(0.5)
-        veilView.mask = veilMask
-        veilView.alpha = 0
-        addSubview(veilView)
+        if let veilView { addSubview(veilView) }
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (me: Self, _) in me.veilChanged() }
         drag.addTarget(self, action: #selector(dragged(_:)))
         drag.delegate = self
         list.addGestureRecognizer(drag)
@@ -92,6 +89,7 @@ final class PostGridView: UIView, MediaGridPage, UICollectionViewDataSource, UIC
                 self.layout.invalidateLayout()
                 self.list.layoutIfNeeded()
                 self.placeFoot()
+                self.veilChanged()
                 // what was at the top of the screen stays there
                 if let shown, self.scrolled > 1, let i = shown.ids.compactMap({ id in self.entries.firstIndex { $0.id == id } }).first {
                     self.scroll(to: self.layout.grid.tiles[i].rect.minY - (shown.tops[self.entries[i].id] ?? 0))
@@ -126,7 +124,7 @@ final class PostGridView: UIView, MediaGridPage, UICollectionViewDataSource, UIC
     var veilFrom: CGFloat = 4 { didSet { placeVeil() } }
     var veil: CGFloat = 0 { didSet { if veil != oldValue { setNeedsLayout() } } }
     var scrolled: CGFloat { list.contentOffset.y + list.contentInset.top }
-    func forceRedraw() {}
+    func forceRedraw() { placeVeil() }
 
     func setHeader(_ v: UIView?) {
         guard v !== header else { return }
@@ -147,7 +145,8 @@ final class PostGridView: UIView, MediaGridPage, UICollectionViewDataSource, UIC
         if list.frame != bounds { list.frame = bounds }
         if list.contentInset != insets {
             list.contentInset = insets
-            list.verticalScrollIndicatorInsets = UIEdgeInsets(top: top, left: 0, bottom: safeAreaInsets.bottom, right: 0)
+            // (from the bar down, not from the first tile: the name above the tiles scrolls too)
+            list.verticalScrollIndicatorInsets = UIEdgeInsets(top: safeAreaInsets.top, left: 0, bottom: safeAreaInsets.bottom, right: 0)
             if was < 1 { list.contentOffset.y = -top }
         }
         if wide {
@@ -158,8 +157,7 @@ final class PostGridView: UIView, MediaGridPage, UICollectionViewDataSource, UIC
         }
         placeFoot()
         placeHeader()
-        veilView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: veil == 0 ? 0 : veil + 26)       // (a title of a post may lie under the page's own name)
-        veilMask.frame = veilView.bounds
+        veilView?.frame = CGRect(x: 0, y: 0, width: bounds.width, height: veil)
         placeVeil()
     }
 
@@ -174,7 +172,18 @@ final class PostGridView: UIView, MediaGridPage, UICollectionViewDataSource, UIC
         header.frame = CGRect(x: 0, y: top - more, width: bounds.width, height: list.contentInset.top - 8 + more)
     }
 
-    private func placeVeil() { veilView.alpha = min(1, max(0, (scrolled - veilFrom) / 40)) }
+    private func placeVeil() {
+        veilView?.show(list, except: header, background: UIColor.systemBackground.resolvedColor(with: traitCollection), strength: min(1, max(0, (scrolled - veilFrom) / 40)))
+    }
+    /// Something under it changed without a scroll (a picture arrived): drawn again, once for all of them.
+    private func veilChanged() {
+        guard !veilWaits, scrolled > veilFrom else { return }
+        veilWaits = true
+        DispatchQueue.main.async { [weak self] in
+            self?.veilWaits = false
+            self?.placeVeil()
+        }
+    }
 
     func scrollViewDidScroll(_ s: UIScrollView) {
         placeHeader()
@@ -194,6 +203,7 @@ final class PostGridView: UIView, MediaGridPage, UICollectionViewDataSource, UIC
         cell.accessibilityIdentifier = item.kind == .video ? "grid-video" : "grid-photo"
         cell.accessibilityLabel = (item.kind == .video ? L("place.videos") : L("place.photos")) + (e.total > 1 ? L("grid.tile.inPost", e.index + 1, e.total) : "")
         mark(cell, e.id)
+        cell.onPicture = { [weak self] in self?.veilChanged() }
         return cell
     }
 
@@ -213,6 +223,7 @@ final class PostGridView: UIView, MediaGridPage, UICollectionViewDataSource, UIC
         for p in list.indexPathsForVisibleItems where entries.indices.contains(p.item) {
             if let c = list.cellForItem(at: p) as? PostGridCell { mark(c, entries[p.item].id) }
         }
+        veilChanged()
     }
 
     // MARK: Selection
@@ -301,7 +312,7 @@ final class PostGridView: UIView, MediaGridPage, UICollectionViewDataSource, UIC
     func transitionInfo(for mediaId: String, in space: UICoordinateSpace, scrollToVisible: Bool) -> GridTileTransitionInfo? {
         guard let i = entries.firstIndex(where: { $0.id == mediaId }), let item = entries[i].media.first, layout.grid.tiles.indices.contains(i) else { return nil }
         let r = layout.grid.tiles[i].rect
-        let top = min(list.contentInset.top, safeAreaInsets.top + 52)      // (a header that has scrolled away takes no room)
+        let top = min(list.contentInset.top, safeAreaInsets.top)      // (a header that has scrolled away takes no room)
         var seen = list.bounds.inset(by: UIEdgeInsets(top: top, left: 0, bottom: safeAreaInsets.bottom, right: 0))
         if scrollToVisible, !seen.isEmpty, r.minY < seen.minY || r.maxY > seen.maxY {
             scroll(to: list.contentOffset.y + (r.minY < seen.minY ? r.minY - seen.minY - 12 : r.maxY - seen.maxY + 12))
@@ -319,18 +330,6 @@ final class PostGridView: UIView, MediaGridPage, UICollectionViewDataSource, UIC
         hiddenId = mediaId
         markAll()
     }
-}
-
-/// How much of the soft part shows: all at the top, down to nothing.
-private final class VeilMask: UIView {
-    override static var layerClass: AnyClass { CAGradientLayer.self }
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        let l = layer as! CAGradientLayer
-        l.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
-        l.locations = [0, 0.72, 1]
-    }
-    required init?(coder: NSCoder) { fatalError() }
 }
 
 // MARK: - Layout
@@ -391,10 +390,10 @@ private final class TrayAttributes: UICollectionViewLayoutAttributes {
     override func isEqual(_ o: Any?) -> Bool { super.isEqual(o) && (o as? TrayAttributes)?.color == color }
 }
 
-/// The tinted tray under the media of a post.
+/// The coloured tray under the media of a post.
 private final class TrayView: UICollectionReusableView {
     /// Light and dark, for `PostGrid.trayColors` posts in turn.
-    private static let colors: [UIColor] = [(0xCFC9FA, 0x5C53B0), (0xD3E8AC, 0x557722), (0xF9C9D5, 0xA3415E), (0xB5E8D5, 0x247D60), (0xFBDDA6, 0x936618), (0xBCDDFA, 0x2E6CA6)].map { light, dark in
+    private static let colors: [UIColor] = [(0x9A93E8, 0x7068CF), (0x8FBF4A, 0x67912C), (0xEA7F9F, 0xC2506F), (0x4FBF97, 0x2A9673), (0xE8A93F, 0xB37C20), (0x66ACEA, 0x3B82C7)].map { light, dark in
         func c(_ v: Int) -> UIColor { UIColor(red: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1) }
         return UIColor { $0.userInterfaceStyle == .dark ? c(dark) : c(light) }
     }
@@ -458,6 +457,7 @@ private final class PostGridCell: UICollectionViewCell {
     private lazy var badges = UIStackView(arrangedSubviews: [star, play])
     private var shown = "", token: MediaLoader.Token?
     var picture: UIImage? { image.image }
+    var onPicture: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -513,10 +513,10 @@ private final class PostGridCell: UICollectionViewCell {
         shown = item.mediaId
         let set = { [weak self] (img: UIImage?) in
             guard let self, self.shown == item.mediaId else { return }
-            if let img { self.image.image = img } else { MediaLoader.shared.reportIfBroken(item) }
+            if let img { self.image.image = img; self.onPicture?() } else { MediaLoader.shared.reportIfBroken(item) }
         }
         // the small square ones are kept on the disk; a large or a long tile has its own
-        if size.width == size.height, size.width <= 110 { SquarePictures.shared.load(item, scale: scale, wanted: { [weak self] in self?.shown == item.mediaId }, done: set) }
+        if abs(size.width - size.height) < 0.15 * size.width, size.width <= 150 { SquarePictures.shared.load(item, scale: scale, wanted: { [weak self] in self?.shown == item.mediaId }, done: set) }
         else { token = MediaLoader.shared.load(item, maxPixel: 1200, completion: set) }
     }
 }

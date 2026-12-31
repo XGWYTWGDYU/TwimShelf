@@ -111,7 +111,7 @@ final class GridRenderer {
     private var strips: [MTLTexture] = []
     private let blurPipeline: MTLRenderPipelineState, veilPipeline: MTLRenderPipelineState
     private struct VeilUniforms { var size: SIMD2<Float>; var radius: Float; var dark: Float; var step: SIMD2<Float> }
-    private static let veilRadius: Float = 26, veilDark: Float = 0.5
+    static let veilRadius: Float = 26, veilDark: Float = 0.5
 
     /// Frames are shown in the same moment as changes to the views around them (iOS: a header above the pictures).
     var withViews = false

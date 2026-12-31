@@ -61,8 +61,40 @@ final class PostGridUITests: XCTestCase {
             sleep(1)
             snap("grid-" + name)
             XCTAssertEqual(el("postTitle").exists, name == "帖子小标题")
+            app.swipeUp(velocity: .slow)
+            sleep(1)
+            snap("scrolled-" + name)
+            app.swipeDown(); app.swipeDown()
         }
     }
+
+    /// No picture behind the name; scrolled, the top grows dark little by little and is not black, and the scroll
+    /// bar runs up to the bar of the page.
+    private func top(_ layout: String) throws {
+        XCUIDevice.shared.appearance = .light
+        launch(layout)
+        openPhotos()
+        let at = tile(1, of: 4).frame.minY
+        XCTAssertLessThan(at, app.frame.height * 0.45, "no cover above the tiles")
+        app.swipeUp(velocity: .slow)
+        let bar = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '垂直滚动条'")).firstMatch
+        XCTAssertLessThan(bar.frame.minY, 130)
+        sleep(2)
+        try XCTSkipIf(tile(1, of: 4).exists && abs(tile(1, of: 4).frame.minY - at) < 1, "everything fits on the screen")
+        snap("top")
+        // down the left margin, where only the page's own white lies
+        let shot = XCUIScreen.main.screenshot().image, n = 260
+        var px = [UInt8](repeating: 0, count: n)
+        let ctx = CGContext(data: &px, width: 1, height: n, bitsPerComponent: 8, bytesPerRow: 1, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!
+        ctx.draw(shot.cgImage!, in: CGRect(x: -2, y: CGFloat(n) - shot.size.height, width: shot.size.width, height: shot.size.height))
+        let light = px.map { Double($0) / 255 }
+        XCTAssertGreaterThan(light[2], 0.35, "dark, not black")
+        XCTAssertLessThan(light[2], 0.75)
+        XCTAssertGreaterThan(light[n - 1], 0.95)
+        XCTAssertLessThan(zip(light, light.dropFirst()).map { abs($0 - $1) }.max()!, 0.05, "no edge")
+    }
+    func testTheTopOfBento() throws { try top("bento") }
+    func testTheTopOfTitled() throws { try top("titled") }
 
     /// Opened on the first photo of a post, turned to the third, closed: it goes to the third's own place.
     private func closing(_ layout: String) {

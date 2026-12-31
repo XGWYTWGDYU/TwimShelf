@@ -1,7 +1,9 @@
 import CoreGraphics
 
 /// Two layouts of a media grid that keep a post together (iOS, 关于). Neither zooms.
-///  * bento: a post is a block on a tinted tray, with its first media large. One of more than four media
+///  * bento: a post is a block on a coloured tray, with its first media large. The media of a post lie
+///    close together on the tray, the blocks well apart.
+///    One of more than four media
 ///    shows three, and the last of them the number of the rest.
 ///  * titled: a post has a line with its author and date, and all its media in rows below it.
 struct PostGrid {
@@ -21,7 +23,9 @@ struct PostGrid {
         var tray: Int?
     }
 
-    static let gap: CGFloat = 8, margin: CGFloat = 8, trayEdge: CGFloat = 3
+    static let gap: CGFloat = 8, margin: CGFloat = 8
+    /// In bento: between two blocks, from the edge of a tray to its media, and between those.
+    static let blockGap: CGFloat = 12, trayEdge: CGFloat = 5, inside: CGFloat = 4
     static let titleHeight: CGFloat = 32, between: CGFloat = 12
     static let trayColors = 6
 
@@ -32,34 +36,38 @@ struct PostGrid {
     private var near: [[Int]] = []
     private static let stretch: CGFloat = 800
 
-    static func columns(width: CGFloat) -> Int { width < 500 ? 5 : max(5, Int((width / 110).rounded())) }
+    static func columns(_ style: Style, width: CGFloat) -> Int {
+        switch style {
+        case .bento: width < 500 ? 4 : max(5, Int((width / 135).rounded()))
+        case .titled: width < 500 ? 5 : max(5, Int((width / 110).rounded()))
+        }
+    }
 
     init() {}
 
     /// `counts`: the number of media of each post, in order.
     init(_ style: Style, counts: [Int], width: CGFloat) {
-        let n = Self.columns(width: width), g = Self.gap
+        let n = Self.columns(style, width: width), g = style == .bento ? Self.blockGap : Self.gap
         let cell = max(1, (width - 2 * Self.margin - CGFloat(n - 1) * g) / CGFloat(n)), pitch = cell + g
         switch style {
         case .bento:
             for (p, b) in Bento.pack(counts: counts, columns: n).enumerated() {
-                func rect(_ s: Bento.Span) -> CGRect {
-                    CGRect(x: Self.margin + CGFloat(s.x) * pitch, y: CGFloat(s.y) * pitch + Self.trayEdge, width: CGFloat(s.w) * pitch - g, height: CGFloat(s.h) * pitch - g)
-                }
-                let first = tiles.count
+                let r = CGRect(x: Self.margin + CGFloat(b.span.x) * pitch, y: CGFloat(b.span.y) * pitch, width: CGFloat(b.span.w) * pitch - g, height: CGFloat(b.span.h) * pitch - g)
+                let first = tiles.count, alone = counts[p] == 1
+                // a media alone takes its whole block; those of a post share what the tray leaves
+                let room = alone ? r : r.insetBy(dx: Self.trayEdge, dy: Self.trayEdge)
+                let w = (room.width + Self.inside) / CGFloat(b.span.w), h = (room.height + Self.inside) / CGFloat(b.span.h)
                 for (i, s) in b.tiles.enumerated() {
-                    let at = Bento.Span(x: b.span.x + s.x, y: b.span.y + s.y, w: s.w, h: s.h)
-                    tiles.append(Tile(rect: rect(at), post: p, index: i, more: i == b.tiles.count - 1 ? counts[p] - b.tiles.count : 0))
+                    let at = alone ? r : CGRect(x: room.minX + CGFloat(s.x) * w, y: room.minY + CGFloat(s.y) * h, width: CGFloat(s.w) * w - Self.inside, height: CGFloat(s.h) * h - Self.inside)
+                    tiles.append(Tile(rect: at, post: p, index: i, more: i == b.tiles.count - 1 ? counts[p] - b.tiles.count : 0))
                 }
-                let r = rect(b.span)
-                guard counts[p] > 1 else { blocks.append(Block(rect: r, tiles: first..<tiles.count)); continue }
-                let tray = r.insetBy(dx: -Self.trayEdge, dy: -Self.trayEdge)
+                guard !alone else { blocks.append(Block(rect: r, tiles: first..<tiles.count)); continue }
                 // not the colour of a tray beside it
-                let beside = Set(blocks.suffix(3 * n).filter { $0.rect.insetBy(dx: -g, dy: -g).intersects(tray) }.compactMap(\.tray))
+                let beside = Set(blocks.suffix(3 * n).filter { $0.rect.insetBy(dx: -g - 1, dy: -g - 1).intersects(r) }.compactMap(\.tray))
                 let color = (0..<Self.trayColors).map { ($0 + p) % Self.trayColors }.first { !beside.contains($0) } ?? p % Self.trayColors
-                blocks.append(Block(rect: tray, tiles: first..<tiles.count, tray: color))
+                blocks.append(Block(rect: r, tiles: first..<tiles.count, tray: color))
             }
-            height = (blocks.map(\.rect.maxY).max() ?? 0) + Self.trayEdge
+            height = blocks.map(\.rect.maxY).max() ?? 0
         case .titled:
             var y: CGFloat = 0
             for (p, count) in counts.enumerated() {
