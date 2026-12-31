@@ -362,7 +362,14 @@ public sealed partial class GridPage : UserControl, IShellPage
             m.Items.Add(I(L("trash.emptyEllipsis"), "\uE74D", () => _ = MediaActions.Purge(null)));
             return m;
         }
-        m.Items.Add(SortMenu());
+        var sort = new MenuFlyoutSubItem { Text = L("grid.sort"), Icon = new FontIcon { Glyph = "\uE8CB" } };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(sort, "gridSort");
+        FillSortMenu(sort);
+        // again each time it opens: another grid's menu may have been made since. Radio items of one
+        // group name are one group in the whole app, so the newest menu takes the mark from this one
+        // (and the choice may have changed there)
+        m.Opening += (_, _) => FillSortMenu(sort);
+        m.Items.Add(sort);
         if (_place.Folder is { } folder)
         {
             m.Items.Add(new MenuFlyoutSeparator());
@@ -375,12 +382,11 @@ public sealed partial class GridPage : UserControl, IShellPage
 
     /// 排序方式 ▸ 默认 / 添加时间 / 发布时间, then 最新的在前 / 最早的在前 (off for 默认), as the
     /// native More menu. Every grid follows the choice (Prefs.GridSort).
-    static MenuFlyoutSubItem SortMenu()
+    static void FillSortMenu(MenuFlyoutSubItem sub)
     {
         var p = Prefs.Instance;
         var key = p.GridSortKey;
-        var sub = new MenuFlyoutSubItem { Text = L("grid.sort"), Icon = new FontIcon { Glyph = "\uE8CB" } };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(sub, "gridSort");
+        sub.Items.Clear();
         foreach (var k in Prefs.GridSortKeys)
         {
             var it = new RadioMenuFlyoutItem { Text = SortTitle(k), GroupName = "gridSortKey", IsChecked = k == key };
@@ -396,7 +402,6 @@ public sealed partial class GridPage : UserControl, IShellPage
             it.Click += (_, _) => p.GridSortNewest = newest;
             sub.Items.Add(it);
         }
-        return sub;
     }
 
     static string SortTitle(string key) => key switch { "added" => L("grid.sort.added"), "posted" => L("grid.sort.posted"), _ => L("grid.sort.default") };
