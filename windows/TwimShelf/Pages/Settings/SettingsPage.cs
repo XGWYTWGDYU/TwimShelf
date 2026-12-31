@@ -31,13 +31,9 @@ public abstract partial class SettingsSubpage : UserControl
 
     protected SettingsSubpage()
     {
-        // at most 1000 wide, from the left edge with the breadcrumb (as Windows Settings): the page
-        // follows the sidebar when it folds, rather than staying centred
-        var column = _column;
-        column.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 1072 });
-        column.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        column.Children.Add(Body);
-        Content = new ScrollViewer { Content = column, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        // as wide as the window leaves it, also with the sidebar folded: nothing stays empty beside it
+        _column.Children.Add(Body);
+        Content = new ScrollViewer { Content = _column, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }
 
     /// Built (again) when shown; the page reads what it shows fresh each time.
