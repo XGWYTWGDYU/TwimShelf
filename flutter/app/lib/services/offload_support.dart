@@ -37,13 +37,10 @@ class OffloadSupport {
     return L('offload.fewFull.warning', [st.fullApps]);
   }
 
-  /// The 局域网同步 row's detail: off, on, or what was saved (⚠︎ while too few devices keep every original).
-  static String entryDetail() {
-    OffloadStatus? st;
-    try { st = Core.offloadStatus(); } on CoreError { st = null; }
+  /// The 局域网同步 row's detail: off, on, or what was saved.
+  static String entryDetail(OffloadStatus? st) {
     if (st == null || !st.offloading) return L('offload.status.off');
-    final text = st.offloaded > 0 ? formatBytes(st.offloadedBytes) : L('offload.status.on');
-    return st.fewFull ? '⚠︎ $text' : text;
+    return st.offloaded > 0 ? formatBytes(st.offloadedBytes) : L('offload.status.on');
   }
 
   /// For the leave-account question: originals that are only on the account's other devices.

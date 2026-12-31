@@ -50,6 +50,25 @@ Widget deviceIcon(String? kind, {Color? color}) => MascotIcon(
       fallback: Icon(deviceType(kind).$1, color: color),
     );
 
+/// At the end of the 优化存储空间 row: its state, with a sign while too few devices keep every original.
+class OffloadEntryDetail extends StatelessWidget {
+  const OffloadEntryDetail(this.status, {super.key});
+  final OffloadStatus? status;
+
+  @override
+  Widget build(BuildContext context) {
+    final warning = OffloadSupport.fewFullWarning(status);
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      if (warning != null) ...[
+        Icon(Icons.warning_rounded, size: 22, color: Colors.orange, semanticLabel: warning),
+        const SizedBox(width: 6),
+      ],
+      Text(OffloadSupport.entryDetail(status), style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      const Icon(Icons.chevron_right),
+    ]);
+  }
+}
+
 class _SyncPageState extends State<SyncPage> {
   SyncModel get sync => widget.sync;
 
@@ -128,10 +147,7 @@ class _SyncPageState extends State<SyncPage> {
           key: const ValueKey('settings-offload'),
           leading: const SettingsIcon(Icons.cloud_download_outlined),
           title: Text(L('offload.title')),
-          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-            Text(OffloadSupport.entryDetail(), style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-            const Icon(Icons.chevron_right),
-          ]),
+          trailing: OffloadEntryDetail(OffloadSupport.status()),
           onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => OptimizeStoragePage(library: widget.library!))).then((_) { if (mounted) setState(() {}); }),
         ),
       ]);
