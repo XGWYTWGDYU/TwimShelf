@@ -843,7 +843,6 @@
   "sync.joinExisting.footer": "先在已加入账户的设备上点「显示验证码」。",
   "sync.joinFailed": "加入失败",
   "sync.joinOf": "加入「%@」的账户",
-  "sync.joined": "已加入",
   "sync.joined.message": "这台设备会自动与同一账户的其他设备同步。",
   "sync.justFound": "刚刚发现",
   "sync.lastSynced": "上次同步 %@",

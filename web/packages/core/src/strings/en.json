@@ -921,7 +921,6 @@
   "sync.joinExisting.footer": "First tap “Show Code” on a device already in the account.",
   "sync.joinFailed": "Couldn't Join",
   "sync.joinOf": "Join %@’s Account",
-  "sync.joined": "Joined",
   "sync.joined.message": "This device now syncs on its own with the other devices of the account.",
   "sync.justFound": "Just found",
   "sync.lastSynced": "Last synced %@",

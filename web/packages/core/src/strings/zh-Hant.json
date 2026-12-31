@@ -843,7 +843,6 @@
   "sync.joinExisting.footer": "先在已加入帳戶的裝置上點「顯示驗證碼」。",
   "sync.joinFailed": "加入失敗",
   "sync.joinOf": "加入「%@」的帳戶",
-  "sync.joined": "已加入",
   "sync.joined.message": "這台裝置會自動與同一帳戶的其他裝置同步。",
   "sync.justFound": "剛剛發現",
   "sync.lastSynced": "上次同步 %@",

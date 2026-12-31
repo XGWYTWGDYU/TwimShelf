@@ -10,6 +10,7 @@ import { ActivityPanel } from './components/ActivityPanel';
 import { WelcomeHost } from './components/WelcomeModal';
 import { background, go, useRoute, type GridPlace, type Route } from './lib/router';
 import { installAppMenu } from './lib/commands';
+import { followJoin } from './lib/account';
 import { watchClocks } from './lib/clock';
 import { core, desktop } from './lib/core';
 import { useStore } from './lib/hooks';
@@ -69,6 +70,7 @@ export default function App() {
       : 0;
     // videos get the posters that let them be offloaded (while this device optimizes storage)
     const stopPosters = watchVideoPosters();
+    void followJoin();
     const stopClocks = watchClocks();
     const stopWarm = keepLibraryWarm((fn) => libraryVersion.subscribe(fn));
     return () => {

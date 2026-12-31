@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { L, type DiscoveredPeer, type DiscoveryStatus, type OffloadStatus, type SyncStatus } from '@twimshelf/core';
 import {
   ArrowUpCircle, ClockAlert, CloudDownload, Laptop, LogOut, Monitor,
@@ -8,7 +8,8 @@ import {
 import { Button, Spinner } from '../../components/ui';
 import type { MascotName } from '../../components/Mascot';
 import { change, LoadState, useTask } from '../../components/libraryControls';
-import { alertMessage, choose, prompt } from '../../components/pickers';
+import { choose, prompt } from '../../components/pickers';
+import { adoptAccount, followJoin, startSync } from '../../lib/account';
 import { clockSkewText } from '../../lib/clock';
 import { core } from '../../lib/core';
 import { useAsync, useInterval, useStore } from '../../lib/hooks';
@@ -19,18 +20,6 @@ import {
   ActivityRow, Banner, Card, CardRow, IconTile, NavRow, RowDivider,
   runWipeFlow, SectionGroup, settings, SettingsScreen,
 } from './settingsControls';
-
-async function start(key: string) {
-  const server = await info();
-  await core.read(core.b.tl_sync_start(key, server.device_name));
-  await core.read(core.b.tl_discovery_start(server.sync_service, server.device_name, 'linux'));
-}
-
-async function adopt(key: string) {
-  await updateSecrets({ 'sync.key': key });
-  await core.b.tl_discovery_stop();
-  await start(key);
-}
 
 function deviceTypeName(kind?: string | null): string | null {
   switch (kind) {
@@ -112,13 +101,12 @@ export default function SyncPage() {
     ]);
     return { status, discovery, offload };
   }, []);
-  const handledJoin = useRef<string | null>(null);
   const status = state.data?.status;
   const discovery = state.data?.discovery;
   const offload = state.data?.offload;
   const account = status?.account_id;
   const changes = status?.changes;
-  const joinKey = status?.join.account_key;
+  const joining = status?.join.running;
 
   useInterval(state.reload, state.loading ? null : 1200);
 
@@ -139,7 +127,7 @@ export default function SyncPage() {
   useEffect(() => {
     if (discovery?.running !== false || !status) return;
     void task.run(async () => {
-      if (!status.port && !status.account_id) await start('');
+      if (!status.port && !status.account_id) await startSync('');
       else {
         const server = await info();
         await core.read(core.b.tl_discovery_start(server.sync_service, server.device_name, 'linux'));
@@ -148,19 +136,8 @@ export default function SyncPage() {
     });
   }, [discovery?.running, status?.port]);
 
-  useEffect(() => {
-    if (!joinKey) {
-      handledJoin.current = null;
-      return;
-    }
-    if (task.busy || handledJoin.current === joinKey) return;
-    handledJoin.current = joinKey;
-    void task.run(async () => {
-      await change(adopt(joinKey));
-      state.reload();
-      await alertMessage(L('sync.joined'), L('sync.joined.message'));
-    });
-  }, [joinKey, task.busy]);
+  // (a pairing started before this page, or on another one)
+  useEffect(() => { if (joining) void followJoin(); }, [joining]);
 
   async function joinPeer(peer: DiscoveredPeer) {
     if (!peer.host || !peer.port) return;
@@ -174,6 +151,7 @@ export default function SyncPage() {
     if (!code) return;
     await task.run(async () => {
       await core.read(core.b.tl_sync_join(peer.host!, peer.port!, code));
+      void followJoin();
       state.reload();
     });
   }
@@ -194,7 +172,7 @@ export default function SyncPage() {
       await updateSecrets({ 'sync.key': null });
       await core.b.tl_sync_reset();
       await core.b.tl_discovery_stop();
-      await change(start(''));
+      await change(startSync(''));
       state.reload();
     });
   }
@@ -426,7 +404,7 @@ export default function SyncPage() {
                     disabled={task.busy || status?.join.running}
                     onClick={() => void task.run(async () => {
                       const key = await core.read<string>(core.b.tl_sync_new_account());
-                      await change(adopt(key));
+                      await change(adoptAccount(key));
                       state.reload();
                     })}>
                     <Plus size={14} strokeWidth={2.4} />
@@ -445,21 +423,21 @@ export default function SyncPage() {
                     />
                   )}
                   {status?.join.running && (
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: 'var(--fg-2)', fontSize: 13 }}>
+                    <div className="sync-wait">
                       <Spinner />
                       <span>{L('sync.pairing')}</span>
                     </div>
                   )}
                   {joinGroups.length === 0 ? (
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, color: 'var(--fg-2)', fontSize: 13 }}>
+                    <div className="sync-wait">
                       <Spinner />
                       <span>{L('sync.searching')}</span>
                     </div>
                   ) : (
                     joinGroups.map((g, gi) => (
-                      <div key={g.account} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div key={g.account} className="sync-group">
                         {gi > 0 && <RowDivider />}
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: 'var(--fg-2)' }}>
+                        <div className="sync-group-title">
                           <Users size={14} strokeWidth={2} />
                           <span>{g.title}</span>
                         </div>

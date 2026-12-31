@@ -843,7 +843,6 @@
   "sync.joinExisting.footer": "まず、アカウントに参加済みのデバイスで「コードを表示」をタップしてください。",
   "sync.joinFailed": "参加できません",
   "sync.joinOf": "「%@」のアカウントに参加",
-  "sync.joined": "参加しました",
   "sync.joined.message": "このデバイスは同じアカウントのほかのデバイスと自動で同期します。",
   "sync.justFound": "検出したばかり",
   "sync.lastSynced": "前回の同期 %@",
