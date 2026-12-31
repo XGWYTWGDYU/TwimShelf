@@ -35,7 +35,7 @@ public partial class App : Application
         {
             var payload = setup >= 0 && setup + 1 < argv.Length ? argv[setup + 1].TrimEnd('\\') : null;
             var product = TwimShelf.Setup.Product.Read(Path.Combine(payload ?? AppContext.BaseDirectory, "payload.json"));
-            // --quiet (CI's smoke test): no window, the exit code says how it went
+            // --quiet: no window, the exit code says how it went
             if (argv.Contains("--quiet")) { _ = Quiet(product, payload); return; }
             _setupWindow = new TwimShelf.Setup.SetupWindow(product, payload, argv.Contains("--update"));
             _setupWindow.Activate();

@@ -45,8 +45,7 @@ removes the folder.
 - The data folder may not be inside the program's folder. An older version allowed it: the app then
   asks to move it before anything else (or quits).
 - `setup.exe --quiet` installs without a window and `TwimShelf.exe --uninstall --quiet` uninstalls
-  (keeping the data); the exit code says how it went. CI uses them for a smoke test: install, first
-  start on a throwaway library, install again, uninstall.
+  (keeping the data); the exit code says how it went.
 - Firewall: a per-user setup cannot add firewall rules. The first time the app listens (LAN sync,
   the browser extension's port 27800), Windows asks whether to allow it; allow it on private networks.
 

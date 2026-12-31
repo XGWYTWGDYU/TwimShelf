@@ -330,11 +330,11 @@ npm run check --prefix web
 
 ## GitHub Actions 自动构建和发布
 
-[`.github/workflows/build.yml`](../.github/workflows/build.yml) 在 GitHub 的机器上构建所有平台的所有版本，并运行 Rust 测试。
+[`.github/workflows/build.yml`](../.github/workflows/build.yml) 在 GitHub 的机器上构建所有平台的所有版本。它不运行测试，测试在自己的电脑上运行。
 
 | 触发方式 | 结果 |
 | --- | --- |
-| Pull Request | 构建和测试，安装包保存为 workflow artifact |
+| Pull Request | 构建，安装包保存为 workflow artifact |
 | 推送到 `main` | 同上。哪个前端的版本号还没有对应的 `<前端>-v<version>` tag，就在它的安装包构建成功后单独发布它的 Release |
 | 手动运行（Actions 页面） | 和推送相同 |
 

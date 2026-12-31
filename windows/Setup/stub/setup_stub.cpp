@@ -81,7 +81,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   PROCESS_INFORMATION pi{};
   std::wstring cmd = L"\"" + dir + L"\\payload\\TwimShelf.exe\" --setup \"" + dir + L"\\payload\"";
   // the app updating itself (setup.exe --update): passed on, so the setup does it without asking;
-  // --quiet (CI's smoke test): installs without a window, and the exit code says how it went
+  // --quiet: installs without a window, and the exit code says how it went
   int argc = 0;
   if (LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc)) {
     for (int i = 1; i < argc; i++) {

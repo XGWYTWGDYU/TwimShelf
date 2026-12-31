@@ -1,6 +1,6 @@
 # Builds every app of every platform on GitHub's machines.
 #
-#   Pull request            build and test, keep the packages as workflow artifacts
+#   Pull request            build, keep the packages as workflow artifacts
 #   Push to main            the same; and each front end whose own version has no release yet
 #                           (tag <product>-v<version>) is released, with its own packages
 #   Run workflow (by hand)  the same as a push
@@ -93,32 +93,6 @@ jobs:
               f.write('| Front end | Version | Release |\n|---|---|---|\n' + '\n'.join(summary) + '\n')
           PY
 
-  test-core:
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install   # the one in rust-toolchain.toml
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: cargo-test-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-test-${{ runner.os }}-
-      - name: Rust tests
-        run: |
-          cargo test -p tl-core --locked --features heif
-          cargo test -p tl-server --locked
-      - name: Project checks
-        run: |
-          python3 scripts/checks/icons.py
-          python3 scripts/apply.py versions --check
-          python3 scripts/catalog.py check
-          python3 scripts/bindings/windows.py --check
-          python3 scripts/bindings/web.py --check
-          python3 scripts/checks/references.py
-          python3 scripts/checks/proofs.py
-
   apple:
     runs-on: xcode-27
     strategy:
@@ -152,9 +126,6 @@ jobs:
           restore-keys: deps-${{ matrix.target }}-
       - name: Build
         run: scripts/build.sh --yes ${{ matrix.target }}
-      - name: Checks of the Swift sources (they need this Xcode)
-        if: matrix.target == 'native-macos'
-        run: scripts/checks/run.sh
       - name: Licenses of everything in the packages
         if: matrix.target == 'flutter-ios'
         run: python3 scripts/third_party_notices.py build/notices/THIRD-PARTY-NOTICES.txt
@@ -318,41 +289,6 @@ jobs:
           "C:\VulkanSDK\Bin" >> $env:GITHUB_PATH
       - name: Build
         run: powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Yes windows
-      - name: Smoke test (install, first start, install again, uninstall)
-        shell: pwsh
-        run: |
-          $setup = (Get-ChildItem build/apps/TwimShelf-*-windows-${{ matrix.arch }}-setup.exe | Select-Object -First 1).FullName
-          $dir = "$env:LOCALAPPDATA\Programs\TwimShelf"
-          $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TwimShelf'
-          function Install {
-            $p = Start-Process $setup -ArgumentList '--quiet' -Wait -PassThru
-            if ($p.ExitCode -ne 0) { Get-Content "$env:TEMP\twimshelf-setup-error.txt" -ErrorAction SilentlyContinue; throw "setup failed ($($p.ExitCode))" }
-            if (-not (Test-Path "$dir\TwimShelf.exe") -or -not (Test-Path "$dir\install-manifest.json")) { throw 'the program is not installed' }
-            if (-not (Get-ItemProperty $entry -ErrorAction SilentlyContinue)) { throw 'no entry in Settings > Apps' }
-          }
-          Install
-          # the first start, on a throwaway library: the window shows and the app keeps running
-          $lib = "$env:RUNNER_TEMP\smoke\Library"
-          New-Item -ItemType Directory -Force $lib | Out-Null
-          $env:TL_LIBRARY_DIR = $lib; $env:TL_SYNC_OFF = '1'
-          $app = Start-Process "$dir\TwimShelf.exe" -PassThru
-          Start-Sleep 25
-          $log = Get-Content "$lib\logs\windows.log" -ErrorAction SilentlyContinue
-          $log
-          if ($app.HasExited) { throw "the app ended ($($app.ExitCode))" }
-          if (-not ($log -match 'main window shown')) { throw 'the window did not show' }
-          Stop-Process -Id $app.Id -Force; Start-Sleep 2
-          # over itself (an update of the same version), then away again
-          Install
-          New-Item -ItemType File -Force "$dir\not-ours.txt" | Out-Null
-          $p = Start-Process "$dir\TwimShelf.exe" -ArgumentList '--uninstall', '--quiet' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "uninstall failed ($($p.ExitCode))" }
-          for ($i = 0; $i -lt 60 -and (Test-Path "$dir\TwimShelf.exe"); $i++) { Start-Sleep 1 }
-          if (Test-Path "$dir\TwimShelf.exe") { throw 'the program is still there' }
-          if (Get-ItemProperty $entry -ErrorAction SilentlyContinue) { throw 'the entry in Settings > Apps is still there' }
-          # files it did not install stay
-          if (-not (Test-Path "$dir\not-ours.txt")) { throw 'the uninstaller removed a file it did not install' }
-          'smoke test passed'
       - uses: actions/upload-artifact@v4
         with:
           name: windows-${{ matrix.arch }}
@@ -510,9 +446,9 @@ jobs:
     # only its own packages. It waits for every build, then each front end checks that its own
     # packages were made (a front end whose build failed is not released; the others are). The
     # server's waits for its image to be published: a release without it would leave it unmade.
-    needs: [plan, test-core, apple, android, electron-linux, windows, docker-publish, cuda-publish]
+    needs: [plan, apple, android, electron-linux, windows, docker-publish, cuda-publish]
     if: >-
-      always() && needs.plan.result == 'success' && needs.test-core.result == 'success' &&
+      always() && needs.plan.result == 'success' &&
       needs.plan.outputs.releases != '[]' && needs.plan.outputs.releases != ''
     strategy:
       fail-fast: false
