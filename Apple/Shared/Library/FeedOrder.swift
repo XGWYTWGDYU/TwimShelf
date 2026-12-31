@@ -66,13 +66,6 @@ enum LibraryPrefs {
         set { UserDefaults.standard.set(newValue, forKey: "feed.sortByAdded") }
     }
 
-    /// The media grids lie in filmstrips, one for each post (iOS, an experiment; off unless turned on in 关于).
-    static let filmstripsChanged = Notification.Name("FilmstripsChanged")
-    static var filmstrips: Bool {
-        get { UserDefaults.standard.bool(forKey: "grid.filmstrips") }
-        set { UserDefaults.standard.set(newValue, forKey: "grid.filmstrips"); NotificationCenter.default.post(name: filmstripsChanged, object: nil) }
-    }
-
     /// 排序方式 of the photo grids (图片, 视频, folders, …; the recycle bin keeps its own order):
     /// 默认 (the library's order), 添加时间 or 发布时间, each newest or oldest first. One choice
     /// for every grid, kept on this device; the same keys as the other versions.

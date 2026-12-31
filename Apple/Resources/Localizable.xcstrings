@@ -118,93 +118,6 @@
         }
       }
     },
-    "about.experiments" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Experiments"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "試験的な機能"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "试验性功能"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "試驗性功能"
-          }
-        }
-      }
-    },
-    "about.filmstrips" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Filmstrip Layout"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フィルム風レイアウト"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "胶卷条布局"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "底片條版面"
-          }
-        }
-      }
-    },
-    "about.filmstrips.detail" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In grids, shows every photo and video, with those of a post together in a colored frame. Pinch to zoom as before."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "グリッドで写真とビデオを 1 件ずつ表示し、同じ投稿のものを色付きの枠にまとめます。これまで通りピンチで拡大・縮小できます。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在网格里逐张显示图片和视频，同一个帖子的放在一个彩色框里。仍可用双指缩放。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在格狀檢視中逐一顯示圖片和影片，同一則貼文的放在一個彩色框裡。仍可用雙指縮放。"
-          }
-        }
-      }
-    },
     "about.version" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12277,35 +12190,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "發佈時間"
-          }
-        }
-      }
-    },
-    "grid.tile.inPost" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : ", %1$lld of %2$lld in the post"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "、投稿内 %2$lld 件中 %1$lld 件目"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "，帖子第 %1$lld 张，共 %2$lld 张"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "，貼文第 %1$lld 張，共 %2$lld 張"
           }
         }
       }

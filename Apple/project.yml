@@ -262,11 +262,6 @@ targets:
         excludes: [Fixtures]
       - Shared/Grid/GridConfig.swift
       - Shared/Grid/ZoomEngine.swift
-      - Shared/Grid/Filmstrips.swift
-      - Shared/Grid/FilmstripRenderer.swift
-      - Shared/Grid/GridRenderer.swift
-      - Shared/Grid/GridScene.swift
-      - Shared/Grid/GridShaders.metal
       - Shared/Grid/SettleSpring.swift
       - Shared/Library/InlineVideos.swift
       - Shared/Library/ViewerRules.swift

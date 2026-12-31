@@ -8,8 +8,6 @@ struct ZoomGridTile {
     var count: Int
     /// Whether this tile (or any media in its grouped post) is favorited.
     var favorited: Bool = false
-    /// In filmstrips: the media's post, its place there (from 0) and how many of the post are in the grid.
-    var post: (id: String, index: Int, count: Int)?
 }
 
 /// The media of a folder or collection on the zoomable grid, shared by iOS (`MediaGridView`)
@@ -39,16 +37,6 @@ final class GridScene {
     /// A new list that arrived while a zoom or removal was running.
     private var pending: [ZoomGridTile]?
 
-    /// The media lie in filmstrips (`Filmstrips.swift`): their frames and tabs in this frame.
-    private(set) var picture = StripPicture()
-    var filmstrips: Bool { engine.strips != nil }
-    /// The colour of each post on a frame. A post keeps it when others go.
-    private var colorOf: [String: Int] = [:]
-    /// A change of the strips' layout without a zoom: the new one fades in over the old one.
-    private struct Change { var strips: Filmstrips; var items: [Int]; var level: Int; var phase: Int; var top: CGFloat; var offset: CGFloat; var start: CFTimeInterval }
-    private var change: Change?
-    static let changeTime: CFTimeInterval = 0.28
-
     /// The resting layout changed without a scroll (a zoom ended, a removal or a new list): the
     /// view sets its content size and offset from `engine.rest`.
     var onRestChanged: (() -> Void)?
@@ -58,10 +46,9 @@ final class GridScene {
     init(cfg: GridConfig, level: Int) {
         engine = ZoomEngine(cfg: cfg, rest: RestState(level: min(max(level, 0), cfg.levels - 1), phase: 0, offset: 0))
         engine.items = []
-        if cfg.strips { engine.strips = Filmstrips() }
     }
 
-    var isAnimating: Bool { engine.isZooming || reflow != nil || deletion != nil || change != nil }
+    var isAnimating: Bool { engine.isZooming || reflow != nil || deletion != nil }
     var isBusy: Bool { engine.isZooming || deletion != nil }
 
     func tile(key: Int) -> ZoomGridTile? { tileByKey[key] }
@@ -93,13 +80,6 @@ final class GridScene {
         for (k, tile) in zip(newKeys, t) { tileByKey[k] = tile }
         let ids = Set(t.map(\.item.mediaId))
         selected = selected.intersection(ids)
-        if filmstrips {
-            // (a media can move to another post without the order changing)
-            let same = newKeys == old && zip(t, tiles).allSatisfy { $0.post?.id == $1.post?.id && $0.post?.count == $1.post?.count }
-            tiles = t
-            if !same { replaceStrips(t, keys: newKeys, animated: animated && !old.isEmpty) }
-            return
-        }
         if newKeys == old { tiles = t; return }
         if animated, !old.isEmpty, newKeys.count < old.count, let removed = Self.removal(from: old, to: newKeys) {
             tiles = t
@@ -144,103 +124,12 @@ final class GridScene {
         onRestChanged?()
     }
 
-    // MARK: Filmstrips
-
-    private func makeStrips(_ t: [ZoomGridTile]) -> Filmstrips {
-        var starts: [Bool] = [], colors: [Int] = [], now: [String: Int] = [:], last = -1
-        for (i, tile) in t.enumerated() {
-            let post = tile.post?.id ?? tile.item.mediaId
-            let new = i == 0 || post != (t[i - 1].post?.id ?? t[i - 1].item.mediaId)
-            // the next colour round, or the one it had, but never that of the strip before
-            if new {
-                var c = colorOf[post] ?? (last + 1) % Filmstrips.colorCount
-                if c == last { c = (c + 1) % Filmstrips.colorCount }
-                last = c
-                now[post] = c
-            }
-            starts.append(new)
-            colors.append(last)
-        }
-        colorOf = now
-        return Filmstrips(starts: starts, colors: colors, counts: t.map { $0.post?.count ?? 1 })
-    }
-
-    /// What is on screen now goes on under the layout that comes.
-    private func keepOld(from r: RestState, _ now: CFTimeInterval = CACurrentMediaTime()) {
-        guard let s = engine.strips, !engine.items.isEmpty else { return }
-        change = Change(strips: s, items: engine.items, level: r.level, phase: r.phase, top: engine.cfg.insetTop - r.offset, offset: 0, start: now)
-    }
-
-    /// Another list. The first media on screen that is still there keeps its height, the others follow it.
-    private func replaceStrips(_ t: [ZoomGridTile], keys new: [Int], animated: Bool) {
-        let r = engine.rest, cfg = engine.cfg
-        let at = Dictionary(new.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
-        var on: [Tile] = []
-        engine.restTiles(r, into: &on)
-        let first = on.first { $0.y + $0.side > cfg.insetTop && at[$0.photo] != nil }
-        change = nil
-        if animated { keepOld(from: r) }
-        engine.items = new
-        engine.strips = makeStrips(t)
-        var rest = RestState(level: r.level, phase: r.phase, offset: 0)
-        if r.offset < 1 { rest.phase = 0 }      // (at its top the page stays at its top)
-        else if let first, let j = at[first.photo] { place(j, at: first.y, &rest) }
-        engine.rest = rest
-        change?.offset = rest.offset
-        onRestChanged?()
-    }
-
-    /// Scrolls a layout so that a media is at a height. A first row on screen is always full.
-    private func place(_ j: Int, at y: CGFloat, _ rest: inout RestState) {
-        let cfg = engine.cfg
-        func offset() -> CGFloat { clampf(cfg.insetTop + engine.contentFrame(j, level: rest.level, phase: rest.phase).minY - y, 0, engine.maxOffset(level: rest.level, phase: rest.phase)) }
-        rest.offset = offset()
-        if rest.phase != 0, rest.offset < cfg.insetTop + 3 * cfg.pitch(rest.level) { rest.phase = 0; rest.offset = offset() }
-    }
-
-    private func setStripConfig(_ cfg: GridConfig) {
-        let old = engine.cfg, r = engine.rest
-        let same = cfg.width == old.width && cfg.columns == old.columns
-        var on: [Tile] = []
-        engine.restTiles(r, into: &on)
-        // (the one in the middle: what is at the edges is where it is by chance)
-        let mid = old.insetTop + (old.height - old.insetTop - old.insetBottom) / 2
-        let keep = on.min { abs($0.y + $0.side / 2 - mid) < abs($1.y + $1.side / 2 - mid) }
-        change = nil
-        engine.cfg = cfg
-        var rest = RestState(level: min(r.level, cfg.levels - 1), phase: cfg.columns == old.columns ? r.phase : 0, offset: r.offset)
-        if !same, r.offset >= 1, let keep { place(keep.index, at: keep.y, &rest) }
-        rest.offset = clampf(rest.offset, 0, engine.maxOffset(level: rest.level, phase: rest.phase))
-        engine.rest = rest
-        onRestChanged?()
-    }
-
-    private func stripFrame(at now: CFTimeInterval, into out: inout [Tile]) {
-        picture.clear()
-        guard let c = change, !engine.isZooming else {
-            change = nil
-            engine.stripFrame(tiles: &out, picture: &picture)
-            return
-        }
-        let t = CGFloat(clampf(CGFloat((now - c.start) / Self.changeTime), 0, 1)), e = t * t * (3 - 2 * t)
-        let cfg = engine.cfg, r = engine.rest, page = CGSize(width: cfg.width, height: cfg.height)
-        if t >= 1 { change = nil } else {
-            // (it scrolls with the new one)
-            c.strips.add(c.strips.layout(columns: cfg.columns[c.level], phase: c.phase), cell: cfg.side(c.level), origin: CGPoint(x: 0, y: c.top - (r.offset - c.offset)),
-                         page: page, alpha: 1, items: c.items, hidden: engine.hidden, tiles: &out, picture: &picture)
-            if e < 0.001 { return }
-        }
-        engine.strips?.add(engine.strips!.layout(columns: cfg.columns[r.level], phase: r.phase), cell: cfg.side(r.level), origin: CGPoint(x: 0, y: cfg.insetTop - r.offset),
-                           page: page, alpha: t >= 1 ? 1 : min(e, 0.998), items: engine.items, hidden: engine.hidden, tiles: &out, picture: &picture)
-    }
-
     /// The view's size or insets changed (rotation, a toolbar): same level, the media in the
     /// middle stays.
     func setConfig(_ cfg: GridConfig) {
         guard !isBusy else { return }
         var cfg = cfg
         cfg.count = engine.items.count
-        if filmstrips { return setStripConfig(cfg) }
         // wider or narrower with the same columns (the sidebar opening): every tile grows with the
         // width and stays in its row and column; the row in the middle of the view stays where it
         // is on screen, as in Photos
@@ -304,10 +193,7 @@ final class GridScene {
         guard !engine.isZooming, reflow == nil, deletion == nil else { return }
         let r = engine.rest
         guard r.phase != 0 else { return }
-        if filmstrips {
-            // rows of other heights cannot slide along: the full first row fades in over the old one
-            if animated { keepOld(from: r); change?.offset = r.offset }
-        } else if animated {
+        if animated {
             reflow = Reflow(from: r, to: RestState(level: r.level, phase: 0, offset: r.offset), start: CACurrentMediaTime())
         }
         engine.rest.phase = 0
@@ -362,9 +248,7 @@ final class GridScene {
             if deletion != nil { finishDeletion() }
             if engine.tick(time: now) != nil { zoomEnded() }
         }
-        if filmstrips {
-            stripFrame(at: now, into: &out)
-        } else if engine.isZooming {
+        if engine.isZooming {
             engine.zoomTiles(into: &out)
         } else if let d = deletion {
             deletionTiles(d, now: now, into: &out)

@@ -85,7 +85,6 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
         observers = [
             NotificationCenter.default.addObserver(forName: .libraryChanged, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.reload() } },
             NotificationCenter.default.addObserver(forName: LibraryPrefs.changed, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.rebuild() } },
-            NotificationCenter.default.addObserver(forName: LibraryPrefs.filmstripsChanged, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.rebuild() } },
             NotificationCenter.default.addObserver(forName: LibraryPrefs.gridSortChanged, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if self?.bin == false { self?.reload() } } },
         ]
         setupPlace()
@@ -172,14 +171,6 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
             byPost[it.postId, default: []].append(it)
         }
         entries = order.map { byPost[$0]!.sorted { $0.ordinal < $1.ordinal } }
-        // in filmstrips every media is a tile of its own, those of a post side by side
-        let strips = LibraryPrefs.filmstrips
-        let posts = entries
-        if strips {
-            if grid.selecting, grid.filmstrips != strips { setSelecting(false) }
-            entries = posts.flatMap { $0.map { [$0] } }
-        }
-        grid.filmstrips = strips
         emptyLabel.isHidden = !entries.isEmpty
         let videos = items.filter { $0.kind == .video }.count
         let photos = items.count - videos
@@ -187,14 +178,7 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
         if photos > 0 { parts.append(L("grid.photos", photos)) }
         if videos > 0 { parts.append(L("grid.videos", videos)) }
         showPlace()
-        let tiles = strips
-            ? posts.flatMap { p in p.enumerated().map { i, item in
-                // (loose media are no post, each has a strip of its own)
-                let alone = item.isLoose || item.postId.isEmpty
-                return ZoomGridTile(item: item, count: 1, favorited: item.isFavorite, post: alone ? (item.mediaId, 0, 1) : (item.postId, i, p.count))
-            } }
-            : entries.compactMap { e in e.first.map { ZoomGridTile(item: $0, count: e.count, favorited: e.contains(where: \.isFavorite)) } }
-        grid.setTiles(tiles, footer: parts.joined(separator: L("list.separator")))
+        grid.setTiles(entries.compactMap { e in e.first.map { ZoomGridTile(item: $0, count: e.count, favorited: e.contains(where: \.isFavorite)) } }, footer: parts.joined(separator: L("list.separator")))
         updateSelectionUI()
     }
 
@@ -560,7 +544,7 @@ final class MediaGridViewController: UIViewController, MediaGridViewDelegate {
 
     // MARK: Selection
 
-    /// Selected tiles, as whole posts (in filmstrips a tile is one media).
+    /// Selected tiles, as whole posts.
     private var selectedMedia: [FeedItem] {
         entries.filter { grid.selected.contains($0.first?.mediaId ?? "") }.flatMap { $0 }
     }
