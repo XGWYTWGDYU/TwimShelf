@@ -1,6 +1,7 @@
 // 分享 (the viewers and the grids): a small card with 另存为… (a copy where the person chooses) and 复制 (the file on
 // the clipboard, to paste in Explorer or another app; a photo's picture too).
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using Windows.Storage.Streams;
@@ -12,7 +13,7 @@ public static class ShareMenu
 {
     public static MenuFlyout For(Func<Core.FeedItem> current)
     {
-        var m = new MenuFlyout();
+        var m = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
         Fill(m.Items, () => [current()]);
         return m;
     }

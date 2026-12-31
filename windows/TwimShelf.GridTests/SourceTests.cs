@@ -12,6 +12,14 @@ static class SourceTests
         Assert.True(!page.Contains("MaxWidth"), "the settings pages have no widest width");
     }
 
+    /// A menu without a side of its own opens above its button: at the window's top, over the title bar.
+    public static void MenusAtTheTopOpenDownwards()
+    {
+        var page = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Here())!, "..", "TwimShelf", "Pages", "GridPage.cs"));
+        var menu = page[page.IndexOf("MenuFlyout MoreMenu()", StringComparison.Ordinal)..];
+        Assert.True(menu[..menu.IndexOf("if (Bin)", StringComparison.Ordinal)].Contains("FlyoutPlacementMode.Bottom"), "the grid's More menu");
+    }
+
     /// Play and pause are never drawn as outlines, anywhere in the app.
     public static void NoOutlinedPlayOrPause()
     {

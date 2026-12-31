@@ -5,6 +5,7 @@
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using TwimShelf.Controls;
@@ -64,7 +65,7 @@ public sealed partial class TagsSettings : SettingsSubpage
 
         _deleteAiItem = FolderActions.Item(L("tags.deleteAIEllipsis"), "\uE74D", () => _ = DeleteAi());
         _deleteAiItem.Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"];
-        var moreMenu = new MenuFlyout { Items = { _deleteAiItem } };
+        var moreMenu = new MenuFlyout { Items = { _deleteAiItem }, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
         var moreBtn = new Button { Content = new FontIcon { Glyph = "\uE712", FontSize = 14 }, Flyout = moreMenu };
         ToolTipService.SetToolTip(moreBtn, L("grid.more"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(moreBtn, L("grid.more"));
@@ -233,7 +234,7 @@ public sealed partial class TagsSettings : SettingsSubpage
     {
         var order = Prefs.Instance.TagSort;
         _sortText.Text = L("tags.sortBy") + OrderTitle(order);
-        var menu = new MenuFlyout();
+        var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
         for (var o = 0; o < 4; o++)
         {
             var oo = o;

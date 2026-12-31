@@ -4,6 +4,7 @@
 // Ctrl+plus/minus.
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using TwimShelf.Controls;
@@ -288,7 +289,7 @@ public sealed partial class GridPage : UserControl, IShellPage
             {
                 bar.PrimaryCommands.Add(B("\uE8F4", L("common.addToFolder"), async () => { await MediaActions.AddToFolder(SelectedMedia); SetSelecting(false); }, any));
                 var share = B("\uE72D", L("viewer.share"), () => { }, any);
-                var shareMenu = new MenuFlyout();
+                var shareMenu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
                 ShareMenu.Fill(shareMenu.Items, () => SelectedMedia);
                 share.Flyout = shareMenu;
                 bar.PrimaryCommands.Add(share);
@@ -337,7 +338,8 @@ public sealed partial class GridPage : UserControl, IShellPage
     MenuFlyout MoreMenu()
     {
         var I = FolderActions.Item;
-        var m = new MenuFlyout();
+        // (without a side of its own a menu opens above its button: over the title bar here)
+        var m = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
         if (Bin)
         {
             var keep = TlCore.TrashKeepDays();

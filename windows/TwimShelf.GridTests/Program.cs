@@ -65,6 +65,7 @@ static class Program
 
         Run("Source.NoOutlinedPlayOrPause", SourceTests.NoOutlinedPlayOrPause);
         Run("Source.SettingsFillTheWindow", SourceTests.SettingsFillTheWindow);
+        Run("Source.MenusAtTheTopOpenDownwards", SourceTests.MenusAtTheTopOpenDownwards);
         Run("ViewerRules.NoPageIsTurnedWhileTheTagsAreOpen", ViewerRulesTests.NoPageIsTurnedWhileTheTagsAreOpen);
         Run("ViewerRules.StripOfThePost", ViewerRulesTests.StripOfThePost);
         Run("ViewerRules.ControlsGoOnlyOverAPlayingVideo", ViewerRulesTests.ControlsGoOnlyOverAPlayingVideo);
