@@ -120,7 +120,7 @@
 .sp-content .btn-danger { color: var(--danger); background: var(--danger-soft); }
 .sp-content .btn-plain { background: none; color: var(--accent); }
 .sp-content .field { height: 25px; padding: 0 8px; border-radius: var(--r-sm); border-color: transparent; background: var(--bg-subtle); font-size: var(--text-base); }
-.sp-content .field:focus { border-color: var(--line-strong); box-shadow: none; }
+.sp-content .field:focus { border-color: var(--accent); }
 .sp-content .popup-select, .sp-content .control-select {
   height: 25px; min-width: 160px; max-width: 260px; padding: 0 8px;
   border-radius: var(--r-sm); border-color: transparent; background: var(--bg-subtle); font-size: var(--text-base); font-weight: 400;
@@ -158,7 +158,7 @@
 .sp-content .action-row.danger .card-row-title { color: var(--danger); }
 .sp-content .nav-row-btn:disabled { opacity: 0.5; }
 .sp-content .nav-row-btn .card-row-trailing { color: var(--fg-3); }
-.sp:focus, .sp:focus-visible { outline: none; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.22), 0 0 0 1px var(--line); }
+.sp:focus, .sp:focus-visible { outline: none; }
 .sp-content .about-hero > img { width: 80px; height: 80px; }
 .sp-content .about-title { font-size: var(--text-md); }
 

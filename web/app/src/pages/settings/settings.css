@@ -46,7 +46,7 @@
 
 .browse-card-density .control-select:focus-visible:not([data-pointer-focus]) {
   outline: 2px solid var(--fg-2);
-  outline-offset: 2px;
+  outline-offset: -1px;
 }
 
 .section-heading {
@@ -546,7 +546,6 @@
 .placeholder-editor:focus {
   border-color: var(--accent);
   background: var(--control);
-  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .placeholder-editor::placeholder {
   color: var(--fg-3);
@@ -1160,7 +1159,6 @@
 .tags-search-capsule:focus-within {
   border-color: var(--accent);
   background: var(--control);
-  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .tags-search-input {
   flex: 1;

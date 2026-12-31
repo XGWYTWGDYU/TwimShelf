@@ -37,7 +37,7 @@
 .toggle.on span { transform: translateX(16px); }
 .toggle:disabled { opacity: 0.4; }
 .field { width: 100%; height: 28px; padding: 0 9px; border-radius: var(--r-sm); border: 1px solid var(--control-edge); background: var(--control); font-size: var(--text-base); outline: none; }
-.field:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.field:focus { border-color: var(--accent); }
 .progress { height: 4px; border-radius: var(--r-pill); background: var(--bg-active); overflow: hidden; position: relative; }
 .progress > div { height: 100%; background: var(--accent); border-radius: inherit; transition: width 0.2s; }
 .progress-indeterminate { position: absolute; width: 32% !important; animation: slide 1.5s infinite ease-in-out; }
@@ -52,7 +52,7 @@
 .dialog:focus-visible { outline: none; }
 .dialog-wide { width: min(760px, calc(100vw - 32px)); }
 .dialog-title { margin: 0 0 16px; font-size: var(--text-lg); font-weight: 600; line-height: 1.3; color: var(--fg); overflow-wrap: anywhere; }
-/* the 4 px of padding keep a field's focus ring inside the scrolling body */
+/* the 4 px of padding keep a control's focus ring inside the scrolling body */
 .dialog-body { overflow: hidden auto; scrollbar-gutter: stable; margin: -4px; padding: 4px; color: var(--fg-2); font-size: var(--text-base); }
 .dialog-message { margin: 0; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dialog-message + .field { margin-top: 12px; }

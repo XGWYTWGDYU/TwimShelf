@@ -157,9 +157,13 @@ img, a, video { -webkit-user-drag: none; user-drag: none; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { -webkit-tap-highlight-color: transparent; }
 a { color: inherit; text-decoration: none; }
-/* focus rings only for the keyboard, in the system's style */
+/* What has the focus shows one line, never two: the ring lies over the control's own edge, with no
+   gap (only for the keyboard); a text field's edge itself takes the accent. */
 :focus { outline: none; }
-:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 1px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+/* (on the accent it would not be seen) */
+.btn-primary:focus-visible, .toggle.on:focus-visible { outline-color: var(--fg); }
+input:not([type="checkbox"], [type="radio"], [type="range"]):focus-visible, textarea:focus-visible { outline: none; }
 ::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 
 /* Scroll bars: the system's own on the Mac (overlay, as in every Mac app); slim ones elsewhere */
