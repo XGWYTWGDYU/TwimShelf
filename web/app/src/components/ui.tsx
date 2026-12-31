@@ -107,7 +107,7 @@ export function Empty({ icon, title, children }: { icon?: ReactNode; title: Reac
 const openDialogs: object[] = [];
 
 /** A modal dialog; Esc closes it, and so does a click outside unless it is `modal` (it asks something). */
-export function Dialog({ title, children, actions, onClose, wide, modal }: { title?: ReactNode; children?: ReactNode; actions?: ReactNode; onClose: () => void; wide?: boolean; modal?: boolean }) {
+export function Dialog({ title, children, actions, onClose, wide, fit, modal }: { title?: ReactNode; children?: ReactNode; actions?: ReactNode; onClose: () => void; wide?: boolean; fit?: boolean; modal?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const close = useRef(onClose);
@@ -131,7 +131,7 @@ export function Dialog({ title, children, actions, onClose, wide, modal }: { tit
   }, []);
   return createPortal(
     <div className="dialog-scrim" onMouseDown={(e) => { if (!modal && e.target === e.currentTarget) onClose(); }}>
-      <div className={`dialog${wide ? ' dialog-wide' : ''}`} ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined}>
+      <div className={`dialog${wide ? ' dialog-wide' : ''}${fit ? ' dialog-fit' : ''}`} ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined}>
         {title && <h3 className="dialog-title" id={titleId}>{title}</h3>}
         {children && <div className="dialog-body">{children}</div>}
         {actions && <div className="dialog-actions">{actions}</div>}

@@ -261,7 +261,7 @@ function Choice({ title, message, options, destructive, cancel, done }: { title:
     return () => window.removeEventListener('keydown', key);
   }, [done, last]);
   return (
-    <Dialog modal title={title} onClose={() => { if (cancel || options.length === 1) done(null); }}
+    <Dialog modal fit title={title} onClose={() => { if (cancel || options.length === 1) done(null); }}
       actions={<>
         {cancel && <Button onClick={() => done(null)}>{L('common.cancel')}</Button>}
         {options.map((o, i) => <Button key={o} kind={i === last ? (destructive ? 'danger' : 'primary') : 'normal'} onClick={() => done(i)}>{o}</Button>)}

@@ -57,6 +57,11 @@
 .dialog-message { margin: 0; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dialog-message + .field { margin-top: 12px; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); margin-top: 22px; }
+/* a question is as wide as its buttons in one row need (they wrap only when the window is narrower);
+   its text does not widen it */
+.dialog-fit { width: fit-content; min-width: min(460px, calc(100vw - 32px)); max-width: calc(100vw - 32px); }
+.dialog-fit > .dialog-title { width: 0; min-width: 100%; }
+.dialog-fit > .dialog-body { width: 0; min-width: calc(100% + 8px); }
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: scale(0.97); } }
 .picker-list { display: flex; flex-direction: column; max-height: 300px; overflow-y: auto; scrollbar-gutter: stable; margin: 0 -4px 10px; }
