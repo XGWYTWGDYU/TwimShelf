@@ -105,7 +105,12 @@ final class ModelStore {
     }
     var autoTag: Bool {
         get { UserDefaults.standard.object(forKey: "ai.autotag") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "ai.autotag"); notify() }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "ai.autotag")
+            // switched off: a stop pressed before no longer holds (switched on again, it tags what is new)
+            if !newValue { Core.taggingControl(.autoOff) }
+            notify()
+        }
     }
 
     func info(_ id: String?) -> Core.ModelInfo? { id.flatMap { i in installed.first { $0.id == i } } }

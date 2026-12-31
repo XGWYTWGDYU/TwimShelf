@@ -41,6 +41,9 @@ pub struct Library {
     pub(crate) stored_in: std::sync::atomic::AtomicU64,
     /// The folders its thumbnails are made in (see `thumbs::remember`).
     thumbnail_dirs: Mutex<Vec<PathBuf>>,
+    /// Originals another device read again and found whole just now, by media (see
+    /// `offloader::checked_enough`). Memory only: a restart forgets them, and none counts for long.
+    pub(crate) checked: Mutex<std::collections::HashMap<String, Vec<crate::offloader::Checked>>>,
 }
 
 /// When the daily file checks of `open` last ran (ms), and how often they run.
@@ -112,7 +115,7 @@ impl Library {
         let _ = fs::remove_dir_all(dir.join("tmp"));
         let models = dir.join("models");
         let thumbnail_dirs = Mutex::new(crate::thumbs::directories(&store));
-        let lib = Library { dir, store: Mutex::new(store), models: Mutex::new(models), epoch: Default::default(), importing: Default::default(), stored_in: Default::default(), thumbnail_dirs };
+        let lib = Library { dir, store: Mutex::new(store), models: Mutex::new(models), epoch: Default::default(), importing: Default::default(), stored_in: Default::default(), thumbnail_dirs, checked: Default::default() };
         // Replay ready records before settling deletes or sweeping files they may still reference.
         let applied = lib.db().retry_pending_ops(|id, ext| lib.dir.join(crate::oplog::blob_rel(id, ext)).exists());
         if let Ok(n) = applied {

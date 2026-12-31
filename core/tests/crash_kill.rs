@@ -167,6 +167,8 @@ fn offload_workload(dir: &std::path::Path, seed: u64) {
                     db.record_copy(&id, "server", epoch, inc, now()).unwrap();
                     db.copy_peer_seen("server", DeviceKind::Server, now()).unwrap();
                     drop(db);
+                    // (and read it again just now, as a session's check brings)
+                    offloader::note_checked(&lib, &id, "server", epoch, inc, now());
                     if rnd(2) == 0 { offloader::switch_role(&lib, Role::Offloading, 0, true).unwrap(); }
                 }
             }

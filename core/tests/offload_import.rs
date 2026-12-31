@@ -49,6 +49,7 @@ fn offloading_with(dir: &Path, bytes: &[u8]) -> (Library, String) {
         db.set_peer_full("srv", true).unwrap();
         db.record_copy(&x, "srv", epoch, db.trash_reg(&x).unwrap().inc, now).unwrap();
     }
+    { let (_, epoch) = lib.db().offload_role().unwrap(); let inc = lib.db().trash_reg(&x).unwrap().inc; tl_core::offloader::note_checked(&lib, &x, "srv", epoch, inc, now); }
     assert!(tl_core::offloader::offload_one(&lib, &x).unwrap());
     assert_eq!(lib.db().residency(&x).unwrap(), Some(Residency::Offloaded));
     (lib, x)
@@ -107,6 +108,7 @@ fn post_folders_and_loose_files_with_an_offloaded_original_bring_it_back() {
         let (_, epoch) = db.offload_role().unwrap();
         db.record_copy(&x, "srv", epoch, db.trash_reg(&x).unwrap().inc, tl_core::store::now_ms()).unwrap();
     }
+    { let (_, epoch) = lib.db().offload_role().unwrap(); let inc = lib.db().trash_reg(&x).unwrap().inc; tl_core::offloader::note_checked(&lib, &x, "srv", epoch, inc, tl_core::store::now_ms()); }
     assert!(tl_core::offloader::offload_one(&lib, &x).unwrap());
     let loose = work.join("loose");
     std::fs::create_dir_all(&loose).unwrap();
@@ -157,6 +159,7 @@ fn nothing_is_removed_while_an_import_runs() {
         db.set_peer_full("srv", true).unwrap();
         db.record_copy(&y, "srv", epoch, db.trash_reg(&y).unwrap().inc, now).unwrap();
     }
+    { let (_, epoch) = lib.db().offload_role().unwrap(); let inc = lib.db().trash_reg(&y).unwrap().inc; tl_core::offloader::note_checked(&lib, &y, "srv", epoch, inc, now); }
     {
         let _import = tl_core::import::begin_in(&lib, "folder").unwrap();
         assert!(!tl_core::offloader::offload_one(&lib, &y).unwrap(), "an import stores, then records: nothing goes meanwhile");
@@ -214,6 +217,7 @@ fn prepare_an_offloading_library_for_ui_checks() {
             db.set_peer_full("srv", true).unwrap();
             db.record_copy(id, "srv", epoch, db.trash_reg(id).unwrap().inc, now).unwrap();
         }
+        { let (_, epoch) = lib.db().offload_role().unwrap(); let inc = lib.db().trash_reg(id).unwrap().inc; tl_core::offloader::note_checked(&lib, id, "srv", epoch, inc, now); }
         if tl_core::offloader::offload_one(&lib, id).unwrap() { removed += 1; }
     }
     println!("removed {removed} originals in {dir}");

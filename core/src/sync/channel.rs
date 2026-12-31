@@ -126,6 +126,12 @@ pub(super) enum Msg {
     /// The ids of a `Have` this device keeps the verified original of, each with the media's
     /// recycle-bin incarnation here (`offload::Confirmation::incarnation`).
     HaveReply { yes: Vec<(String, u32)> },
+    /// "Read these originals again" (both sides sent `check`): the media the sender would remove
+    /// next, which this device said it keeps (at most `offload_policy::CHECK_FILES`).
+    Check { ids: Vec<String> },
+    /// The ids of a `Check` whose original this device read again and found whole (its content's
+    /// SHA-256 is its id), each with its recycle-bin incarnation here, as in `HaveReply`.
+    CheckReply { yes: Vec<(String, u32)> },
     // ---- what a device that removes originals asks for (`receive`; both sides sent `previews`):
     // any number of `Have`, `WantPreviews`, `Sizes` and `Want`, then `Enough` ----
     WantPreviews { ids: Vec<String> },
@@ -152,7 +158,10 @@ pub(super) enum Msg {
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct OffloadHello { pub(super) full: bool, pub(super) server: bool,
     /// It knows the messages of `receive` (absent from older versions, which are never sent one).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub(super) previews: bool }
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub(super) previews: bool,
+    /// It knows `Check` (absent from older versions, which are never sent one: a device that
+    /// removes originals then removes none that only such a device keeps).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub(super) check: bool }
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Hello1 { pub(super) v: u32, pub(super) mode: String, pub(super) account: Option<String>, pub(super) device: String, pub(super) nonce: Option<String>, pub(super) spake: Option<String> }

@@ -93,7 +93,7 @@ impl SyncNode {
         self.lib.settle()?;
         let me = self.device_id();
         let name = self.device_name.lock().unwrap().clone();
-        let my_offload = OffloadHello { full: self.lib.db().offload_role()?.0 == crate::offload::Role::Full, server: self.device_kind() == crate::offload::DeviceKind::Server, previews: !self.as_older.load(Ordering::SeqCst) };
+        let my_offload = OffloadHello { full: self.lib.db().offload_role()?.0 == crate::offload::Role::Full, server: self.device_kind() == crate::offload::DeviceKind::Server, previews: !self.as_older.load(Ordering::SeqCst), check: !self.as_older.load(Ordering::SeqCst) };
         let my_old_id = self.lib.db().device_renewed_from()?;
         ch.send(&Msg::Hello { device: me.clone(), name, vv: my_vv, now_ms: now_ms(), instance: Some(self.instance.clone()), replaces: my_old_id, offload: Some(my_offload) }).await?;
         let Msg::Hello { device: peer, name: peer_name, vv: their_vv, now_ms: their_now, instance: their_instance, replaces: their_old_id, offload: their_offload } = ch.recv().await? else { bail!("protocol: hello") };
@@ -145,14 +145,20 @@ impl SyncNode {
         }
         let have = their_offload.is_some();
         let rounds = my_offload.previews && their_offload.is_some_and(|o| o.previews);
+        // before anything is written here: a full disk that stops the session at its first write
+        // can still be freed by what was checked (`offloader::checked_enough`)
+        let check = my_offload.check && their_offload.is_some_and(|o| o.check);
         let mut changed = false;
         let result: anyhow::Result<()> = crate::record::begin(&self.lib.dir, "sync", "session", crate::record::Keep::Failure).run_async(async {
+            if check { self.check_round(&mut ch, &peer, initiator).await?; }
             if initiator {
                 self.send_ops(&mut ch, &their_vv).await?;
                 changed |= self.recv_ops(&mut ch).await?;
                 changed |= self.request_media(&mut ch, &peer, rounds).await?;
                 self.serve_media(&mut ch, rounds).await?;
                 if have { self.ask_have(&mut ch, &peer).await?; self.answer_have(&mut ch).await?; }
+                // and again for what was confirmed in this session
+                if check { self.check_round(&mut ch, &peer, initiator).await?; }
                 // Wait until the responder has stored everything before reporting success.
                 match ch.recv().await? { Msg::Bye => {} Msg::Busy => bail!(ALREADY_SYNCING), _ => bail!("protocol: bye") }
             } else {
@@ -161,6 +167,7 @@ impl SyncNode {
                 self.serve_media(&mut ch, rounds).await?;
                 changed |= self.request_media(&mut ch, &peer, rounds).await?;
                 if have { self.answer_have(&mut ch).await?; self.ask_have(&mut ch, &peer).await?; }
+                if check { self.check_round(&mut ch, &peer, initiator).await?; }
                 ch.send(&Msg::Bye).await?;
             }
             Ok(())

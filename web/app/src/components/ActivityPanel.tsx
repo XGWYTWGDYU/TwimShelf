@@ -9,6 +9,7 @@ import { useStore } from '../lib/hooks';
 import { libraryChanged, refreshLibrary } from '../lib/library';
 import { viewerState } from '../viewer/Viewer';
 import { tagging } from '../pages/settings/aiTagging';
+import { askOutbox } from '../pages/settings/downloadLinks';
 import { size } from '../pages/settings/serverFiles';
 import { ActivityRow, type ActivityKind } from '../pages/settings/settingsControls';
 import './ActivityPanel.css';
@@ -105,7 +106,9 @@ export function ActivityPanel() {
         const s = await core.read<LibraryStats>(core.b.tl_stats());
         if (s.pending_jobs > 0) {
           const dl = await core.read<DownloadStatus>(core.b.tl_download_status()).catch(() => null);
-          if (!dl?.running) await core.read(core.b.tl_download_resume('{}')).catch(() => null);
+          // through the core's outbox, with the saved options: what waits there goes too, and
+          // nothing goes while downloads are paused (it answers "resume first" then)
+          if (!dl?.running) await askOutbox({ do: 'start' }).catch(() => null);
         }
       } catch { /* ignore */ }
     }, 3000);

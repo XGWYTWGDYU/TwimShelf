@@ -185,6 +185,12 @@
   "zh-Hans": "文件过大（超过 {gb} GB）",
   "zh-Hant": "檔案過大（超過 {gb} GB）"
  },
+ "export.backupKeptEarlier": {
+  "en": "{n} media could not go into this backup (missing, damaged or not here yet), so it was not saved over the backup already at this place. Choose another file name to keep an incomplete backup.",
+  "ja": "{n} 件のメディアをこのバックアップに入れられなかった（見つからない、壊れている、またはまだ届いていない）ため、この場所にある既存のバックアップには上書きしませんでした。不完全なバックアップを残すには別のファイル名を選んでください。",
+  "zh-Hans": "有 {n} 项媒体没能放进这次备份（文件缺失、损坏或还没同步到本机），所以没有覆盖这个位置原有的备份。要保存这份不完整的备份，请换一个文件名。",
+  "zh-Hant": "有 {n} 項媒體沒能放進這次備份（檔案遺失、損壞或還沒同步到本機），所以沒有覆蓋這個位置原有的備份。要保存這份不完整的備份，請換一個檔案名稱。"
+ },
  "export.backupComingBack": {
   "en": "{n} originals are still coming back from your other devices. Back up once they are all here.",
   "ja": "{n} 件のオリジナルをまだほかのデバイスから取り戻しています。すべて戻ってからバックアップしてください。",

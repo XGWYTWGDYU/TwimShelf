@@ -169,7 +169,8 @@ fn evict(lib: &Library, p: Policy, now: u64, more: u64, slack: u64, report: &mut
         let db = lib.db();
         let (role, _) = db.offload_role()?;
         list.iter().zip(&sizes).map(|((id, _, _, used), &bytes)| -> anyhow::Result<Candidate> {
-            let enough = db.enough_copies(id, now)?;
+            // (only what the devices it relies on read again just now: `offloader::checked_enough`)
+            let enough = db.enough_copies(id, now)? && crate::offloader::checked_enough(lib, &db, id, now)?;
             let complete = crate::previews::previews_complete(lib, &db, id)?;
             let eligible = offload::may_remove_original(role, Residency::Present, enough, complete, crate::offloader::leased(id));
             Ok(Candidate { eligible, last_used_ms: *used, bytes })
@@ -187,6 +188,52 @@ fn evict(lib: &Library, p: Policy, now: u64, more: u64, slack: u64, report: &mut
         }
     }
     Ok(need.saturating_sub(freed))
+}
+
+// ---------- checking before removing ----------
+
+/// Originals a session asks a device to read again at most (`to_check`).
+pub const CHECK_FILES: usize = 200;
+/// … and their bytes at most (the other device reads them all).
+pub const CHECK_BYTES: u64 = 2 << 30;
+/// Bytes checked beyond what the policy wants freed now, after a session that ran out of room
+/// (what is to come in needs room too).
+pub const CHECK_SLACK: u64 = 1 << 30;
+
+/// The originals this device would remove next (least recently used first) that `peer` said it
+/// keeps and has not read again recently: a session asks `peer` to read them again before any of
+/// them may go (`offloader::checked_enough`). Empty unless this device removes originals and the
+/// policy wants room, or room is wanted for what is to come in (the last session ran out of room,
+/// `short`, or originals are wanted here: a session makes room for them as they come, `make_room`).
+pub fn to_check(lib: &Library, peer: &str, short: bool, now: u64) -> anyhow::Result<Vec<String>> {
+    if lib.db().offload_role()?.0 != Role::Offloading { return Ok(vec![]); }
+    let short = short || !lib.db().awaited_originals()?.is_empty();
+    let p = policy(lib)?;
+    if !short && matches!(p, Policy::LowDisk { .. }) && needed(lib, p, 0, 0) == 0 { return Ok(vec![]); }
+    let list = present(lib)?;
+    let sizes: Vec<u64> = list.iter().map(|(_, rel, _, _)| fs::metadata(lib.dir.join(rel)).map_or(0, |m| m.len())).collect();
+    let need = needed(lib, p, sizes.iter().sum(), 0).saturating_add(if short { CHECK_SLACK } else { 0 });
+    if need == 0 { return Ok(vec![]); }
+    let db = lib.db();
+    let (role, epoch) = db.offload_role()?;
+    let mut candidates = Vec::with_capacity(list.len());
+    for ((id, _, _, used), &bytes) in list.iter().zip(&sizes) {
+        let inc = db.trash_reg(id)?.inc;
+        // asked only of a device whose answer still counts, and only once in a while
+        let by_peer = db.copies(id)?.iter().any(|c| c.device == peer && offload::confirmation_valid(&c.confirmation, epoch, role, inc, now));
+        // (previews are not asked for: the pass after the session makes them before it removes)
+        let eligible = by_peer && db.enough_copies(id, now)? && !crate::offloader::checked_by(lib, &db, id, peer, now)?
+            && !crate::offloader::leased(id);
+        candidates.push(Candidate { eligible, last_used_ms: *used, bytes });
+    }
+    let mut out = vec![];
+    let mut bytes = 0u64;
+    for i in offload::choose_evictions(&candidates, need) {
+        if out.len() >= CHECK_FILES || bytes.saturating_add(candidates[i].bytes) > CHECK_BYTES && !out.is_empty() { break; }
+        bytes = bytes.saturating_add(candidates[i].bytes);
+        out.push(list[i].0.clone());
+    }
+    Ok(out)
 }
 
 // ---------- receiving ----------
@@ -352,9 +399,13 @@ mod tests {
     fn confirm(lib: &Library, id: &str, now: u64) {
         let db = lib.db();
         let (_, epoch) = db.offload_role().unwrap();
-        db.record_copy(id, "srv", epoch, db.trash_reg(id).unwrap().inc, now).unwrap();
+        let inc = db.trash_reg(id).unwrap().inc;
+        db.record_copy(id, "srv", epoch, inc, now).unwrap();
         db.copy_peer_seen("srv", DeviceKind::Server, now).unwrap();
         db.set_peer_full("srv", true).unwrap();
+        drop(db);
+        // and the server read it again just now (what a session's `Check` brings)
+        crate::offloader::note_checked(lib, id, "srv", epoch, inc, now);
     }
     fn size(lib: &Library, id: &str) -> u64 { fs::metadata(lib.dir.join(lib.db().media_row(id).unwrap().unwrap().3)).unwrap().len() }
 
@@ -455,7 +506,7 @@ mod tests {
         assert_eq!(switch(&lib, true).unwrap(), Err(SwitchRefused::Unchanged));
         let id = photo(&lib, 9, 64);
         crate::previews::make_photo_preview(&lib, &id).unwrap();
-        for d in ["a", "b"] { lib.db().record_copy(&id, d, 1, 0, now).unwrap(); }
+        for d in ["a", "b"] { lib.db().record_copy(&id, d, 1, 0, now).unwrap(); crate::offloader::note_checked(&lib, &id, d, 1, 0, now); }
         assert!(crate::offloader::offload_one_at(&lib, &id, now).unwrap());
         let s = status(&lib).unwrap();
         assert!(s.offloading && s.offloaded == 1 && s.offloaded_bytes > 0);
@@ -483,7 +534,7 @@ mod tests {
         let id = photo(&lib, 11, 64);
         crate::previews::make_photo_preview(&lib, &id).unwrap();
         lib.db().set_peer_full("b", true).unwrap();
-        for d in ["a", "b"] { lib.db().record_copy(&id, d, 1, 0, now).unwrap(); }
+        for d in ["a", "b"] { lib.db().record_copy(&id, d, 1, 0, now).unwrap(); crate::offloader::note_checked(&lib, &id, d, 1, 0, now); }
         assert!(crate::offloader::offload_one_at(&lib, &id, now).unwrap());
         // off again, with an original still to come back
         assert_eq!(switch(&lib, false).unwrap(), Ok(()));

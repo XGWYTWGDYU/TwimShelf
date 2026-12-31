@@ -299,6 +299,8 @@ class ExternalModels extends ChangeNotifier {
   String? get activeTaggerId => preferences.getString('ai.tagger.id');
   Future<void> setAutoTag(bool value) => _serial(() async {
     await _set('ai.autotag', value);
+    // switched off: a stop pressed before no longer holds (switched on again, it tags what is new)
+    if (!value) Core.taggingControl('auto_off');
     notifyListeners();
   });
   Future<void> setActiveTagger(String? value) => _serial(() async {

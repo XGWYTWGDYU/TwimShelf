@@ -314,6 +314,10 @@ impl Tagger {
         });
     }
 
+    /// Automatic tagging was switched off: a person's stop no longer holds (switched on again, it
+    /// tags what is new as when it was first switched on).
+    pub fn forget_stop(&self) { self.change(|s| s.stopped = false); }
+
     /// `stop`, back once the run is over (before the library is wiped or closed).
     pub fn stop_and_wait(&self) {
         self.stop(false);

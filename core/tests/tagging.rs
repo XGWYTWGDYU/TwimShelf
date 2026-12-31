@@ -278,6 +278,21 @@ fn a_stop_gives_the_attempt_back_and_holds_until_someone_asks() {
     assert_eq!(settled(&t).outcome, "succeeded");
 }
 
+/// Automatic tagging switched off and on: a stop pressed before no longer holds.
+#[test]
+fn switching_automatic_tagging_off_lets_go_of_a_stop() {
+    let b = bench(2, 0);
+    let t = tagger(|_, _| Ok(vec!["cat".into()]));
+    t.stop(true);
+    t.start(b.lib.clone(), start("new", &[], serde_json::json!({ "auto": true }))).unwrap();
+    settled(&t);
+    assert!(b.tagged().is_empty(), "stopped");
+    t.forget_stop();
+    t.start(b.lib.clone(), start("new", &[], serde_json::json!({ "auto": true }))).unwrap();
+    settled(&t);
+    assert_eq!(b.tagged(), [0, 1], "on again: what is new is tagged");
+}
+
 #[test]
 fn a_wipe_waits_for_the_picture_and_nothing_is_written_after_it() {
     let b = bench(2, 0);

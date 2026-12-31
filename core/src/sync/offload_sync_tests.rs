@@ -19,6 +19,13 @@ fn photo(lib: &Library, seed: u8) -> String {
     id
 }
 fn file(lib: &Library, id: &str) -> std::path::PathBuf { lib.dir.join(blob_rel(id, "jpg")) }
+/// Notes that every device that confirmed `id` read it again just now (what a session's `Check`
+/// brings when the policy wants room; a test that removes by hand puts it in place).
+fn checked(lib: &Library, id: &str) {
+    let (_, epoch) = lib.db().offload_role().unwrap();
+    let copies = lib.db().copies(id).unwrap();
+    for c in copies { crate::offloader::note_checked(lib, id, &c.device, epoch, c.confirmation.incarnation, now_ms()); }
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_confirms_and_the_original_comes_back_on_demand() {
@@ -42,6 +49,8 @@ async fn a_server_confirms_and_the_original_comes_back_on_demand() {
     let copies = lb.db().copies(&id).unwrap();
     assert_eq!(copies.len(), 1, "the server said yes");
     assert_eq!((copies[0].kind, copies[0].confirmation.asked_in_epoch), (DeviceKind::Server, 1));
+    assert!(!crate::offloader::offload_one(&lb, &id).unwrap(), "confirmed, not read again just now");
+    checked(&lb, &id);
     assert!(crate::offloader::offload_one(&lb, &id).unwrap());
     assert!(!file(&lb, &id).exists());
     // the server knows the phone no longer keeps everything; the phone never confirms
@@ -73,6 +82,7 @@ async fn an_offloading_device_serves_no_original_and_a_wrong_file_is_refused() {
     crate::offload_policy::set_policy(&lb, crate::offload_policy::Policy::Target { bytes: u64::MAX }).unwrap();
     crate::previews::make_photo_preview(&lb, &id).unwrap();
     { let db = lb.db(); db.record_copy(&id, "srv", 1, 0, now_ms()).unwrap(); db.copy_peer_seen("srv", DeviceKind::Server, now_ms()).unwrap(); }
+    checked(&lb, &id);
     assert!(crate::offloader::offload_one(&lb, &id).unwrap());
     // a's original is damaged on disk (unknown to a): b refuses what a sends
     std::fs::write(file(&la, &id), b"\xFF\xD8\xFF\xE0 not the original").unwrap();
@@ -241,8 +251,14 @@ async fn an_older_server_has_its_originals_pass_through() {
     removes_originals(&lb, limit);
     b.measure_stored();
     for _ in 0..12 { b.sync_with("127.0.0.1", pa).await.unwrap(); }
-    let most = b.measure_stored();
-    assert!(most > 0 && most <= limit, "{most} bytes stored at once, the limit is {limit}");
+    // an older server cannot read an original again when asked (`Check`): nothing it keeps goes
+    // here, so no more than the limit comes in
+    assert_eq!(count(&lb, &ids, Residency::Offloaded), 0, "nothing removed on an older server's word");
+    assert!(b.measure_stored() <= limit);
+    // once it is updated, the rest is left on it, within the limit
+    a.speak_as_older(false);
+    for _ in 0..12 { b.sync_with("127.0.0.1", pa).await.unwrap(); }
+    assert!(b.measure_stored() <= limit);
     assert_eq!(count(&lb, &ids, Residency::Offloaded) + count(&lb, &ids, Residency::Present), 60, "everything came by once");
     for id in &ids { assert!(crate::previews::previews_complete(&lb, &lb.db(), id).unwrap()); }
     // the other way round: an older device that keeps everything gets everything
@@ -557,7 +573,7 @@ async fn an_old_peer_syncs_as_before_and_never_confirms() {
     let task = tokio::spawn(async move { n.simulated_session(w2, false).await });
     peer.send(&Msg::Hello { device: "old".into(), name: "Old".into(), vv: Default::default(), now_ms: now_ms(), instance: None, replaces: None, offload: None }).await.unwrap();
     let Msg::Hello { offload, .. } = peer.recv().await.unwrap() else { panic!("hello") };
-    assert_eq!(offload, Some(OffloadHello { full: false, server: false, previews: true }), "a new device says what it is");
+    assert_eq!(offload, Some(OffloadHello { full: false, server: false, previews: true, check: true }), "a new device says what it is");
     peer.send(&Msg::OpsEnd).await.unwrap();
     loop { if matches!(peer.recv().await.unwrap(), Msg::OpsEnd) { break; } }
     peer.send(&Msg::Want { blobs: vec![] }).await.unwrap();
@@ -581,7 +597,7 @@ async fn yes_for_media_not_asked_about_is_ignored() {
     let mut peer = Channel { s: Box::new(w1), tx: i2r, rx: r2i, tx_n: 0, rx_n: 0, epoch: 0, revoked: node.account_revision.subscribe(), handshake_skew_ms: None, handshake_done_ms: 0 };
     let n = node.clone();
     let task = tokio::spawn(async move { n.simulated_session(w2, false).await });
-    peer.send(&Msg::Hello { device: "liar".into(), name: "Liar".into(), vv: Default::default(), now_ms: now_ms(), instance: None, replaces: None, offload: Some(OffloadHello { full: true, server: true, previews: false }) }).await.unwrap();
+    peer.send(&Msg::Hello { device: "liar".into(), name: "Liar".into(), vv: Default::default(), now_ms: now_ms(), instance: None, replaces: None, offload: Some(OffloadHello { full: true, server: true, previews: false, check: false }) }).await.unwrap();
     peer.recv().await.unwrap();
     peer.send(&Msg::OpsEnd).await.unwrap();
     loop { if matches!(peer.recv().await.unwrap(), Msg::OpsEnd) { break; } }
@@ -616,6 +632,8 @@ async fn devices_of_an_account_that_was_left_count_for_nothing() {
         b.sync_with("127.0.0.1", port).await.unwrap();
         let confirmed = |ids: &[String]| ids.iter().filter(|i| to.db().enough_copies(i, now_ms()).unwrap()).count();
         assert_eq!(confirmed(&ids), 3, "{way}: the server confirmed them");
+        // and read them again just now: a check outlives no account either
+        for id in &ids { checked(&to, id); }
         a.stop();
         let same = b.account();
         // (a second start is a restart of the app: the library alone knows whose they were)
@@ -643,4 +661,86 @@ async fn devices_of_an_account_that_was_left_count_for_nothing() {
         assert_eq!((peers, gone), expected, "{way}: (full devices, originals removed)");
         b.stop(); fresh.stop();
     }
+}
+
+/// A device that removes originals and a server that confirmed one of them, nothing removed yet.
+async fn confirmed_by_server(name: &str, seed: u8) -> (Arc<Library>, Arc<Library>, Arc<SyncNode>, u16, String) {
+    let (la, lb) = (lib(&format!("{name}-srv")), lib(&format!("{name}-ph")));
+    let (a, b) = (SyncNode::new(la.clone()), SyncNode::new(lb.clone()));
+    a.set_kind(DeviceKind::Server);
+    let acct = Account::generate();
+    let pa = a.start(Some(acct.clone()), "Server".into()).await.unwrap();
+    b.start(Some(acct), "Phone".into()).await.unwrap();
+    let id = photo(&la, seed);
+    b.sync_with("127.0.0.1", pa).await.unwrap();
+    assert!(crate::offloader::switch_role_now(&lb, Role::Offloading).unwrap());
+    crate::offload_policy::set_policy(&lb, crate::offload_policy::Policy::Target { bytes: u64::MAX }).unwrap();
+    b.sync_with("127.0.0.1", pa).await.unwrap();
+    assert_eq!(lb.db().copies(&id).unwrap().len(), 1, "the server said yes");
+    assert_eq!(lb.db().residency(&id).unwrap(), Some(Residency::Present));
+    (la, lb, b, pa, id)
+}
+fn whole(lib: &Library, id: &str) -> bool {
+    use sha2::Digest;
+    std::fs::read(file(lib, id)).is_ok_and(|b| hex::encode(sha2::Sha256::digest(&b)) == id)
+}
+fn damage(lib: &Library, id: &str) {
+    let mut b = std::fs::read(file(lib, id)).unwrap();
+    let n = b.len() / 2;
+    b[n] ^= 0xff;
+    std::fs::write(file(lib, id), b).unwrap();
+}
+
+/// The server's copy was damaged after it said yes (one byte, the same size, nothing noticed on the
+/// server): before removing, the phone asks it to read the original again, and keeps its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_original_damaged_on_the_server_since_its_yes_is_not_removed_here() {
+    let (la, lb, b, pa, id) = confirmed_by_server("damaged", 31).await;
+    damage(&la, &id);
+    crate::offload_policy::set_policy(&lb, crate::offload_policy::Policy::Target { bytes: 0 }).unwrap();
+    b.sync_with("127.0.0.1", pa).await.unwrap();
+    assert!(file(&lb, &id).exists() && whole(&lb, &id), "the last whole original stays");
+    assert_eq!(lb.db().residency(&id).unwrap(), Some(Residency::Present));
+    assert!(lb.db().copies(&id).unwrap().is_empty(), "its yes no longer counts");
+    // whole again on the server (repaired): it is asked again, reads it, and the original goes
+    std::fs::write(file(&la, &id), std::fs::read(file(&lb, &id)).unwrap()).unwrap();
+    b.sync_with("127.0.0.1", pa).await.unwrap();
+    b.sync_with("127.0.0.1", pa).await.unwrap();
+    assert_eq!(lb.db().residency(&id).unwrap(), Some(Residency::Offloaded));
+    assert!(whole(&la, &id));
+}
+
+/// A session that fails removes nothing on a yes from before: only an original read again just now
+/// may go.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_session_removes_nothing_on_an_old_yes() {
+    let (la, lb, b, _pa, id) = confirmed_by_server("failed", 32).await;
+    damage(&la, &id);
+    crate::offload_policy::set_policy(&lb, crate::offload_policy::Policy::Target { bytes: 0 }).unwrap();
+    let (x, y) = tokio::io::duplex(1 << 16);
+    drop(y);
+    assert!(b.simulated_session(x, true).await.is_err());
+    assert!(file(&lb, &id).exists(), "kept");
+    assert_eq!(lb.db().residency(&id).unwrap(), Some(Residency::Present));
+    // nor by a pass of its own (the app's button), with no check
+    crate::offload_policy::run_pass(&lb).unwrap();
+    assert!(file(&lb, &id).exists());
+}
+
+/// A yes from the server stays good for a while: a whole original read again then may go.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_counts_for_a_while_only() {
+    let (_la, lb, b, pa, id) = confirmed_by_server("while", 33).await;
+    crate::offload_policy::set_policy(&lb, crate::offload_policy::Policy::Target { bytes: 0 }).unwrap();
+    crate::previews::make_photo_preview(&lb, &id).unwrap();
+    // checked in a session, then older than it may be
+    let old = now_ms() - crate::offloader::CHECK_COUNTS_MS - 1;
+    let (_, epoch) = lb.db().offload_role().unwrap();
+    let srv = lb.db().copies(&id).unwrap()[0].device.clone();
+    crate::offloader::note_checked(&lb, &id, &srv, epoch, 0, old);
+    crate::offload_policy::run_pass(&lb).unwrap();
+    assert_eq!(lb.db().residency(&id).unwrap(), Some(Residency::Present), "a check from long ago does not count");
+    // a session reads it again
+    b.sync_with("127.0.0.1", pa).await.unwrap();
+    assert_eq!(lb.db().residency(&id).unwrap(), Some(Residency::Offloaded));
 }

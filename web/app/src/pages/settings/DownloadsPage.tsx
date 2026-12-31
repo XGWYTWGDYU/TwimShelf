@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import { L, type CookieCheck, type DownloadRequest, type DownloadStatus } from '@twimshelf/core';
+import { L, type CookieCheck, type DownloadStatus } from '@twimshelf/core';
 import {
   CheckCircle2, ChevronDown, Download, FilePlus, FileText, Folder, GitBranch, Hash, KeyRound,
   Minus, Pause, Play, Plus, Route, ShieldCheck, Timer, TriangleAlert, X,
@@ -13,7 +13,7 @@ import { useAsync, useInterval, useStore } from '../../lib/hooks';
 import { folders, libraryChanged } from '../../lib/library';
 import { removeFile, upload } from './serverFiles';
 import { FailedDownloads } from './FailedDownloads';
-import { saveDownloadOptions, savedDownloadOptions, type DownloadOptions } from './downloadLinks';
+import { askOutbox, downloadNow, outboxView, saveDownloadOptions, savedDownloadOptions, type DownloadOptions } from './downloadLinks';
 import {
   ActivityRow, Card, CardRow, PopupSelect, RowDivider, SectionGroup, SettingsScreen, type TileColor,
 } from './settingsControls';
@@ -32,9 +32,12 @@ export default function DownloadsPage() {
   const fileInput = useRef<HTMLInputElement>(null);
   const saveTimer = useRef<number | undefined>(undefined);
   const task = useTask();
-  const status = useAsync(() => core.read<DownloadStatus>(core.b.tl_download_status()), []);
+  // the core's outbox: the download, and the links that wait (while downloads are paused)
+  const status = useAsync(outboxView, []);
   useInterval(status.reload, status.loading ? null : 1200);
-  const current = status.data;
+  const current: DownloadStatus | undefined = status.data?.status;
+  const waiting = status.data?.queue.length ?? 0;
+  const pausedHere = status.data?.phase === 'paused';
   const done = current?.done ?? 0;
   useEffect(() => { if (done) libraryChanged(); }, [done, current?.generation]);
 
@@ -68,16 +71,9 @@ export default function DownloadsPage() {
     const concurrency = localConcurrency ?? config.concurrency;
     const intervalMs = localInterval ?? config.intervalMs;
     void task.run(async () => {
-      const request: DownloadRequest = {
-        urls,
-        route: config.route,
-        concurrency,
-        interval_ms: intervalMs,
-        folder: config.folder,
-        revive: !bookmarks && !resume,
-        mark_recent: bookmarks && !resume,
-      };
-      await change(core.read(resume ? core.b.tl_download_resume(JSON.stringify(request)) : core.b.tl_download_start(JSON.stringify(request))));
+      // the core reads the saved options when the download goes: what was just set goes first
+      if (concurrency !== config.concurrency || intervalMs !== config.intervalMs) await save({ concurrency, intervalMs });
+      await change(resume ? askOutbox({ do: 'resume' }) : downloadNow(urls, bookmarks));
       if (!resume && bookmarks) setBatch(undefined);
       status.reload();
     });
@@ -121,8 +117,9 @@ export default function DownloadsPage() {
     'separator' as const,
     { value: NEW_FOLDER, label: L('common.newFolderEllipsis') },
   ];
+  // (cancel also drops the links that wait, as in the other apps)
   const stop = (pause: boolean) => void task.run(async () => {
-    await change(core.read(core.b.tl_download_stop(pause)));
+    await change(askOutbox({ do: pause ? 'pause' : 'cancel' }));
     status.reload();
   });
 
@@ -147,8 +144,8 @@ export default function DownloadsPage() {
         </Card>
       )}
 
-      {current && !current.running && current.paused > 0 && (
-        <SectionGroup title={L('settings.paused', current.paused)} note={L('settings.paused.footer')}>
+      {current && !current.running && (current.paused > 0 || pausedHere) && (
+        <SectionGroup title={L('settings.paused', current.paused + waiting)} note={L('settings.paused.footer')}>
           <Card spacing={14}>
             <ActionRow icon={<Play size={15} strokeWidth={2} />} color="blue" title={L('settings.resume')} disabled={!canConfigure} onClick={() => download([], false, true)} />
             <RowDivider inset={42} />

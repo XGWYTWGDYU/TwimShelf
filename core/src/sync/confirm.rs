@@ -92,4 +92,71 @@ impl SyncNode {
         };
         ch.send(&Msg::HaveReply { yes }).await
     }
+
+    /// One exchange of `Check` each way (both sides sent `check`), the initiator asking first.
+    pub(super) async fn check_round(&self, ch: &mut Channel, peer: &str, initiator: bool) -> anyhow::Result<()> {
+        if initiator { self.ask_check(ch, peer).await?; self.answer_check(ch).await }
+        else { self.answer_check(ch).await?; self.ask_check(ch, peer).await }
+    }
+
+    /// Asks the peer to read again the originals this device would remove next and that the peer
+    /// said it keeps (`offload_policy::to_check`). Each one it finds whole counts for a removal here
+    /// for a while (`offloader::note_checked`); one it does not is no longer taken as kept there.
+    /// A device that keeps every original asks nothing (an empty `Check`).
+    pub(super) async fn ask_check(&self, ch: &mut Channel, peer: &str) -> anyhow::Result<()> {
+        let (ids, epoch) = {
+            let (lib, peer, short) = (self.lib.clone(), peer.to_string(), self.room.short.load(Ordering::SeqCst));
+            // (it looks at the size of every original: off the async threads)
+            tokio::task::spawn_blocking(move || -> anyhow::Result<(Vec<String>, u32)> {
+                let ids = crate::offload_policy::to_check(&lib, &peer, short, now_ms())?;
+                Ok((ids, lib.db().offload_role()?.1))
+            }).await??
+        };
+        ch.send(&Msg::Check { ids: ids.clone() }).await?;
+        let yes = match ch.recv().await? { Msg::CheckReply { yes } => yes, Msg::Busy => bail!(ALREADY_SYNCING), _ => bail!("protocol: check reply") };
+        let yes: HashMap<String, u32> = yes.into_iter().collect();
+        let now = now_ms();
+        let _account = self.account.lock().unwrap();
+        ch.check()?;
+        for id in &ids {
+            match yes.get(id) {
+                // (memory only, no write: this works on a full disk too)
+                Some(&inc) => crate::offloader::note_checked(&self.lib, id, peer, epoch, inc, now),
+                // (its earlier answer is not asked about again; on a full disk this may not be
+                // written, which changes nothing: only a check lets an original go)
+                None => { let _ = self.lib.db_at(ch.epoch).and_then(|db| Ok(db.forget_copy(id, peer)?)); }
+            }
+        }
+        Ok(())
+    }
+
+    /// Answers the peer's `Check`: yes for an original this device would confirm (`have_answer`)
+    /// whose content, read again now, has its id as SHA-256.
+    pub(super) async fn answer_check(&self, ch: &mut Channel) -> anyhow::Result<()> {
+        let ids = match ch.recv().await? { Msg::Check { ids } => ids, Msg::Busy => bail!(ALREADY_SYNCING), _ => bail!("protocol: check") };
+        if ids.len() > crate::offload_policy::CHECK_FILES { bail!("protocol: check too large"); }
+        let listed: Vec<(String, String, u32)> = {
+            let db = self.lib.db_at(ch.epoch)?;
+            let mut v = vec![];
+            for id in ids.into_iter().filter(|id| crate::rules::valid_blob_id(id.as_bytes())) {
+                let there = |rel: &str| crate::rules::is_blob_path(rel.as_bytes()) && self.lib.dir.join(rel).is_file();
+                if let Some(inc) = db.have_answer(&id, there)? {
+                    if let Some((_, _, _, rel)) = db.media_row(&id)? { v.push((id, rel, inc)); }
+                }
+            }
+            v
+        };
+        let dir = self.lib.dir.clone();
+        // the files are read outside the store's lock and off the async threads
+        let yes = tokio::task::spawn_blocking(move || listed.into_iter().filter(|(id, rel, _)| whole(&dir.join(rel), id)).map(|(id, _, inc)| (id, inc)).collect::<Vec<_>>()).await?;
+        ch.send(&Msg::CheckReply { yes }).await
+    }
+}
+
+/// Whether a file's content has `id` as its SHA-256.
+fn whole(path: &std::path::Path, id: &str) -> bool {
+    use sha2::Digest;
+    let Ok(mut f) = std::fs::File::open(path) else { return false };
+    let mut h = sha2::Sha256::new();
+    std::io::copy(&mut f, &mut h).is_ok() && hex::encode(h.finalize()) == id
 }

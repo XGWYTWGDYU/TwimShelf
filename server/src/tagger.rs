@@ -83,7 +83,8 @@ fn adopt(cfg: &Config, now: Choice) -> Choice {
 
 fn start(cfg: &Config, id: &str, mut request: Value) -> Value {
     let Some((model, title)) = resolve(cfg, id) else {
-        return json!({ "error": tl_core::i18n::text("ai.noModel") });
+        // (`ai` too: each page words it in its own language, the server has one for all)
+        return json!({ "error": tl_core::i18n::text("ai.noModel"), "ai": { "kind": "noModel" } });
     };
     request["model"] = model;
     request["title"] = title.into();
@@ -183,6 +184,8 @@ pub struct Change {
 
 fn apply(cfg: &Config, change: Change) -> anyhow::Result<Choice> {
     let known = read(cfg).is_some();
+    // switched off: a person's stop no longer holds, switched on again it tags what is new
+    if change.auto == Some(false) { crate::wire::take(tl_core::ffi::tl_tagging_control(c"auto_off".as_ptr())); }
     // a page that only wants another look says nothing: what a browser kept before is still to come
     if !known && change.model.is_none() && change.auto.is_none() && change.idle.is_none() { return Ok(Choice::default()); }
     update(cfg, |c| {

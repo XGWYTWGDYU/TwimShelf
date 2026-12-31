@@ -345,6 +345,11 @@ impl Store {
         self.conn().execute("DELETE FROM remote_copy", []).map(|_| ())
     }
 
+    /// Drops one device's confirmation of one media (it no longer has the original whole).
+    pub fn forget_copy(&self, media_id: &str, device: &str) -> rusqlite::Result<()> {
+        self.conn().execute("DELETE FROM remote_copy WHERE media_id=?1 AND device=?2", [media_id, device]).map(|_| ())
+    }
+
     /// A permanently deleted media: its offload state and confirmations go (previews stay until
     /// their files are removed).
     pub fn forget_offload(&self, media_id: &str) -> rusqlite::Result<()> {

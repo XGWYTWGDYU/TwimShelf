@@ -41,6 +41,7 @@ fn offload_functions_answer_what_the_front_ends_read() {
         db.copy_peer_seen("srv", DeviceKind::Server, now).unwrap();
         db.set_peer_full("srv", true).unwrap();
         drop(db);
+        tl_core::offloader::note_checked(&lib, &gone, "srv", 1, 0, now);
         assert!(tl_core::offloader::offload_one(&lib, &gone).unwrap());
         (kept, gone, video)
     };

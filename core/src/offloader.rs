@@ -53,6 +53,56 @@ pub fn leased(media_id: &str) -> bool {
     LEASES.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(false, |m| m.contains_key(media_id))
 }
 
+/// How long another device's check of an original counts for removing it here (ms). The check is
+/// what a removal relies on, not the device's earlier answer: that answer only says the original is
+/// worth asking about (an original damaged since, or a device that no longer has it, would
+/// otherwise still count).
+pub const CHECK_COUNTS_MS: u64 = 15 * 60 * 1000;
+
+/// Another device read an original again and its content matched its id (the SHA-256), in role
+/// epoch `epoch` and recycle-bin incarnation `inc` here, at `at_ms`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checked { pub device: String, pub epoch: u32, pub inc: u32, pub at_ms: u64 }
+
+/// Notes that `device` checked the original of `media_id` just now (memory only), asked in role
+/// epoch `epoch`, for incarnation `inc` there.
+pub fn note_checked(lib: &Library, media_id: &str, device: &str, epoch: u32, inc: u32, now: u64) {
+    let mut checked = lib.checked.lock().unwrap_or_else(|e| e.into_inner());
+    // (old checks go: the map stays as small as what is being removed)
+    checked.retain(|_, v| { v.retain(|c| now.saturating_sub(c.at_ms) <= CHECK_COUNTS_MS); !v.is_empty() });
+    let v = checked.entry(media_id.to_string()).or_default();
+    v.retain(|c| c.device != device);
+    v.push(Checked { device: device.to_string(), epoch, inc, at_ms: now });
+}
+
+/// Whether `device` checked the original of `media_id` recently enough to count (in this epoch and incarnation).
+pub fn checked_by(lib: &Library, db: &crate::store::Store, media_id: &str, device: &str, now: u64) -> anyhow::Result<bool> {
+    let (_, epoch) = db.offload_role()?;
+    let inc = db.trash_reg(media_id)?.inc;
+    let checked = lib.checked.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(checked.get(media_id).is_some_and(|v| v.iter().any(|c| c.device == device && fresh(c, epoch, inc, now))))
+}
+
+fn fresh(c: &Checked, epoch: u32, inc: u32, now: u64) -> bool {
+    c.epoch == epoch && c.inc == inc && c.at_ms <= now && now - c.at_ms <= CHECK_COUNTS_MS
+}
+
+/// Whether enough devices checked the original of a media recently for it to be removed here:
+/// the same count as `offload::enough_copies`, of devices whose confirmation is still valid
+/// (`Store::enough_copies`) and that read the original again in this role epoch and incarnation
+/// within `CHECK_COUNTS_MS`.
+pub fn checked_enough(lib: &Library, db: &crate::store::Store, media_id: &str, now: u64) -> anyhow::Result<bool> {
+    let (role, epoch) = db.offload_role()?;
+    let inc = db.trash_reg(media_id)?.inc;
+    let checks: Vec<Checked> = lib.checked.lock().unwrap_or_else(|e| e.into_inner()).get(media_id).cloned().unwrap_or_default();
+    if checks.is_empty() { return Ok(false); }
+    let valid: Vec<(String, offload::DeviceKind)> = db.copies(media_id)?.into_iter()
+        .filter(|c| offload::confirmation_valid(&c.confirmation, epoch, role, inc, now))
+        .filter(|c| checks.iter().any(|k| k.device == c.device && fresh(k, epoch, inc, now)))
+        .map(|c| (c.device, c.kind)).collect();
+    Ok(offload::enough_copies(&valid))
+}
+
 /// The file of a media as startup sees it: there or not (its content is checked by verification
 /// and by the repair path, as for any file).
 fn file_state(lib: &Library, rel: &str) -> FileState {
@@ -94,6 +144,8 @@ pub fn offload_one_at(lib: &Library, media_id: &str, now: u64) -> anyhow::Result
     // a file known to be damaged is no good original to rely on elsewhere: it is repaired first
     if db.bad_reason(media_id)?.as_deref() == Some("hash") { return Ok(false); }
     if !removal_allowed(lib, &db, media_id, res, now)? { return Ok(false); }
+    // and the devices it relies on read the original again just now (a session asks them first)
+    if !checked_enough(lib, &db, media_id, now)? { return Ok(false); }
     let Some((_, _, _, rel)) = db.media_row(media_id)? else { return Ok(false) };
     let bytes = fs::metadata(lib.dir.join(&rel)).map_or(0, |m| m.len());
     db.set_residency(media_id, offload::residency_next(res, offload::ResEvent::Mark).expect("allowed only when present"), now)?;
@@ -254,6 +306,8 @@ mod tests {
         db.record_copy(id, "srv", epoch, inc, now_ms()).unwrap();
         db.copy_peer_seen("srv", DeviceKind::Server, now_ms()).unwrap();
         drop(db);
+        // and the server read it again just now (what a session's `Check` brings)
+        note_checked(lib, id, "srv", epoch, inc, now_ms());
         crate::previews::make_photo_preview(lib, id).unwrap();
     }
     fn res(lib: &Library, id: &str) -> Residency { lib.db().residency(id).unwrap().unwrap() }
@@ -357,6 +411,27 @@ mod tests {
         want.sort();
         assert_eq!(wanted, want);
         assert!(lib.db().copies(&a).unwrap().is_empty(), "confirmations of the old epoch are dropped");
+    }
+
+    /// Switched back to keeping every original: one that was removed here and is not back yet
+    /// cannot be restored from the bin (a restore wins over a deletion elsewhere at the same time,
+    /// and then no device would have it: S11).
+    #[test]
+    fn switched_back_to_full_a_removed_original_is_restored_only_once_it_is_back() {
+        let (_d, lib) = library();
+        let (a, fa) = photo(&lib, 7);
+        ready(&lib, &a);
+        let bytes = fs::read(&fa).unwrap();
+        assert!(offload_one(&lib, &a).unwrap());
+        assert_eq!(lib.trash_apply(&[a.clone()], TrashAction::Trash).unwrap(), 1);
+        assert!(switch_role(&lib, Role::Full, 0, false).unwrap());
+        assert_eq!(res(&lib, &a), Residency::Wanted);
+        assert_eq!(lib.trash_apply(&[a.clone()], TrashAction::Restore).unwrap(), 0, "S11: not back yet");
+        assert_eq!(lib.db().trash_reg(&a).unwrap().state, crate::rules::TRASHED);
+        // back (as sync stores it): the restore is allowed
+        fs::write(&fa, bytes).unwrap();
+        lib.db().set_bad(&a, None).unwrap();
+        assert_eq!(lib.trash_apply(&[a.clone()], TrashAction::Restore).unwrap(), 1);
     }
 
     #[test]

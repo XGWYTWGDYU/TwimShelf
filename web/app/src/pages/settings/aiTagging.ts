@@ -150,6 +150,16 @@ async function coreTry(model: ModelRef): Promise<string[]> {
   throw Object.assign(new Error(key === 'models.external.err.status' ? L(key, status ?? 0) : key), { status });
 }
 
+/** Why the queue stopped or left something out, in this page's language: the server holds one
+ *  language for every page, so its `message` is only used when no kind comes with it. */
+function failureText(f: { kind?: string; status?: number; detail?: string; message?: string }): string {
+  if (!f.kind) return f.message ?? 'common.notDone';
+  const key = aiMessages[f.kind] ?? 'common.notDone';
+  const label = key === 'models.external.err.status' ? L(key, f.status ?? 0) : L(key);
+  // (as the core words it: the service's own text after the label, never for an unreadable file)
+  return f.detail && f.kind !== 'unreadable' ? `${label}: ${f.detail}` : label;
+}
+
 export async function testModel(model: ExternalModel, key: string, clear: boolean) {
   return coreTry({ kind: 'external', id: model.id, url: model.url, model: model.model, key: key || (clear ? null : await modelCredential(model)) });
 }
@@ -186,7 +196,7 @@ interface Status {
   total: number;
   path: string | null;
   kind: string | null;
-  error: { message: string } | null;
+  error: { message: string; kind?: string; status?: number; detail?: string } | null;
   wants: { media_id: string; path: string; kind: string } | null;
   written: number;
 }
@@ -196,7 +206,8 @@ async function ask<T>(path: string, body?: unknown): Promise<T> {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
   if (!response.ok) throw new Error('common.notDone');
-  const reply = await response.json() as T & { error?: unknown };
+  const reply = await response.json() as T & { error?: unknown; ai?: { kind: string } };
+  if (reply.ai?.kind) throw new Error(failureText(reply.ai));
   if (typeof reply.error === 'string') throw new Error(reply.error);
   return reply;
 }
@@ -237,7 +248,7 @@ let framing = '';
 function show(s: Status) {
   tagging.set({
     running: s.running, paused: s.paused, modelName: s.title, done: s.done, total: s.total,
-    currentPath: s.path, currentKind: s.kind ?? '', error: s.error?.message ?? refused,
+    currentPath: s.path, currentKind: s.kind ?? '', error: s.error ? failureText(s.error) : refused,
   });
   if (written >= 0 && written !== s.written) libraryChanged();
   written = s.written;

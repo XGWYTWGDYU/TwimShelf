@@ -312,20 +312,60 @@ enum Core {
 
     static func bookmarkURLs(in file: URL) throws -> [String] { try call(tl_parse_bookmarks(file.path), as: [String].self) }
 
+    // Downloads go through the core's outbox (core/src/download/outbox.rs), as in the other apps:
+    // links given while downloads are paused wait there, and links not handed over yet are kept in
+    // the library over a quit. This app's settings stay where they are; they are given to the
+    // outbox before each step that downloads.
+
+    /// What this app reads of the outbox's answer.
+    struct OutboxView: Decodable { let phase: String; let queue: [Link]; struct Link: Decodable { let url: String } }
+
+    private static func outboxAsk(_ what: [String: Any]) throws -> OutboxView {
+        let text = String(decoding: try JSONSerialization.data(withJSONObject: what), as: UTF8.self)
+        do { return try call(tl_outbox_ask(text), as: OutboxView.self) }
+        // (its two refusals, in this app's words)
+        catch let e as CoreError where e.message == "downloads.unrecognized" { throw CoreError(message: L("settings.links.unrecognized")) }
+        catch let e as CoreError where e.message == "downloads.resumeFirst" { throw CoreError(message: L("settings.resume")) }
+    }
+
+    /// The settings of the download page, as the outbox keeps them.
+    private static func outboxOptions(route: DownloadRoute, concurrency: Int, intervalMs: UInt64, folder: String?) throws {
+        let options: [String: Any] = ["route": route.rawValue, "concurrency": concurrency, "intervalMs": intervalMs, "folder": folder ?? NSNull()]
+        _ = try outboxAsk(["do": "options", "options": options])
+    }
+
+    /// The saved settings (the download page's), for a step that has no request of its own.
+    private static func savedOutboxOptions() throws {
+        let d = UserDefaults.standard
+        let route = DownloadRoute.allCases[min(max(d.integer(forKey: "dl.route"), 0), DownloadRoute.allCases.count - 1)]
+        _ = try outboxAsk(["do": "options", "options": ["route": route.rawValue, "concurrency": d.object(forKey: "dl.concurrency") as? Int ?? 3,
+                                                        "intervalMs": d.object(forKey: "dl.interval") as? Int ?? 500]])
+    }
+
+    /// Hands `req.urls` to the outbox (pasted links bring deleted posts back; `markRecent`: links of
+    /// a bookmarks file, as the outbox takes them), then the download goes. Returns how many links were given.
     @discardableResult
     static func startDownload(_ req: DownloadRequest) throws -> Int {
-        let json = String(decoding: try encoder.encode(req), as: UTF8.self)
-        return try call(tl_download_start(json), as: Int.self)
+        try outboxOptions(route: req.route, concurrency: req.concurrency, intervalMs: req.intervalMs, folder: req.folder)
+        if !req.urls.isEmpty { _ = try outboxAsk(["do": "add", "links": req.urls, "recent": req.markRecent]) }
+        _ = try outboxAsk(["do": "start"])
+        return req.urls.count
+    }
+    /// After a launch: what an earlier run left goes on, with the saved settings, unless downloads
+    /// were paused (then the outbox answers "resume first", and nothing goes).
+    static func continueDownloads() throws {
+        try savedOutboxOptions()
+        _ = try outboxAsk(["do": "start"])
     }
     static func downloadStatus() -> DownloadStatus? { try? call(tl_download_status(), as: DownloadStatus.self) }
+    /// `pause`, or cancel: that also drops the links that wait, as in the other apps.
     @MainActor static func stopDownload(pause: Bool) throws {
-        _ = try call(tl_download_stop(pause), as: Int.self)
+        _ = try outboxAsk(["do": pause ? "pause" : "cancel"])
         ActivityCenter.shared.refreshNow(); ActivityCenter.shared.refreshStats()
     }
     @MainActor static func resumeDownload() throws {
-        let d = UserDefaults.standard
-        let req = DownloadRequest(urls: [], concurrency: d.object(forKey: "dl.concurrency") as? Int ?? 3, intervalMs: UInt64(d.object(forKey: "dl.interval") as? Int ?? 500))
-        _ = try call(tl_download_resume(json(req)), as: Int.self)
+        try savedOutboxOptions()
+        _ = try outboxAsk(["do": "resume"])
         ActivityCenter.shared.refreshNow()
     }
     static func downloadFailures() -> [FailedLink] { (try? call(tl_download_failures(), as: [FailedLink].self)) ?? [] }
@@ -600,7 +640,7 @@ enum Core {
         let json = String(decoding: try JSONSerialization.data(withJSONObject: start), as: UTF8.self)
         return try call(tl_tagging_start(json), as: TaggingStatus.self)
     }
-    enum TaggingStep: String { case stop, cancel, pause, resume, hold, release }
+    enum TaggingStep: String { case stop, cancel, pause, resume, hold, release, autoOff = "auto_off" }
     static func taggingControl(_ step: TaggingStep) { _ = try? call(tl_tagging_control(step.rawValue), as: TaggingStatus.self) }
     /// Once it is past `seen`, or after `wait` milliseconds (blocks meanwhile). Whoever asks answers `wants`.
     static func taggingStatus(seen: UInt64 = 0, wait: UInt32 = 0) -> TaggingStatus? { try? call(tl_tagging_status(seen, wait, true), as: TaggingStatus.self) }

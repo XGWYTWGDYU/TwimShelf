@@ -4,14 +4,13 @@
 // that page; the links are the page's own, and they go once the download has started.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { L, type DownloadRequest } from '@twimshelf/core';
+import { L } from '@twimshelf/core';
 import { Button } from '../../components/ui';
 import { change, errorText } from '../../components/libraryControls';
 import { alertMessage } from '../../components/pickers';
-import { core } from '../../lib/core';
 import { useStore } from '../../lib/hooks';
 import { go } from '../../lib/router';
-import { downloadLinks, parseLinks, savedDownloadOptions, withPastedLinks } from '../settings/downloadLinks';
+import { downloadLinks, downloadNow, parseLinks, withPastedLinks } from '../settings/downloadLinks';
 import './QuickDownload.css';
 
 const WIDTH = 380;
@@ -65,12 +64,8 @@ export function QuickDownload({ anchor, onClose }: { anchor: HTMLElement; onClos
     if (badUrls.length) return void alertMessage(L('settings.links.unrecognized'), badUrls.slice(0, 3).join('\n'));
     setBusy(true);
     try {
-      const o = await savedDownloadOptions();
-      const request: DownloadRequest = {
-        urls: goodUrls, route: o.route, concurrency: o.concurrency, interval_ms: o.intervalMs, folder: o.folder,
-        revive: true, mark_recent: false,
-      };
-      await change(core.read(core.b.tl_download_start(JSON.stringify(request))));
+      // (through the core's outbox, with the options saved on the 下载帖子 page)
+      await change(downloadNow(goodUrls));
       downloadLinks.set('');
       onClose();
     } catch (error) {

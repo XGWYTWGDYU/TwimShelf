@@ -131,6 +131,8 @@ struct Model {
     epoch: u32,
     /// (media, device) → (epoch asked in, incarnation given for).
     yes: BTreeMap<(String, usize), (u32, u32)>,
+    /// The same for the originals those devices read again (`Check`): memory only, gone at a restart.
+    checked: BTreeMap<(String, usize), (u32, u32)>,
     /// Device → when it was last seen.
     seen: BTreeMap<usize, u64>,
     media: BTreeMap<String, Where>,
@@ -139,8 +141,14 @@ struct Model {
 }
 
 impl Model {
-    fn enough(&self, id: &str, inc: u32, now: u64) -> bool {
-        let valid: BTreeSet<usize> = self.yes.iter()
+    fn enough(&self, id: &str, inc: u32, now: u64) -> bool { self.enough_in(&self.yes, id, inc, now) }
+    /// Enough of them also read the original again (what a removal needs).
+    fn enough_checked(&self, id: &str, inc: u32, now: u64) -> bool {
+        let both: BTreeMap<(String, usize), (u32, u32)> = self.checked.iter().filter(|(k, v)| self.yes.get(*k) == Some(*v)).map(|(k, v)| (k.clone(), *v)).collect();
+        self.enough_in(&both, id, inc, now)
+    }
+    fn enough_in(&self, yes: &BTreeMap<(String, usize), (u32, u32)>, id: &str, inc: u32, now: u64) -> bool {
+        let valid: BTreeSet<usize> = yes.iter()
             .filter(|((m, _), (e, i))| m == id && *e == self.epoch && *i == inc)
             .map(|((_, d), _)| *d)
             .filter(|d| self.seen.get(d).map_or(false, |s| now.saturating_sub(*s) <= UNSEEN_LIMIT_MS))
@@ -168,6 +176,12 @@ impl World {
     fn file(&self, id: &str) -> PathBuf { self.lib().dir.join(tl_core::oplog::blob_rel(id, "jpg")) }
     fn ops(&self) -> i64 { self.lib().db().conn().query_row("SELECT count(*) FROM op", [], |r| r.get(0)).unwrap() }
     fn leased(&self, id: &str) -> bool { self.leases.iter().any(|l| l.media_id() == id) }
+    /// The model's S11: no restore where the original is not here because of optimize storage:
+    /// offloaded, never stored here, or asked for again (missing, its preview kept).
+    fn restore_refused(&self, id: &str, w: Where) -> bool {
+        w == Where::Offloaded || self.model.awaited.contains(id)
+            || (w == Where::Wanted && self.preview_there(id) && self.lib().db().media_row(id).unwrap().is_some())
+    }
     fn preview_there(&self, id: &str) -> bool {
         let p = self.lib().dir.join(tl_core::previews::preview_rel(id, tl_core::previews::Kind::Display).unwrap());
         p.is_file() && std::fs::metadata(&p).unwrap().len() > 0
@@ -179,11 +193,12 @@ impl World {
     fn may_remove(&self, id: &str, now: u64) -> bool {
         let t = self.trash(id);
         self.model.media.get(id) == Some(&Where::Present) && t.state == LIVE
-            && self.model.enough(id, t.inc, now) && self.preview_there(id) && self.sized(id) && !self.leased(id)
+            && self.model.enough(id, t.inc, now) && self.model.enough_checked(id, t.inc, now) && self.preview_there(id) && self.sized(id) && !self.leased(id)
     }
 
     fn restart(&mut self) {
         self.leases.clear();
+        self.model.checked.clear();
         self.lib = None;
         self.lib = Some(Library::open(&self.dir).unwrap());
     }
@@ -251,6 +266,9 @@ impl World {
                 db.record_copy(&id, DEVICES[dev].0, epoch, inc, now).unwrap();
                 db.copy_peer_seen(DEVICES[dev].0, DEVICES[dev].1, seen).unwrap();
                 drop(db);
+                // (a session's yes comes with the original read again: `Check`)
+                tl_core::offloader::note_checked(self.lib(), &id, DEVICES[dev].0, epoch, inc, now);
+                self.model.checked.insert((id.clone(), dev), (epoch, inc));
                 self.model.yes.insert((id, dev), (epoch, inc));
                 let s = self.model.seen.entry(dev).or_insert(0);
                 *s = (*s).max(seen);
@@ -293,6 +311,7 @@ impl World {
                     self.model.role = wanted;
                     self.model.epoch += 1;
                     self.model.yes.clear();
+                    self.model.checked.clear();
                     if wanted == Role::Full {
                         for w in self.model.media.values_mut() { if *w == Where::Offloaded { *w = Where::Wanted; } }
                     }
@@ -304,7 +323,7 @@ impl World {
                 let a = [TrashAction::Trash, TrashAction::Restore, TrashAction::Purge][action as usize];
                 let before = self.trash(&id);
                 let n = self.lib().trash_apply(&[id.clone()], a).unwrap();
-                if a == TrashAction::Restore && (w == Where::Offloaded || self.model.awaited.contains(&id)) {
+                if a == TrashAction::Restore && self.restore_refused(&id, w) {
                     prop_assert_eq!(n, 0, "S11: no restore of an offloaded media");
                 }
                 if self.trash(&id).state == PURGED && before.state != PURGED { self.model.awaited.remove(&id); self.model.media.insert(id, Where::Purged); }
@@ -315,7 +334,8 @@ impl World {
                 if self.trash(&id).state != LIVE { return Ok(()); }
                 prop_assert_eq!(self.lib().trash_apply(&[id.clone()], TrashAction::Trash).unwrap(), 1);
                 let n = self.lib().trash_apply(&[id.clone()], TrashAction::Restore).unwrap();
-                prop_assert_eq!(n, if w == Where::Offloaded || self.model.awaited.contains(&id) { 0 } else { 1 }, "S11: restore of {} ({:?})", id, w);
+                let refused = self.restore_refused(&id, w);
+                prop_assert_eq!(n, if refused { 0 } else { 1 }, "S11: restore of {} ({:?})", id, w);
                 if w == Where::Offloaded { STATS.refused_restores.fetch_add(1, Relaxed); }
             }
             Step::ReportBad { m } => {
@@ -381,7 +401,7 @@ proptest! {
         let dir = std::env::temp_dir().join(format!("tl-offload-model-{:016x}", rand::random::<u64>()));
         std::fs::create_dir_all(&dir).unwrap();
         let lib = Library::open(&dir).unwrap();
-        let mut w = World { known: 0, dir, lib: Some(lib), leases: vec![], model: Model { role: Role::Full, epoch: 0, yes: BTreeMap::new(), seen: BTreeMap::new(), media: BTreeMap::new(), awaited: BTreeSet::new() } };
+        let mut w = World { known: 0, dir, lib: Some(lib), leases: vec![], model: Model { role: Role::Full, epoch: 0, yes: BTreeMap::new(), checked: BTreeMap::new(), seen: BTreeMap::new(), media: BTreeMap::new(), awaited: BTreeSet::new() } };
         if offloading { w.apply(&Step::Switch { offloading: true })?; }
         for s in &steps { w.apply(s)?; }
     }
@@ -425,6 +445,8 @@ fn the_op_log_is_byte_identical_with_and_without_offloading() {
         let db = lib.db();
         db.record_copy(id, "server", 1, 0, now_ms()).unwrap();
         db.copy_peer_seen("server", DeviceKind::Server, now_ms()).unwrap();
+        drop(db);
+        offloader::note_checked(&lib, id, "server", 1, 0, now_ms());
     }
     assert!(offloader::offload_one(&lib, &ids[0]).unwrap());
     lib.db().set_residency(&ids[1], Residency::Marked, now_ms()).unwrap();

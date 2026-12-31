@@ -196,8 +196,9 @@ pub enum Ask {
     /// The options, all of them.
     Options { options: Options },
     /// Texts with post links in them (each must have one), pasted or shared. `share`: the id of a
-    /// share, whose links are taken once.
-    Add { links: Vec<String>, #[serde(default)] folder: Option<String>, #[serde(default)] share: Option<String> },
+    /// share, whose links are taken once. `recent`: the links of a bookmarks file an app read
+    /// itself (as `Bookmarks`: posts deleted before stay deleted, new ones are 最近添加).
+    Add { links: Vec<String>, #[serde(default)] folder: Option<String>, #[serde(default)] share: Option<String>, #[serde(default)] recent: bool },
     /// The links of a bookmarks file: posts deleted before stay deleted, new ones are 最近添加.
     Bookmarks { path: String },
     /// Downloads what waits, and what an earlier run left.
@@ -263,9 +264,9 @@ fn act(dir: &Path, what: Ask, job: &dyn Job, damaged: &mut BTreeMap<PathBuf, Str
     };
     match what {
         Ask::Options { options } => { s.options = options.within_limits(); write(dir, &s)?; }
-        Ask::Add { links, folder, share } => {
+        Ask::Add { links, folder, share, recent } => {
             if share.as_ref().is_some_and(|id| s.accepted_shares.contains(id)) { return shown(dir, s, job, damaged); }
-            s.add(found(&links, folder, share.as_ref().map(|id| format!("share:{id}")), true)?);
+            s.add(found(&links, folder, share.as_ref().map(|id| format!("share:{id}")), !recent)?);
             let shared = share.is_some();
             s.accepted_shares.extend(share);
             write(dir, &s)?;
@@ -334,8 +335,8 @@ mod tests {
             Box_ { dir, job: Fake::default(), damaged: Default::default() }
         }
         fn ask(&self, a: Ask) -> anyhow::Result<View> { act(&self.dir, a, &self.job, &mut self.damaged.borrow_mut()) }
-        fn add(&self, links: &[&str]) -> anyhow::Result<View> { self.ask(Ask::Add { links: links.iter().map(|l| l.to_string()).collect(), folder: None, share: None }) }
-        fn share(&self, id: &str, link: &str) -> anyhow::Result<View> { self.ask(Ask::Add { links: vec![link.into()], folder: Some("f".into()), share: Some(id.into()) }) }
+        fn add(&self, links: &[&str]) -> anyhow::Result<View> { self.ask(Ask::Add { links: links.iter().map(|l| l.to_string()).collect(), folder: None, share: None, recent: false }) }
+        fn share(&self, id: &str, link: &str) -> anyhow::Result<View> { self.ask(Ask::Add { links: vec![link.into()], folder: Some("f".into()), share: Some(id.into()), recent: false }) }
         fn saved(&self) -> Saved { read(&self.dir, &mut BTreeMap::new()).unwrap() }
         fn urls(&self) -> Vec<String> { self.saved().queue.into_iter().map(|l| l.url).collect() }
     }
@@ -393,6 +394,17 @@ mod tests {
         b.ask(Ask::Start).unwrap();
         let s = b.job.starts.borrow();
         assert_eq!(s.iter().map(|r| (r.revive, r.mark_recent)).collect::<Vec<_>>(), [(true, false), (false, true)]);
+    }
+
+    #[test]
+    fn links_an_app_read_from_bookmarks_go_as_bookmarks_do() {
+        let b = Box_::new();
+        b.add(&[A]).unwrap();
+        b.ask(Ask::Add { links: vec![B.into()], folder: None, share: None, recent: true }).unwrap();
+        b.ask(Ask::Start).unwrap();
+        let s = b.job.starts.borrow();
+        assert_eq!(s.iter().map(|r| (r.urls.clone(), r.revive, r.mark_recent)).collect::<Vec<_>>(),
+            [(vec![A.to_string()], true, false), (vec![B.to_string()], false, true)]);
     }
 
     #[test]

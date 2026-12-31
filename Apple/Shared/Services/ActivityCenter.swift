@@ -131,9 +131,8 @@ final class ActivityCenter {
         guard (stats?.pendingJobs ?? 0) > 0, ProcessInfo.processInfo.environment["TL_SELFTEST"] == nil else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
             guard Core.downloadStatus()?.running != true, let n = self.stats?.pendingJobs, n > 0 else { return }
-            let d = UserDefaults.standard
-            let req = DownloadRequest(urls: [], concurrency: d.object(forKey: "dl.concurrency") as? Int ?? 3, intervalMs: UInt64(d.object(forKey: "dl.interval") as? Int ?? 500))
-            if (try? Core.startDownload(req)) != nil { AppLog.info("download", L("activity.resume", n)); self.refreshNow() }
+            // (through the core's outbox: nothing goes while downloads are paused)
+            if (try? Core.continueDownloads()) != nil { AppLog.info("download", L("activity.resume", n)); self.refreshNow() }
         }
     }
 

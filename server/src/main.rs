@@ -220,8 +220,9 @@ const AS_TEXT: header::HeaderName = header::HeaderName::from_static("x-tl-text")
 
 /// What the server itself sets (the AI engine's folder is loaded as code; the extension listener's
 /// options include the folder an extension update replaces; tagging starts through `/api/ai/tagging`,
-/// which knows the services' keys; clearing and a share take any folder and empty it): never a client's.
-pub(crate) const SET_BY_SERVER: &[&str] = &["tl_ai_set_engine_dir", "tl_ext_serve", "tl_tagging_start", "tl_storage_clear", "tl_share_take_in"];
+/// which knows the services' keys; a share takes any folder and empties it): never a client's.
+/// (Clearing storage is checked in `paths_allowed`: only places in the cache folder.)
+pub(crate) const SET_BY_SERVER: &[&str] = &["tl_ai_set_engine_dir", "tl_ext_serve", "tl_tagging_start", "tl_share_take_in"];
 
 /// One call of the core, on a blocking thread (some calls import or export for minutes).
 async fn call(State(cfg): State<Shared>, UrlPath(name): UrlPath<String>, headers: HeaderMap, body: axum::body::Bytes) -> Response {

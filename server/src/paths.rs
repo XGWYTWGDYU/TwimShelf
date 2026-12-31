@@ -145,6 +145,11 @@ pub(super) fn paths_allowed(cfg: &Config, name: &str, args: &[Value]) -> bool {
             e["path"].as_str().filter(|p| !p.is_empty()).is_none_or(|p| core_path_allowed(cfg, p)))),
         "tl_storage_group" => json(1).as_array().is_none_or(|a| a.iter().all(|e|
             e["path"].as_str().filter(|p| !p.is_empty()).is_none_or(|p| core_path_allowed(cfg, p)))),
+        // clearing the thumbnails and the cache by the core's rule (`storage::clear`: a running grid's
+        // folders and a cache file in use stay), and only in the server's cache folder; the bin has no place
+        "tl_storage_clear" => json(0).as_array().is_some_and(|keys| keys.iter().all(|k| matches!(k.as_str(), Some("thumbnails" | "cache" | "bin"))))
+            && json(1).as_array().is_some_and(|a| a.iter().all(|e|
+                matches!(e["key"].as_str(), Some("thumbnails" | "cache")) && e["path"].as_str().is_some_and(|p| in_dir("cache", p, false)))),
         "tl_delete_import_reports" => json(0)["reports"].as_array().is_some_and(|reports|
             reports.iter().all(|p| p.as_str().is_some_and(|p| core_path_allowed(cfg, p)))),
         // the server's own models folder, which `main::call` puts in place of the client's
@@ -207,6 +212,16 @@ mod tests {
         assert!(!paths_allowed(&cfg, "tl_outbox_ask", &bookmarks("/etc/passwd".into())));
         assert!(!paths_allowed(&cfg, "tl_outbox_ask", &bookmarks(p("app/secrets.json"))));
         assert!(paths_allowed(&cfg, "tl_outbox_ask", &[json!(json!({ "do": "start" }).to_string())]));
+        // storage is cleared only in the cache folder (thumbnails and cache), the bin without a place
+        let clear = |keys: Value, places: Value| [json!(keys.to_string()), json!(places.to_string())];
+        assert!(paths_allowed(&cfg, "tl_storage_clear", &clear(json!(["thumbnails"]), json!([{ "key": "thumbnails", "path": p("cache/256") }]))));
+        assert!(paths_allowed(&cfg, "tl_storage_clear", &clear(json!(["cache"]), json!([{ "key": "cache", "path": p("cache/fonts") }]))));
+        assert!(paths_allowed(&cfg, "tl_storage_clear", &clear(json!(["bin"]), json!([]))));
+        assert!(!paths_allowed(&cfg, "tl_storage_clear", &clear(json!(["cache"]), json!([{ "key": "cache", "path": p("cache") }]))), "not the cache folder itself");
+        assert!(!paths_allowed(&cfg, "tl_storage_clear", &clear(json!(["cache"]), json!([{ "key": "cache", "path": p("library") }]))));
+        assert!(!paths_allowed(&cfg, "tl_storage_clear", &clear(json!(["cache"]), json!([{ "key": "cache", "path": "/etc" }]))));
+        assert!(!paths_allowed(&cfg, "tl_storage_clear", &clear(json!(["libraryOther"]), json!([{ "key": "libraryOther", "path": p("uploads") }]))));
+        assert!(!paths_allowed(&cfg, "tl_storage_clear", &clear(json!(["cache"]), json!("nonsense"))));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -265,7 +280,7 @@ mod tests {
     #[test]
     fn every_function_of_the_web_build_is_placed() {
         // paths inside a JSON argument, checked in paths_allowed (the header cannot tell them)
-        const PATHS_IN_JSON: &[&str] = &["tl_export_media", "tl_outbox_ask", "tl_storage_usage", "tl_storage_group",
+        const PATHS_IN_JSON: &[&str] = &["tl_export_media", "tl_outbox_ask", "tl_storage_usage", "tl_storage_group", "tl_storage_clear",
             "tl_import_loose_dir", "tl_delete_import_reports", "tl_ai_tag"];
         for (name, params) in web_functions() {
             let name = name.as_str();

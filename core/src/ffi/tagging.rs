@@ -61,10 +61,11 @@ pub extern "C" fn tl_tagging_start(json: *const c_char) -> *mut c_char {
 pub extern "C" fn tl_tagging_control(step: *const c_char) -> *mut c_char {
     // (these count before a library is open too)
     let held = s(step);
-    if held == "hold" || held == "release" {
+    if held == "hold" || held == "release" || held == "auto_off" {
         return respond(|| {
             let t = crate::tagging::tagger();
-            if held == "hold" { t.hold() } else { t.release(crate::library::current()) }
+            // ("auto_off": automatic tagging was switched off, a stop no longer holds)
+            match held.as_str() { "hold" => t.hold(), "release" => t.release(crate::library::current()), _ => t.forget_stop() }
             Ok(t.status(0, std::time::Duration::ZERO, false))
         });
     }

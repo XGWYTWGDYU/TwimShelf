@@ -127,6 +127,36 @@ fn damaged_pack_entry_is_reported_not_fatal() {
     assert!(r.report_file.is_some(), "the problem is in the saved report");
 }
 
+/// A backup that left something out (a damaged file) is not saved over a backup already at that
+/// place, which stays as it was; at a new place it is saved, and says what it left out.
+#[test]
+fn an_incomplete_backup_never_replaces_one_already_there() {
+    let d = tmp("keep");
+    let src = d.join("src");
+    post(&src, "帖子A", "1", &[("1.jpg", jpg(b"x")), ("2.jpg", jpg(b"y"))]);
+    let lib = Library::open(d.join("lib")).unwrap();
+    lib.import_legacy_dir(&src).unwrap();
+    let out = d.join("p.tlpack");
+    assert!(tl_core::export::export_backup(&lib, &out).unwrap().skipped.is_empty());
+    let complete = std::fs::read(&out).unwrap();
+    // one original damaged here (the same size)
+    let item = feed(&lib, serde_json::json!({})).into_iter().find(|i| i.media_id == sha(&jpg(b"x"))).unwrap();
+    std::fs::write(lib.dir.join(&item.path), jpg(b"z")).unwrap();
+    let e = tl_core::export::export_backup(&lib, &out).unwrap_err();
+    assert!(format!("{e:#}").contains('1'), "says how many were left out: {e:#}");
+    assert_eq!(std::fs::read(&out).unwrap(), complete, "the complete backup is kept");
+    assert!(!out.with_extension("tlpack.partial").exists());
+    // an empty file (what a save dialog may make) is no backup to keep
+    let made = d.join("made.tlpack");
+    std::fs::write(&made, b"").unwrap();
+    assert_eq!(tl_core::export::export_backup(&lib, &made).unwrap().skipped.len(), 1);
+    let other = d.join("other.tlpack");
+    assert_eq!(tl_core::export::export_backup(&lib, &other).unwrap().skipped.len(), 1, "at a new place it is saved");
+    // a complete one replaces what is there, as before
+    std::fs::write(lib.dir.join(&item.path), jpg(b"x")).unwrap();
+    assert!(tl_core::export::export_backup(&lib, &other).unwrap().skipped.is_empty());
+}
+
 /// Photos-app shares: HEIC stills and QuickTime movies are recognised by content; problem
 /// files stay in the inbox (exportable), everything else is removed; deleting the record
 /// deletes the leftovers only because they are inside an app-owned folder.

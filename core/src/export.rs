@@ -194,7 +194,7 @@ pub fn export_backup_with(lib: &Library, out: &Path, password: Option<&str>) -> 
         (live, bin, folders_all, db.renames()?, pending, snap, also_claimed)
     };
     if live.is_empty() && bin.is_empty() { bail!(tr!("export.libraryEmpty")); }
-    let mut rep = write_pack(lib, live, bin, ExportOptions::default(), Extras { kind: "backup", include: vec![], exclude: vec![], folders_all, renames, also_claimed }, snap, out, password)?;
+    let mut rep = write_pack(lib, live, bin, ExportOptions::default(), Extras { kind: "backup", include: vec![], exclude: vec![], folders_all, renames, also_claimed, not_here: pending.len() }, snap, out, password)?;
     for (media_id, post_id) in pending {
         rep.skipped.push(ExportSkip { media_id, post_id, reason: tr!("export.notSyncedYet").into() });
     }
@@ -202,7 +202,9 @@ pub fn export_backup_with(lib: &Library, out: &Path, password: Option<&str>) -> 
 }
 
 #[derive(Default)]
-struct Extras { kind: &'static str, include: Vec<String>, exclude: Vec<String>, folders_all: Vec<String>, renames: Vec<(String, String)>, also_claimed: Vec<PackClaim> }
+struct Extras { kind: &'static str, include: Vec<String>, exclude: Vec<String>, folders_all: Vec<String>, renames: Vec<(String, String)>, also_claimed: Vec<PackClaim>,
+    /// Media of the library left out before writing (a backup: not here yet).
+    not_here: usize }
 
 /// Streams media into a `.tlpack`, verifying each file against its id (the SHA-256 of its
 /// content) on the way; a missing or damaged file is left out and listed with its reason.
@@ -306,6 +308,13 @@ fn write_pack_inner(lib: &Library, live: Vec<FeedItem>, bin: Vec<FeedItem>, opts
     drop(w);
     let inner = std::rc::Rc::try_unwrap(archive.0).map_err(|_| anyhow::anyhow!("archive still in use"))?.into_inner();
     inner.finish()?;
+    // a backup that left something out never replaces a file already there (it may be a complete
+    // backup, and the person chose this place before knowing): it is not saved, and they are told
+    // (an empty file is one a save dialog made for this backup)
+    let left_out = rep.skipped.len() + extras.not_here;
+    if extras.kind == "backup" && left_out > 0 && fs::metadata(out).is_ok_and(|m| m.len() > 0) {
+        bail!(tr!("export.backupKeptEarlier", n = left_out));
+    }
     fs::rename(&tmp, out)?;
     Ok(rep)
 }

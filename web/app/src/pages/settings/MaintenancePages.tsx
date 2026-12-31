@@ -168,7 +168,10 @@ export function StoragePage() {
       } else {
         if (key === 'thumbnails') await clearVideoFrames();
         const { clearable } = await placesOnce();
-        await Promise.all((clearable[key] ?? []).map(removeFile));
+        // by the core's rule, as the other apps clear (core/src/storage.rs): the thumbnails' files
+        // only (a grid that is open keeps writing into its folders), and no cache file used in the last hour
+        const places = (clearable[key] ?? []).map((path) => ({ key, path }));
+        await core.read(core.b.tl_storage_clear(JSON.stringify([key]), JSON.stringify(places)));
       }
       const g = await measureGroup(key);
       setGroups((prev) => ({ ...prev, [key]: g }));
