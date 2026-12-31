@@ -1,5 +1,7 @@
 // All folders as cover tiles, like the albums in Photos (the Mac app's MacFoldersOverview): as many
-// columns as the width allows (tiles 170–240), each a square cover with the name and count beneath.
+// columns as the width allows (FolderLayout), each a square cover with the name on it. They are laid
+// out here: a GridView guessed its height, which left an empty row above 更多, and framed the tile
+// under the pointer.
 // Below them 更多, as on the iPad: the media kinds and the other collections, two to a row.
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -14,14 +16,16 @@ namespace TwimShelf.Pages;
 
 public sealed partial class FoldersPage : UserControl, IShellPage
 {
-    const double Margin_ = 20, Gap = 16, MinTile = 170, Caption = 0;
+    const double Margin_ = 20, Gap = 16, MinTile = 170;
     readonly LibraryModel _library;
     readonly Action<string> _open;
-    readonly GridView _grid;
+    readonly ScrollViewer _scroll;
+    readonly Canvas _tiles = new();
+    readonly Dictionary<string, Tile> _byName = [];
     readonly TextBlock _empty;
     readonly Action<Place> _openPlace;
     List<Folder> _folders = [];
-    double _side = MinTile;
+    FolderLayout _layout = FolderLayout.For(MinTile, MinTile, Gap);
     bool _active = true;
 
     public event Action? ChromeChanged;
@@ -35,33 +39,23 @@ public sealed partial class FoldersPage : UserControl, IShellPage
         _openPlace = openPlace;
         _library = library;
         _open = open;
-        _grid = new GridView
-        {
-            SelectionMode = ListViewSelectionMode.None,
-            IsItemClickEnabled = true,
-            Padding = new Thickness(Margin_, FloatingBar.Space, Margin_, 24),
-            ItemTemplate = (DataTemplate)Application.Current.Resources["FolderTileTemplate"],
-        };
-        _grid.ItemClick += (_, e) => _open(((Folder)e.ClickedItem).Name);
-        _grid.ContainerContentChanging += OnContainer;
-        _grid.SizeChanged += (_, _) => Layout();
-        _grid.Loaded += (_, _) => Layout();
-        _grid.RightTapped += (s, e) =>
-        {
-            if ((e.OriginalSource as FrameworkElement)?.DataContext is not Folder f) return;
-            FolderActions.Menu(MainWindow.Current!, f.Name, () => _open(f.Name)).ShowAt(_grid, e.GetPosition(_grid));
-            e.Handled = true;
-        };
         _empty = new TextBlock
         {
             Text = L("folders.empty"),
             TextWrapping = TextWrapping.Wrap,
             Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-            Margin = new Thickness(0, 0, 0, 20),
             Visibility = Visibility.Collapsed,
         };
-        _grid.Footer = new StackPanel { Margin = new Thickness(0, 8, Gap, 0), Children = { _empty, More() } };
-        Content = new Grid { Children = { _grid, _bar } };
+        var more = More();
+        more.Margin = new Thickness(0, 24, 0, 0);
+        _scroll = new ScrollViewer
+        {
+            Content = new StackPanel { Margin = new Thickness(Margin_, FloatingBar.Space, Margin_, 24), Children = { _tiles, _empty, more } },
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        _scroll.SizeChanged += (_, _) => Layout();
+        _scroll.ViewChanged += (_, _) => LoadCovers();
+        Content = new Grid { Children = { _scroll, _bar } };
         var add = new AppBarButton { Icon = new FontIcon { Glyph = "" }, Label = L("common.newFolder") };
         add.Click += async (_, _) => { if (!_active) return; if (await FolderActions.Create(MainWindow.Current!) is { } n) _open(n); };
         var k = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.N, Modifiers = Windows.System.VirtualKeyModifiers.Control | Windows.System.VirtualKeyModifiers.Shift };
@@ -129,88 +123,140 @@ public sealed partial class FoldersPage : UserControl, IShellPage
         _active = false;
         _library.Changed -= Reload;
         if (!_alive.IsCancellationRequested) _alive.Cancel();
-        foreach (var c in _loads.Values) c.Dispose();
-        _loads.Clear();
     }
 
     void Reload()
     {
         _folders = _library.Folders?.Folders ?? [];
-        _grid.ItemsSource = _folders;
+        var names = _folders.Select(f => f.Name).ToHashSet();
+        foreach (var gone in _byName.Keys.Where(n => !names.Contains(n)).ToList())
+        {
+            _byName[gone].Load?.Cancel();
+            _tiles.Children.Remove(_byName[gone].Button);
+            _byName.Remove(gone);
+        }
+        foreach (var f in _folders)
+        {
+            if (!_byName.TryGetValue(f.Name, out var tile))
+            {
+                _byName[f.Name] = tile = new Tile(f, () => _open(f.Name));
+                _tiles.Children.Add(tile.Button);
+            }
+            tile.Show(f);
+        }
         _empty.Visibility = _folders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Layout();
         ChromeChanged?.Invoke();
     }
 
     void Layout()
     {
-        // tiles as wide as the columns that fit, so rows always fill the width
-        var w = Math.Max(_grid.ActualWidth - 2 * Margin_ - 4, MinTile);
-        var cols = Math.Max(1, (int)((w + Gap) / (MinTile + Gap)));
-        var side = Math.Floor((w - Gap * (cols - 1)) / cols);
-        // the panel through a cast that asks the object (As): a plain cast fails in the AOT build
-        var wrap = _grid.ItemsPanelRoot is { } panel ? WinRT.CastExtensions.As<ItemsWrapGrid>(panel) : null;
-        if (Math.Abs(side - _side) < 0.5 && wrap is { ItemWidth: > 0 }) return;
-        _side = side;
-        if (wrap != null)
+        var width = _scroll.ActualWidth - 2 * Margin_;
+        if (width > 0) _layout = FolderLayout.For(width, MinTile, Gap);
+        for (var i = 0; i < _folders.Count; i++)
         {
-            wrap.ItemWidth = side + Gap;
-            wrap.ItemHeight = side + Caption + Gap;
+            var button = _byName[_folders[i].Name].Button;
+            var (x, y) = _layout.At(i);
+            button.Width = button.Height = _layout.Side;
+            button.TabIndex = i;
+            Canvas.SetLeft(button, x);
+            Canvas.SetTop(button, y);
         }
-        foreach (var f in _folders)
-            if (CoverOf(_grid.ContainerFromItem(f)) is { } cover) cover.Width = cover.Height = _side;
+        _tiles.Height = _layout.Height(_folders.Count);
+        LoadCovers();
     }
 
-    static Grid? CoverOf(DependencyObject? container)
+    /// The covers of the tiles in the window, and a screen before and after it.
+    void LoadCovers()
     {
-        if (container == null) return null;
-        try { return WinRT.CastExtensions.As<Microsoft.UI.Xaml.Controls.Primitives.SelectorItem>(container).ContentTemplateRoot as Grid; }
-        catch { return null; }
+        if (_scroll.ActualHeight <= 0) return;
+        var top = _scroll.VerticalOffset - FloatingBar.Space - _scroll.ActualHeight;
+        var bottom = top + 3 * _scroll.ActualHeight;
+        var pixels = (int)(_layout.Side * (XamlRoot?.RasterizationScale ?? 1));
+        for (var i = 0; i < _folders.Count; i++)
+        {
+            var y = _layout.At(i).Y;
+            if (y + _layout.Side >= top && y <= bottom) _byName[_folders[i].Name].LoadCover(pixels, _alive.Token);
+        }
     }
 
-    void OnContainer(ListViewBase sender, ContainerContentChangingEventArgs args)
-    {
-        if (args.ItemContainer.ContentTemplateRoot is not Grid cover || args.Item is not Folder f) return;
-        cover.Width = cover.Height = _side;
-        var image = (Image)cover.Children[0];
-        var glyph = (FontIcon)cover.Children[1];
-        var label = (TextBlock)cover.Children[3];
-        label.Text = f.Name;
-        if (!_shadows.TryGetValue(label, out var shadow)) _shadows[label] = shadow = new FolderNameShadow((Border)cover.Children[2], label);
-        shadow.OnPicture(false);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(args.ItemContainer, f.Name);
-        image.Source = null;
-        if (_loads.Remove(image, out var old)) old.Cancel();
-        glyph.Visibility = f.CoverPath == null ? Visibility.Visible : Visibility.Collapsed;
-        if (args.InRecycleQueue || f.CoverPath == null || f.CoverId == null) return;
-        var pixels = (int)(_side * (XamlRoot?.RasterizationScale ?? 1));
-        var path = f.CoverPath;
-        _ = Load(image, shadow, f.CoverId, path, f.CoverVideo, pixels, Cancel(image));
-    }
-
-    // Covers still loading when the page goes (or a tile shows another folder) are cancelled:
-    // nothing is made for, or set on, a tile that left. Left loading, they went on in the page that
-    // was gone, and 浏览 crashed (E_UNEXPECTED inside WinUI) soon after.
-    readonly Dictionary<Image, CancellationTokenSource> _loads = [];
+    // Covers still loading when the page goes (or a tile gets another cover) are cancelled: nothing
+    // is set on a tile that left. Left loading, they went on in the page that was gone, and 浏览
+    // crashed (E_UNEXPECTED inside WinUI) soon after.
     readonly CancellationTokenSource _alive = new();
 
-    CancellationToken Cancel(Image image)
+    /// One folder's cover with its name: a button that looks the same under the pointer.
+    sealed class Tile
     {
-        var c = CancellationTokenSource.CreateLinkedTokenSource(_alive.Token);
-        _loads[image] = c;
-        return c.Token;
-    }
+        public readonly Button Button;
+        public CancellationTokenSource? Load { get; private set; }
+        readonly Image _image;
+        readonly FontIcon _glyph;
+        readonly FolderNameShadow _shadow;
+        Folder _folder;
+        bool _asked, _missing;
 
-    readonly Dictionary<TextBlock, FolderNameShadow> _shadows = [];
-
-    async Task Load(Image image, FolderNameShadow shadow, string id, string path, bool video, int pixels, CancellationToken cancel)
-    {
-        try
+        public Tile(Folder folder, Action open)
         {
-            var src = await Thumbnails.Tile(id, path, video, pixels, cancel);
-            if (src == null || cancel.IsCancellationRequested) return;
-            image.Source = src;
-            shadow.OnPicture(true);
+            _folder = folder;
+            var cover = WinRT.CastExtensions.As<Grid>(((DataTemplate)Application.Current.Resources["FolderTileTemplate"]).LoadContent());
+            _image = (Image)cover.Children[0];
+            _glyph = (FontIcon)cover.Children[1];
+            var label = (TextBlock)cover.Children[3];
+            label.Text = folder.Name;
+            _shadow = new FolderNameShadow((Border)cover.Children[2], label);
+            var none = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            Button = new Button
+            {
+                Content = cover,
+                Padding = new Thickness(0),
+                BorderThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(10),
+                Background = none,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                VerticalContentAlignment = VerticalAlignment.Stretch,
+            };
+            Button.Resources["ButtonBackgroundPointerOver"] = none;
+            Button.Resources["ButtonBackgroundPressed"] = none;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Button, folder.Name);
+            Button.Click += (_, _) => open();
+            Button.RightTapped += (_, e) =>
+            {
+                FolderActions.Menu(MainWindow.Current!, _folder.Name, open).ShowAt(Button, e.GetPosition(Button));
+                e.Handled = true;
+            };
+            _glyph.Visibility = folder.CoverPath == null ? Visibility.Visible : Visibility.Collapsed;
         }
-        catch { }
+
+        /// The folder as it is now: another cover is loaded anew, the same one stays.
+        public void Show(Folder folder)
+        {
+            var same = folder.CoverId == _folder.CoverId && folder.CoverPath == _folder.CoverPath;
+            _folder = folder;
+            // (a cover that could not be had is asked for again when the library changes)
+            if (same && !_missing) return;
+            Load?.Cancel();
+            _asked = _missing = false;
+            _image.Source = null;
+            _shadow.OnPicture(false);
+            _glyph.Visibility = folder.CoverPath == null ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        public async void LoadCover(int pixels, CancellationToken page)
+        {
+            if (_asked || _folder.CoverPath is not { } path || _folder.CoverId is not { } id || page.IsCancellationRequested) return;
+            _asked = true;
+            var load = Load = CancellationTokenSource.CreateLinkedTokenSource(page);
+            try
+            {
+                var picture = await Thumbnails.Tile(id, path, _folder.CoverVideo, pixels, load.Token);
+                if (load.IsCancellationRequested) return;
+                _missing = picture == null;
+                if (picture == null) return;
+                _image.Source = picture;
+                _shadow.OnPicture(true);
+            }
+            catch { if (!load.IsCancellationRequested) _missing = true; }
+        }
     }
 }

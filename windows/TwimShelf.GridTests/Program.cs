@@ -63,6 +63,7 @@ static class Program
         Run("Viewer.PhotoCursorAnchoredZoomAndClamp", ViewerTests.PhotoCursorAnchoredZoomAndClamp);
         Run("Viewer.GridHiddenPhotoAndSourceFrameSync", ViewerTests.GridHiddenPhotoAndSourceFrameSync);
 
+        Run("FolderLayout.RowsFillTheWidthAndNothingIsLeftUnderThem", FolderLayoutTests.RowsFillTheWidthAndNothingIsLeftUnderThem);
         Run("Source.NoOutlinedPlayOrPause", SourceTests.NoOutlinedPlayOrPause);
         Run("Source.SettingsFillTheWindow", SourceTests.SettingsFillTheWindow);
         Run("Source.MenusAtTheTopOpenDownwards", SourceTests.MenusAtTheTopOpenDownwards);
