@@ -88,6 +88,33 @@ extension MacPhotoView {
     func stopFlight() { flight = nil; flightLink?.invalidate(); flightLink = nil }
 }
 
+/// The trackpad scrolls on for a while after the fingers have left it. What is left of a gesture made in the
+/// viewer is not for the page under it, which would be pulled along once the viewer lets events through.
+enum LeftoverMomentum {
+    private static var monitor: Any?
+    static var isSwallowing: Bool { monitor != nil }
+    #if DEBUG
+    static var swallowed = 0
+    #endif
+
+    /// From now until the momentum ends or the next gesture begins.
+    static func swallow() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { e in
+            if e.momentumPhase.isEmpty { stop(); return e }
+            #if DEBUG
+            swallowed += 1
+            #endif
+            if e.momentumPhase == .ended || e.momentumPhase == .cancelled { stop() }
+            return nil
+        }
+    }
+    private static func stop() {
+        monitor.map(NSEvent.removeMonitor)
+        monitor = nil
+    }
+}
+
 /// The photo (or the video) on its way between the viewer and its tile: it fills its frame,
 /// so that a square tile's crop closes in as the frame takes the tile's shape.
 final class ViewerHero: NSView {

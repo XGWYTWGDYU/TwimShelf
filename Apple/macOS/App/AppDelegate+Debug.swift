@@ -875,6 +875,71 @@ extension AppDelegate {
         NSApp.terminate(nil)
     }
 
+    /// TL_MOMENTUM_TEST=<report file>: a photo of 浏览 and one of 图片 pulled shut, and the trackpad's momentum
+    /// after it, sent as the system sends it (to the window, by the pointer): the page under the viewer
+    /// stays, and the next gesture scrolls it again.
+    @MainActor func runMomentumTest(_ out: String) async {
+        var log: [String] = []
+        func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        func check(_ what: String, _ ok: Bool) { log.append((ok ? "OK    " : "WRONG ") + what) }
+        func viewer() -> MacPhotoView? { window.contentView.flatMap { Self.firstView(MacPhotoView.self, in: $0) } }
+        func send(_ y: Int32, phase: Int64 = 0, momentum: Int64 = 0) {
+            guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: y, wheel2: 0, wheel3: 0), let screen = NSScreen.screens.first else { return }
+            for (f, v) in [(88, 1), (99, phase), (123, momentum), (51, Int64(window.windowNumber)), (91, Int64(window.windowNumber)), (92, Int64(window.windowNumber))] as [(UInt32, Int64)] { cg.setIntegerValueField(CGEventField(rawValue: f)!, value: v) }
+            cg.location = CGPoint(x: window.frame.midX + 100, y: screen.frame.height - window.frame.midY)
+            cg.timestamp = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+            // (where in the window: from its top left; nothing public sets it)
+            if let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGEventSetWindowLocation") {
+                unsafeBitCast(f, to: (@convention(c) (CGEvent, CGPoint) -> Void).self)(cg, CGPoint(x: window.frame.width / 2 + 100, y: window.frame.height / 2))
+            }
+            if let e = NSEvent(cgEvent: cg) { NSApp.postEvent(e, atStart: false) }
+        }
+        window.setContentSize(NSSize(width: 1100, height: 700))
+        // the events that arrive (the viewer's own are handed to it directly)
+        var passed = 0
+        for from in [MacPlace.browse, .photos] {
+            root.go(from)
+            await wait(2.5)
+            guard let page = from == .browse ? feed.debugScroll : (root.content.page?.grid as NSView?).flatMap({ Self.firstView(NSScrollView.self, in: $0) }) else { log.append("WRONG no page"); continue }
+            func y() -> CGFloat { page.contentView.bounds.minY }
+            if from == .browse, let item = feed.debugItems.dropFirst(4).first(where: { $0.kind == .photo }) {
+                // (on screen, so that closing need not bring its card there)
+                feed.debugPut(item, share: 0.8, atTop: true)
+                await wait(1.5)
+                feed.debugOpen(item)
+            } else if let g = root.content.page?.grid { root.content.page?.mediaGrid(g, didOpen: 0) }
+            await wait(1.2)
+            let y0 = y()
+            check("\(from): open", viewer() != nil)
+            _ = viewer()?.debugSwipe(dx: 0, dy: -300, steps: 10, end: false)
+            _ = viewer()?.debugSwipe(dx: 0, dy: 0, steps: 1, end: true)
+            // (it may be asked before the viewer's own monitor, or after it)
+            let watch = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { passed += 1; return $0 }
+            defer { watch.map(NSEvent.removeMonitor) }
+            var most: CGFloat = 0
+            LeftoverMomentum.swallowed = 0
+            for i in 0..<60 {
+                send(Int32(60 - i) / 2, momentum: i == 0 ? 1 : i == 59 ? 3 : 2)
+                await wait(1.0 / 60)
+                most = max(most, abs(y() - y0))
+            }
+            await wait(0.5)
+            check("\(from): closed", viewer() == nil)
+            check("\(from): the page stays (moved by \(most), \(LeftoverMomentum.swallowed) of 60 events held back)", most < 0.5 && LeftoverMomentum.swallowed == 60)
+            check("\(from): the momentum is over", !LeftoverMomentum.isSwallowing)
+            // closed without momentum: the next gesture is the page's at once (a scroll view may take all
+            // that follows its first event by itself, past any monitor)
+            LeftoverMomentum.swallow()
+            passed = 0
+            for i in 0..<4 { send(i == 3 ? 0 : -20, phase: i == 0 ? 1 : i == 3 ? 4 : 2) }
+            for i in 0..<5 { send(-20, momentum: i == 0 ? 1 : i == 4 ? 3 : 2) }
+            await wait(0.5)
+            check("\(from): the next gesture goes through (\(passed) events)", passed > 0 && !LeftoverMomentum.isSwallowing)
+        }
+        try? log.joined(separator: "\n").write(toFile: out, atomically: true, encoding: .utf8)
+        NSApp.terminate(nil)
+    }
+
     /// TL_CLOSE_TOUR=<folder>: photos and a video whose cards are only partly on screen, each opened
     /// and closed with Esc and by two fingers, much slower than usual; every picture of the way back
     /// is kept, and where the media, its card and the page are is written down.

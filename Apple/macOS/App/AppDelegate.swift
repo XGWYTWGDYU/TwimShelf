@@ -312,6 +312,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate, NSS
         if let base = ProcessInfo.processInfo.environment["TL_EXTERNAL_TEST"] { runExternalTest(base) }
         if let out = ProcessInfo.processInfo.environment["TL_VIEWER_SNAP"] { snapViewer(out) }
         if let dir = ProcessInfo.processInfo.environment["TL_CLOSE_TOUR"], ProcessInfo.processInfo.environment["TL_LIBRARY_DIR"] != nil { Task { await runCloseTour(dir) } }
+        if let out = ProcessInfo.processInfo.environment["TL_MOMENTUM_TEST"], ProcessInfo.processInfo.environment["TL_LIBRARY_DIR"] != nil { Task { await runMomentumTest(out) } }
         if let dir = ProcessInfo.processInfo.environment["TL_VIEWER_TOUR"] { Task { await runViewerTour(dir) } }
         if let out = ProcessInfo.processInfo.environment["TL_VIEWER_STRESS"] { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [self] in runViewerStress(out) } }
         if let out = ProcessInfo.processInfo.environment["TL_SWIPE_TEST"] { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [self] in

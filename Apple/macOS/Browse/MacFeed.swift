@@ -681,6 +681,7 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
     private func closeViewer(pulled: Bool = false) {
         guard let v = viewer, !isClosingViewer else { return }
         isClosingViewer = true
+        LeftoverMomentum.swallow()
         if !pulled { v.finishMotion() }
         setImmersive(false)
         v.superview?.layoutSubtreeIfNeeded()
@@ -1115,6 +1116,7 @@ final class MacFeedViewController: NSViewController, NSCollectionViewDataSource,
         scroll(to: atTop ? f.minY + h * (1 - share) - scroll.contentInsets.top : f.minY + h * share - scroll.contentView.bounds.height)
         collection.layoutSubtreeIfNeeded()
     }
+    var debugScroll: NSScrollView { scroll }
     var debugY: CGFloat { scroll.contentView.bounds.minY }
     /// What is in the air on the way back from Esc.
     var debugMorph: CGRect? { gridTransitionOverlay?.layer?.sublayers?.last?.presentation()?.frame }
