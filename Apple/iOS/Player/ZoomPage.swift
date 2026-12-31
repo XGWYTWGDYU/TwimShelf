@@ -25,6 +25,17 @@ final class ZoomPage: UIViewController, UIScrollViewDelegate, ViewerPage {
     private let imageView = UIImageView()
     var currentImage: UIImage? { imageView.image }
     var isZoomed: Bool { scroll.zoomScale > 1.001 }
+    /// Quickly back to the whole picture, wherever it was moved to.
+    func zoomOut(then done: @escaping () -> Void) {
+        scroll.isUserInteractionEnabled = false      // (ends a pinch or a throw still going on)
+        UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut], animations: {
+            self.scroll.setZoomScale(1, animated: false)
+            self.scroll.contentOffset = .zero
+        }, completion: { _ in
+            self.scroll.isUserInteractionEnabled = true
+            done()
+        })
+    }
     func showTransitionPoster(_ image: UIImage) {
         loadViewIfNeeded()
         if imageView.image == nil { imageView.image = image }

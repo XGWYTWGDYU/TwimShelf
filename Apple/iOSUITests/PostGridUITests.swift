@@ -5,10 +5,11 @@ import XCTest
 final class PostGridUITests: XCTestCase {
     var app: XCUIApplication!
 
-    private func launch(_ layout: String?) {
+    private func launch(_ layout: String?, closeSlow: Int? = nil) {
         continueAfterFailure = false
         app = XCUIApplication()
         for k in ["TL_LIBRARY_DIR", "TL_CLOSE_SLOW"] { if let v = ProcessInfo.processInfo.environment[k] { app.launchEnvironment[k] = v } }
+        if let closeSlow { app.launchEnvironment["TL_CLOSE_SLOW"] = "\(closeSlow)" }
         app.launchEnvironment["TL_RESET_UI_STATE"] = "1"
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         if let layout { app.launchArguments += ["-grid.layout", layout] }
@@ -112,6 +113,43 @@ final class PostGridUITests: XCTestCase {
         sleep(1)
         snap("scrolled")
     }
+    /// Closed while enlarged, the photo first goes back to its whole size: the way back does not start with the
+    /// picture squeezed into the screen.
+    func testClosingAnEnlargedPhoto() {
+        launch("grid", closeSlow: 40)
+        openPhotos()
+        el("grid-photo").tap()
+        XCTAssertTrue(el("photoViewer").waitForExistence(timeout: 5))
+        sleep(1)
+        // two places just above the wide photo when it is not enlarged
+        let places = [0.1, 0.9].map { CGPoint(x: $0, y: 0.33) }
+        let whole = places.map { light(XCUIScreen.main.screenshot().image, $0) }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        sleep(1)
+        snap("enlarged")
+        let enlarged = places.map { light(XCUIScreen.main.screenshot().image, $0) }
+        XCTAssertGreaterThan(zip(whole, enlarged).map { abs($0 - $1) }.max()!, 0.15, "it covers them when enlarged")
+        // (a tap returns only when the way back is over: the pictures are taken meanwhile)
+        var shots: [UIImage] = []
+        let done = expectation(description: "pictures")
+        DispatchQueue.global().async {
+            for _ in 0..<24 { shots.append(XCUIScreen.main.screenshot().image); usleep(150_000) }
+            done.fulfill()
+        }
+        el("photoClose").tap()
+        wait(for: [done], timeout: 30)
+        for (i, shot) in shots.enumerated() where i % 3 == 0 { let a = XCTAttachment(image: shot); a.name = String(format: "closing-%02d", i); a.lifetime = .keepAlways; add(a) }
+        XCTAssertTrue(shots.contains { shot in zip(places, whole).allSatisfy { abs(light(shot, $0) - $1) < 0.08 } }, "whole again before it goes back")
+        XCTAssertTrue(el("photoViewer").waitForNonExistence(timeout: 30))
+        snap("closed")
+    }
+    private func light(_ shot: UIImage, _ p: CGPoint) -> Double {
+        var px: UInt8 = 0
+        let c = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!
+        c.draw(shot.cgImage!, in: CGRect(x: -shot.size.width * p.x, y: -shot.size.height * (1 - p.y), width: shot.size.width, height: shot.size.height))
+        return Double(px) / 255
+    }
+
     func testClosingInBento() { closing("bento") }
     func testClosingInTitled() { closing("titled") }
 

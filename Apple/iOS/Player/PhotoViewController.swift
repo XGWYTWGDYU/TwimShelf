@@ -1209,7 +1209,14 @@ final class PhotoViewController: UIViewController, UIPageViewControllerDataSourc
             }
         }
         guard preferredTransition != nil || gridTransition != nil, view.window != nil, !UIAccessibility.isReduceMotionEnabled else { go(); return }
-        fadeChromeOutForDismiss(then: go)
+        // An enlarged photo reaches past the screen, and the way back starts with what shows of it:
+        // it goes back to its whole size first, while the controls fade.
+        if let page = pages.viewControllers?.first as? ZoomPage, page.isZoomed {
+            fadeChromeOutForDismiss()
+            page.zoomOut(then: go)
+        } else {
+            fadeChromeOutForDismiss(then: go)
+        }
     }
     private var closing = false
 
