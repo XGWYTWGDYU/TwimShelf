@@ -26,7 +26,7 @@ contextBridge.exposeInMainWorld('twimshelf', {
    *  media, which is on black (Linux). */
   setViewerMode: (on, overMedia) => ipcRenderer.send('viewer-mode', !!on, !!overMedia),
   toggleFullScreen: () => ipcRenderer.send('toggle-fullscreen'),
-  saveFile: (url, name) => ipcRenderer.invoke('save-file', url, name),
+  saveFile: (url, name, keepEarlier) => ipcRenderer.invoke('save-file', url, name, keepEarlier === true),
   showItemInFolder: (path) => ipcRenderer.send('show-item', String(path)),
   dragFiles: (paths, picture) => ipcRenderer.send('drag-files', Array.from(paths, String), String(picture)),
   openPath: (path) => ipcRenderer.invoke('open-path', String(path)),

@@ -131,7 +131,8 @@ export default function TransferPage() {
       setPhase('backup');
       try {
         const name = `${L('settings.backup.fileName', dateStamp()).replaceAll('{app}', L('web.appName'))}.tlpack`;
-        const { report, status } = await exportFile(name, (path) => core.read<ExportReport>(password ? core.b.tl_export_backup_sealed(path, password) : core.b.tl_export_backup(path)));
+        const { report, status } = await exportFile(name, (path) => core.read<ExportReport>(password ? core.b.tl_export_backup_sealed(path, password) : core.b.tl_export_backup(path)), (r) => r.skipped.length > 0);
+        if (status === 'kept') { await alertMessage(L('export.failed'), L('backup.keptEarlier', report.skipped.length)); return; }
         if (status === 'cancelled' || (status === 'download' && !report.skipped.length)) return;
         let msg = L('backup.result', report.posts, report.media, report.trashed, size(report.bytes));
         if (report.skipped.length) {

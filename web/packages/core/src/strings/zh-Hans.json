@@ -34,6 +34,7 @@
   "app.reload": "重新加载",
   "backup.button": "备份…",
   "backup.detail": "备份包是包含整个资料库全部内容的包。",
+  "backup.keptEarlier": "有 %@ 项媒体没能放进这次备份（文件缺失、损坏或还没同步到本机），所以没有覆盖这个位置原有的备份。要保存这份不完整的备份，请换一个文件名。",
   "backup.password.empty": "请输入密码，或选择“不设密码”。",
   "backup.password.encrypt": "加密备份",
   "backup.password.field": "密码",

@@ -55,13 +55,13 @@ export async function upload(file: File): Promise<string> {
   return ((await response.json()) as { path: string }).path;
 }
 
-export async function exportFile<T>(name: string, generate: (path: string) => Promise<T>) {
+export async function exportFile<T>(name: string, generate: (path: string) => Promise<T>, keepEarlier?: (report: T) => boolean) {
   const safeName = name.replaceAll('/', '_').replaceAll('\\', '_');
   const path = `${(await info()).exports}/${crypto.getRandomValues(new Uint32Array(2)).join('-')}-${safeName}`;
   let downloading = false;
   try {
     const report = await generate(path);
-    const result = await saveFile(path, name);
+    const result = await saveFile(path, name, keepEarlier?.(report));
     downloading = result.status === 'download';
     return { report, ...result };
   } finally {

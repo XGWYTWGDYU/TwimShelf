@@ -20,7 +20,7 @@ declare global {
       onAppMenu?: (f: (id: string) => void) => () => void;
       setViewerMode?: (on: boolean, overMedia: boolean) => void;
       toggleFullScreen?: () => void;
-      saveFile?: (url: string, name: string) => Promise<string | null>;
+      saveFile?: (url: string, name: string, keepEarlier?: boolean) => Promise<string | { kept: true } | null>;
       showItemInFolder?: (path: string) => void;
       /** The system's own drag of these files, `picture` (a data URL) beside the pointer. */
       dragFiles?: (paths: string[], picture: string) => void;

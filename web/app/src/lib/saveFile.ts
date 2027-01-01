@@ -1,12 +1,14 @@
 import { core } from './core';
 
-type SaveResult = { status: 'saved'; savedName: string } | { status: 'cancelled' | 'download' };
+type SaveResult = { status: 'saved'; savedName: string } | { status: 'cancelled' | 'download' | 'kept' };
 
-export async function saveFile(path: string, name: string): Promise<SaveResult> {
+/** `keepEarlier`: a file already at the place chosen stays ('kept'), for a backup that left something out. */
+export async function saveFile(path: string, name: string, keepEarlier = false): Promise<SaveResult> {
   const url = core.fileUrl(path);
   if (window.twimshelf?.saveFile) {
     try {
-      const savedName = await window.twimshelf.saveFile(url, name);
+      const savedName = await window.twimshelf.saveFile(url, name, keepEarlier);
+      if (savedName && typeof savedName !== 'string') return { status: 'kept' };
       return savedName ? { status: 'saved', savedName } : { status: 'cancelled' };
     } catch {
       throw new Error('common.notDone');

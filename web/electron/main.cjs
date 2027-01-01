@@ -323,7 +323,9 @@ async function createWindow() {
 
 /** Whether a message comes from the app's own page. */
 const fromPage = (e) => !!win && e.sender === win.webContents;
-ipcMain.handle('save-file', async (e, input, name) => {
+/** A file that is there and not empty (one that cannot be looked at counts as such). */
+const holdsSomething = (file) => fs.promises.stat(file).then((s) => s.size > 0, (error) => error?.code !== 'ENOENT');
+ipcMain.handle('save-file', async (e, input, name, keepEarlier) => {
   if (!fromPage(e) || e.senderFrame !== e.sender.mainFrame || typeof input !== 'string' || typeof name !== 'string') {
     throw new Error('common.notDone');
   }
@@ -337,6 +339,8 @@ ipcMain.handle('save-file', async (e, input, name) => {
     defaultPath: path.join(app.getPath('downloads'), fileName),
   });
   if (canceled || !filePath) return null;
+  // an incomplete backup never replaces a file already there (as the core does it: core/src/export.rs)
+  if (keepEarlier && await holdsSomething(filePath)) return { kept: true };
 
   const temporary = path.join(path.dirname(filePath), `.twimshelf-${crypto.randomUUID()}.tmp`);
   try {

@@ -37,6 +37,7 @@
   "app.reload": "Reload",
   "backup.button": "Back Up…",
   "backup.detail": "A backup package contains the entire library.",
+  "backup.keptEarlier": "%@ media could not go into this backup (missing, damaged or not here yet), so it was not saved over the backup already at this place. Choose another file name to keep an incomplete backup.",
   "backup.password.empty": "Enter a password, or choose No Password.",
   "backup.password.encrypt": "Encrypt Backup",
   "backup.password.field": "Password",

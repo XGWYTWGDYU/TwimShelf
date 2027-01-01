@@ -34,6 +34,7 @@
   "app.reload": "重新載入",
   "backup.button": "備份…",
   "backup.detail": "備份包是包含整個資料庫全部內容的包。",
+  "backup.keptEarlier": "有 %@ 項媒體沒能放進這次備份（檔案遺失、損壞或還沒同步到本機），所以沒有覆蓋這個位置原有的備份。要保存這份不完整的備份，請換一個檔案名稱。",
   "backup.password.empty": "請輸入密碼，或選擇「不設密碼」。",
   "backup.password.encrypt": "加密備份",
   "backup.password.field": "密碼",
