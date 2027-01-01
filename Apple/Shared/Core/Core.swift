@@ -347,7 +347,7 @@ enum Core {
     @discardableResult
     static func startDownload(_ req: DownloadRequest) throws -> Int {
         try outboxOptions(route: req.route, concurrency: req.concurrency, intervalMs: req.intervalMs, folder: req.folder)
-        if !req.urls.isEmpty { _ = try outboxAsk(["do": "add", "links": req.urls, "recent": req.markRecent]) }
+        if !req.urls.isEmpty { _ = try outboxAsk(["do": "add", "links": req.urls, "folder": req.folder ?? NSNull(), "recent": req.markRecent]) }
         _ = try outboxAsk(["do": "start"])
         return req.urls.count
     }
@@ -355,7 +355,7 @@ enum Core {
     /// were paused (then the outbox answers "resume first", and nothing goes).
     static func continueDownloads() throws {
         try savedOutboxOptions()
-        _ = try outboxAsk(["do": "start"])
+        _ = try outboxAsk(["do": "continue"])
     }
     static func downloadStatus() -> DownloadStatus? { try? call(tl_download_status(), as: DownloadStatus.self) }
     /// `pause`, or cancel: that also drops the links that wait, as in the other apps.

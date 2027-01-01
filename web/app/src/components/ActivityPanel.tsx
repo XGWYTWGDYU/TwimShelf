@@ -108,7 +108,7 @@ export function ActivityPanel() {
           const dl = await core.read<DownloadStatus>(core.b.tl_download_status()).catch(() => null);
           // through the core's outbox, with the saved options: what waits there goes too, and
           // nothing goes while downloads are paused (it answers "resume first" then)
-          if (!dl?.running) await askOutbox({ do: 'start' }).catch(() => null);
+          if (!dl?.running) await askOutbox({ do: 'continue' }).catch(() => null);
         }
       } catch { /* ignore */ }
     }, 3000);

@@ -203,6 +203,8 @@ pub enum Ask {
     Bookmarks { path: String },
     /// Downloads what waits, and what an earlier run left.
     Start,
+    /// After a launch: `Start`, unless downloads were paused (also with links waiting since).
+    Continue,
     Pause,
     /// Goes on with what was paused, then with what waits.
     Resume,
@@ -279,8 +281,8 @@ fn act(dir: &Path, what: Ask, job: &dyn Job, damaged: &mut BTreeMap<PathBuf, Str
             write(dir, &s)?;
             if s.mode == Mode::Active && job.status()?.running { hand_over(dir, &mut s, job)?; }
         }
-        Ask::Start => {
-            if s.queue.is_empty() && (s.mode == Mode::Paused || job.status()?.paused > 0) { return Err(anyhow!(RESUME_FIRST)); }
+        Ask::Start | Ask::Continue => {
+            if (s.queue.is_empty() || matches!(what, Ask::Continue)) && (s.mode == Mode::Paused || job.status()?.paused > 0) { return Err(anyhow!(RESUME_FIRST)); }
             s.mode = Mode::Active;
             write(dir, &s)?;
             if s.queue.is_empty() { job.start(s.request(&[]))?; } else { hand_over(dir, &mut s, job)?; }
@@ -405,6 +407,22 @@ mod tests {
         let s = b.job.starts.borrow();
         assert_eq!(s.iter().map(|r| (r.urls.clone(), r.revive, r.mark_recent)).collect::<Vec<_>>(),
             [(vec![A.to_string()], true, false), (vec![B.to_string()], false, true)]);
+    }
+
+    #[test]
+    fn a_launch_does_not_go_on_with_what_was_paused() {
+        let b = Box_::new();
+        b.ask(Ask::Pause).unwrap();
+        b.share("s", A).unwrap();
+        assert_eq!(b.ask(Ask::Continue).unwrap_err().to_string(), RESUME_FIRST, "links that came while paused wait on");
+        assert!(b.job.starts.borrow().is_empty() && b.urls() == [A]);
+        b.ask(Ask::Resume).unwrap();
+        assert_eq!(b.job.starts.borrow().len(), 1);
+        // nothing paused: a launch goes on
+        let b = Box_::new();
+        b.share("s", A).unwrap();
+        b.ask(Ask::Continue).unwrap();
+        assert_eq!(b.job.starts.borrow().len(), 1);
     }
 
     #[test]
