@@ -293,12 +293,12 @@ impl World {
             Step::Crash { m, removed } => {
                 let id = Self::id(m);
                 // only a removal that would be decided can be interrupted; after the restart no
-                // lease is held, and the confirmations are as fresh as now
+                // device has read the original again yet: one still here stays
                 if self.may_remove(&id, now) {
                     self.lib().db().set_residency(&id, Residency::Marked, now).unwrap();
                     if removed { std::fs::remove_file(self.file(&id)).unwrap(); }
                     self.restart();
-                    self.model.media.insert(id, Where::Offloaded);
+                    if removed { self.model.media.insert(id, Where::Offloaded); }
                     STATS.crashes.fetch_add(1, Relaxed);
                 }
             }
@@ -450,8 +450,10 @@ fn the_op_log_is_byte_identical_with_and_without_offloading() {
     }
     assert!(offloader::offload_one(&lib, &ids[0]).unwrap());
     lib.db().set_residency(&ids[1], Residency::Marked, now_ms()).unwrap();
+    let (_, _, _, rel) = lib.db().media_row(&ids[1]).unwrap().unwrap();
+    std::fs::remove_file(lib.dir.join(rel)).unwrap();
     drop(lib);
-    lib = Library::open(&dir).unwrap();   // finishes the interrupted removal
+    lib = Library::open(&dir).unwrap();   // records the interrupted removal
     assert_eq!(lib.db().residency(&ids[1]).unwrap(), Some(Residency::Offloaded));
     let (_, rel) = lib.put_blob(&bytes(0), "jpg").unwrap();
     lib.db().blob_arrived(&ids[0], &rel).unwrap();

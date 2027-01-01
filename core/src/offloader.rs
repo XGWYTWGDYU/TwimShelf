@@ -203,10 +203,12 @@ pub fn reconcile_at_startup(lib: &Library, offloaded: OffloadedCheck) -> anyhow:
     for id in db.media_in(Residency::Marked)? {
         let Some((_, _, _, rel)) = db.media_row(&id)? else { db.set_residency(&id, Residency::Present, now)?; continue };
         let file = file_state(lib, &rel);
-        // a marked removal goes on only if it would be decided again now (as `offload_one_at`)
+        // a marked removal goes on only if it would be decided again now (as `offload_one_at`): after a
+        // restart no device has read the original again yet, so one still here stays
         let allowed = db.trash_reg(&id)?.state == crate::rules::LIVE
             && db.bad_reason(&id)?.as_deref() != Some("hash")
-            && removal_allowed(lib, &db, &id, Residency::Present, now)?;
+            && removal_allowed(lib, &db, &id, Residency::Present, now)?
+            && checked_enough(lib, &db, &id, now)?;
         let (next, action) = offload::reconcile(Residency::Marked, file, allowed);
         if action == FileAction::Remove { remove_file(lib, &rel)?; }
         let next = if action == FileAction::Remove && next == Residency::Marked { Residency::Offloaded } else { next };
@@ -377,16 +379,20 @@ mod tests {
         assert_eq!(reconcile_at_startup(&lib, OffloadedCheck::All).unwrap(), 0, "settled");
     }
 
+    /// A removal that was interrupted does not go on after a restart on what was confirmed before
+    /// it: nobody has read the original again since. One whose file is gone already is recorded.
     #[test]
-    fn library_open_reconciles() {
+    fn library_open_removes_nothing_on_an_old_confirmation() {
         let (d, lib) = library();
         let (a, fa) = photo(&lib, 1);
-        ready(&lib, &a);
-        lib.db().set_residency(&a, Residency::Marked, 1).unwrap();
+        let (b, fb) = photo(&lib, 2);
+        for id in [&a, &b] { ready(&lib, id); lib.db().set_residency(id, Residency::Marked, 1).unwrap(); }
+        fs::remove_file(&fb).unwrap();
         drop(lib);
         let lib = Library::open(&d.0).unwrap();
-        assert!(!fa.exists());
-        assert_eq!(res(&lib, &a), Residency::Offloaded);
+        assert!(fa.exists(), "kept until a device reads it again");
+        assert_eq!(res(&lib, &a), Residency::Present);
+        assert_eq!(res(&lib, &b), Residency::Offloaded);
     }
 
     #[test]

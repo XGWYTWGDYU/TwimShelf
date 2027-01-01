@@ -692,22 +692,19 @@ fn damage(lib: &Library, id: &str) {
 }
 
 /// The server's copy was damaged after it said yes (one byte, the same size, nothing noticed on the
-/// server): before removing, the phone asks it to read the original again, and keeps its own.
+/// server): asked to read it again it finds out, and gets the original back from here by itself;
+/// only then may the one here go.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_original_damaged_on_the_server_since_its_yes_is_not_removed_here() {
+async fn an_original_damaged_on_the_server_since_its_yes_is_repaired_before_the_one_here_goes() {
     let (la, lb, b, pa, id) = confirmed_by_server("damaged", 31).await;
     damage(&la, &id);
     crate::offload_policy::set_policy(&lb, crate::offload_policy::Policy::Target { bytes: 0 }).unwrap();
-    b.sync_with("127.0.0.1", pa).await.unwrap();
-    assert!(file(&lb, &id).exists() && whole(&lb, &id), "the last whole original stays");
-    assert_eq!(lb.db().residency(&id).unwrap(), Some(Residency::Present));
-    assert!(lb.db().copies(&id).unwrap().is_empty(), "its yes no longer counts");
-    // whole again on the server (repaired): it is asked again, reads it, and the original goes
-    std::fs::write(file(&la, &id), std::fs::read(file(&lb, &id)).unwrap()).unwrap();
-    b.sync_with("127.0.0.1", pa).await.unwrap();
-    b.sync_with("127.0.0.1", pa).await.unwrap();
+    for _ in 0..4 {
+        b.sync_with("127.0.0.1", pa).await.unwrap();
+        assert!(whole(&la, &id) || whole(&lb, &id), "a whole original is somewhere after every session");
+    }
+    assert!(whole(&la, &id), "repaired");
     assert_eq!(lb.db().residency(&id).unwrap(), Some(Residency::Offloaded));
-    assert!(whole(&la, &id));
 }
 
 /// A session that fails removes nothing on a yes from before: only an original read again just now

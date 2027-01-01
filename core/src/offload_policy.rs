@@ -214,24 +214,30 @@ pub fn to_check(lib: &Library, peer: &str, short: bool, now: u64) -> anyhow::Res
     let sizes: Vec<u64> = list.iter().map(|(_, rel, _, _)| fs::metadata(lib.dir.join(rel)).map_or(0, |m| m.len())).collect();
     let need = needed(lib, p, sizes.iter().sum(), 0).saturating_add(if short { CHECK_SLACK } else { 0 });
     if need == 0 { return Ok(vec![]); }
+    // the least recently used first, as `offload::choose_evictions` picks them
+    let mut order: Vec<usize> = (0..list.len()).collect();
+    order.sort_by_key(|&i| (list[i].3, i));
     let db = lib.db();
     let (role, epoch) = db.offload_role()?;
-    let mut candidates = Vec::with_capacity(list.len());
-    for ((id, _, _, used), &bytes) in list.iter().zip(&sizes) {
-        let inc = db.trash_reg(id)?.inc;
-        // asked only of a device whose answer still counts, and only once in a while
-        let by_peer = db.copies(id)?.iter().any(|c| c.device == peer && offload::confirmation_valid(&c.confirmation, epoch, role, inc, now));
-        // (previews are not asked for: the pass after the session makes them before it removes)
-        let eligible = by_peer && db.enough_copies(id, now)? && !crate::offloader::checked_by(lib, &db, id, peer, now)?
-            && !crate::offloader::leased(id);
-        candidates.push(Candidate { eligible, last_used_ms: *used, bytes });
-    }
     let mut out = vec![];
-    let mut bytes = 0u64;
-    for i in offload::choose_evictions(&candidates, need) {
-        if out.len() >= CHECK_FILES || bytes.saturating_add(candidates[i].bytes) > CHECK_BYTES && !out.is_empty() { break; }
-        bytes = bytes.saturating_add(candidates[i].bytes);
-        out.push(list[i].0.clone());
+    let (mut bytes, mut covered) = (0u64, 0u64);
+    for i in order {
+        if covered >= need || out.len() >= CHECK_FILES { break; }
+        let ((id, _, kind, _), size) = (&list[i], sizes[i]);
+        let inc = db.trash_reg(id)?.inc;
+        // asked only of a device whose answer still counts
+        let by_peer = db.copies(id)?.iter().any(|c| c.device == peer && offload::confirmation_valid(&c.confirmation, epoch, role, inc, now));
+        if !by_peer || !db.enough_copies(id, now)? || crate::offloader::leased(id) { continue; }
+        // (a photo's preview is made by the pass after the session; a video's comes from the front
+        // ends, and without it the original does not go)
+        let complete = crate::previews::previews_complete(lib, &db, id)?;
+        if !complete && kind == "video" { continue; }
+        // what it read again a moment ago counts towards the room wanted, and is not read twice
+        if crate::offloader::checked_by(lib, &db, id, peer, now)? { if complete { covered = covered.saturating_add(size); } continue; }
+        if bytes.saturating_add(size) > CHECK_BYTES && !out.is_empty() { break; }
+        bytes = bytes.saturating_add(size);
+        covered = covered.saturating_add(size);
+        out.push(id.clone());
     }
     Ok(out)
 }
@@ -408,6 +414,30 @@ mod tests {
         crate::offloader::note_checked(lib, id, "srv", epoch, inc, now);
     }
     fn size(lib: &Library, id: &str) -> u64 { fs::metadata(lib.dir.join(lib.db().media_row(id).unwrap().unwrap().3)).unwrap().len() }
+
+    /// What a device read again already counts towards the room wanted: the next sessions do not go on
+    /// asking about one original after the other until the whole library was read.
+    #[test]
+    fn no_more_is_read_again_than_the_room_wanted_needs() {
+        let (_d, lib) = library();
+        let now = now_ms();
+        lib.db().set_offload_role(Role::Offloading, 1).unwrap();
+        let ids: Vec<String> = (0..4).map(|i| photo(&lib, 40 + i, 64)).collect();
+        for (i, id) in ids.iter().enumerate() {
+            crate::previews::make_photo_preview(&lib, id).unwrap();
+            let db = lib.db();
+            db.record_copy(id, "srv", 1, 0, now).unwrap();
+            db.copy_peer_seen("srv", DeviceKind::Server, now).unwrap();
+            db.note_used(id, 4_000_000_000_000 + i as u64).unwrap();
+        }
+        let total: u64 = ids.iter().map(|id| size(&lib, id)).sum();
+        set_policy(&lib, Policy::Target { bytes: total - 1 }).unwrap();
+        assert_eq!(to_check(&lib, "srv", false, now).unwrap(), [ids[0].clone()], "the least recently used, and no more");
+        crate::offloader::note_checked(&lib, &ids[0], "srv", 1, 0, now);
+        assert!(to_check(&lib, "srv", false, now).unwrap().is_empty(), "that one is enough");
+        // too long ago: it is read again, not another one
+        assert_eq!(to_check(&lib, "srv", false, now + crate::offloader::CHECK_COUNTS_MS + 1).unwrap(), [ids[0].clone()]);
+    }
 
     #[test]
     fn a_photo_whose_preview_fails_does_not_hold_back_the_others() {

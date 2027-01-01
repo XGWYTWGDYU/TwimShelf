@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc f02f3e89c34d42ad1c382f239e5b3e1ea3e465ab197e4b52c9f2bb9e3ce976e1 # shrinks to offloading = false, steps = [Import { m: 0 }, HandDelete { m: 0 }, BinAndRestore { m: 0 }]
+cc 7e6dd42063cde27d956d121288de8584da4cda6e330324eec27ed10b49d57019 # shrinks to offloading = true, steps = [Import { m: 2 }, Ready { m: 2 }, Crash { m: 2, removed: false }]

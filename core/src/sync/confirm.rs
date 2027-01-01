@@ -148,15 +148,29 @@ impl SyncNode {
         };
         let dir = self.lib.dir.clone();
         // the files are read outside the store's lock and off the async threads
-        let yes = tokio::task::spawn_blocking(move || listed.into_iter().filter(|(id, rel, _)| whole(&dir.join(rel), id)).map(|(id, _, inc)| (id, inc)).collect::<Vec<_>>()).await?;
+        let read = tokio::task::spawn_blocking(move || listed.into_iter().map(|(id, rel, inc)| { let w = whole(&dir.join(rel), &id); (id, inc, w) }).collect::<Vec<_>>()).await?;
+        // one that turned out damaged is noted, as when the app finds one: this device asks for it
+        // again and confirms it no more until it is whole
+        let damaged: Vec<&String> = read.iter().filter(|(_, _, w)| *w == Some(false)).map(|(id, _, _)| id).collect();
+        if !damaged.is_empty() {
+            let _account = self.account.lock().unwrap();
+            ch.check()?;
+            let db = self.lib.db_at(ch.epoch)?;
+            for id in &damaged { db.set_bad(id, Some("hash"))?; }
+            self.changes.fetch_add(1, Ordering::SeqCst);
+            self.lib.diag("check_found_damaged", serde_json::json!({ "files": damaged.len() }));
+        }
+        let yes = read.into_iter().filter(|(_, _, w)| *w == Some(true)).map(|(id, inc, _)| (id, inc)).collect();
         ch.send(&Msg::CheckReply { yes }).await
     }
 }
 
-/// Whether a file's content has `id` as its SHA-256.
-fn whole(path: &std::path::Path, id: &str) -> bool {
+/// Whether a file's content has `id` as its SHA-256; `None` when it could not be read to its end now
+/// (a disk that is away is no damaged file).
+fn whole(path: &std::path::Path, id: &str) -> Option<bool> {
     use sha2::Digest;
-    let Ok(mut f) = std::fs::File::open(path) else { return false };
+    let mut f = std::fs::File::open(path).ok()?;
     let mut h = sha2::Sha256::new();
-    std::io::copy(&mut f, &mut h).is_ok() && hex::encode(h.finalize()) == id
+    std::io::copy(&mut f, &mut h).ok()?;
+    Some(hex::encode(h.finalize()) == id)
 }
